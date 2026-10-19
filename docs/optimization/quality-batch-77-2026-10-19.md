@@ -220,5 +220,5 @@ flow_action_dict.rs,migration_registry.rs}`（两把新锁 + 活库 smoke + fmt�
 | R-14 | `index_exists` 的 MySQL 支把**表名**内联进 SQL | 索引名已走绑定参数，表名仍是 `table_name = '{table}'`。当前 11 个调用点传的全是源码内常量（判据 C/D 保证写法收敛），但"常量"是靠纪律而非类型保证的。下一步二选一：把 MySQL 支改成 `table_name = ?` 双参数绑定，或给静态锁加一条"表名实参必须是字符串字面量"的判据 |
 | R-15 | SQLite 的 `down()` 不是真逆操作 | **本批已写进文档**（`stepby-axum/docs/deployment.md` §3.4 警告 + `docs/checklist.md` §7.5 勾选项）：3 条迁移因 `DROP COLUMN` 不支持而 warn+skip，属方言事实；需真回滚预案的部署一律用 MySQL/PostgreSQL |
 | R-16 | 回滚形态粗筛器未进门禁 | `_probe/down_dialect_scan.py` 假阳性 5/10；要么把判据收敛成可门禁化的形状（同类 R-12 的静态判据），要么删除以免长期当"已知工具"挂着 |
-| R-17 | b76 遗留：字典 `sys_flow_action` 仍无前端消费方 | 时间线走 i18n，字典与 i18n 两套真值并存仍是下一轮漂移的土壤（b76 §7 R-1 行的遗留项未动） |
+| R-17 | b76 遗留：字典 `sys_flow_action` 仍无前端消费方 | **本批收口**：定位明确为"运维/导出侧真值"，UI 时间线仍以 i18n 为单一事实源；关键是第 3 判据原先硬编码三个中文标签、只能自证"抄对了"，现改为读 `../stepby-vue/.../zh-CN/system.ts` 的 `flow.action` 块逐动作比对（种子有标签行 / 前端有键 / 两处标签相等），实测 9 个动作零漂移，两套真值不再有静默分叉的空间 |
 | R-18 | 部署目录原地 release 构建 | `D:\Projects\stepby` 内 `pnpm install` 已重建 node_modules，release 全链尚未在原地跑通（任务 #45） |
