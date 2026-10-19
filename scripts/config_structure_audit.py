@@ -24,7 +24,8 @@
 
 用法
 ----
-    python scripts/config_structure_audit.py [--root merged] [--gate] [--selftest]
+    python scripts/config_structure_audit.py [--root <目录>] [--gate] [--selftest]
+`--root` 缺省 = 脚本所在仓库根（不再硬编码恢复树路径）。
 `--selftest` 往临时副本注入 4 类损坏，断言**每一条都被抓到**且干净树不误报（防虚锁）。
 """
 
@@ -330,7 +331,12 @@ def selftest(root: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="路径↔内容同源审计")
-    ap.add_argument("--root", default=r"C:\stepby-restore" + SEP + "merged")
+    # 默认审"本仓"：从脚本位置反推仓库根（此前硬编码 C:\stepby-restore\merged，
+    # 工作区迁回 D:\Projects\stepby 后会一直审一棵过期树——门禁给出的是假绿）。
+    ap.add_argument(
+        "--root",
+        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    )
     ap.add_argument("--gate", action="store_true", help="有 FINDING 即退出码 1")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--show", type=int, default=200)

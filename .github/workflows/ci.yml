@@ -301,12 +301,33 @@ jobs:
       # 加上 `--down` 后第一次实测就抓到 3 个真实缺陷：m20260806_000002 漏写 down()、
       # m20260924_000006 与 m20260926_000003 用了 MySQL 不认的 `DROP INDEX IF EXISTS`、
       # m20260925_000001 的 down() 对 24 张没有组合索引的表越界删索引。
-      # 已知未收口：全量回滚后**再**前滚在 PG 上卡在 m20260925_000004（台账 R-11），
-      # 因此这里只跑 up→down 两趟，不放第三趟。
       - name: Rollback drill (Migrator down, all dialects)
         run: cargo run -p migration -- --down
         env:
           DATABASE_URL: ${{ matrix.database_url }}
+
+      # 批七十七 R-11：回滚后**再前滚**（up→down→up）。这一趟此前从未跑通——
+      # 旧索引执行器"先执行、再按错误文案吞掉"在 PG 上是结构性错误（事务内首错即
+      # aborted，吞掉首错等于废掉本条迁移剩下的所有语句），实测卡在 m20260925_000003
+      # 的 `uk_sys_tenant_migration_map_old`。现执行器改为「按方言探测存在性 → 必要时
+      # SAVEPOINT 隔离」，三库 up→down→up 已实测全绿，故第三趟正式进 CI。
+      - name: Replay drill (Migrator up again after rollback)
+        run: cargo run -p migration
+        env:
+          DATABASE_URL: ${{ matrix.database_url }}
+
+      # 活库方言 smoke（stepby-axum/src/integration_tests/live_db_smoke.rs）：
+      # 迁移 up→down→up + 兜底段 11 个函数共 4 轮 + 19 个索引逐个回查数据字典。
+      # 为什么必须有：全仓其余测试都在 SQLite 上跑，MySQL/PG 的方言差异从来没被执行过；
+      # R-12（MySQL 把 `CREATE INDEX IF NOT EXISTS` 当 1064 语法错误、6 处「MySQL 跳过」
+      # 让索引永远缺失）与 R-11 就是这两个盲区的产物，且本步骤接入第一次就抓到
+      # MySQL 1305（隐式提交抹掉 SAVEPOINT）与 PG「SAVEPOINT can only be used in
+      # transaction blocks」两处真缺陷。
+      - name: Live-dialect startup fallback smoke (all dialects)
+        run: cargo test -j 4 --lib live_db_smoke -- --ignored
+        env:
+          DATABASE_URL: ${{ matrix.database_url }}
+          STEPBY_SMOKE_DATABASE_URL: ${{ matrix.database_url }}
 
   # ==================== 多租户隔离门禁 ====================
   # 全量确定性扫描 + 与 HEAD 已提交报告（docs/optimization/tenant-audit.json）做差集：

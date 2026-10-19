@@ -167,7 +167,7 @@
 | R-8 | 一次性探针脚本堆在 `tests/e2e` | 78 个 `_*.mjs` 全部未被 git 跟踪（跟踪的是 `__baselines__/*.png` 与 `_run_e2e.py`，均已保留） | 本批已移到 `C:\stepby-restore\_quarantine_e2e_scratch\`（带 MANIFEST，可逆）。下一轮该给"探针脚本"定个归宿：要么进 `tests/e2e/probes/` 并在 README 说明，要么写进 `.gitignore` 的显式规则，别再散落在主目录 |
 | R-9 | 本批后半程 e2e 的浏览器引擎与前四段不同 | `npx playwright install` 下载失败（CDN 不可达）且清掉了 1.62.1 需要的 `chromium_headless_shell-1234`；改用全局 1.61.1 + 缓存里的 `chromium-1228`（Chromium 149）续跑 | 见 §9.8。**待办**：网络可达后 `npx playwright install chromium` 复原 1234，并把 `tests/e2e/node_modules/{playwright,playwright-core}__v1621_bak` 改回原名（当前 e2e 依赖这对临时目录，还原前别删） |
 | R-10 | 121 条迁移的 `down()` 从未被执行过（无 CLI 入口、无测试） | `grep -rn "Migrator::down" src/ migration/ tests/` 零命中；加 `--down` 后第一次全量回滚当场抓到 §10.2 的 3 个缺陷 | **已收口**：`cargo run -p migration -- --down`（逐条走、失败带迁移名）、`test_every_migration_implements_down` 锁、CI 三库各加一趟 down。遗留：down() 里"MySQL 无 IF EXISTS"这类形态仍靠演练而非静态门禁（粗筛器在 `_probe/down_dialect_scan.py`，假阳性 5/10） |
-| R-11 | PG 全量回滚后**再**前滚，第 64 条 `m20260925_000004` 中断 | 报的是 PG 二级错（`current transaction is aborted`），一级错被吞；库停 63 条。第 1 趟从零上到 121 全绿 ⇒ 问题在"某条 down() 回滚不彻底" | 未收口（立案）。下一步：先让 CLI 能报出"迁移内第几条语句失败"，再逐条定位残留对象与对应 `down()`；CI 暂只钉 up→down 两趟，不放第三趟 |
+| R-11 | PG 全量回滚后**再**前滚，第 64 条 `m20260925_000004` 中断 | 报的是 PG 二级错（`current transaction is aborted`），一级错被吞；库停 63 条。第 1 趟从零上到 121 全绿 ⇒ 问题在"某条 down() 回滚不彻底" | **已收口（批七十七）**：卡住点实测是 `m20260925_000003_tenant_phase3`；根因是索引执行器"按错误文案吞错"在 PG 事务语义下结构性失效，改为「按方言探测存在性 → 必要时 SAVEPOINT 隔离」，三库 up→down→up 全绿并进 CI。详见 `quality-batch-77-2026-10-19.md` |
 
 ## 8. 变更文件清单（供 git 阶段逐只核对，不含 logo/graphify 等排除项）
 
@@ -383,6 +383,8 @@ playwright-core}` 换成全局 1.61.1（其 `chromium-1228` = Chrome for Testing
 的 `down()` ⇒ 报出 `["m20260806_000002_add_task_operator_id"]`。
 CI 侧 `migration-matrix` 每个方言在 `Run migration` 之后加一趟 `cargo run -p migration -- --down`
 （actionlint 1.7.7 干净）；第三趟"回滚后再前滚"**故意不放**，原因见 R-11。
+> **批七十七订正**：R-11 已收口，第三趟已进 CI（`Replay drill`），并另加一条活库方言
+> smoke 步骤；见 `quality-batch-77-2026-10-19.md` §2/§4。
 
 静态枚举器 `_probe/down_dialect_scan.py` 留作下一轮的粗筛工具：它按 down 体里的
 MySQL 不可能语法列嫌疑（121 条里报 10 条，其中 5 条是已正确守卫的假阳性——
@@ -398,6 +400,15 @@ MySQL 不可能语法列嫌疑（121 条里报 10 条，其中 5 条是已正确
 残留对象让重放撞上已存在物。要收口需要先把 PG 的一级错误捞出来（在 `m20260925_000004`
 里逐语句试跑，或给 CLI 加"失败时打印该迁移内失败的语句序号"），再定位是哪条 `down()`
 没删干净。本轮不夹带这个未知深度的改动，登记为 R-11，CI 只钉 up→down 两趟。
+
+> **批七十七订正（两处）**：
+> 1. **卡住的那条不是 `m20260925_000004`**。本节按"已应用 63 条"推断出 000004，
+>    给 CLI 加上逐条步进 + 打印当前迁移名之后，实测报的是 **`m20260925_000003_tenant_phase3`**
+>    （`uk_sys_tenant_migration_map_old` 索引残留）。教训写进规范：**靠计数推断失败点
+>    不如让工具报出名字**——这一条直接促成了 `--down`/步进式 CLI 的"失败必带迁移名"设计。
+> 2. 根因不是"某条 `down()` 回滚不彻底"这么简单：真正坏的是索引执行器**先执行、再按
+>    错误文案吞掉**的幂等做法。R-11 的收口过程、以及它顺带照出的 R-12/R-13，
+>    见 `quality-batch-77-2026-10-19.md`。
 
 ### 10.4 第二起环境事故：C 盘写满把 e2e 打成假失败
 

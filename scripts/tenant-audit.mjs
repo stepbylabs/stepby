@@ -600,6 +600,23 @@ function ruleDualSource() {
 
 // ---------------------------------------------------------------- R5
 
+/**
+ * R5 的"迁移裸唯一索引"抽取器（纯函数，selftest 直接喂样本）。
+ * 入参应已 `stripTests`：`#[cfg(test)]` 之后的字符串是**测试样本**而不是生产 DDL。
+ */
+function r5UniqueIndexHits(code, tenantTables = TENANT_TABLES) {
+  const hits = []
+  code.split('\n').forEach((line, i) => {
+    const m = line.match(/CREATE\s+UNIQUE\s+INDEX[^"]*ON\s+(\w+)\s*\(([^)]*)\)/i)
+    if (!m) return
+    const [, table, cols] = m
+    if (!tenantTables.has(table)) return
+    if (/tenant_id/i.test(cols)) return
+    hits.push({ line: i + 1, table, cols: cols.trim() })
+  })
+  return hits
+}
+
 function ruleUniqueDomain() {
   const allowU = allowSet('uniques')
   for (const u of ENTITY_UNIQUE_FIELDS) {
@@ -611,19 +628,17 @@ function ruleUniqueDomain() {
   // 迁移里的裸 CREATE UNIQUE INDEX
   const files = walk(path.join(BACKEND, 'migration', 'src'), ['.rs'])
   for (const f of files) {
-    const code = readText(f)
+    // 与其余规则同口径：`#[cfg(test)]` 之后的内容不参与候选（b77 的解析器单测里
+    // 全是 `CREATE UNIQUE INDEX … ON sys_config (config_key)` 这类**样本**，
+    // 不过滤会把测试数据报成生产缺陷；样本仍由 ddl_dialect_discipline 判据 D 消费）
+    const code = stripTests(readText(f))
     if (!code) continue
-    code.split('\n').forEach((line, i) => {
-      const m = line.match(/CREATE\s+UNIQUE\s+INDEX[^"]*ON\s+(\w+)\s*\(([^)]*)\)/i)
-      if (!m) return
-      const [, table, cols] = m
-      if (!TENANT_TABLES.has(table)) return
-      if (/tenant_id/i.test(cols)) return
-      const key = `${table}.(sql)`
-      if (allowU.has(key)) return
-      add('R5', 'high', f, i + 1, key,
-        `${table} 上唯一索引 (${cols.trim()}) 未含 tenant_id`)
-    })
+    for (const h of r5UniqueIndexHits(code)) {
+      const key = `${h.table}.(sql)`
+      if (allowU.has(key)) continue
+      add('R5', 'high', f, h.line, key,
+        `${h.table} 上唯一索引 (${h.cols}) 未含 tenant_id`)
+    }
   }
 }
 
@@ -1242,8 +1257,21 @@ function selftest() {
   const groupRef = referencedModules('use crate::repository::{sys_role, sys_user};')
   expect('花括号分组引用逐个识别', groupRef.includes('repository:sys_user'), true)
 
+  // --- R5 唯一域：生产 DDL 必报、测试样本必不报（b77 加 stripTests 口径时补的对照组）---
+  const tt = new Set(['sys_config'])
+  expect('R5 抓到租户表上的裸唯一索引',
+    r5UniqueIndexHits('    "CREATE UNIQUE INDEX uk_a ON sys_config (config_key)"', tt).length, 1)
+  expect('R5 放过含 tenant_id 的复合唯一',
+    r5UniqueIndexHits('CREATE UNIQUE INDEX uk_b ON sys_config (tenant_id, config_key)', tt).length, 0)
+  expect('R5 不碰非租户表',
+    r5UniqueIndexHits('CREATE UNIQUE INDEX uk_c ON not_a_tenant_table (c)', new Set(['sys_config'])).length, 0)
+  expect('R5 不把 #[cfg(test)] 之后的样本当缺陷',
+    r5UniqueIndexHits(stripTests(
+      'fn up() {}\n#[cfg(test)]\nmod tests {\n    const S: &str = "CREATE UNIQUE INDEX uk_d ON sys_config (config_key)";\n}\n',
+    ), tt).length, 0)
+
   console.log(`自检 ${checks.length} 条双向判据全部符合`
-    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条）')
+    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条 / R5 唯一域 4 条）')
   console.log('SYNTH_OK')
 }
 
