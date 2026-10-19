@@ -117,3 +117,7 @@ Trae Work*.md
 /_*.mjs
 /_*.cjs
 /_*.sh
+
+# 知识图谱生成物（graphify update 每轮重扫整仓，24274 节点 / 52948 边的 JSON+HTML+报告）：
+# 机器本地、每次构建都变，入库等于把"某台机器某一刻的图"当源码交付。
+graphify-out/
