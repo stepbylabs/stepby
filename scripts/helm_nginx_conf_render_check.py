@@ -14,13 +14,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-CHART = r'C:/stepby-restore/merged/deploy/helm/stepby'
-NGINX_CONF = r'C:\stepby-restore\merged\stepby-vue\nginx.conf'
-OUT = r'C:\stepby-restore\_probe\rendered-default.conf'
+# 输入一律取**本仓**（恢复树 C:\stepby-restore 已成为过期副本，读它等于给工作树发假绿）；
+# 渲染产物写系统临时目录，不在仓库里留未跟踪文件。
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHART = os.path.join(REPO, 'deploy', 'helm', 'stepby').replace('\\', '/')
+NGINX_CONF = os.path.join(REPO, 'stepby-vue', 'nginx.conf')
+OUT = os.path.join(tempfile.gettempdir(), 'stepby-rendered-default.conf')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 r = subprocess.run(['docker', 'run', '--rm', '-v', CHART + ':/chart', 'alpine/helm:3.14.4',

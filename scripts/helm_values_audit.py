@@ -101,8 +101,12 @@ def chart_envs(chart_dir: str) -> set[str]:
 
 def audit(root: str, settings_root: str | None = None) -> tuple[set, set, set]:
     chart_dir = os.path.join(root, CHART_REL)
-    if not os.path.isdir(chart_dir) or _yaml is None:
-        return set(), set(), set()
+    # 判据源缺失必须**响亮失败**：返回空集合会让 --gate 打印 OK，
+    # 与"根本没跑"不可区分（本轮实测踩过的假绿形态，见 b77 台账 §10）。
+    if _yaml is None:
+        return set(), {"<无法核对：未安装 pyyaml（A/D 判据断电）>"}, set()
+    if not os.path.isdir(chart_dir):
+        return {"<chart 目录不存在：%s>" % chart_dir}, set(), set()
     values = _yaml.safe_load(io.open(os.path.join(chart_dir, "values.yaml"), encoding="utf-8"))
     leaves = _leaf_paths(values or {})
     refs = template_refs(chart_dir)
@@ -123,8 +127,8 @@ def audit(root: str, settings_root: str | None = None) -> tuple[set, set, set]:
 
 def selftest(root: str) -> int:
     if _yaml is None:
-        print("SELFTEST SKIP：无 pyyaml")
-        return 0
+        print("✘ SELFTEST 无法执行：未安装 pyyaml（自检不得静默跳过）")
+        return 1
     tmp = tempfile.mkdtemp(prefix="helmvalues-")
     try:
         chart_src = os.path.join(root, CHART_REL)
@@ -173,7 +177,8 @@ def selftest(root: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Helm values 同源核对")
-    ap.add_argument("--root", default=r"C:\stepby-restore" + SEP + "merged")
+    # 默认核对**本仓工作树**；指向恢复证据树会让 gate 对一份旧副本发绿（b77 实测踩坑）。
+    ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--gate", action="store_true")
     args = ap.parse_args()

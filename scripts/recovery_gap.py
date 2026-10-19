@@ -34,6 +34,12 @@ import subprocess
 import sys
 
 SEP = os.sep
+# 对账对象 = **当前工作树**（部署目录）。恢复战役期间这里指向 C:\stepby-restore\merged，
+# 那棵树现在已经过期：拿它当默认值就等于每次都对一份旧副本发绿，工作树里的真悬挂看不见
+# （同一形态已在 config_structure_audit.py / helm_* 上各踩过一次）。
+# C:\stepby-restore\remote-axum / remote-vue 仍是"最后 push 的基线"唯一留存副本，
+# 需要对照它们时用 --axum-clone / --vue-clone 显式传入。
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 与 post_fix.py 的 BASELINE_INTENTIONAL_DELETIONS 必须逐字一致：一边删、一边要，
 # 两个工具就会互相把对方判成失败（工具互相打脸的结果是两边都被忽略）。
@@ -284,9 +290,12 @@ def load_allow(path: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="恢复完整度对账")
-    ap.add_argument("--merged", default="C:" + SEP + "stepby-restore" + SEP + "merged")
-    ap.add_argument("--axum-clone", default="C:" + SEP + "stepby-restore" + SEP + "remote-axum")
-    ap.add_argument("--vue-clone", default="C:" + SEP + "stepby-restore" + SEP + "remote-vue")
+    ap.add_argument("--merged", default=REPO,
+                    help="对账的工作树（默认本仓根；恢复证据树请显式传）")
+    ap.add_argument("--axum-clone", default=os.path.join(REPO, "stepby-axum"),
+                    help="stepby-axum 的 git 基线来源（可为 C:\\stepby-restore\\remote-axum）")
+    ap.add_argument("--vue-clone", default=os.path.join(REPO, "stepby-vue"),
+                    help="stepby-vue 的 git 基线来源（可为 C:\\stepby-restore\\remote-vue）")
     ap.add_argument("--gate", action="store_true", help="基线缺失或代码级悬挂 ⇒ 退出码 1")
     ap.add_argument("--strict-docs", action="store_true",
                     help="文档级悬挂必须逐条在 allow 里定性，否则退出码 1")

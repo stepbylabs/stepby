@@ -20,6 +20,11 @@ Desktop.ini
 # 日志
 *.log
 
+# Python 门禁脚本的编译缓存（根仓 scripts/*.py 全是判据工具，缓存入库等于把
+# 某个 CPython 小版本的字节码当成源码交付物；实测 scripts/__pycache__/*.pyc 曾被跟踪）
+__pycache__/
+*.py[cod]
+
 # 依赖目录（子目录已有各自 .gitignore，此处兜底）
 node_modules/
 target/

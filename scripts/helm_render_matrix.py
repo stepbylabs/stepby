@@ -15,7 +15,10 @@ import sys
 import yaml
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-CHART_HOST = r'C:/stepby-restore/merged/deploy/helm/stepby'
+# chart 从**本仓**取（此前硬编码 C:/stepby-restore/merged——恢复树变成过期副本后，
+# 这个门禁会在旧文件上跑出"绿"，而工作树里的 chart 从没被验过）
+CHART_HOST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          'deploy', 'helm', 'stepby').replace('\\', '/')
 HELM = ['docker', 'run', '--rm', '-v', CHART_HOST + ':/chart', 'alpine/helm:3.14.4']
 
 CASES = [

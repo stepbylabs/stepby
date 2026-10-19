@@ -177,7 +177,7 @@ A/B/C/D 各自还带扫描面下限（≥150 文件 / ≥15 字面量）。
 | link-audit | `node scripts/verify/link-audit.mjs` | exit 0 |
 | helm_values_audit / helm_render_matrix / nginx 渲染 | 三个脚本 | OK / 10 条形态全符 / `nginx -t` 通过 |
 
-## 8. 顺手修掉的两个"门禁自己在骗人"问题
+## 8. 顺手修掉的"门禁自己在骗人"问题（共 4 条）
 
 1. **`scripts/config_structure_audit.py` 的 `--root` 默认值硬编码
    `C:\stepby-restore\merged`**——工作树迁回 D 盘后，它会一直审一棵过期树并给出假绿。
@@ -185,6 +185,18 @@ A/B/C/D 各自还带扫描面下限（≥150 文件 / ≥15 字面量）。
 2. **`migration/src/lib.rs` 里 `Migrator` 的 `#[async_trait::async_trait]` 写了两遍**
    （HEAD 已提交状态就有，非本批引入）。重复 proc-macro 属性今天能编译，但它是
    "没人读过这段"的证据；摘掉一条。
+3. **另外三把门禁的默认输入仍指向恢复树 `C:\stepby-restore\merged`**（§12.2 明细）：
+   `helm_values_audit.py --root`、`helm_render_matrix.py` 的 `CHART_HOST`、
+   `helm_nginx_conf_render_check.py` 的 `CHART`/`NGINX_CONF`、`recovery_gap.py` 的
+   `--merged/--axum-clone/--vue-clone`。工作树迁回 D 盘后它们各自审一棵**过期副本**并打 OK，
+   其中 `helm_nginx_conf_render_check.py` 更隐蔽——它的判据②是"Helm 变体与 `stepby-vue/nginx.conf`
+   逐行等价"，两边都取旧树时**必然等价**，锁完全空转。已全部改为从脚本位置反推仓库根
+   （历史/取证副本只能靠显式 flag 传入），并从 `D:\Projects\stepby` 重跑取净结果。
+4. **判据源缺失时"返回空集合"就是第二层假绿**：`helm_values_audit.audit()` 原先在
+   chart 目录不存在或未装 pyyaml 时 `return set(), set(), set()`，`--gate` 于是打印
+   `HELM_VALUES_AUDIT OK`——"根本没跑"和"跑了且干净"不可区分。改为返回带
+   `<无法核对：…>` 哨兵的集合（gate 判 FAIL），`--selftest` 缺 pyyaml 也从 `SKIP + 0`
+   改成 `✘ + 1`（自检不得静默跳过）。
 
 ## 9. 一处未定性观察（诚实记录，不粉饰）
 
@@ -217,8 +229,164 @@ flow_action_dict.rs,migration_registry.rs}`（两把新锁 + 活库 smoke + fmt�
 
 | 编号 | 事项 | 现状与下一步 |
 |---|---|---|
-| R-14 | `index_exists` 的 MySQL 支把**表名**内联进 SQL | 索引名已走绑定参数，表名仍是 `table_name = '{table}'`。当前 11 个调用点传的全是源码内常量（判据 C/D 保证写法收敛），但"常量"是靠纪律而非类型保证的。下一步二选一：把 MySQL 支改成 `table_name = ?` 双参数绑定，或给静态锁加一条"表名实参必须是字符串字面量"的判据 |
+| R-14 | `index_exists` 的 MySQL 支把**表名**内联进 SQL | **本批收口**（选"绑定"而非"加锁"，理由见 §14）：MySQL 支改为 `table_name = ? AND index_name = ?` 双参数绑定，`migration/src/lib.rs` 的探测语句三库全为常量 SQL + 绑定值，源码里不再有 `format!` 拼 SQL 的形态。活库 smoke 在 MySQL 上真跑通过（121 迁移 up→down→up、19 索引四轮兜底后全在、83.81s） |
 | R-15 | SQLite 的 `down()` 不是真逆操作 | **本批已写进文档**（`stepby-axum/docs/deployment.md` §3.4 警告 + `docs/checklist.md` §7.5 勾选项）：3 条迁移因 `DROP COLUMN` 不支持而 warn+skip，属方言事实；需真回滚预案的部署一律用 MySQL/PostgreSQL |
-| R-16 | 回滚形态粗筛器未进门禁 | `_probe/down_dialect_scan.py` 假阳性 5/10；要么把判据收敛成可门禁化的形状（同类 R-12 的静态判据），要么删除以免长期当"已知工具"挂着 |
+| R-16 | 回滚形态粗筛器未进门禁 | **本批定性收口**（见 §12.4）：`_probe/down_dialect_scan.py` 已加"作废"头注——它的 `ROOT` 还指向恢复树、假阳性 5/10（看不见方言分支，把 PG 支路里的合法写法报成违规）。同一判据现由两处**真跑**接管：CI `migration-matrix` 的三趟演练（up → `--down` → 重放 up，MySQL/PG 各一轮）与 `ddl_dialect_discipline` 四判据 + `live_db_smoke`。文件仅作 R-10 当时的取证记录留存，不再当"已知工具"引用 |
 | R-17 | b76 遗留：字典 `sys_flow_action` 仍无前端消费方 | **本批收口**：定位明确为"运维/导出侧真值"，UI 时间线仍以 i18n 为单一事实源；关键是第 3 判据原先硬编码三个中文标签、只能自证"抄对了"，现改为读 `../stepby-vue/.../zh-CN/system.ts` 的 `flow.action` 块逐动作比对（种子有标签行 / 前端有键 / 两处标签相等），实测 9 个动作零漂移，两套真值不再有静默分叉的空间 |
-| R-18 | 部署目录原地 release 构建 | `D:\Projects\stepby` 内 `pnpm install` 已重建 node_modules，release 全链尚未在原地跑通（任务 #45） |
+| R-18 | 部署目录原地 release 构建 | **本批收口**（见 §13）：`scripts/build-all.ps1 -Release -Jobs 4` 在 `D:\Projects\stepby` 原地跑通，总用时 1875.9s（其中 `cargo build --release` 30m26s），产物 100 MB；启动 smoke 与四条业务链路全绿，判据见 §13 两张表 |
+| R-19 | e2e 主套件未在"新鲜服务"上全量复跑 | 本批只在 D 盘当前构建的 debug 服务上补测了 `--feature=1,90,135,144`（28/28 ✅，§13.3）。**144 项全量分段（`1-48 / 49-96 / 97-144`）与 `deep-e2e` 86 模块仍是 b72/b76 判据下的存量数**，AGENTS 表里已注明"下批复跑前不得当作已验证引用"——下一轮第一件事就是这两套全量 |
+
+## 12. 恢复战役之后的环境体检（回答"项目文件夹正常了吗"）
+
+恢复本身已完成（三仓干净、b77 提交在册），但"迁回 D 盘"这件事留下了**四类只影响可信度、
+不影响代码正确性**的后遗症，全部在本轮定位并修掉。
+
+### 12.1 :8080 被一棵过期树的 debug 进程占着（最要命的一条）
+
+```
+PID 30612  C:\stepby-restore\merged\stepby-axum\target\debug\stepby-axum.exe
+CreationDate 2026-10-19 09:12:50   （恢复期验证环留下的我自己那个进程）
+```
+
+它从 09:12 起占着 8080，直到本轮 `Stop-Process` 才让位。**任何**打 `localhost:8080` 的浏览器级
+验证在这段窗口内测的都是那棵树、那个时刻的代码，而 `start-backend.mjs` 的 `ALREADY_UP` 早退
+分支连一声"这是别人"都不提示。时间线核对（避免把结论说过头）：
+
+| 事实 | 依据 |
+|---|---|
+| 该进程属于恢复树 | `Get-CimInstance Win32_Process` 的 `ExecutablePath` = `C:\stepby-restore\merged\stepby-axum\target\debug\stepby-axum.exe`，CreationDate 09:12:50 |
+| b76 的 a11y / deep-e2e 产物时间在窗口内 | `a11y-failures-*.json` 09:54 与 10:05、`deep-e2e-net-*.json` 10:24–11:10（epoch→本地） |
+| **这些数字并没有测错** | merged → D 的部署在它们**之后**：`stepby-axum/data/stepby.db` 12:13、根仓首次提交 `d9b7fa1` 12:41、b77 侧部署日志 12:55/13:00；09:12–12:1x 期间 C 盘那棵树就是**当时唯一的工作树**，而它按 b76 §11.1 以 `robocopy /E`（219,814 文件、失败 0）原样成为今天的 D 盘 |
+| b77 没有虚标 | §7 门禁表不含任何浏览器级数字；本批 Rust 改动（13:00 之后）只在 cargo/CI 层验证 |
+
+⇒ 真正的缺陷不是"某批测错了"，而是**12:41 之后那个进程就变成了过期目标，却没有任何判据会告诉你**——
+部署一旦发生，"8080 有人应答"就从"环境就绪"退化成"可能测的是上一棵树"，而两者在脚本输出里长得一模一样。
+已把判据做进启动器（§13.4）。
+
+### 12.2 判据工具的默认输入指向过期树（四把，全部改为本仓）
+
+| 脚本 | 原默认 | 改后 | 从 D 盘重跑的结果 |
+|---|---|---|---|
+| `config_structure_audit.py` | `C:\stepby-restore\merged` | 脚本位置上溯仓库根 | 路径↔内容同源审计：无 FINDING |
+| `helm_values_audit.py` | 同上（`--root`） | 同上 | 未消费 0 / 悬空引用 0 / 后端不认的 env 0，`HELM_VALUES_AUDIT OK` |
+| `helm_render_matrix.py` | `CHART_HOST` 写死旧树 | 同上 | 10 条形态全符（含 3 条反例如期失败） |
+| `helm_nginx_conf_render_check.py` | `CHART`/`NGINX_CONF` 写死旧树，产物写旧树目录 | 同上 + 产物落系统临时目录 | `nginx -t` 通过；与 `stepby-vue/nginx.conf` **71 条指令**逐条一致 |
+| `recovery_gap.py` | `--merged/--axum-clone/--vue-clone` 全指旧树 | 默认对**当前工作树 + 两个子仓 HEAD** 对账（旧基线克隆仍可显式传入） | 基线缺失 0 / 代码级悬挂 0 / 文档级悬挂 32（未定性 0）|
+
+`helm_nginx_conf_render_check.py` 的判据②是"两边逐行等价"，两处输入都取自旧树时**恒成立**——
+这是本轮最典型的"虚锁"样本：锁没坏，喂给锁的数据是过期的。
+
+### 12.3 `frontend-dist/` 落后一个前端构建（嵌入档真值）
+
+`frontend-dist/`（12:10 那版）与刚重建的 `stepby-vue/dist/`（15:34）差 11 项，含入口 chunk 改名
+（`index-Pk3JL6bv.js` vs `index-DrifpurU.js`）与 `sw.js`。因为 16:07 那次 release 是**单独**跑的
+`cargo build --release`，rust-embed 扫到的是 12:10 的目录 ⇒ 产出"新后端 + 旧界面"，且全程零提示。
+根因是绕开了仓内唯一编排脚本 `scripts/build-all.ps1`（它的顺序与镜像语义就是为这件事写的），
+CI 两个 workflow 里 `rm -rf frontend-dist && mkdir && cp -r "$GITHUB_WORKSPACE/stepby-vue/dist/."`
+本来就做对了——**本地文档没把这条前提写出来**，于是补进三处：
+
+| 文档 | 补了什么 |
+|---|---|
+| `stepby-axum/docs/deployment.md` §3.3 | release 构建先决条件 + 实测踩坑记录 + 指定走 `build-all.ps1 -Release`；只有确认 `frontend-dist` 最新才允许单独 `cargo build --release` |
+| `stepby-axum/Dockerfile` | 在 `cargo build --release` 前注明"本镜像没有 node 阶段，`frontend-dist` 全靠 `COPY . .`；缺失会 panic，过期则**静默**打进镜像" |
+| `stepby-axum/README.md` 编译段 | 顺序纠正（原来先列后端、后列前端），并把 `npm` 换成本仓实际使用的 `pnpm` |
+
+### 12.4 其它同批修掉的仓库卫生/文档失真
+
+| 项 | 实测 | 处置 |
+|---|---|---|
+| `scripts/__pycache__/dialect_audit.cpython-314.pyc` **被 git 跟踪** | `git ls-files \| grep .pyc` 命中 1 条，`.gitignore` 无相关规则 | 取消跟踪（文件留在盘上）+ `.gitignore` 补 `__pycache__/`、`*.py[cod]` |
+| `main.mjs` 横幅写死"142 个功能" | 注册表自检实打实输出 `144 项，编号 1..144`；同一文件注释里就写着"总数不在本行手写" | 横幅去掉手写数字，改为指向"注册表自检"一行 |
+| RUN-RECIPE §3 称"不带 `--feature` = 跑全部 75 个功能"、把 `1-20/21-40/41-75` 三段与 775 写成**最新权威基线** | 注册数 144，三段区间根本不覆盖 76..144 | 改为"总数以自检行为准、按当前总数均分三段"，775 明确降级为"历史口径" |
+| RUN-RECIPE §3.1 让带 `PLAYWRIGHT_BROWSERS_PATH=D:/Projects/.pw-browsers` | 该目录只有 `chromium*-1234`，而 `tests/e2e` 解析到的 playwright 要 `chromium_headless_shell-1228` ⇒ 起手 `Executable doesn't exist`，整套 e2e 直接跑不起来 | 补"构建号必须与解析到的版本核对，先读报错里的 `<N>` 再看两处目录"，并记录本轮实测（去掉该变量走默认缓存即通） |
+| `topic-multitenant-sso-audit-2026-09-23.md` 称 `_start_server.py` 做了 `dist→frontend-dist` 的 robocopy /MIR | 回仓读全文：该脚本只固化 `EMBEDDED_FRONTEND=true`，**没有任何镜像同步** | 原文保留 + 加"2026-10-19 订正"括注，并说明照字面把 prod 档镜像进 `frontend-dist` 正是 build-all.ps1 禁止的顺序倒置 |
+| `start-backend.mjs` 写死 `D:/Projects/stepby/...` 两处绝对路径 | recovery_gap 的"写死外部绝对路径"桶里就在 | 改 `import.meta.dirname` 推导（仓库搬家即失效这条面彻底去掉） |
+| `_start_server.py` 的环境变量前缀还是旧项目名 `YEBOT_BACKEND_CWD` | 全仓 `grep YEBOT` 只有它自己两处，无任何调用方/文档设置它 | 改名 `STEPBY_BACKEND_CWD`（不留兼容分支：没人用过旧名） |
+| R-16 粗筛器 | 见 §11 R-16 | 加"作废"头注，指明两处真跑判据接管 |
+
+## 13. 原地 release 全链与"新鲜服务"补测（R-18 收口）
+
+### 13.1 构建（`scripts/build-all.ps1 -Release -Jobs 4`，退出码 0）
+
+| 阶段 | 实测 |
+|---|---|
+| `pnpm run build:embedded` | 3556 modules，`index-Hte4lhK_.js` 5,797.20 kB，15.45s |
+| 镜像复制 `dist → frontend-dist` | 两侧 **23 个文件**一致（先清空，旧 hash 不残留） |
+| `pnpm run build:prod` | 3556 modules，`index-CuDtd5tZ.js`，16.55s（反代档覆盖 `dist`，与嵌入档互不影响） |
+| `cargo build --release` | `Finished release profile in 30m 26s` |
+| 总计 / 产物 | 1875.9s；`target/release/stepby-axum.exe` **100 MB**（含嵌入前端） |
+
+### 13.2 release 档启动 smoke（`_start_server.py` + `STEPBY_BACKEND_EXE` 指向 release 产物，存量 SQLite 库）
+
+| 判据 | 实测 |
+|---|---|
+| 构建身份 | `main.rs:81 … (build_ts=1792398523, git=4cffaaeclean)` —— 即 axum HEAD `4cffaae` 且构建时工作树干净 |
+| 存量库口径 | `检测到存量库（seaql_migrations 存在），启动不跑迁移`，随后走 `ensure_*` 兜底段 |
+| 就绪耗时 | `captchaImage` 3s 内 200 |
+| 启动窗口日志 | **ERROR 0 / WARN 3**：redis 配置被 `cache.mode=local` 忽略、`data/GeoLite2-City.mmdb` 缺失（IP 归属地返回空）、权限 fail-closed 提示——三条均为既定姿态，非缺陷 |
+| 内嵌前端 | `GET /` 200 `text/html` 7299 B，入口引用 `static/js/index-Hte4lhK_.js`（**嵌入档**，非 prod 的 `CuDtd5tZ`）；该文件直取 200 / `text/javascript` / 5,797,204 B，与 `frontend-dist` 同字节 |
+| SPA 深链回落 | `GET /system/user` 200 `text/html` 7299 B |
+| 指标 | `/metrics` 有 `stepby_uptime_seconds 195`（release 档仍非 0，b72 的起算修复未回退）、`stepby_http_requests_total{path="/"} 1` |
+
+### 13.3 鉴权业务链（同一个 release 进程）
+
+`/login`（admin/admin123，`captchaEnabled=false`）→ 293 字符 JWT；带 token 依次
+`/getInfo`（user 完整）、`/getRouters`（200，顶层路由 7）、`/system/user/list`（total=2）、
+`/system/dict/data/type/sys_flow_action` ⇒ `submit / approve / reject / withdraw / transfer /
+timeout_remind / delegate / countersign_add / countersign_del` **9 个值全在**（§1 的 R-1 落库真值）。
+
+### 13.4 服务身份判据（新写的，含变异证伪）
+
+`start-backend.mjs` 现在在 `ALREADY_UP` 分支比对"监听 8080 的进程镜像路径"与自己的
+`target/debug/stepby-axum.exe`。三支真跑：
+
+| 场景 | 结果 |
+|---|---|
+| release 进程占 8080（异产物） | `[FATAL] 8080 被另一个二进制占用…实际运行 …release… 本仓期望 …debug…`，**EXIT=1** |
+| debug 进程占 8080（同产物） | `ALREADY_UP（…\target\debug\stepby-axum.exe，与本启动器同产物）`，EXIT=0 |
+| 无服务 | spawn 后 2s `BACKEND_UP pid=29648`，EXIT=0 |
+
+非 Windows / 取不到路径时只提示"跳过身份核对"，不误杀容器/远端场景（可 `--allow-remote` 显式接受）。
+`/health` 里**没有**加构建身份信息：该端点未鉴权，暴露构建元数据属 C.9 的反面，且 off 档响应体
+有逐字段契约锁——判据只能落在本地启动器一侧。
+
+### 13.5 D 盘新鲜服务上的浏览器级补测
+
+`node main.mjs --headless --feature=1,90,135,144` ⇒ **总计 28 / 通过 28 / 失败 0**，
+`注册表自检 … 144 项，编号 1..144`，`✅ 后端日志本轮窗口内无 ERROR/WARN 异常`。
+4 条 400/404 全部是负路径对照组本身（`/system/aiConfig/test`、`/monitor/job/999999999`、
+`/tool/gen/999999999`、`/oauth2/bind`），1 条"可疑 Toast"是 F135 诊断面板自己的计数文案。
+**这不是全量**：144 项分段与 deep-e2e 86 模块仍未在新鲜服务上复跑，已立案 R-19。
+
+## 14. R-14 收口：MySQL 探测语句的表名改为绑定参数
+
+§11 给的是二选一（改成 `table_name = ?` 双参数绑定 / 给静态锁加"表名实参必须是字符串字面量"）。
+**选了绑定**，理由是判据的维持成本不同：
+
+- 加锁只是把"表名恒为常量"这个前提**再钉一遍**，前提本身仍然没有类型约束——下一个调用点只要
+  传一个来自配置或入参的字符串，锁会红，但代码已经写出了一处 SQL 拼接；
+- 改成绑定参数之后，**这个前提直接消失**：三条语句都是编译期常量 SQL，可变部分全在值里。
+  少一个 `format!` 也就少一片 `dialect_audit` 需要认得的方言形态。
+
+改后的三库形态（`migration/src/lib.rs::index_exists`）：
+
+| 方言 | 谓词 | 绑定值 |
+|---|---|---|
+| SQLite | `sqlite_master WHERE type='index' AND name = $1` | 索引名 |
+| PostgreSQL | `pg_indexes WHERE schemaname = current_schema() AND indexname = $1` | 索引名（模式内唯一，无需表名） |
+| MySQL | `information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?` | 表名 + 索引名（该视图按 schema 聚合，两个都必须给） |
+
+实测（本机）：
+
+| 判据 | 结果 |
+|---|---|
+| `cargo fmt --check -p migration` | 干净 |
+| `cargo clippy -j 4 -p migration --all-targets -- -D warnings` | 0 警告（54.94s） |
+| `cargo test -j 4 -p migration` | 12 passed / 0 failed |
+| **活库 smoke（MySQL）** | `STEPBY_SMOKE_DATABASE_URL=mysql://…@127.0.0.1:3306/stepby_smoke cargo test -j 4 --lib live_db_smoke -- --ignored` ⇒ **1 passed / 83.81s**：121 条迁移 up→down→up 收敛、11 个兜底段函数 4 轮全 Ok、**19 个索引回查数据字典全部存在**、`flow_definition` 种子恰 1 行 |
+| 全量后端单测（改动后复跑） | `cargo test -j 4 --lib` ⇒ **1544 passed / 0 failed / 1 ignored**（142.14s）——与 §7 的 b77 基线同数，R-14 未改变任何行为，只是把拼接形态换成绑定 |
+
+**如实标注的边界**：PG 支未在本机跑——`stepby-postgres-prod` 容器没有发布 5432 端口，
+要跑得另起 throwaway 容器；该支由 CI `migration-matrix` 的同一 smoke 覆盖，
+所以这里说的是"MySQL 本机已验证 + PG 有 CI 载体"，**不是**"三库本机均已验证"。
+scratch 库 `stepby_smoke` 为本次判据所建，测试自身只在库内建表/删表，跑完把库一并删掉复原环境。
