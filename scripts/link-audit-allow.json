@@ -1,0 +1,4 @@
+{
+  "$comment": "scripts/verify/link-audit.mjs 的 L1 dangling-api 豁免登记。每条必须是 {method, path, reason} 三元组，缺 reason 会被脚本直接判失败（豁免≠免检）。method 大小写均可（两侧都归一小写），path 用脚本打印出来的那条形态（已归一：无 query、无 /prod-api 前缀、参数段为 *）。",
+  "danglingApi": []
+}

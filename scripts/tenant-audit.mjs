@@ -1,0 +1,1251 @@
+#!/usr/bin/env node
+/**
+ * 多租户隔离审计器（流式扫描，候选问题采集）
+ * ---------------------------------------------------------------
+ * 目的：把"多租户隔离是否漏接"从人工抽查变成可重复、可增量、可门禁的自动扫描。
+ *
+ * 设计约束（与用户确认）：
+ *   1. 流式逐文件读取 + 增量追加写产物，不把整仓读进内存；
+ *   2. mtime+size 游标支持断点续扫（--full 强制全扫）；
+ *   3. 输出"候选"而非"定论"——每条候选都必须回代码人工复核后才可写入文档；
+ *   4. 白名单 tenant-audit-allow.json 显式记录"平台级共享/有意为之"的接受理由。
+ *
+ * 用法：
+ *   node scripts/tenant-audit.mjs                # 增量扫描（跳过未变更文件；只写 .incremental 产物）
+ *   node scripts/tenant-audit.mjs --full         # 全量扫描（唯一能产生/更新 CI 基线的模式）
+ *   node scripts/tenant-audit.mjs --changed      # 仅扫 git 工作区变更文件（本地 PR 预检）
+ *   node scripts/tenant-audit.mjs --full --gate  # CI 门禁：全量扫描 + 与 HEAD 基线差集比对，新增候选退出码 1
+ *   node scripts/tenant-audit.mjs --selftest     # 判据双向自检（SYNTH_OK）
+ *   node scripts/tenant-audit.mjs --matrix       # 生成"表 × 过滤接入矩阵"报告（不参与门禁）
+ *   node scripts/tenant-audit.mjs --rule=R1,R4   # 只跑指定规则
+ *
+ * 产物：
+ *   docs/optimization/tenant-audit-report.md   人读报告（**仅 --full 重写**）
+ *   docs/optimization/tenant-audit.json        CI 机读基线（**仅 --full 重写**，含 `full: true` 标记）
+ *   docs/optimization/tenant-audit.incremental.{md,json}  增量局部产物（不参与门禁，已 gitignore）
+ *   scripts/.tenant-audit-cursor.json          断点游标
+ *
+ * 门禁纪律（b74 固化，违反即假绿）：
+ *   `--gate` 必须与 `--full` 同用，且 HEAD 基线必须带 `full: true`——两者缺一律硬失败。
+ *   实证：基线停在 2026-09-28，其后各批按增量口径跑（0 扫描文件 ⇒ R1/R2/R9 天然 0 候选），
+ *   台账据此记"PASS（基线键 0 → 0）"，实际积压 30 条候选；同时 R4 因迁移/兜底文件路径腐化
+ *   已连续数周"读不到输入"，只产一条固定 high 候选被基线消化——**双源一致性从未真跑过**。
+ *
+ * 规则：
+ *   R1 查询过滤可达性：租户表 `Xxx::find()` 所在函数内是否有 tenant 过滤
+ *   R2 写路径归属：租户表 ActiveModel 落库是否 Set(tenant_id)
+ *   R3 Redis key 命名空间：租户相关前缀是否带 tid
+ *   R4 迁移 ↔ AppInitializer::ensure_* 双源一致性
+ *   R5 唯一域是否含 tenant_id（实体 #[sea_orm(unique)] / 迁移 CREATE UNIQUE INDEX）
+ *   R6 前端租户感知普查（信息级）
+ *   R7 会话/令牌结构体是否携带租户标识（online session 等非 DB 域）
+ *   R8 Phase 3 就绪度断言（§27 五项决策 + 提权/门禁断言 ↔ 代码现状）
+ *   R9 白名单函数的**调用点**复核锁：白名单按函数级豁免 R1（key = file::fn），会让这些
+ *      函数永久免检 ⇒ 本规则枚举其全部调用点，凡调用方函数体内无 tenant 证据者产出 low
+ *      候选（键含调用方 file::fn，故"新增调用点 = 新键"会被 CI 基线差集拦下）；
+ *      已复核接受的调用点登记在 allowlist 的 `callSites`。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, '..')
+const BACKEND = path.join(ROOT, 'stepby-axum')
+const FRONTEND = path.join(ROOT, 'stepby-vue')
+const DOCS = path.join(ROOT, 'docs', 'optimization')
+
+const REPORT_MD = path.join(DOCS, 'tenant-audit-report.md')
+const REPORT_JSON = path.join(DOCS, 'tenant-audit.json')
+// 增量跑的局部产物（不参与门禁、不覆盖权威基线，已 .gitignore）
+const INCREMENTAL_MD = path.join(DOCS, 'tenant-audit.incremental.md')
+const INCREMENTAL_JSON = path.join(DOCS, 'tenant-audit.incremental.json')
+const CURSOR = path.join(HERE, '.tenant-audit-cursor.json')
+const ALLOW = path.join(HERE, 'tenant-audit-allow.json')
+
+const MIGRATION_PHASE2_NAME = 'm20260925_000001_multitenant_phase2.rs'
+/** 迁移文件按目录约定解析，并允许在 `migration/` 子树内兜底搜索。
+ *  实证教训：迁移曾从 `migration/src/` 迁到 `migration/src/migrations/`，硬编码单一路径
+ *  **静默失配**了 3 周——R4 只会产一条"无法读取"的高候选，被基线消化成固定噪声，
+ *  双源一致性校验实际上一次都没跑。输入缺失必须**响亮失败**，不得降级成候选。 */
+function resolveMigration(name) {
+  const direct = path.join(BACKEND, 'migration', 'src', name)
+  if (fs.existsSync(direct)) return direct
+  const stack = [path.join(BACKEND, 'migration')]
+  while (stack.length) {
+    const dir = stack.pop()
+    let entries
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { continue }
+    for (const e of entries) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) stack.push(p)
+      else if (e.name === name) return p
+    }
+  }
+  return null
+}
+const ENTITY_DIR = path.join(BACKEND, 'src', 'entity')
+
+// 已知"租户相关"的 Redis key 前缀（需要人工判定是否应带 tid）
+const TENANT_RELEVANT_KEY_PREFIXES = [
+  'online', 'blacklist', 'config', 'sso', 'captcha', 'login_fail',
+  'user_pref', 'dict', 'msg', 'report', 'web_hook', 'job', 'notice',
+  'ratelimit', 'rate_limit', 'frontend_error', 'oper_log', 'backup',
+  'task', 'pat', 'scim', 'dashboard', 'notify',
+]
+
+// 租户过滤"已接"的证据 token（出现在同一函数体内即认为已接）
+// 含"经 helper 间接接入"的形态：ensure_tenant_access / resolve_user_tenant 等
+const TENANT_FILTER_TOKENS =
+  /TenantId|tenant_id|tenant_scope|tenant_allowed|operator_tid|\btid\b|ensure_tenant_access|ensure_tenant_active|resolve_user_tenant/
+
+const args = process.argv.slice(2)
+const flag = (name) => args.includes(`--${name}`)
+const opt = (name) => {
+  const hit = args.find((a) => a.startsWith(`--${name}=`))
+  return hit ? hit.slice(name.length + 3) : null
+}
+const FULL = flag('full')
+const CHANGED = flag('changed')
+const GATE = flag('gate')
+const MATRIX = flag('matrix')
+const ONLY_RULES = (opt('rule') || '').split(',').map((s) => s.trim()).filter(Boolean)
+
+const findings = []
+const redisKeyAgg = new Map()
+/** 函数索引：用于 R1 "调用链上游是否有 tenant 过滤" 的二跳可达性判定 */
+const fnIndex = []
+let scannedFiles = 0
+let skippedFiles = 0
+
+// ---------------------------------------------------------------- 工具函数
+
+function readText(p) {
+  try { return fs.readFileSync(p, 'utf8') } catch { return null }
+}
+
+function rel(p) { return path.relative(ROOT, p).replace(/\\/g, '/') }
+
+/** Markdown 表格单元格归一：折叠换行/连续空白 + 转义字面竖线。
+ *  R8 的证据取自 Rust 函数签名，签名本身跨多行；不折叠就会把整段签名写进一个单元格，
+ *  渲染时撑破列（scripts/md_table_guard.py 判红）。 */
+function mdCell(v) {
+  return String(v ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ').replace(/[ \t]{2,}/g, ' ').trim()
+}
+
+function walk(dir, exts, out = []) {
+  let entries
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
+  for (const e of entries) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) {
+      if (e.name === 'node_modules' || e.name === 'target' || e.name === 'dist') continue
+      walk(p, exts, out)
+    } else if (exts.some((x) => e.name.endsWith(x))) {
+      out.push(p)
+    }
+  }
+  return out
+}
+
+function add(rule, severity, file, line, symbol, evidence, extra = {}) {
+  findings.push({
+    rule, severity,
+    file: typeof file === 'string' && file.startsWith(ROOT) ? rel(file) : file,
+    line, symbol, evidence, ...extra,
+  })
+}
+
+/** 检测函数（含签名跨行）的起止行与函数体；用于"函数级"规则。 */
+function extractFunctions(code) {
+  const lines = code.split('\n')
+  const fns = []
+  const sigRe = /^\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(sigRe)
+    if (!m) continue
+    // 签名可能跨行：向下找 `{`
+    let j = i, braceLine = -1
+    for (; j < Math.min(lines.length, i + 30); j++) {
+      if (lines[j].includes('{')) { braceLine = j; break }
+      if (lines[j].includes(';')) break // trait 声明/无体
+    }
+    if (braceLine < 0) continue
+    // 花括号配平（去掉字符串字面量干扰的粗略处理）
+    let depth = 0, endLine = -1, started = false
+    for (let k = braceLine; k < lines.length; k++) {
+      const s = lines[k].replace(/"(?:[^"\\]|\\.)*"/g, '""')
+      for (const ch of s) {
+        if (ch === '{') { depth++; started = true }
+        else if (ch === '}') { depth-- }
+      }
+      if (started && depth <= 0) { endLine = k; break }
+    }
+    if (endLine < 0) endLine = lines.length - 1
+    fns.push({
+      name: m[1], startLine: i + 1, endLine: endLine + 1,
+      body: lines.slice(i, endLine + 1).join('\n'),
+    })
+    i = endLine
+  }
+  return fns
+}
+
+/** 去掉 #[cfg(test)] 之后的内容，避免测试代码产生噪音候选。 */
+function stripTests(code) {
+  const i = code.indexOf('#[cfg(test)]')
+  return i < 0 ? code : code.slice(0, i)
+}
+
+// ---------------------------------------------------------------- 载入白名单
+
+let allow = {
+  queries: [], writes: [], redisKeys: [], uniques: [], roleKeyAdmin: [],
+  callSites: [], notes: [],
+}
+if (fs.existsSync(ALLOW)) {
+  try { allow = { ...allow, ...JSON.parse(fs.readFileSync(ALLOW, 'utf8')) } } catch (e) {
+    console.error(`[warn] 白名单解析失败，按空处理: ${e.message}`)
+  }
+}
+const allowSet = (kind) => new Set(allow[kind] || [])
+
+// ---------------------------------------------------------------- 实体/表元数据
+
+/** module 名 → { table, hasTenant, file } ；同时收集实体唯一约束 */
+function loadEntities() {
+  const modules = new Map()
+  const uniqueFields = []
+  if (!fs.existsSync(ENTITY_DIR)) return { modules, uniqueFields }
+  for (const f of walk(ENTITY_DIR, ['.rs'])) {
+    const code = readText(f)
+    if (!code) continue
+    const modName = path.basename(f, '.rs')
+    const tm = code.match(/#\[sea_orm\(table_name\s*=\s*"([^"]+)"\)\]/)
+    const table = tm ? tm[1] : modName
+    const hasTenant = /pub\s+tenant_id\s*:\s*i64/.test(code)
+    modules.set(modName, { table, hasTenant, file: f })
+    if (!hasTenant) continue
+    // 带 #[sea_orm(unique)] 的非 tenant_id 字段 → R5 候选
+    const lines = code.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (!/#\[sea_orm\([^)]*unique[^)]*\)\]/.test(lines[i])) continue
+      for (let k = i + 1; k < Math.min(lines.length, i + 4); k++) {
+        const fm = lines[k].match(/pub\s+(\w+)\s*:/)
+        if (fm) {
+          if (fm[1] !== 'tenant_id') {
+            uniqueFields.push({ file: f, line: k + 1, module: modName, table, field: fm[1] })
+          }
+          break
+        }
+      }
+    }
+  }
+  return { modules, uniqueFields }
+}
+
+/** 解析某文件里 `use crate::entity::<mod>::{...}` 的别名映射：alias → module */
+function loadAliases(code) {
+  const aliases = new Map()
+  const re = /use\s+crate::entity::(\w+)\s*::\s*\{([\s\S]*?)\}\s*;/g
+  let m
+  while ((m = re.exec(code))) {
+    const mod = m[1]
+    for (const part of m[2].split(',')) {
+      const am = part.match(/\b(\w+)\s+as\s+(\w+)/)
+      if (am) aliases.set(am[2], mod)
+    }
+    aliases.set(mod, mod)
+  }
+  const re2 = /use\s+crate::entity::(\w+)\s*;/g
+  while ((m = re2.exec(code))) aliases.set(m[1], m[1])
+  return aliases
+}
+
+const { modules: ENTITY_MODULES, uniqueFields: ENTITY_UNIQUE_FIELDS } = loadEntities()
+const TENANT_TABLES = new Set(
+  [...ENTITY_MODULES.values()].filter((v) => v.hasTenant).map((v) => v.table)
+)
+
+function tableOf(ident, aliases, code) {
+  // 1) 别名表命中
+  if (aliases.has(ident)) return ENTITY_MODULES.get(aliases.get(ident))?.table || null
+  // 2) 直接用 module 名（use crate::entity::sys_role; → sys_role::Entity::find()）
+  if (ENTITY_MODULES.has(ident)) return ENTITY_MODULES.get(ident).table
+  // 3) 全限定路径 crate::entity::sys_role::Entity::find()
+  const m = code.match(new RegExp(`crate::entity::(\\w+)::(?:Entity\\s*::\\s*)?${ident}\\b`))
+  if (m && ENTITY_MODULES.has(m[1])) return ENTITY_MODULES.get(m[1]).table
+  return null
+}
+
+// ---------------------------------------------------------------- 调用链索引
+
+/** 文件内引用的 crate 子模块，**带命名空间限定**（`repository:sys_role` / `entity:sys_oauth_user`）。
+ *  供 R9 消解"同名函数跨模块误配"：此前只记裸 module 名，于是
+ *  `use crate::entity::sys_oauth_user::{Column, Entity}`（仅用于 delete_many 的实体导入）
+ *  会让**整文件**每个函数都成为 `repository/sys_oauth_user.rs::find_by_user_id` 的"调用方"
+ *  ——b74 实测 9 条 R9 候选里 8 条由此产生。命名空间不区分 = 判据形同虚设。
+ *  同时支持 `use crate::repository::{a, b};` 的花括号分组形态（旧正则漏记 ⇒ 真调用方反而看不见）。 */
+function referencedModules(code) {
+  const mods = new Set()
+  for (const m of code.matchAll(/\bcrate::(repository|service|entity|common|utils)::(\w+)/g)) {
+    mods.add(`${m[1]}:${m[2]}`)
+  }
+  for (const m of code.matchAll(/\bcrate::(repository|service|entity|common|utils)::\{([^}]*)\}/g)) {
+    for (const seg of m[2].split(',')) {
+      const name = seg.trim().split('::')[0].trim()
+      if (/^\w+$/.test(name)) mods.add(`${m[1]}:${name}`)
+    }
+  }
+  return [...mods]
+}
+
+/** 被调文件所属命名空间（`src/repository/x.rs` → `repository:x`） */
+function calleeNamespace(fileKey) {
+  const dir = String(fileKey).split('/').slice(-2, -1)[0] || ''
+  const stem = String(fileKey).split('/').pop().replace(/\.rs$/, '')
+  return `${dir}:${stem}`
+}
+
+/** 建立函数索引（仅元数据：文件/函数名/是否有 tenant 维度/调用了哪些标识符/引用了哪些模块） */
+function indexFunctions(code, file) {
+  const body = stripTests(code)
+  const layer = /\/(repository)\//.test(rel(file)) ? 'repository'
+    : /\/(service)\//.test(rel(file)) ? 'service'
+      : /\/(handler)\//.test(rel(file)) ? 'handler' : 'other'
+  const modules = referencedModules(body)
+  for (const fn of extractFunctions(body)) {
+    const calls = new Set()
+    for (const m of fn.body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) calls.add(m[1])
+    fnIndex.push({
+      file: rel(file), name: fn.name, startLine: fn.startLine, layer,
+      hasTenant: TENANT_FILTER_TOKENS.test(fn.body), calls: [...calls], modules,
+    })
+  }
+}
+
+/** R1 后处理：按"调用链上游是否有 tenant 过滤"重定严重度 */
+function annotateCallers() {
+  const byName = new Map()
+  for (const f of fnIndex) {
+    if (!byName.has(f.name)) byName.set(f.name, [])
+    byName.get(f.name).push(f)
+  }
+  for (const f of findings) {
+    if (f.rule !== 'R1') continue
+    const name = String(f.symbol).split('::')[1]
+    const callers = fnIndex.filter(
+      (c) => c.name !== name && c.calls.includes(name) && c.layer !== 'other')
+    const withTenant = callers.filter((c) => c.hasTenant)
+    f.callerCount = callers.length
+    f.callersWithTenant = withTenant.length
+    if (!callers.length) {
+      f.severity = 'high'
+      f.evidence += '；未找到同层/上层调用方（可能是内部/工具函数，需人工确认可达性）'
+    } else if (!withTenant.length) {
+      f.severity = 'high'
+      f.evidence += `；调用链 2 跳内 ${callers.length} 个调用方均无 tenant 维度 → 过滤不可达`
+    } else {
+      f.severity = 'medium'
+      f.evidence += `；${withTenant.length}/${callers.length} 个调用方含 tenant 维度 → 需逐条调用路径确认是否都过滤`
+    }
+  }
+}
+
+// ---------------------------------------------------------------- R1 / R2
+
+function ruleQueryFilter(code, file, aliases) {
+  const allowQ = allowSet('queries')
+  const body = stripTests(code)
+  for (const fn of extractFunctions(body)) {
+    const key = `${rel(file)}::${fn.name}`
+    if (allowQ.has(key)) continue
+    // 函数体内对租户表的 find() 调用
+    const hits = []
+    const findRe = /\b([A-Za-z_]\w*)\s*::\s*find\s*\(\)/g
+    let m
+    while ((m = findRe.exec(fn.body))) {
+      const table = tableOf(m[1], aliases, fn.body)
+      if (table && TENANT_TABLES.has(table)) hits.push({ table, ident: m[1] })
+    }
+    if (!hits.length) continue
+    if (TENANT_FILTER_TOKENS.test(fn.body)) continue
+    const tables = [...new Set(hits.map((h) => h.table))]
+    add('R1', 'high', file, fn.startLine, key,
+      `${fn.name}() 查询租户表 [${tables.join(', ')}] 但函数体内无 tenant 过滤/归属证据`,
+      { tables })
+  }
+}
+
+/**
+ * R9：白名单查询函数的**调用点复核锁**（第十一批新增）。
+ *
+ * 动机：`queries` 白名单按 `file::fn` **函数级**豁免 R1 ⇒ 被登记的 60 个仓储方法
+ * **永久不再产生 R1 候选**。即使将来有人给它们新增一个忘记 `tenant_allowed` 的调用方，
+ * R1 也不会报——"R1=0"因此存在变成**假绿**的风险。
+ *
+ * 本规则把这些函数在 `fnIndex`（stepby-axum/src 全量函数索引，含 `calls` 与
+ * `hasTenant`）里的**调用点**重新纳入可门禁范围：调用方函数体内无 tenant 证据
+ * ⇒ 产出 `low` 候选；候选键（`rule|file|symbol`）含调用方 `file::fn`，
+ * 故"新增一个调用点"必然产生**新键**，被 `--gate` 的基线差集拦下。
+ *
+ * 处置口径（与原白名单一致）：确认安全 → 在 allowlist 的 `callSites` 登记
+ * `"<calleeFile>::<calleeFn> => <callerFile>::<callerFn>"` 并写明理由；
+ * 若发现真实缺口 → 修代码（补 `tenant_allowed` / 加 `tenant_scope`）。
+ */
+function ruleAllowlistedCallSites() {
+  const allowQ = allowSet('queries')
+  const allowC = allowSet('callSites')
+  for (const key of allowQ) {
+    if (key.startsWith('_doc')) continue
+    const sep = key.indexOf('::')
+    if (sep < 0) continue
+    const calleeName = key.slice(sep + 2)
+    if (!calleeName) continue
+    // 精度过滤：调用方文件必须**引用被调方法所在的命名空间模块**
+    // （`crate::repository::<stem>`），否则是同名函数跨模块误配（如 `base.rs` 的同名泛型方法、
+    // 其它实体的 `find_by_id`、仅 `use crate::entity::<stem>` 的实体导入）。
+    const calleeFile = key.slice(0, sep)
+    const ns = calleeNamespace(calleeFile)
+    const callers = fnIndex.filter(
+      (c) => c.name !== calleeName && c.calls.includes(calleeName) && c.layer !== 'other'
+        && (c.file === calleeFile || c.modules.includes(ns)))
+    for (const c of callers) {
+      if (c.hasTenant) continue
+      const pair = `${key} => ${c.file}::${c.name}`
+      if (allowC.has(pair)) continue
+      add('R9', 'low', c.file, c.startLine, pair,
+        `白名单函数 ${key} 的调用点 ${c.file}::${c.name} 函数体内无 tenant 证据` +
+        '（R1 已因白名单豁免该函数 ⇒ 本规则为调用点复核锁；确认安全后登记 callSites，' +
+        '发现真缺口则修代码）')
+    }
+  }
+}
+
+function ruleWritePath(code, file, aliases) {
+  const allowW = allowSet('writes')
+  const body = stripTests(code)
+  for (const fn of extractFunctions(body)) {
+    const key = `${rel(file)}::${fn.name}`
+    if (allowW.has(key)) continue
+    const hits = []
+    // ActiveModel 字面量：<Alias> { ... } / <mod>::ActiveModel { ... }
+    const re = /\b([A-Za-z_]\w*)\s*(?:::)?\s*ActiveModel\s*\{/g
+    let m
+    while ((m = re.exec(fn.body))) {
+      const table = tableOf(m[1], aliases, fn.body)
+      if (table && TENANT_TABLES.has(table)) hits.push({ table, ident: m[1] })
+    }
+    // 别名写法：SysRoleActiveModel { ... }
+    const re2 = /\b([A-Za-z_]\w*ActiveModel)\s*\{/g
+    while ((m = re2.exec(fn.body))) {
+      const table = tableOf(m[1], aliases, fn.body)
+      if (table && TENANT_TABLES.has(table)) hits.push({ table, ident: m[1], alias: true })
+    }
+    if (!hits.length) continue
+    if (TENANT_FILTER_TOKENS.test(fn.body)) continue
+    const tables = [...new Set(hits.map((h) => h.table))]
+    add('R2', 'high', file, fn.startLine, key,
+      `${fn.name}() 落库租户表 [${tables.join(', ')}] 但函数体内未见 tenant_id 赋值`,
+      { tables })
+  }
+}
+
+// ---------------------------------------------------------------- R2b 硬编码平台租户
+
+/** 生产代码中把 tenant_id 写死为 0（平台租户）——需确认是否确为平台级数据 */
+function ruleHardcodedTenant(code, file) {
+  const allowW = allowSet('writes')
+  const body = stripTests(code) // 排除 #[cfg(test)]，避免测试构造误报
+  body.split('\n').forEach((line, i) => {
+    if (!/tenant_id\s*:\s*(Set\()?0\b/.test(line)) return
+    const key = `${rel(file)}::hardcoded0`
+    if (allowW.has(key)) return
+    add('R2', 'medium', file, i + 1, `${rel(file)}::hardcoded0`,
+      `生产代码硬编码 tenant_id = 0（平台租户）；若该数据本应随操作者租户归属，则形成跨租户污染`)
+  })
+}
+
+// ---------------------------------------------------------------- R3
+
+/** 非 Redis 键的上下文：权限键种子 / 权限路由表 / 过滤器矩阵 / 菜单种子字段。
+ *  实证（b74）：`perms: "report:dataset:list"`、路由表 `("GET", "/report/dataset/list", …)` 与
+ *  `TENANT_FILTER_MATRIX` 里的 `"report:",` 被当成 Redis 前缀 `report:`，聚合出"无 tid=18"的 medium 候选。
+ *  全仓 `grep 'format!("report:'` 命中 0 ⇒ 该前缀根本没有键构造点，纯权限键噪声；
+ *  把它登记进 `allow.redisKeys` 会把"权限前缀"永久洗成噪声，将来真的 `report:` 键也不再报 ⇒ 必须修判据。 */
+const NON_KEY_LINE_RE = /\bperms\s*[:=]|\bremark\s*[:=]|\bcomponent\s*[:=]|MenuSeedRow|\("(GET|POST|PUT|DELETE|PATCH)"/
+/** 矩阵/路由表/种子类常量区：其内的字符串字面量是权限键或表名，不是 Redis 前缀 */
+const NON_KEY_REGION_RE = /MATRIX|ROUTE_TABLE|PROTECTED_ROUTES|SEED|TABLES|PERMS?\b|ROUTES\b|PREFIXES\b/
+
+/** 逐行给出 R3 关心的三件事：是否在键构造上下文、该行是否带 tid 证据、行内出现的前缀字面量。
+ *  纯函数，供 `--selftest` 直接喂合成样本验证"该报的恰好报、不该报的一处不报"。 */
+function r3ClassifyLines(lines) {
+  const litRe = /"([a-z][a-z0-9_]{1,20}):/g
+  let region = ''
+  return lines.map((line, idx) => {
+    const decl = line.match(/\b(?:const|static|pub\s+const)\s+([A-Z0-9_]+)/)
+    if (decl) region = decl[1]
+    const inNonKeyRegion = NON_KEY_REGION_RE.test(region)
+    const prefixes = [...line.matchAll(litRe)].map((m) => m[1])
+    return {
+      idx,
+      prefixes,
+      hasTid: /\{tid\}|\{tenant|tenant_id|\{t\}/.test(line),
+      keyContext: prefixes.length > 0 && !inNonKeyRegion && !NON_KEY_LINE_RE.test(line),
+    }
+  })
+}
+
+function ruleRedisKeys(code, file) {
+  const allowK = allowSet('redisKeys')
+  const rk = (prefix) => {
+    if (!redisKeyAgg.has(prefix)) {
+      redisKeyAgg.set(prefix, { prefix, hasTid: 0, noTid: 0, files: new Set(), sample: '' })
+    }
+    return redisKeyAgg.get(prefix)
+  }
+  for (const c of r3ClassifyLines(code.split('\n'))) {
+    if (!c.keyContext) continue
+    for (const prefix of c.prefixes) {
+      if (!TENANT_RELEVANT_KEY_PREFIXES.includes(prefix)) continue
+      if (allowK.has(prefix)) continue
+      const e = rk(prefix)
+      e.files.add(`${rel(file)}:${c.idx + 1}`)
+      if (c.hasTid) e.hasTid++
+      else { e.noTid++; if (!e.sample) e.sample = code.split('\n')[c.idx].trim().slice(0, 120) }
+    }
+  }
+}
+
+function emitRedisKeys() {
+  for (const e of [...redisKeyAgg.values()].sort((a, b) => b.noTid - a.noTid)) {
+    const files = [...e.files].slice(0, 6).join('、')
+    add('R3', e.noTid ? 'medium' : 'info', files,
+      e.noTid ? e.files.size : 0, `${e.prefix}:`,
+      `${e.prefix}: 前缀出现 带tid=${e.hasTid} / 无tid=${e.noTid}` +
+      `，位置：${files}${e.files.size > 6 ? ` 等 ${e.files.size} 处` : ''}` +
+      (e.sample ? `；样例：${e.sample}` : ''),
+      { prefix: e.prefix, hasTidOccurrences: e.hasTid, noTidOccurrences: e.noTid })
+  }
+}
+
+// ---------------------------------------------------------------- R4
+
+/** `ensure_multitenant_module` 所在文件（initialize 已按域拆分成多文件，
+ *  硬编码 `src/initialize/mod.rs` 会静默失配——与上面迁移路径同一类腐化）。 */
+function resolveInitializerSource() {
+  const dir = path.join(BACKEND, 'src', 'initialize')
+  for (const f of walk(dir, ['.rs'])) {
+    const code = readText(f)
+    if (code && /async fn ensure_multitenant_module\b/.test(code)) return { file: f, code }
+  }
+  return null
+}
+
+function ruleDualSource() {
+  const allowQ = allowSet('queries')
+  const migPath = resolveMigration(MIGRATION_PHASE2_NAME)
+  const mig = migPath ? readText(migPath) : null
+  const initSrc = resolveInitializerSource()
+  if (!mig || !initSrc) {
+    console.error(`[R4] FAIL：双源一致性的输入缺失，校验**没有跑**（既不是"通过"也不是"候选"）。`)
+    console.error(`  migration/${MIGRATION_PHASE2_NAME} = ${migPath || '未找到'}`)
+    console.error('  `async fn ensure_multitenant_module` = '
+      + (initSrc ? rel(initSrc.file) : '在 src/initialize/*.rs 中未找到'))
+    console.error('  处置：修正 scripts/tenant-audit.mjs 的路径/锚点（输入腐化属工具缺陷，不得登记白名单消化）。')
+    process.exit(2)
+  }
+  const arr = (code, anchor) => {
+    const i = code.indexOf(anchor)
+    if (i < 0) return null
+    const m = code.slice(i).match(/const\s+TABLES\s*:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/)
+    if (!m) return null
+    return new Set([...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]))
+  }
+  const migTables = arr(mig, 'const TABLES')
+  const initTables = arr(initSrc.code, 'async fn ensure_multitenant_module')
+  if (!migTables || !initTables) {
+    console.error(`[R4] FAIL：TABLES 数组锚点失配，校验**没有跑**（migration=${!!migTables} initializer=${!!initTables}）。`)
+    console.error('  处置：Rust 侧改了 `const TABLES` 的写法/函数名，须同步本脚本锚点。')
+    process.exit(2)
+  }
+  for (const t of migTables) {
+    if (initTables.has(t)) continue
+    if (allowQ.has(`dual:${t}`)) continue
+    add('R4', 'high', initSrc.file, 0, `dual:${t}`,
+      `表 ${t} 在迁移中加 tenant_id，但 AppInitializer::ensure_multitenant_module 未兜底（存量库漏列 → 全站 500）`)
+  }
+  for (const t of initTables) {
+    if (migTables.has(t)) continue
+    if (allowQ.has(`dual:${t}`)) continue
+    add('R4', 'medium', migPath, 0, `dual:${t}`,
+      `表 ${t} 在 AppInitializer 兜底，但迁移 TABLES 未登记（全新库缺列）`)
+  }
+  // 实体列一致性
+  const tableToModule = new Map([...ENTITY_MODULES.entries()].map(([k, v]) => [v.table, k]))
+  for (const t of migTables) {
+    const mod = tableToModule.get(t)
+    if (!mod) {
+      add('R4', 'medium', ENTITY_DIR, 0, `entity:${t}`,
+        `表 ${t} 已加 tenant_id，但未找到对应实体文件（无法确认 Model 是否有该字段）`)
+      continue
+    }
+    if (!ENTITY_MODULES.get(mod).hasTenant) {
+      add('R4', 'high', ENTITY_MODULES.get(mod).file, 0, `entity:${t}`,
+        `实体 ${mod} 缺少 tenant_id 字段，与迁移不一致`)
+    }
+  }
+}
+
+// ---------------------------------------------------------------- R5
+
+function ruleUniqueDomain() {
+  const allowU = allowSet('uniques')
+  for (const u of ENTITY_UNIQUE_FIELDS) {
+    const key = `${u.table}.${u.field}`
+    if (allowU.has(key)) continue
+    add('R5', 'high', u.file, u.line, key,
+      `${u.table} 为租户表，但 ${u.field} 仍为全局唯一（租户内应唯一 → 需改为 (tenant_id, ${u.field}) 复合唯一）`)
+  }
+  // 迁移里的裸 CREATE UNIQUE INDEX
+  const files = walk(path.join(BACKEND, 'migration', 'src'), ['.rs'])
+  for (const f of files) {
+    const code = readText(f)
+    if (!code) continue
+    code.split('\n').forEach((line, i) => {
+      const m = line.match(/CREATE\s+UNIQUE\s+INDEX[^"]*ON\s+(\w+)\s*\(([^)]*)\)/i)
+      if (!m) return
+      const [, table, cols] = m
+      if (!TENANT_TABLES.has(table)) return
+      if (/tenant_id/i.test(cols)) return
+      const key = `${table}.(sql)`
+      if (allowU.has(key)) return
+      add('R5', 'high', f, i + 1, key,
+        `${table} 上唯一索引 (${cols.trim()}) 未含 tenant_id`)
+    })
+  }
+}
+
+// ---------------------------------------------------------------- R6
+
+function ruleFrontendCensus() {
+  const apiDir = path.join(FRONTEND, 'src', 'api')
+  const viewDir = path.join(FRONTEND, 'src', 'views')
+  const apiFiles = walk(apiDir, ['.ts'])
+  const viewFiles = walk(viewDir, ['.vue'])
+  const apiCode = apiFiles.map((f) => readText(f) || '').join('\n')
+  const viewCode = viewFiles.map((f) => readText(f) || '').join('\n')
+  const apiHasTenant = /tenantId|tenantName|tenantCode/.test(apiCode)
+  const viewHasTenant = /tenantId|tenantName|tenantCode/.test(viewCode)
+  add('R6', 'info', path.join(FRONTEND, 'src'), 0, 'frontend-census',
+    `前端租户感知普查：api 目录 ${apiFiles.length} 文件 tenant 字段=${apiHasTenant ? '有' : '无'}；` +
+    `views 目录 ${viewFiles.length} 文件 tenant 字段=${viewHasTenant ? '有' : '无'}（windows=需人工判定各域列表页是否展示租户列/筛选）`)
+}
+
+// ---------------------------------------------------------------- R7
+
+function ruleSessionStructs(code, file) {
+  const allowQ = allowSet('queries')
+  const lines = code.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/pub\s+struct\s+(\w+)/)
+    if (!m) continue
+    const name = m[1]
+    if (!/Session|Claims|Token|Ticket|Principal/.test(name)) continue
+    // 取结构体主体（到下一个顶层 } 为止）
+    let end = i
+    let depth = 0, started = false
+    for (; end < Math.min(lines.length, i + 120); end++) {
+      for (const ch of lines[end]) {
+        if (ch === '{') { depth++; started = true }
+        else if (ch === '}') depth--
+      }
+      if (started && depth <= 0) break
+    }
+    const body = lines.slice(i, end + 1).join('\n')
+    if (!/\bpub\s+(user_id|exp|username)\b/.test(body)) continue
+    if (/pub\s+(tenant_id|tid)\s*:/.test(body)) continue
+    const key = `${rel(file)}::${name}`
+    if (allowQ.has(key)) continue
+    add('R7', 'high', file, i + 1, key,
+      `${name} 含用户身份/过期字段但无 tenant_id/tid —— 基于该结构体的会话域无法按租户隔离`)
+  }
+}
+
+// ---------------------------------------------------------------- R8
+
+/**
+ * R8 Phase 3 就绪度断言（新方案五项决策 ↔ 代码现状）
+ * ------------------------------------------------------------------
+ * 与 R1~R7 不同：R8 不问"是否漏接"，而是断言"§27 已定案的关键机制是否存在"。
+ * 实现落地后断言自动转 PASS（输出 info），可用作 Phase 3 的完成度门禁。
+ *
+ * 断言项：
+ *   R8.1 独立租户表族（sys_tenant / sys_tenant_package / sys_tenant_domain /
+ *        sys_tenant_menu）——实体 + 迁移 + AppInitializer 兜底三者齐备
+ *   R8.2 租户级 config 两层缓存（平台默认 config:def:{key} + 租户覆盖 config:{tid}:{key}）
+ *   R8.3 host → 租户 注入点（中间件解析域名/内部 header）
+ *   R8.4 套餐白名单校验点（菜单权限 ⊆ 套餐）
+ *   R8.5 get_routers 是否具备租户/套餐入参（求交前提）
+ *   R8.6 超管判定不得依赖可变 role_key（台账 P0-2）
+ *   R8.7 tier2「表 → 过滤接入」矩阵 + 授予前门禁存在性（台账 P2-4）
+ */
+function rulePhase3Readiness() {
+  /** 断言通过：输出 info，便于命令行 `--rule=R8` 一眼看出完成度 */
+  const pass = (sym, detail) =>
+    add('R8', 'info', path.join(BACKEND, 'src'), 0, `R8 PASS ${sym}`, `${sym} 已就绪：${detail}`)
+
+  // ---- R8.1 独立租户表族 ----
+  const TABLES_NEW = ['sys_tenant', 'sys_tenant_package', 'sys_tenant_domain', 'sys_tenant_menu']
+  const noEntity = TABLES_NEW.filter((t) => !fs.existsSync(path.join(ENTITY_DIR, `${t}.rs`)))
+  // 兜底函数自批次起已按域拆分到 src/initialize/*.rs，只读 mod.rs 会把"有兜底"看成"无兜底"
+  const initAllCode = walk(path.join(BACKEND, 'src', 'initialize'), ['.rs'])
+    .map((f) => readText(f) || '').join('\n')
+  const noInit = TABLES_NEW.filter((t) => !new RegExp(`\\b${t}\\b`).test(initAllCode))
+  if (noEntity.length) {
+    add('R8', 'high', ENTITY_DIR, 0, 'R8.1 独立租户表族',
+      `缺实体文件 ${noEntity.join('、')}（${TABLES_NEW.length - noEntity.length}/${TABLES_NEW.length} 已建）；` +
+      `AppInitializer 兜底亦缺 ${noInit.join('、') || '无'} → 仍为"dept 树根 = 租户"旧模型`)
+  } else if (noInit.length) {
+    add('R8', 'high', path.join(BACKEND, 'src', 'initialize'), 0, 'R8.1 AppInitializer 兜底',
+      `实体齐备但启动兜底未覆盖 ${noInit.join('、')}（存量库缺表 → 该模块整块不可用）`)
+  } else {
+    pass('R8.1', `4 张表实体齐备（${TABLES_NEW.join('、')}）且 AppInitializer 有兜底`)
+  }
+
+  // ---- R8.2 config 两层缓存 ----
+  const cfgCode = readText(path.join(BACKEND, 'src', 'service', 'sys_config_service.rs')) || ''
+  const twoLayer = /config:def:/.test(cfgCode) || /CONFIG_DEFAULT_CACHE_PREFIX/.test(cfgCode)
+  const tidInKey = cfgCode.split('\n').some(
+    (l) => l.includes('CONFIG_CACHE_PREFIX') && /\{tid\}|tenant_id|\{t\}/.test(l))
+  if (!twoLayer || !tidInKey) {
+    add('R8', 'high', path.join(BACKEND, 'src', 'service', 'sys_config_service.rs'), 0,
+      'R8.2 config 两层缓存',
+      `config 缓存未按租户分层（平台默认层=${twoLayer ? '有' : '无'}，key 含 tid=${tidInKey ? '是' : '否'}）：` +
+      `租户覆盖值会污染全局、平台改默认值无租户维度失效手段`)
+  } else {
+    pass('R8.2', 'config 缓存已两层（平台默认 + 租户覆盖，key 含 tid）')
+  }
+
+  // ---- R8.3 host → 租户 注入点 ----
+  const mwDir = path.join(BACKEND, 'src', 'middleware')
+  const mwHits = walk(mwDir, ['.rs']).filter((f) => {
+    const c = readText(f) || ''
+    return /X-Tenant|tenant_code|\bhost\b/i.test(c) && /host|Host/.test(c)
+  })
+  const routesCode = readText(path.join(BACKEND, 'src', 'router', 'mod.rs')) || ''
+  const hasInject = mwHits.length > 0 || /X-Tenant/i.test(routesCode)
+  if (!hasInject) {
+    add('R8', 'high', mwDir, 0, 'R8.3 host→租户注入',
+      '中间件层无域名/宿主 → 租户 的解析或内部 header 注入点 → 域名绑租户链路不存在，' +
+      '所有请求只能靠 JWT tid 定位租户（登录页/公开页/SSO 回调无租户上下文）')
+  } else {
+    pass('R8.3', `已找到 host→租户 解析/注入点（${mwHits.map((f) => rel(f)).join('、') || 'router/mod.rs'}）`)
+  }
+
+  // ---- R8.4 套餐白名单校验点（三处生效点，缺任一处即不算落地）----
+  // 设计要点（§30.1 D2）：套餐是"上限"而非"授予"，必须在三个不同时点冗余防御——
+  //   ① 授权时：sys_role_service 写角色菜单前 ∩ 套餐白名单（防新增越权）
+  //   ② 加载时：auth_service.get_routers 父骨架保留式剪枝（防存量越权下发）
+  //   ③ 变更时：sys_tenant_service.converge_tenant_role_menus 收敛（防套餐降级后残留）
+  // 旧实现为"全仓首命中 package_id 即 PASS"，会被通用 DTO 助手误命中（证据不可信），故改为定点断言。
+  const roleSvc = readText(path.join(BACKEND, 'src', 'service', 'sys_role_service.rs')) || ''
+  const authSvcForPkg = readText(path.join(BACKEND, 'src', 'service', 'auth_service.rs')) || ''
+  const tenantSvcForPkg = readText(path.join(BACKEND, 'src', 'service', 'sys_tenant_service.rs')) || ''
+  const pkgPoints = [
+    {
+      sym: '授权∩白名单',
+      ok: /ensure_menus_in_package/.test(roleSvc) && /ensure_menus_in_package/.test(tenantSvcForPkg),
+      file: path.join(BACKEND, 'src', 'service', 'sys_role_service.rs'),
+      hint: '角色写菜单前未调用 ensure_menus_in_package → 可越套餐授权',
+    },
+    {
+      sym: '路由剪枝',
+      ok: /package_menu_whitelist/.test(authSvcForPkg) && /prune_menu_tree_by_whitelist/.test(authSvcForPkg),
+      file: path.join(BACKEND, 'src', 'service', 'auth_service.rs'),
+      hint: 'get_routers 未按套餐白名单剪枝 → 存量越权菜单仍下发',
+    },
+    {
+      sym: '降级收敛',
+      ok: /converge_tenant_role_menus/.test(tenantSvcForPkg),
+      file: path.join(BACKEND, 'src', 'service', 'sys_tenant_service.rs'),
+      hint: '套餐变更未收敛角色菜单 → 套餐降级后残留菜单仍生效',
+    },
+  ]
+  const pkgMissing = pkgPoints.filter((p) => !p.ok)
+  if (pkgMissing.length) {
+    add('R8', 'high', path.join(BACKEND, 'src', 'service'), 0, 'R8.4 套餐白名单校验',
+      `套餐白名单生效点缺失 ${pkgMissing.map((p) => p.sym).join('、')}（三处应有：授权∩/路由剪枝/降级收敛）：` +
+      pkgMissing.map((p) => p.hint).join('；'))
+  } else {
+    pass('R8.4', '套餐白名单三处生效点齐备（授权∩ ensure_menus_in_package / 路由剪枝 prune_menu_tree_by_whitelist / 降级收敛 converge_tenant_role_menus）')
+  }
+
+  // ---- R8.5 get_routers 入参 ----
+  const authCode = readText(path.join(BACKEND, 'src', 'service', 'auth_service.rs')) || ''
+  const gi = authCode.indexOf('pub async fn get_routers(')
+  if (gi >= 0) {
+    const sig = authCode.slice(gi, authCode.indexOf('{', gi) + 1)
+    const params = sig.slice('pub async fn get_routers('.length)
+    const scoped = /tenant|tid|package/.test(params)
+    if (!scoped) {
+      add('R8', 'medium', path.join(BACKEND, 'src', 'service', 'auth_service.rs'), 0,
+        'R8.5 get_routers 入参',
+        `get_routers 签名仅 ${params.trim() || '无参数'}，无租户/套餐维度 → 无法做"套餐 ∩ 角色授权 ∩ L3"求交`)
+    } else {
+      pass('R8.5', `get_routers 已带租户/套餐维度（${params.trim()}）`)
+    }
+  } else {
+    add('R8', 'medium', path.join(BACKEND, 'src', 'service', 'auth_service.rs'), 0,
+      'R8.5 get_routers 入参', '未找到 get_routers 定义（重构过？需人工确认菜单加载入口）')
+  }
+
+  // ---- R8.6 超管判定不得依赖可变 role_key ----
+  // 台账 P0-2：`role_key` 是业务可写字段。若超管短路判定基于 `role_key == "admin"`，
+  // 租户管理员改自己角色的 role_key（或平台 admin 角色被软删后重建同名）即可提权到
+  // 全量菜单 + ["*:*:*"]。正解为 `sys_role.is_system && tenant_id == 0`
+  // （`Model::is_platform_super_admin()`），租户侧自建 admin 角色因 tenant_id != 0 无效。
+  const srcFiles = walk(path.join(BACKEND, 'src'), ['.rs'])
+  const roleKeyAdminHits = []
+  const allowR8Admin = allowSet('roleKeyAdmin')
+  for (const f of srcFiles) {
+    if (!/\/(handler|service|repository|middleware)\//.test(rel(f))) continue
+    if (allowR8Admin.has(rel(f))) continue
+    const code = readText(f)
+    if (code == null) continue
+    stripTests(code).split('\n').forEach((l, i) => {
+      // 只认"比较式"用法（==/!=/matches!）——排除 `ApproverPolicy::Role { role_key: "admin" }`
+      // 这类流程审批策略的数据级角色引用（非提权短路判定）。
+      const cmp = /==|!=|matches!/.test(l)
+      if (cmp && /\brole_key\b/.test(l) && /["']admin["']/.test(l))
+        roleKeyAdminHits.push({ file: f, line: i + 1, text: l.trim() })
+    })
+  }
+  for (const h of roleKeyAdminHits) {
+    add('R8', 'high', h.file, h.line, 'R8.6 超管判定不依赖 role_key',
+      `超管判定出现 role_key 与 "admin" 同现（${h.text}）→ role_key 可被业务写入，构成提权面；` +
+      '应改用 sys_role.is_system && tenant_id == 0')
+  }
+  const roleEntityCode = readText(path.join(ENTITY_DIR, 'sys_role.rs')) || ''
+  const hasSuperAdminFlag = /fn\s+is_platform_super_admin\s*\(/.test(roleEntityCode)
+    && /pub\s+is_system\s*:\s*bool/.test(roleEntityCode)
+  if (!hasSuperAdminFlag) {
+    add('R8', 'high', path.join(ENTITY_DIR, 'sys_role.rs'), 0, 'R8.6 超管判定不依赖 role_key',
+      '缺 `sys_role.is_system` 列或 `Model::is_platform_super_admin()` 判定 ⇒ 超管身份只能靠 role_key，' +
+      '租户自建同名角色即可绕过平台/租户边界')
+  }
+  if (!roleKeyAdminHits.length && hasSuperAdminFlag) {
+    pass('R8.6', '超管判定基于 sys_role.is_system + tenant_id==0（is_platform_super_admin），无 role_key 依赖')
+  }
+
+  // ---- R8.7 tier2「表 → 过滤接入」矩阵 + 授予前门禁 ----
+  // §27.13.1/§27.13.4：带 tenant_id 但未接过滤的表（tier 2）必须在"菜单授予"前被门禁拦截，
+  // 否则"先授菜单后补过滤"的窗口即跨租户泄漏。断言三件套齐备：
+  //   ① 矩阵文档（docs/optimization/tier2-filter-matrix-*.md）
+  //   ② 矩阵常量/查表实现（src 内 TENANT_FILTER_MATRIX）
+  //   ③ 授权链路实际调用门禁（sys_role_service 内 ensure_menu_filter_coverage()
+  //      或其**能力位感知变体** `ensure_menu_filter_coverage_with_features()`——
+  //      后者是前者的超集：能力位全 off 时逐条等价于前者，开启时才额外解锁白名单内项）
+  let matrixDoc = null
+  try {
+    matrixDoc = fs.readdirSync(DOCS).find((n) => /tier2.*matrix|matrix.*tier2/i.test(n)) || null
+  } catch { /* docs 目录缺失 */ }
+  const matrixImpl = srcFiles.filter((f) => /TENANT_FILTER_MATRIX/.test(readText(f) || ''))
+  const roleSvcForGate = readText(path.join(BACKEND, 'src', 'service', 'sys_role_service.rs')) || ''
+  const gateWired = /ensure_menu_filter_coverage(_with_features)?\s*\(/.test(roleSvcForGate)
+  if (!matrixDoc || !matrixImpl.length || !gateWired) {
+    add('R8', 'medium', path.join(BACKEND, 'src', 'service'), 0,
+      'R8.7 tier2 表过滤矩阵 + 授予门禁',
+      `缺失项：矩阵文档=${matrixDoc || '无'}；矩阵实现=${matrixImpl.length ? matrixImpl.map(rel).join('、') : '无'}；` +
+      `授权链路调用=${gateWired ? '有' : '无'} → tier 2 表（有 tenant_id 未接过滤）随套餐授予暴露，` +
+      '"先授菜单后补过滤"窗口无代码防线')
+  } else {
+    pass('R8.7', `tier 2 过滤矩阵与授予前门禁齐备（${matrixDoc} + ${matrixImpl.map(rel).join('、')}）`)
+  }
+}
+
+// ---------------------------------------------------------------- 扫描驱动
+
+function gatherTargets() {
+  const targets = []
+  targets.push(...walk(path.join(BACKEND, 'src'), ['.rs']))
+  targets.push(...walk(path.join(BACKEND, 'migration', 'src'), ['.rs']))
+  if (CHANGED) {
+    let diff = ''
+    try {
+      diff = execFileSync('git', ['-C', ROOT, 'diff', '--name-only', 'HEAD'], { encoding: 'utf8' })
+    } catch { /* git 不可用则退化为全扫 */ diff = '' }
+    const set = new Set(diff.split('\n').map((s) => s.trim()).filter(Boolean))
+    return targets.filter((t) => set.has(rel(t)))
+  }
+  return targets
+}
+
+// ------------------------------------------- 表 × 过滤接入矩阵（`--matrix`）
+// 目的：把"蓝本 §二/§三 逐表 / 逐界面人肉重读"改为**脚本产出**——以源码为唯一真值：
+//   ① `src/entity/*.rs` 的 `#[sea_orm(table_name = "...")]` + 是否含 `pub tenant_id`；
+//   ② `common/tenant.rs::TENANT_FILTER_MATRIX`（perms 前缀 → 承载表 → 档位）。
+// 产出 `docs/optimization/tenant-filter-matrix.generated.md`。
+//
+// ⚠️ **报告模式，不参与 `--gate`**：新增判定会扰动既有门禁基线键集
+// （基线差集对"新增候选"是 fail 语义），故本模式只产出人读文档 + 控制台摘要。
+const MATRIX_MD = path.join(DOCS, 'tenant-filter-matrix.generated.md')
+
+/** 解析 `TENANT_FILTER_MATRIX`（支持单行与跨行元组写法） */
+function parseFilterMatrix() {
+  const src = readText(path.join(BACKEND, 'src', 'common', 'tenant.rs')) || ''
+  const start = src.indexOf('pub const TENANT_FILTER_MATRIX')
+  if (start < 0) return []
+  const seg = src.slice(start)
+  const end = seg.indexOf('];')
+  const body = end >= 0 ? seg.slice(0, end) : seg
+  const re = /\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*TenantFilterTier::(Covered|Tier2)\s*,?\s*\)/g
+  const out = []
+  let m
+  while ((m = re.exec(body))) out.push({ perms: m[1], tables: m[2], tier: m[3] })
+  return out
+}
+
+/** 扫描实体：表名 → { file, hasTenantId } */
+function collectEntityTenantColumns() {
+  const out = new Map()
+  for (const f of walk(ENTITY_DIR, ['.rs'])) {
+    const code = readText(f)
+    if (code == null) continue
+    const t = code.match(/#\[sea_orm\(table_name\s*=\s*"([^"]+)"\)\]/)
+    if (!t) continue
+    out.set(t[1], { file: rel(f), hasTenantId: /pub\s+tenant_id\s*:/.test(code) })
+  }
+  return out
+}
+
+function writeFilterMatrix() {
+  const entries = parseFilterMatrix()
+  const entities = collectEntityTenantColumns()
+  const listed = new Set()
+  for (const e of entries) for (const t of e.tables.split('/')) listed.add(t.trim())
+
+  const rows = []
+  for (const e of entries) {
+    for (const raw of e.tables.split('/')) {
+      const name = raw.trim()
+      const ent = entities.get(name)
+      rows.push({
+        perms: e.perms,
+        table: name,
+        tier: e.tier,
+        hasColumn: ent ? (ent.hasTenantId ? '是' : '否') : '（无实体）',
+        entity: ent ? ent.file : '—',
+      })
+    }
+  }
+
+  const uncovered = []
+  for (const [name, info] of entities) {
+    if (info.hasTenantId && !listed.has(name)) uncovered.push({ table: name, entity: info.file })
+  }
+  uncovered.sort((a, b) => a.table.localeCompare(b.table))
+
+  const tenantColCount = [...entities.values()].filter((v) => v.hasTenantId).length
+  const lines = []
+  lines.push('# 表 × 过滤接入矩阵（脚本生成）')
+  lines.push('')
+  lines.push('> **本文件由 `node scripts/tenant-audit.mjs --matrix` 生成，请勿手改**（改代码后重跑即可对齐）。')
+  lines.push('> 真值来源：`common/tenant.rs::TENANT_FILTER_MATRIX`（档位）+ `src/entity/*.rs`（是否带 `tenant_id` 列）。')
+  lines.push('> 用途：替代"蓝本 §二（41 表）/ §三（46 界面）逐条人肉重读"——该复核此前被登记为**未核查**项。')
+  lines.push('')
+  lines.push(`- 生成时间：${new Date().toISOString()}`)
+  lines.push(`- 矩阵条目：${entries.length}（展开承载表 ${rows.length}）`)
+  lines.push(`- 含 tenant_id 列的实体：${tenantColCount}`)
+  lines.push('')
+  lines.push('## 1. 矩阵登记（perms → 承载表 → 档位）')
+  lines.push('')
+  lines.push('| perms 前缀 | 承载表 | 档位 | 实体含 tenant_id 列 | 实体文件 |')
+  lines.push('| --- | --- | --- | --- | --- |')
+  for (const r of rows) {
+    lines.push(`| \`${mdCell(r.perms)}\` | ${mdCell(r.table)} | ${mdCell(r.tier)} | ${mdCell(r.hasColumn)} | ${mdCell(r.entity)} |`)
+  }
+  lines.push('')
+  lines.push('## 2. 有 tenant_id 列但未登记在矩阵内')
+  lines.push('')
+  lines.push('> 语义：**未登记 ≠ 未接过滤**。这些表按设计无菜单面（仅按主体键精确收窄，')
+  lines.push('> 例如 `sys_oauth_consent` / `sys_user_pref`），或由服务层 `tenant_scope` 统一收窄。')
+  lines.push('> 校验口径：**若某表新增了菜单面**（可由角色授权触达）却未补 `TENANT_FILTER_MATRIX` 条目，')
+  lines.push('> 授权链路的 `ensure_menu_filter_coverage` 会在授予前拦下（堵住"先授菜单后补过滤"的窗口）。')
+  lines.push('')
+  if (!uncovered.length) {
+    lines.push('无。')
+  } else {
+    lines.push('| 表 | 实体文件 |')
+    lines.push('| --- | --- |')
+    for (const u of uncovered) lines.push(`| ${mdCell(u.table)} | ${mdCell(u.entity)} |`)
+  }
+  lines.push('')
+  fs.writeFileSync(MATRIX_MD, lines.join('\n'))
+  console.log(`表×过滤矩阵：${entries.length} 条目 / ${uncovered.length} 张未登记表 → ${rel(MATRIX_MD)}`)
+}
+
+function run() {
+  fs.mkdirSync(DOCS, { recursive: true })
+  if (MATRIX) { writeFilterMatrix(); return }
+  const cursor = (!FULL && fs.existsSync(CURSOR))
+    ? JSON.parse(fs.readFileSync(CURSOR, 'utf8'))
+    : {}
+  const nextCursor = {}
+  const targets = gatherTargets()
+
+  const want = (r) => !ONLY_RULES.length || ONLY_RULES.includes(r)
+
+  for (const file of targets) {
+    let st
+    try { st = fs.statSync(file) } catch { continue }
+    const key = rel(file)
+    const sig = `${st.mtimeMs}:${st.size}`
+    nextCursor[key] = sig
+    if (!FULL && !CHANGED && cursor[key] === sig) { skippedFiles++; continue }
+
+    const code = readText(file)
+    if (code == null) continue
+    scannedFiles++
+    const aliases = loadAliases(code)
+    const isRust = file.endsWith('.rs')
+    const isServiceLike = /\/(service|repository|handler)\//.test(key)
+
+    if (want('R1') && isRust && isServiceLike) ruleQueryFilter(code, file, aliases)
+    if (want('R2') && isRust && isServiceLike) ruleWritePath(code, file, aliases)
+    if (want('R2') && isRust && isServiceLike) ruleHardcodedTenant(code, file)
+    if (want('R3') && isRust) ruleRedisKeys(code, file)
+    if (isRust && key.startsWith('stepby-axum/src/')) indexFunctions(code, file)
+  }
+  if (want('R7') && !CHANGED) {
+    for (const f of walk(path.join(BACKEND, 'src'), ['.rs'])) {
+      if (/\/(service|repository|handler)\//.test(rel(f))) continue
+      const code = readText(f)
+      if (code) ruleSessionStructs(code, f)
+    }
+  }
+  if (want('R3')) emitRedisKeys()
+  if (want('R4') && !CHANGED) ruleDualSource()
+  if (want('R5') && !CHANGED) ruleUniqueDomain()
+  if (want('R6') && !CHANGED && fs.existsSync(FRONTEND)) ruleFrontendCensus()
+  if (want('R8') && !CHANGED) rulePhase3Readiness()
+  if (want('R1') && !CHANGED && (FULL || skippedFiles === 0)) annotateCallers()
+  if (want('R9') && !CHANGED && (FULL || skippedFiles === 0)) ruleAllowlistedCallSites()
+
+  // 去重（同规则+文件+行+符号）
+  const seen = new Set()
+  const deduped = findings.filter((f) => {
+    const k = `${f.rule}|${f.file}|${f.line}|${f.symbol}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  deduped.sort((a, b) =>
+    a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line)
+
+  // 基线必须在落盘**之前**取（见 readBaseline 注释）
+  const baselineSnapshot = GATE ? readBaseline() : null
+  writeReports(deduped, { fullRun: FULL })
+  if (GATE) gateAgainstBaseline(deduped, baselineSnapshot)
+  fs.writeFileSync(CURSOR, JSON.stringify(nextCursor, null, 0))
+}
+
+// ---------------------------------------------------------------- CI 门禁
+
+/**
+ * 基线差集门禁（`--full --gate`）
+ * ---------------------------------------------------------------
+ * 设计取舍：原计划用 `--changed`（仅扫工作区变更文件）做 CI 门禁，但根仓对
+ * `stepby-axum` / `stepby-vue` 只记录 gitlink，`git diff --name-only` 只报子模块
+ * **目录名**而非内部文件 ⇒ 增量扫描在 PR 场景下会全量漏扫。故改为**全量确定性扫描
+ * + 与 HEAD 已提交报告做差集**：新增（或同键计数上升）的非 info 候选即失败。
+ *
+ * 键口径见 `key()`（不带行号，R3 按前缀聚合）：避免"合法改动导致行号漂移"被误判为新增。
+ * 候选减少（修复成功）不失败；`info` 级（R8 PASS 就绪度）不参与。
+ */
+/** 基线快照：**必须在本轮产物落盘之前**读取。
+ *  若在 writeReports 之后读工作区 JSON，等于拿"本轮结果"当基线 ⇒ 自己对自己，永远 PASS。 */
+function readBaseline() {
+  try {
+    const raw = execFileSync(
+      'git', ['-C', ROOT, 'show', 'HEAD:docs/optimization/tenant-audit.json'],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    return JSON.parse(raw)
+  } catch { /* HEAD 无已提交基线 */ }
+  try { return JSON.parse(fs.readFileSync(REPORT_JSON, 'utf8')) } catch { return null }
+}
+
+function gateAgainstBaseline(rows, baseline) {
+  if (!FULL) {
+    console.error('[gate] FAIL：`--gate` 必须与 `--full` 同用。')
+    console.error('  原因：增量模式只扫 mtime/size 变动的文件，R1/R2/R9 基本不产候选，')
+    console.error('        与基线做差集必然"零新增"⇒ **假绿**。b74 实证：审计器基线停在 2026-09-28，')
+    console.error('        其后各批按增量口径记的"PASS（基线键 0 → 0）"掩盖了 30 条积压候选。')
+    console.error('  处置：`node scripts/tenant-audit.mjs --full --gate`')
+    process.exit(1)
+  }
+  // 键口径：R3 是"前缀聚合行"（`file` 为多位置拼接串，位置漂移会误判新增），
+  // 故按前缀（symbol）建键；其余规则按 `rule|file|symbol`（不带行号）。
+  const key = (f) => (f.rule === 'R3'
+    ? `${f.rule}|${f.symbol}`
+    : `${f.rule}|${f.file}|${f.symbol}`)
+  const count = (list) => {
+    const m = new Map()
+    for (const f of list || []) {
+      if (f.severity === 'info') continue
+      m.set(key(f), (m.get(key(f)) || 0) + 1)
+    }
+    return m
+  }
+  const cur = count(rows)
+  if (!baseline) {
+    console.log('[gate] HEAD 无已提交基线报告（首次启用）→ 本次仅生成基线，不阻断')
+    return
+  }
+  if (baseline.full !== true) {
+    console.error('[gate] FAIL：HEAD 基线不是全量扫描产物（`full` 字段缺失或非 true）⇒ 与它做差集等于假绿。')
+    console.error(`  基线：generatedAt=${baseline.generatedAt} scannedFiles=${baseline.scannedFiles} skippedFiles=${baseline.skippedFiles}`)
+    console.error('  处置：`node scripts/tenant-audit.mjs --full` 重新生成并提交基线，再启用门禁。')
+    process.exit(1)
+  }
+  const base = count(baseline.findings)
+  const regressions = []
+  for (const [k, n] of cur) {
+    const b = base.get(k) || 0
+    if (n > b) regressions.push(`${k}（基线 ${b} → 当前 ${n}）`)
+  }
+  if (regressions.length) {
+    console.error(`[gate] FAIL：租户隔离候选新增 ${regressions.length} 项（非 info 级）`)
+    for (const r of regressions) console.error(`  - ${r}`)
+    console.error('  处置：修复后重跑 `node scripts/tenant-audit.mjs --full` 并提交新报告；')
+    console.error('        确属平台级共享/有意为之，登记 `scripts/tenant-audit-allow.json` 并写明理由。')
+    process.exitCode = 1
+  } else {
+    console.log(`[gate] PASS：无新增候选（基线键 ${base.size} → 当前 ${cur.size}，`
+      + `本轮全量扫 ${scannedFiles} 文件 / 候选 ${rows.length} 条）`)
+  }
+}
+
+// ---------------------------------------------------------------- 报告
+
+function writeReports(rows, { fullRun }) {
+  const byRule = {}
+  for (const r of rows) (byRule[r.rule] ||= []).push(r)
+
+  const json = {
+    generatedAt: new Date().toISOString(),
+    root: ROOT,
+    // `full` 是**基线合法性标记**：增量跑只扫 mtime/size 变动的文件，R1/R2/R9 大概率一条不产，
+    // 若允许这种局部产物覆盖 CI 基线，下一轮 `--gate` 就是拿"局部"对"局部"，永久假绿（b74 实证）。
+    full: fullRun,
+    scannedFiles, skippedFiles,
+    totals: Object.fromEntries(Object.entries(byRule).map(([k, v]) => [k, v.length])),
+    findings: rows,
+  }
+  fs.writeFileSync(fullRun ? REPORT_JSON : INCREMENTAL_JSON, JSON.stringify(json, null, 2))
+
+  const RULE_TITLE = {
+    R1: 'R1 查询过滤可达性（读路径无租户过滤）',
+    R2: 'R2 写路径归属（落库未写 tenant_id）',
+    R3: 'R3 Redis key 命名空间租户维度',
+    R4: 'R4 迁移 ↔ AppInitializer 双源一致性',
+    R5: 'R5 唯一域未含 tenant_id',
+    R6: 'R6 前端租户感知普查（信息级）',
+    R7: 'R7 会话/令牌结构体缺租户标识',
+    R8: 'R8 Phase 3 就绪度断言（§27 五项决策 + 提权/门禁断言 ↔ 代码现状）',
+    R9: 'R9 白名单函数的调用点复核锁（R1 函数级豁免的补偿规则）',
+  }
+  const lines = []
+  lines.push('# 多租户隔离审计报告（自动扫描候选）')
+  lines.push('')
+  lines.push(`- 生成时间：${new Date().toISOString()}`)
+  lines.push(`- 扫描文件：${scannedFiles}（跳过未变更 ${skippedFiles}）`)
+  lines.push(`- 候选总计：${rows.length}`)
+  lines.push(`- 规则命中：${Object.entries(byRule).map(([k, v]) => `${k}=${v.length}`).join('，') || '无'}`)
+  lines.push('')
+  lines.push('> 本报告为**候选集**：每条均需回代码人工复核后才可写入定案文档。')
+  lines.push('> 白名单见 `scripts/tenant-audit-allow.json`。')
+  lines.push('')
+  for (const rule of ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9']) {
+    const list = byRule[rule] || []
+    lines.push(`## ${RULE_TITLE[rule]}（${list.length}）`)
+    lines.push('')
+    if (!list.length) { lines.push('无候选。'); lines.push(''); continue }
+    lines.push('| 严重度 | 位置 | 符号 | 说明 |')
+    lines.push('| --- | --- | --- | --- |')
+    for (const f of list) {
+      const loc = f.line ? `${f.file}:${f.line}` : f.file
+      lines.push(`| ${f.severity} | ${mdCell(loc)} | ${mdCell(f.symbol)} | ${mdCell(f.evidence)} |`)
+    }
+    lines.push('')
+  }
+  fs.writeFileSync(fullRun ? REPORT_MD : INCREMENTAL_MD, lines.join('\n'))
+  console.log(`候选 ${rows.length} 条 → ${rel(fullRun ? REPORT_MD : INCREMENTAL_MD)}`)
+  if (!fullRun) {
+    console.log('[warn] 增量跑**不覆盖**权威基线（tenant-audit-report.md / tenant-audit.json）；'
+      + '门禁必须 `--full --gate`，局部产物只落 tenant-audit.incremental.*')
+  }
+  console.log(`规则命中：${Object.entries(byRule).map(([k, v]) => `${k}=${v.length}`).join('，') || '无'}`)
+}
+
+// ---------------------------------------------------------------- 自检（证明判据不是虚锁）
+
+/** `--selftest`：把 R3 / R9 的**分类判据**喂合成样本，双向断言
+ *  "该报的恰好报、不该报的一处不报"。与 `view_reachability_selftest.py`、
+ *  `e2e_assertion_scan.py --selftest`、`md_table_guard.py --selftest` 同一纪律：
+ *  b74 实证 R3 的 `report:` 与 R9 的 8/9 条都是**判据本身错**，
+ *  若不双向锁死，下一批同类字面量还会再淹一次。 */
+function selftest() {
+  const fail = (msg) => { console.error(`SELFTEST FAIL：${msg}`); process.exit(1) }
+  const checks = []
+  const expect = (name, got, want) => {
+    checks.push({ name, got, want })
+    if (got !== want) fail(`${name}：期望 ${want}，实际 ${got}`)
+  }
+
+  // --- R3 不该报的三种权限键上下文 ---
+  const matrixRegion = [
+    'pub const TENANT_FILTER_MATRIX: &[(&str, &str, TenantFilterTier)] = &[',
+    '    ("system:user:", "sys_user", TenantFilterTier::Covered),',
+    '    (',
+    '        "report:",',
+    '        "report_dataset/report_dashboard",',
+    '        TenantFilterTier::Covered,',
+    '    ),',
+  ]
+  expect('矩阵区前缀不算 Redis 键', r3ClassifyLines(matrixRegion).some((c) => c.keyContext), false)
+  expect('菜单种子 perms 行不算 Redis 键',
+    r3ClassifyLines(['            perms: "report:dataset:list",']).some((c) => c.keyContext), false)
+  expect('权限路由表行不算 Redis 键',
+    r3ClassifyLines(['    ("GET", "/report/dataset/list", "report:dataset:list"),'])
+      .some((c) => c.keyContext), false)
+
+  // --- R3 必须报的真实键构造 ---
+  const badKey = ['    let k = format!("report:{}", id);']
+  const bad = r3ClassifyLines(badKey)[0]
+  expect('format! 构造进键上下文', bad.keyContext, true)
+  expect('无 tid 的构造记为 noTid', bad.hasTid, false)
+  const goodKey = r3ClassifyLines(['    let k = format!("report:{}:{}", tenant_id, id);'])[0]
+  expect('带 tenant_id 的构造记为 hasTid', goodKey.hasTid, true)
+
+  // --- R9 命名空间限定 ---
+  const entityOnly = referencedModules(
+    'use crate::entity::sys_oauth_user::{Column, Entity};')
+  const repoNs = calleeNamespace('stepby-axum/src/repository/sys_oauth_user.rs')
+  expect('仅 entity 导入不构成 repository 调用方', entityOnly.includes(repoNs), false)
+  expect('同名的 entity 引用被记为 entity 命名空间',
+    entityOnly.includes('entity:sys_oauth_user'), true)
+  const repoRef = referencedModules('use crate::repository::sys_role::Entity as E;')
+  expect('真实 repository 引用可被识别（否则 R9 漏报）',
+    repoRef.includes(calleeNamespace('stepby-axum/src/repository/sys_role.rs')), true)
+  const groupRef = referencedModules('use crate::repository::{sys_role, sys_user};')
+  expect('花括号分组引用逐个识别', groupRef.includes('repository:sys_user'), true)
+
+  console.log(`自检 ${checks.length} 条双向判据全部符合`
+    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条）')
+  console.log('SYNTH_OK')
+}
+
+if (flag('selftest')) selftest()
+else run()

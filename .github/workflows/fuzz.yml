@@ -1,0 +1,143 @@
+# Stepby 夜间 fuzz 流水线（`stepby-axum/fuzz/`）
+#
+# 契约来源：`stepby-axum/fuzz/README.md` §6 —— 本文件就是该节所指的"仓库根
+# `.github/workflows/fuzz.yml`"，改这里必须同步改那节说明。
+#
+# 触发：**只有** `schedule`（每日夜间）+ `workflow_dispatch`。
+#   刻意不挂 push/PR —— 概率性、耗时、非确定性的任务不能当合并门禁；那个角色由
+#   stable 的 `stepby-axum/src/common/fuzz_invariants.rs`（在主 ci.yml 的 backend job
+#   里随 `cargo test --workspace` 跑）承担。夜间跑的是"探索"，白天跑的是"守门"。
+#
+# 失败语义：硬失败（不写 continue-on-error）。libFuzzer 触发 panic/断言失败即以非 0
+#   退出 ⇒ job 红 ⇒ 由 schedule 触发的失败 GitHub 会发邮件给最近提交者。同时把
+#   `artifacts/`（crash 最小复现输入）与 `corpus/` 传成 workflow artifact 供定位。
+#   注意 `fuzz_invariants.rs` 的断言口径与本目录一致，所以夜里发现的破约应当**补成
+#   stable 回归用例**，而不是只在夜里告警。
+#
+# 4 个 target 逐个跑（`max-parallel: 1` + `fail-fast: false`）：
+#   一个 target 崩了不影响其余三个继续跑完，但串行以守住单一 runner 的内存上限
+#   （libFuzzer + ASan 的 RSS 很高，4 个并行在这台规格上会 OOM）。
+
+name: Nightly Fuzz
+
+on:
+  schedule:
+    # 04:00 UTC ≈ 12:00 北京时间：夜间窗口，且与 security.yml 的周一 03:00 错开。
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  # 不 cancel：长跑中的 fuzz 被打断就丢语料；同一时刻只允许一条队列即可。
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 每个 target 的预算：固定轮数 + 墙钟上限，谁先到算谁（libFuzzer 语义）。
+  # 取"能在一夜内跑完 4 个 target 且留足编译时间"的量级；长跑请本地按 README §2。
+  FUZZ_RUNS: '200000'
+  FUZZ_MAX_TIME: '1200'
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    # 4 个 target 串行 + 依赖编译：总预算 = 编译(≈20min) + 4×(20min 上限 + 开销)。
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # 与 fuzz/Cargo.toml 的 [[bin]]、fuzz/fuzz_targets/ 下文件、README §1 的表格
+        # 三处必须逐一对应（少一个 ⇒ 那个安全边界夜里没人探）。
+        target: [ssrf_url, clear_fields, webhook_url, excel_parse]
+
+    defaults:
+      run:
+        # cargo-fuzz 必须在独立 workspace 根（fuzz/）里执行：`--fuzz-dir` 也指向这里。
+        working-directory: stepby-axum/fuzz
+
+    steps:
+      # 根仓是纯导航仓（gitlink 无 .gitmodules），子仓源码必须显式 checkout —— 与
+      # ci.yml/security.yml 同一套口径。fuzz 依赖 `path = ".."`，所以必须有 stepby-axum。
+      - name: Checkout (root for .github/scripts)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend + fuzz source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      # fuzz 用的是 nightly（libFuzzer 的 sanitizer 构建需要）；主工程是 stable，
+      # 所以这里**不能**复用仓库的 rust-toolchain.toml —— 显式装 nightly 覆盖它。
+      - name: Install Rust toolchain (nightly)
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 缓存 key 里带 target，避免 4 个串行 job 互相把对方的构建产物挤出去。
+          key: fuzz-${{ matrix.target }}
+          workspaces: stepby-axum/fuzz
+
+      - name: Install cargo-fuzz
+        # 不缓存 cargo bin：每次装（≈1min）比维护一个跨 nightly 版本的二进制缓存安全。
+        run: cargo install cargo-fuzz --locked
+
+      # 上一夜的语料是下一夜的种子 —— 这是 README §5 说的"corpus 由 CI 缓存"。
+      # key 前缀 = target + 日期无关 ⇒ restore-keys 总能命中最近一次同 target 的语料；
+      # 每次运行都按 run_id 存一份新的，不会把历史覆盖掉（cache 只保留每个 key 一份）。
+      - name: Restore corpus
+        uses: actions/cache@v4
+        with:
+          path: stepby-axum/fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: corpus-${{ matrix.target }}-
+
+      - name: Build all fuzz targets
+        # 先整体 build：能在真正开跑前就把"某个 target 编译不过"和"语料/变异问题"区分开。
+        run: cargo +nightly fuzz build
+
+      - name: Run ${{ matrix.target }}
+        # `--` 之后的参数原样透传给 libFuzzer。两个上限都给（谁先到算谁），否则
+        # 遇到一个高覆盖率但收敛慢的输入会让整夜预算全压在单个 target 上。
+        run: cargo +nightly fuzz run ${{ matrix.target }} -- -runs=${{ env.FUZZ_RUNS }} -max_total_time=${{ env.FUZZ_MAX_TIME }} -print_final_stats=1
+
+      - name: Upload crash artifacts
+        # 只在失败时上传：干净夜里 artifacts/ 是空目录，上传只会产生噪音 artifact。
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: stepby-axum/fuzz/artifacts/${{ matrix.target }}
+          # 构建/安装步骤失败时根本没有 artifacts 目录 —— 那不该再叠一层红。
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload corpus
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: stepby-axum/fuzz/corpus/${{ matrix.target }}
+          if-no-files-found: warn
+          retention-days: 30
+
+      # cargo-fuzz 把 fuzz 目标的 stdout/stderr 写到 fuzz/target/x86_64-unknown-linux-gnu/
+      # release/logs/<target>.txt；crash 复现要看完整 panic 栈，日志比 artifact 更省事。
+      - name: Show fuzz log tail
+        if: failure()
+        run: |
+          log=$(find target -path '*/release/logs/${{ matrix.target }}.txt' -type f 2>/dev/null | head -1 || true)
+          if [ -n "$log" ]; then
+            echo "::group::fuzz log (${{ matrix.target }})"
+            tail -n 120 "$log"
+            echo "::endgroup::"
+          else
+            echo "没有找到 ${{ matrix.target }} 的 fuzz 日志（可能在 build/install 阶段就失败了）"
+          fi

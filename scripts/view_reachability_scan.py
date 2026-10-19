@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""视图可达性扫描（b73 常驻工具）：找出「前端里存在但没有任何路由能到达的页面」，
+以及反向缺陷「菜单种子指向的 component 在前端不存在（点菜单 = 404 兜底）」。
+
+为什么需要它（问题来源）：
+  本项目路由 = 静态路由（router/index.ts）+ 后端 sys_menu.component 动态注册
+  （store/modules/permission.ts 的 loadView 用 `import.meta.glob('./../../views/**/*.vue')`
+  按目录串匹配）。**glob 会把 views 下每个 .vue 都编成独立 chunk**，所以：
+    - 一个没人引用的 .vue 不会报错，只会安静地躺在构建产物里腐烂；
+      实证：views/system/dict/detail.vue 无菜单、无静态路由、无 import，
+      而 deep-e2e 的 M21/M70 长期"访问 /system/dict/detail/1"并在 else 分支记 PASS，
+      等于用一个假路径测试一个假页面，双向失真。
+    - 反过来，菜单 component 写错（重构后忘了同步种子）会让 loadView 落到 404 兜底
+      （permission.ts 里只有一句 DEV console.warn），线上表现为"菜单能点、页面是 404"。
+  两类都属于"跑着跑着就烂、但没有任何门禁会红"的债，只能机械对账。
+
+用法：
+  python scripts/view_reachability_scan.py [--db stepby-axum/data/stepby.db]
+  python scripts/view_reachability_scan.py --json      # 机器可读输出
+  python scripts/view_reachability_scan.py --strict    # 有孤儿/断链即退出码 1
+
+判据说明（宁可多报，不可漏报）：
+  - 可达 = 静态路由 import('@/views/X.vue') ∪ DB 菜单 component=X ∪ 从这些入口出发的
+    **传递 import 闭包**（子组件/抽屉/对话框都算被引用）。
+  - `views/**/index.vue` 之类若只被 glob 匹配、不被任何引用触及，才是孤儿。
+  - 布局/错误页/登录页等由 router 静态登记，天然可达。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+from collections import deque
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+VUE_SRC = os.path.join(ROOT, "stepby-vue", "src")
+VIEWS = os.path.join(VUE_SRC, "views")
+DEFAULT_DB = os.path.join(ROOT, "stepby-axum", "data", "stepby.db")
+
+# import 语句抽取：静态 from、副作用 import、动态 import()、export ... from
+IMPORT_RE = re.compile(r"""(?:import\s+(?:[\w*\s{},$'"]+?\s+from\s+)?|export\s+(?:\*|\{[^}]*\}\s*)?\s+from\s+)["']([^"']+)["']""")
+DYNAMIC_RE = re.compile(r"""import\s*\(\s*["']([^"']+)["']\s*\)""")
+GLOB_RE = re.compile(r"""import\.meta\.glob\s*\(\s*["']([^"']+)["']""")
+
+# 非源码依赖（node_modules / element-plus / vue / dayjs 等）一律跳过
+BARE_SKIP_RE = re.compile(r"^(?:@?[\w.-]+)(?:/|$)")
+SCOPE_OR_NAME = {"vue", "vue-router", "pinia", "axios", "element-plus", "@element-plus", "@vue",
+                 "@i18n", "dayjs", "echarts", "vitest", "playwright", "qs", "nprogress", "fuse.js",
+                 "vue-i18n", "@tanstack", "crypto-js", "dropzone", "@esbuild", "@babel", "stream", "node:"}
+
+
+def rel(path: str) -> str:
+    try:
+        return os.path.relpath(path, ROOT).replace(os.sep, "/")
+    except ValueError:
+        # --db 指到仓库外（如 /tmp 的副本）时 relpath 在 Windows 上会跨盘符报错
+        return path.replace(os.sep, "/")
+
+
+def view_key(abs_path: str) -> str:
+    """views/system/dict/index.vue -> 'system/dict/index'（loadView 的匹配串口径）"""
+    k = os.path.relpath(abs_path, VIEWS).replace(os.sep, "/")
+    return k[: -len(".vue")] if k.endswith(".vue") else k
+
+
+def resolve(spec: str, from_file: str) -> str | None:
+    """把模块说明符解析成 src 下的绝对文件路径；解析不到（裸包/别名外部）返回 None。"""
+    if spec.startswith("."):
+        base = os.path.normpath(os.path.join(os.path.dirname(from_file), spec))
+    elif spec.startswith("@/"):
+        base = os.path.normpath(os.path.join(VUE_SRC, spec[2:]))
+    else:
+        head = spec.split("/")[0]
+        if head.startswith("@") and len(spec.split("/")) > 1:
+            head = "/".join(spec.split("/")[:2])
+        if head in SCOPE_OR_NAME or not BARE_SKIP_RE.match(spec):
+            return None
+        return None
+    for cand in (
+        base if re.search(r"\.(?:ts|tsx|js|vue)$", base) else None,
+        base + ".ts", base + ".vue", base + ".tsx", base + ".js",
+        os.path.join(base, "index.ts"), os.path.join(base, "index.vue"),
+    ):
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
+
+
+def iter_source_files(root: str):
+    for dirpath, _dirs, files in os.walk(root):
+        for f in files:
+            if f.endswith((".vue", ".ts", ".js", ".tsx")) and not f.endswith(
+                (".test.ts", ".test.js", ".spec.ts", ".d.ts")
+            ):
+                yield os.path.join(dirpath, f)
+
+
+def extract_specs(path: str) -> list[str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError):
+        return []
+    specs = IMPORT_RE.findall(text) + DYNAMIC_RE.findall(text)
+    # glob('./../../views/**/*.vue') 不是引用某一条，而是引用全部——单独返回给调用方标记
+    globs = GLOB_RE.findall(text)
+    if globs:
+        specs.append("__GLOB_VIEWS__" if any("views" in g for g in globs) else "__GLOB__")
+    return specs
+
+
+def menu_components(db_path: str) -> tuple[set[str], list[str]]:
+    """读 sys_menu 里实际下发的 component 串（C 类菜单，含平台/租户两套种子合并后的真值）。"""
+    uri = "file:" + os.path.abspath(db_path).replace("\\", "/") + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    try:
+        rows = con.execute("select component from sys_menu where component is not null and component <> ''").fetchall()
+    except sqlite3.Error as e:
+        raise SystemExit(f"读取 sys_menu 失败（{db_path}）：{e}")
+    finally:
+        con.close()
+    return {r[0].strip() for r in rows if r[0] and r[0].strip()}, [r[0] for r in rows]
+
+
+# sys_menu.component 的两个**哨兵值**不是视图路径：permission.ts 在装配路由时对
+# 'Layout' / 'ParentView' 做特判换成组件（store/modules/permission.ts 的 filterAsyncRouter），
+# 其余值才走 loadView 按 `views/<component>.vue` 匹配。
+MENU_COMPONENT_SENTINELS = {"Layout", "ParentView"}
+
+
+def sentinel_still_handled() -> set[str]:
+    """哨兵必须仍然是前端特判出来的——若哪天改成通用解析而没同步本扫描，这里就会红。"""
+    try:
+        text = open(os.path.join(VUE_SRC, "store", "modules", "permission.ts"), encoding="utf-8").read()
+    except OSError:
+        return set()
+    return {s for s in MENU_COMPONENT_SENTINELS if f"route.component === '{s}'" in text or f"=== '{s}'" in text}
+
+
+def build_graph() -> tuple[dict[str, set[str]], set[str]]:
+    """src 内的 import 图（有向：文件 -> 被引文件），以及"引用了 views glob"的文件集合。"""
+    graph: dict[str, set[str]] = {}
+    glob_users: set[str] = set()
+    for f in iter_source_files(VUE_SRC):
+        deps: set[str] = set()
+        for spec in extract_specs(f):
+            if spec == "__GLOB_VIEWS__":
+                glob_users.add(f)
+                continue
+            r = resolve(spec, f)
+            if r:
+                deps.add(r)
+        graph[f] = deps
+    return graph, glob_users
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="前端视图可达性扫描")
+    ap.add_argument("--db", default=DEFAULT_DB, help="sys_menu 所在 SQLite 库（默认 stepby-axum/data/stepby.db）")
+    ap.add_argument("--json", action="store_true", help="输出 JSON")
+    ap.add_argument("--strict", action="store_true", help="存在孤儿视图或断链菜单 component 时退出码 1")
+    args = ap.parse_args()
+
+    # Windows 控制台默认 GBK，中文报告会糊成一团——统一按 UTF-8 输出（与 CI 日志口径一致）
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    except Exception:
+        pass
+
+    if not os.path.isfile(args.db):
+        print(f"缺少 SQLite 库：{args.db}\n（本扫描需要已初始化的后端库来做「菜单 component ↔ 视图文件」对账；"
+              f"起一次嵌入式栈或用 --db 指定路径）", file=sys.stderr)
+        return 2
+
+    graph, glob_users = build_graph()
+    comps, _all = menu_components(args.db)
+
+    # 入口：静态 import('@/views/X.vue') + DB 菜单 component
+    entries: set[str] = set()
+    for f in list(graph):
+        for d in graph[f]:
+            if d.startswith(VIEWS + os.sep):
+                entries.add(d)
+    for c in comps:
+        k = os.path.join(VIEWS, *c.split("/")) + ".vue"
+        if os.path.isfile(k):
+            entries.add(os.path.normpath(k))
+
+    # 传递闭包（从所有入口出发，把子组件/抽屉/对话框也算"被引用"）
+    reachable: set[str] = set()
+    q = deque(entries)
+    while q:
+        cur = q.popleft()
+        if cur in reachable:
+            continue
+        reachable.add(cur)
+        for nxt in graph.get(cur, ()):
+            if nxt not in reachable:
+                q.append(nxt)
+
+    views = sorted(f for f in iter_source_files(VIEWS))
+    # glob 本身不算引用者：permission.ts 的 import.meta.glob 只是构建期收集器
+    orphans = [v for v in views if v not in reachable]
+
+    # 反向：菜单 component 指到不存在的前端文件
+    broken = sorted({c for c in comps if c not in MENU_COMPONENT_SENTINELS
+                     and not os.path.isfile(os.path.join(VIEWS, *c.split("/")) + ".vue")})
+    # 哨兵失去特判（例如有人重构了 filterAsyncRouter）⇒ 菜单会 loadView 找不到组件而落 404
+    lost_sentinels = sorted(MENU_COMPONENT_SENTINELS - sentinel_still_handled())
+
+    report = {
+        "views_total": len(views),
+        "reachable": len(views) - len(orphans),
+        "orphans": [{"file": rel(o), "key": view_key(o)} for o in orphans],
+        "broken_menu_components": broken,
+        "unhandled_sentinels": lost_sentinels,
+        "glob_users": [rel(g) for g in sorted(glob_users)],
+        "db": rel(args.db),
+    }
+
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print("=" * 78)
+        print("视图可达性扫描（孤儿视图 / 断链菜单 component）")
+        print("=" * 78)
+        print(f"views 总数={report['views_total']}  可达={report['reachable']}  "
+              f"孤儿={len(orphans)}  断链 component={len(broken)}  哨兵失配={len(lost_sentinels)}"
+              f"   （库：{report['db']}）")
+        for o in report["orphans"]:
+            print(f"  [孤儿] {o['file']}   （loadView 键：{o['key']}）")
+        for b in report["broken_menu_components"]:
+            print(f"  [断链] sys_menu.component='{b}' → src/views/{b}.vue 不存在（点菜单只会落到 404 兜底）")
+        for ls in report["unhandled_sentinels"]:
+            print(f"  [哨兵] component='{ls}' 已不再被 permission.ts 特判（会走 loadView 找不到组件）")
+        if not orphans and not broken and not lost_sentinels:
+            print("  ✅ 无孤儿视图、无断链 component、哨兵特判仍在")
+
+    return 1 if (args.strict and (orphans or broken or lost_sentinels)) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

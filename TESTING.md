@@ -1,0 +1,207 @@
+# Stepby 测试与代码质量检查指南
+
+本文档汇总前后端工程常用的测试 / Lint / 静态检查命令。CI 已按本指南在 `.github/workflows/ci.yml` 中自动执行。
+
+分层说明：
+
+- **后端**：Rust（axum），命令在 `stepby-axum/` 目录下执行。
+- **前端**：Vue 3 + TypeScript + Vite，命令在 `stepby-vue/` 目录下执行。
+
+---
+
+## 1. 后端（stepby-axum）
+
+```bash
+cd stepby-axum
+
+# 1) 代码格式化检查（不修改，仅校验）
+cargo fmt -- --check
+# 若需自动修正：cargo fmt
+
+# 2) Clippy 静态检查（警告视为错误）
+cargo clippy --all-targets --all-features -- -D warnings
+
+# 3) 单元 / 集成测试（含 ts-rs 类型导出一致性校验）
+#    SQLite 内存库运行单元测试；集成测试额外需要本机可达的 Redis
+DATABASE_URL="sqlite::memory:" cargo test --workspace
+```
+
+> 说明：
+> - 单元测试通过 `DATABASE_URL` 选用数据库后端，`sqlite::memory:` 在无外部数据库时也能执行。
+> - **集成测试（`src/integration_tests/`）依赖本机 Redis（默认 `127.0.0.1:6379`，无密码）**：每个测试独占一个 Redis DB 索引（`1..=15` 轮询分配）并 `FLUSHDB` 清空，同时使用独立临时 SQLite 文件与独立 peer IP，保证并行/串行均可重复执行且互不干扰。Redis 不可用时集成测试会以清晰错误信息失败。CI 已通过 `services.redis` 启动 Redis 容器。
+> - 若需针对 PostgreSQL / MySQL 做迁移验证，参考 `cargo run -p migration`（见 `README.md`）；
+>   回滚验证用同一入口的 `--down` 档：`DATABASE_URL=<连接串> cargo run -p migration -- --down [步数]`
+>   （逐条回退并在失败时打印卡住的迁移名，批七十六 R-10 新增；三库演练步骤见 `stepby-vue/tests/e2e/RUN-RECIPE.md`）。
+
+### 更多后端命令
+
+```bash
+# 仅格式化：cargo fmt
+# 构建（Release，含前端静态资源嵌入时请先 build:embedded）
+cargo build
+# 行覆盖统计（需已安装 cargo-llvm-cov）
+cargo llvm-cov --all-features --workspace
+# 性能基准（criterion，真实基准：benches/hot_paths.rs）
+cargo bench                                   # 全量采样
+cargo bench --bench hot_paths -- --sample-size 20   # 快速跑一轮
+```
+
+### 后端测试与覆盖率现状
+
+- `cargo test --lib` 基线 **1538 通过 / 0 失败**（2026-10-19 批七十六终程实测，`--list` 交叉核对同为 1538；本轮前半批记 1537、批七十四轮 30 终值 1507、轮 28 记 1502（少计 5 条 B6 凭据族用例，轮 30 核正）、轮 26 为 1454、轮 25 为 1447、轮 24 为 1445、b73 为 1437、b72 为 1426、b71 为 1394、b70 为 1372——基线数字必须两处同写、每批复跑，并以 `cargo test --lib -- --list` 交叉核对总数。含 `src/integration_tests/` 隔离临时库 + teardown 的 **293** 项集成测试（轮 26 +1：`it_opl_delete_anchor_follows_tenant_scope`；轮 28 +4：请求行上限 414 契约与路径段编解码往返对账）；批六十四新增 menu del_flag 归一回归锁；批六十五新增 4 项 webauthn 契约测试；批六十八新增 `shared_store::local_store` 全 trait 面 15 例；**批七十二 +32 例**：敏感操作独立限流 19 档的三条形状锁（档位 ⊆ router 注册模板 / 严格紧于全局默认 / `{id}` 占位符形态）+ 自有档位桶隔离单测与跨档饿死集成锁 + `/health` 外部探活 11 例（off 档契约锁 / basic 档形状、顺序、脱敏与 `probe:*` 指标锁 / 探针全部已实现 / 阻塞 IO 必在 `spawn_blocking` / 写探测无残留 / panic 隔离为 DOWN）+ `spawn_tracked` 形状锁（裸 `tokio::spawn` 必须 panic 隔离**且**超时或 EXEMPT 带理由）+ AI 并发闸（闸满 429 与 `/ai/chat`+`/ai/replay` 同口径）+ uptime 起算 2 例（`mark_process_start` 幂等 / 单调增长）。**批七十四轮 26 +7 例**：锚点↔删除影响面一致性（越权 4 支含平台删他租对照组 + 租户档断段行为锁 + `segment_chain_runs` 纯函数 5 条含与 `resolve_prev_seed` 的闭环单锚点反证）。**initialize schema 等价性总锁本批再次抓回一次真遗漏**：新增 `ensure_sensitive_rate_limit_tiers` 未登记进 `run_all_initialize_fallbacks` 与 `harness_covers` 即红——该总锁确实在防"兜底与迁移漂移"。**批七十六 +5 例、两把新锁**：`integration_tests/flow_action_dict.rs`（2 例：从 `sys_flow_service.rs` **穷举**引擎写入 `sys_flow_log.action` 的字面量（不硬编码清单、第 5 实参按顶层逗号切分并跳过函数定义行），再查"由 `Migrator::up` 建出来的测试隔离库"的 `sys_flow_action` 值域做包含判定，并比对迁移侧与 `initialize::flow` 兜底侧两段种子文本——R-1 的"引擎 9 个动作、字典只有 7 个"就是被这三处各自声明拖出来的；另一例是恒真防护，抽取器/比较器/`array_block` 定位全部在合成样本上验过"抓得到坏例"且缺种子时硬失败）+ `integration_tests/migration_registry.rs`（3 例：`migrations/*.rs` 文件集合 == `mod.rs` 的 `pub mod` == `lib.rs` 的 `Box::new(...::Migration)`，两处登记顺序严格字典序，显式 `fn name()` 必须等于文件名 stem；`lib.rs` 头部那句"聚合全部迁移（86 个）"在实测 119 时还是 86，已改成不写死条数）。**两把锁都做过变异证伪**：临时取消 `m20261018_000001_flow_action_dict` 的登记后，前者报出缺失的三个动作名、后者报出登记不一致（`_b76_mutation.log`）。**批七十六终程 +1 例（→1538）并把两把锁改成双向**：`flow_action_dict` 除"引擎动作 ⊆ 字典值"外新增"字典值 ⊆ 引擎动作"与"initialize 兜底种子与引擎恰好相等"（`seed_dict_values()` 按"首元是纯数字"取元组第 3 元，避开同行类型标注 `(i64, &str, …)`），`migration_registry` 新增第 4 条判据 `test_every_migration_implements_down`——起因是本批新建的回滚档 `cargo run -p migration -- --down` 做了**本仓第一次全量回滚**，当场照出 `m20260806_000002` 是 121 条里唯一没写 `down()` 的（默认实现返回 `Migration("We Don't Do That Here")`，不编译报错、不影响前滚，只在回滚现场第一次暴露），另有 3 处 `down()` 在 MySQL 上语法不可执行（`DROP INDEX IF EXISTS` / 对没有组合索引的表越界删索引）。四处变异证伪（掏空新迁移 up()、把 716 塞回兜底种子、把 auto_approve 塞回前端类型、抹掉一条 down()）均按预期转红；三库演练结果与未收口的 R-11 见 `docs/optimization/quality-batch-76-2026-10-19.md` §10.2/§10.3。）
+  批七十一净增 22 例，全部可证伪行为/形状锁：`page` offset 矩阵 + i64::MAX 钳制 2 例（替换原"饱和到 u64::MAX"用例）；`region_phone` 编译后正则表逐项映射 + crate 优先/未知区域 fail-closed 2 例；`global_search` 3 例；`sys_frontend_error` 3 例；`test_webhook_retry_reports_real_delivery_result`（集成）；`test_scim_group_members_reject_unknown_users_in_input_order`（集成）；**`test_scim_external_id_and_events` 扩 4 组断言**（PUT 冲突 409 / PUT 超长 400 / PUT 自身值放行 / PATCH no-path 冲突 409）；**`handler/fail_closed_guard.rs` 7 例**（守卫读取 fail-closed、审计归属预读必须 WARN 留痕的形状总锁；扫描面剔除注释行，避免治理点文档被误判成回归）。
+- 覆盖关键路由链路：user/role/config/dict/menu/dept/notice/logininfor/operlog/msg/backup/oauth/
+  rate-limit/report/schedule/task/post/user_pref/tool_gen/totp/http-debug/online/cache/webhook/flow/
+  sso/scim/pat/alert/webhook-log 等。
+- `cargo llvm-cov --all-features --workspace` 行覆盖率约 **76.6%**（函数 74.8%、区域 79.3%，b68 实测；b67 前基线 76.4%）：
+  middleware（auth / permission / rate-limit / security-headers / locale）、sanitize/password/crypto
+  等核心工具类均 >90%；storage/local 93%，storage/s3、sigv4 高覆盖。剩余低覆盖集中在巨型 service
+  （sys_user/oauth/gen_table/backup）的深度错误分支，以及启动/嵌入类代码（`main.rs`、`initialize/`、
+  `embedded_assets.rs` 等，拟在覆盖基线中按业界惯例剔除）。
+- 真实基准（`benches/hot_paths.rs`，criterion）覆盖热路径（sanitize / 密码哈希 / 权限判定等），
+  报告输出 `target/criterion/report/index.html`。
+- 关键回归锁：`initialize/tests.rs` 的 **schema 等价性总锁**（迁移产出 ⇄ 兜底产出全量对账，
+  锁住"新增兜底必入对账"）+ `single_source_sql_tests` 手抄 DDL 锁 + `seed_diff.py` 种子漂移审计。
+
+### SSO（OIDC Provider）专项
+
+- 集成测试：`src/integration_tests/sso.rs`（真实 HTTP 全栈 + Redis + sqlite，`--test-threads=2`）。
+  - 快乐路径：发现文档 → 免同意/需同意授权码 → PKCE(S256) 交换 → userinfo → 授权码一次性重放拒绝；
+  - v4 加固专项（opaque token / end_session / 强制 redirect_uri / 禁用即时失效 / email 链路 / 自助撤销）：
+    - `test_sso_v4_opaque_token_isolation_and_claims`：SSO access_token 为不透明令牌（非 JWT）、
+      调平台业务 API（/getInfo）必须 401、token 响应携带 `Cache-Control: no-store`、
+      id_token 携带 `auth_time`/`at_hash`、email scope 全链路（userinfo 返回 email + email_verified:false）；
+    - `test_sso_v4_token_redirect_uri_mandatory`：token 请求缺 redirect_uri → 400 invalid_grant（v4 §7）；
+    - `test_sso_v4_end_session_real_logout`：跨站无 hint 登出无副作用（防登出 CSRF）；同源 Cookie 登出
+      → 302 回跳白名单、SSO AT 全量吊销、浏览器会话 JWT 进黑名单（v4-P0-B）；
+    - `test_sso_v4_end_session_hint_fail_closed`：id_token_hint 验签通过 → 跨端登出 + 302；
+      hint 被篡改 → fail-closed（200、不回跳）；
+    - `test_sso_v4_disabled_client_invalidates_at`：客户端停用后名下 SSO AT 立即 401（v3-K3）；
+    - `test_sso_v4_grants_list_and_revoke`：consent 批准 → grants 列表（client_name 快照 + consentedAt）
+      → 撤销授权 → AT 级联吊销 + 记录软删（v4-R8）。
+  - 环境要求：`SSO_ENABLED=true` + `SSO_ISSUER=https://sso.test`（v4-P1-2 起 enabled 强制要求 https issuer），
+    由 `sso_ctx()` 注入；Redis 必须可用（授权码 GETDEL / 不透明令牌绑定 / 黑名单）。
+- 前端自助入口：个人中心 → 「已授权应用」页签（`profile/ssoGrants.vue`，走
+  `/system/user/profile/sso-grants` 两个仅登录端点）。
+
+---
+
+## 2. 前端（stepby-vue）
+
+对应 `package.json` 中的 scripts：
+
+| 命令 | 作用 | 对应 npm script / 命令 |
+|------|------|------------------------|
+| 类型检查 | TypeScript 全量类型校验 | `npm run typecheck`（即 `vue-tsc --noEmit`） |
+| Lint | ESLint 静态检查 | `npm run lint`（即 `eslint .`） |
+| 单测（Watch） | 交互式运行测试 | `npm run test` |
+| 单测（单次） | 跑完退出，CI 使用 | `npm run test:run`（即 `vitest run`） |
+| 覆盖率 | 生成覆盖率报告 | `npm run test:coverage` |
+
+```bash
+cd stepby-vue
+
+pnpm typecheck   # vue-tsc --noEmit
+pnpm lint        # eslint .
+pnpm test:run    # vitest run（单次，CI 使用）
+```
+
+### 更多前端命令
+
+```bash
+# 生产构建（CI 亦执行，验证可构建产物）
+pnpm build:prod       # vite build
+# 代码格式化
+pnpm format           # prettier --write "src/**/...md"
+# 修 Lint
+pnpm lint:fix         # eslint . --fix
+# 覆盖率报告
+pnpm test:coverage    # vitest run --coverage
+```
+
+> 前端测试基于 **Vitest**（`vitest` 4.x），断言库 / 组件挂载由 `@vue/test-utils` 提供。前端依赖管理使用 **pnpm**（见 `packageManager` 字段），CI 中通过 `pnpm install --frozen-lockfile` 安装。
+
+### 前端测试与覆盖率现状
+
+- 共 **99** 个测试文件、**1244** 项测试全部通过（`vitest run`，2026-10-19 批七十六实测；批七十四为 95/1212、批七十三为 93/1203、批七十二为 92/1162、批七十一为 87/1096、批七十为 81/1047）。**批七十六新增三套"链路对账"守卫**（三套都从"能力存在但入口缺失/承诺与实现分叉"这一类缺陷出发，且各带变异证伪与对照组）：**`src/views/system/flow/countersign.link.test.ts`**（10 例：加签/减签的 api 函数、按钮、派发三处同时存在；并把**后端 Rust 实际写入的流水动作值**逐个要求 zh/en 词条——时间线用 `t('flow.action.' + log.action)` 动态拼键，`i18n-keys.test.ts` 的字面量扫描结构上覆盖不到，`countersign_add`/`countersign_del`/`delegate` 三个动作此前长期渲染成裸键文本；对照组含"待办行 taskType 四模式必须与后端 `NodeSpec::task_type()` 同源"）、**`src/views/report/dataset/sqlBackfill.test.ts`**（4 例：`DatasetVo` 恒不含 SQL 明文，编辑对话框必须经 `POST /report/dataset/{id}/sql` 回填，否则改名称也被迫重敲整段 SQL；把坏形态"读 VO 的 sqlTemplate"钉成永久负例，并锁 `{count}` 之外的失败提示词条两侧齐备）、**`src/views/system/message/log/markPending.link.test.ts`**（6 例：「标记待重试」的 UI 承诺（只交回失败终态、如实回报交回条数）与仓储层 `status='1'` 过滤 + `retry_count` 归零**同源**钉住——旧实现会把混选中的成功行也置为待重试，调度器随即对已送达的收件人重复发短信/邮件）。**批七十六后半程再加一套 `src/utils/bundleAnalyze.link.test.ts`（8 例）**：把"文档声称已完成"的 bundle 体积分析档四段链路钉成同源——`.env.analyze` 必须存在且除 `VITE_ANALYZE` 外逐字等于 `.env.production`（分析的就是上线包）→ `vite/plugins/index.ts` 的闸门判据 `viteEnv.VITE_ANALYZE === 'true'` → `visualizer.ts` 的 `filename` 必须落在 `dist/` 下（插件按 **cwd** 解析路径，裸 `stats.html` 会把 2 MB 报告丢进 git 跟踪区）→ `docs/performance.md` 承诺的产物口径；并内置 gitignore 规则模拟器复现历史失误（老规则"忽略 `.env.*` + 只 `!.env.example`"确实吞掉过 `.env.embedded` 与 `.env.analyze`，模拟器在老规则下必须判"被忽略"，否则上面的绿色是虚的）。同批 `frontendErrorReporter` 补 1 例：body 超过 keepalive 的 64 KiB 上限时改用普通请求——超限时 `fetch` 是**直接 reject**（不是退化发送），旧代码的静默 catch 会把整批观测数据丢掉。**批七十四新增两套静态守卫**：**`src/api/urlPathSegment.guard.test.ts`**（URL **路径段**拼接自由字符串必须 `encodeURIComponent`——`#` 会让浏览器把其后内容当片段丢弃、`/` 多解析一层段、`%` 二次转义，用户可见后果是"清理/查询类指令静默作用到另一个目标"；只对形参类型可为 `string` 的站点判据（数字 ID 结构上不可能含这些字符，本仓 85 处路径拼参全是这一类），已编码的不判、名字以 `Id`/`Ids` 结尾的不判；豁免表当前仅 1 条 `reportBoard.sourceKey` 且必须带理由；含"内存里的合成源码必须被抓到"的控制组，与 `routeParamNumber.guard.test.ts` 同范式）、**`src/composables/useMobileFilter.binding.test.ts`**（移动端筛选接线锁：同文件内出现 `v-if/v-show="showSearch"` 控件 **且** `:inline="true"` 表单 ⇒ 必须调用 `useMobileFilter(showSearch`；含孤儿接线反查、体量探针 `candidates >= 30`、3 支合成违规 + 3 支合规不报的反例；实测 36 处合规 / 0 违规 / 0 孤儿——原立案写的是"页面数量相等"，那种判据换个写法就红或换个写法就漏，改成按控件点逐个对账）。批七十二新增五套（**+66 例**）：**`src/permission.test.ts`**（17：导航守卫全分支——白名单直放 / 无 token 跳登录 / 有 token 无角色 / 动态路由加载失败 / `next(false)` / **redirect 转义契约**（`/login?redirect=…` 内不得出现裸 `&`，并用 `URLSearchParams` decode 往返证明可还原）；类型化桩 `RouteLike`/`RouteRecord`/`GuardResult`/`GuardFn`/`ErrLike` 消 13 处 `no-explicit-any`）、**`directive/permission/hasPermi.test.ts`**（19）与 **`hasRole.test.ts`**（21）——两文件同族同测，抓到**真缺陷：`updated` 钩子的"恢复显示"分支把 `display` 基线采集写在写 `none` 之后 ⇒ 权限由无到有后按钮永久隐藏**（授权页签来回切换、角色变更后必然触发）；含四原值 `it.each` 驱动矩阵（`flex|grid|inline-block|block` 均须按原值恢复）、非法入参两侧一致隐藏、钩子集只有 `mounted/updated` 且二者同源，以及**形状锁**（`hide()` 内先 `getOriginalDisplay` 再写 `none`、全文件裸写 `display:none` 仅 1 处）——**变异证伪：把 `hide()` 改回"先写 none 再采集"时形状锁与行为锁同时变红**；**`utils/unhandledPromise.guard.test.ts`**（全仓 `.then(` 无 `catch` 静态守卫 + 白名单逐条对账，配合本批收口的 `operlog/downloadArchive`、`report/view` 的 `watch(mode)` 链、`ErrorMonitor/goDetail` 动态 `import('@/router')` 三处）、**`views/tool/build/useTreeNode.test.ts`**（7：锁"丢数据必须当场可见 + 不关对话框"，回归 b70 只做半截的 DEV-only `console.warn` 真缺陷）。批七十一新增六套：**`utils/request.upload.test.ts`**（4 例，真实 service 实例 + 桩适配器锁"上传载荷不得带 Content-Type、FormData 不得被 JSON 化"，含变异证伪 + 全仓"禁手写 `Content-Type: multipart/form-data`"静态守卫）、`composables/useUnsavedGuard.test.ts`、`utils/auth.test.ts`、`plugins/download.test.ts`（15：`resolveFilename` 防 `undefined` 文件名/URIError 丢 blob/loading 配对/非 blob 错误链）、`plugins/modal.test.ts`（15）、`utils/dict.test.ts`（8）。批七十死代码清理净删除 25 个零引用导出（初版删 27 项，其中 `makeMap`/`titleCase` 被 `src/utils/generator/*.js` 消费，经 CI 生产构建红暴露后恢复并补回归测试——扫描盲区事故详见 `docs/optimization/quality-batch-70-2026-10-16.md` §3.6）；用例 1129→1047（删 95 个对应用例，新增 `src/api/system/file.test.ts` 9 例 + 回归测试 4 例）。新增的 `src/api/system/file.test.ts`（9 例：api 契约 4 + 文件页接线守卫 5——禁裸 request/禁手动 Content-Type/类型单一事实源/uploadFile 直传/allSettled deleteFile）。覆盖 `utils`/`plugins`/`i18n`/`composables`/`store/modules` 全量 + 关键组件与视图，含：**i18n 全叶子报文编译回归**（`createI18n` 逐条编译 zh-CN/en-US 所有叶子文案，捕获任何含未转义保留字符 `{}`/`@`/`|` 的报文），**i18n 键完整性 + 语言包对等静态守卫**（`i18n-keys.test.ts`：① 扫描全部 `.vue/.ts` 源码 `t('a.b')` 字面量键，断言 zh-CN/en-US 目录均已定义，对"错误前缀/未渲染分支"零漏报；② 断言 zh-CN 与 en-US 叶子键集合完全一致，防语言包漂移致切英文时渲染裸键），**字段级审计 diff 解析单测**（`views/monitor/operlog/diff.test.ts`：`parseOperDiff` 服务端权威 diff、`heuristicDiff` 历史回退、`formatDiffValue` 值格式化），**可拖拽仪表盘布局归一化单测**（`views/dashboard/dashboardLayout.test.ts`：`normalizeLayout` 丢弃未知/去重/钳制跨度/保留用户顺序并追加缺失、`moveById` 顺序移动、`nextSpan` 步长循环），**行内编辑组件单测**（`components/EditableCell/index.test.ts`），**文件页下载静态守卫**（`views/system/file/index.guard.test.ts`：断言下载统一走 `@/plugins/download` 的 `/common/download` 存储后端代理、不再信任列表返回的外部 `row.url` 用 `<a download>` 裸跳），**操作日志模块标题展示 util 单测 + widget 守卫**（`utils/operModuleTitle.test.ts`），以及 `safeI18n`/`progress`/`passwordRule`/`navigation`/`frontendErrorReporter` 等工具盲区用例。批六十五覆盖率工程新增四套（**47 例**）：`utils/websocket.test.ts`（15：连接/心跳/双派发/容错/指数退避重连/重连耗尽/手动重连/订阅）、`components/Tour/index.test.ts`（12：显隐/步骤流转/键盘/遮罩/目标缺失跳步/定位边界/焦点回退）、`components/CommandPalette/index.test.ts`（10：菜单命令收集/本地+全局搜索合并/防抖/外链与路由/执行异常兜底）、`components/TaskProgress/index.test.ts`（10：WS 订阅/任务合并/截断回收/状态映射/关闭单条/清除已完成/折叠切换）。批六十七覆盖率工程新增四套（**60 例**，补齐 `layout/*` 与 `HeaderSearch` 此前的 0–3% 覆盖洼地——`src` 覆盖率最大缺口）：`layout/components/TagsView/ScrollPane.test.ts`（9：scroll 监听生命周期/滚轮换算/rAF 平滑滚动与落位/左右边界/无容器守卫/expose 契约）、`layout/components/TopNav/index.test.ts`（12：topMenus 过滤与「/取首子路由」/childrenMenus 路径合成/activeMenu 归一/activeRoutes 联动/handleSelect 三分支+query 解析/resize 生命周期）、`layout/components/HeaderNotice/index.test.ts`（19：按需拉取/类型三元映射/toggleNotice 与浏览器权限按需/Esc 关闭/markAllRead 守卫与失败兜底/previewNotice 已读判定/角标/延时取消/卸载清理）、`components/HeaderSearch/index.test.ts`（20：generateRoutes 过滤与 title 累积/querySearch 合并与 250ms 防抖+过期丢弃/searchData 三级聚合与 allSettled 隔离/畸形响应兜底/键盘导航钳制/highlightText XSS 转义）。
+- `vitest run --coverage`（@vitest/coverage-v8，`all: true` 默认口径 = 全 `src`，含未被单测加载的文件）分目录覆盖率（**2026-10-18 批七十四实测**；b70 同口径 67.50/61.14/53.46/68.55 → b71 68.66/62.09/55.40/69.69 → b72 69.30/62.86/55.80/70.33 → b73 未复跑覆盖率（该批增量为闸门类纯函数与形状锁，当时如实写"待刷新"而未引用数字）→ b74 **69.44/63.17/55.97/70.45**，四列连续三批全升；b71 最大跃升在 `plugins`——b70 的 30% 函数覆盖由 `modal.test.ts`/`download.test.ts` 补齐，**b72 增益全部落在此前零覆盖的三处**：`src/permission.ts` 导航守卫、`src/directive/permission/*` 双指令、`src/views/tool/build/useTreeNode.ts`，见下表新增三行）：
+
+  | 目录 | % Stmts | % Branch | % Funcs | % Lines |
+  |------|--------:|---------:|--------:|--------:|
+  | All files | 69.44 | 63.17 | 55.97 | 70.45 |
+  | `src`（根级，含 `permission.ts` 导航守卫） | 95.52 | 87.27 | 80.00 | 95.38 |
+  | `src/directive/permission` | 100 | 89.47 | 100 | 100 |
+  | `src/views/tool/build` | 88.46 | 91.66 | 62.50 | 88.00 |
+  | `utils` | 83.71 | 76.90 | 80.78 | 84.96 |
+  | `plugins` | 87.34 | 68.62 | 82.69 | 87.24 |
+  | `i18n` | 100 | 75.00 | 100 | 100 |
+  | `composables` | 94.49 | 82.93 | 96.92 | 96.95 |
+  | `store/modules` | 96.36 | 85.63 | 91.35 | 97.52 |
+
+  b72 实测要点：全量四列上移（69.30/62.86/55.80/70.33），而 `utils`/`plugins`/`i18n`/`composables`/`store/modules` **五行逐列与 b71 完全相同**——本批增量的落点是此前零覆盖的三处：`src/permission.ts`（导航守卫，根级行升至 95.52）、`src/directive/permission/*`（双指令 **100% 语句/函数/行**，仅 `if (import.meta.env.DEV)` 双分支留良性缺口）、`src/views/tool/build/useTreeNode.ts`（88.46）。覆盖率表因此**新增三行目录**（原 6 行表看不到本批真实增益，属表格口径缺陷）。
+
+  b74 实测要点：全量四列小幅上移（69.30/62.86/55.80/70.33 → 69.44/63.17/55.97/70.45），而本批 9 例增量**全是静态守卫类**（扫源码形状 + 内存合成违规控制组），它们只在自己内部执行断言、不加载被测业务模块，因此覆盖率增益只落在两处：`utils`（+0.07/+0.27/+0.08/+0.06，`validate.ts::toPositiveInt` 这类纯函数被守卫真调用）与 `composables`（+0.04/+0.85/+0.06/+0.07，`useMobileFilter` 被接线锁真导入），其余七行逐列与 b72 完全相同。**读数纪律**：覆盖率不适合用来评估静态守卫的价值——`routeParamNumber.guard.test.ts` / `urlPathSegment.guard.test.ts` / `useMobileFilter.binding.test.ts` 三把"是否真的在约束"只能看各自的合成违规用例是否转红（三把都带该控制组），b74 另以 `i18n-keys.test.ts` 的变异探针（塞入错命名空间键 ⇒ 当场红）做了同口径示范。
+
+  少量未覆盖分支集中在 `if (import.meta.env.DEV)` 一类的双分支（测试环境恒为 DEV），属良性缺口；`utils`/`plugins` 中 0% 文件（`pdf.ts`/`printTable.ts`/`scroll-to.ts`/`oauth.ts`/`dict.ts` 等）为 e2e 真链路或按需引入覆盖，不在单测口径内。
+- `vitest.config.ts` 现与生产构建一致地加载 `unplugin-auto-import`（复用 `vite/plugins/auto-import`），使被测源码中裸用的 `ref`/`computed`/`watch`/`nextTick`/`defineStore` 等在测试转换阶段被静态注入；测试文件因此不再需要手工挂载 `globalThis` 兜底。
+- 校验门槛（CI 同款）：`vue-tsc --noEmit` 0 错误、`eslint .` 0 error 0 warning、`vitest run` **1162 通过**（92 文件，b72 实测）；删除类改动另跑 `vite build` 生产构建（CI 同款，b70 起固化——`.js` 消费方不在 tsc/eslint 覆盖范围，只有真实打包能抓出 MISSING_EXPORT）。**b71 补：构建模式正确性要 grep 入口 chunk**（`static/js/index-*.js` 里数 `/prod-api`），`index.html` 查不到该注入，用它判模式是空探针。**b72 补：mock 的 `t()` 抓不住 i18n 命名空间错误**——`tool.build.x` 与 `build.x` 在被 mock 的 `t` 下返回同一桩串； locale 聚合是 `...tool` 展开，故 `tool.ts` 顶层键的真实前缀是 `build.*`；这类缺陷的唯一兜底是 `i18n-keys.test.ts` 静态守卫（本批即由它当场变红抓回）。
+
+> 本机运行注意：`pnpm` 在无 TTY 时会尝试重装依赖并中断；直接调用本地二进制并置 `CI=true` 即可（`CI=true node_modules/.bin/vitest run`）。后端集成测试依赖本机可达的 Redis（默认 `127.0.0.1:6379`），无 Redis 时可用 `cargo clippy --all-targets` 编译校验新增用例。
+
+---
+
+## 3. 真实浏览器 E2E（stepby-vue/tests/e2e）
+
+- **当前基线（2026-10-16，批七十）**：`main.mjs` **142 个 feature** 全绿（E2E-EXIT=0，**1211 断言 / 0 失败 / 0 pageerror**；F117 为设计内 SKIP（**批七十三订正：此为假结论**——`git log -S "testFeature117"` 与 `-S "{ id: 117, fn:"` 均为空，117 从未注册过用例，既非用例也非 SKIP；文档把"注册表空洞"洗成了"设计内"。b73 起 F117 是真实的深链数字参数闸门用例（见 RUN-RECIPE §3.59.12），并由 `main.mjs` features 数组之后的**注册表自检**（编号 1..N 连续 + 无重复 + 用例数===最大编号）把这类"文档数字与真实注册数不符"变成当场可失败的对账，见 §3.59.13）；passkeys 两项已由质量工程轮激活：CDP 虚拟认证器；SCIM 组/TOTP UI 解绑/ssoGrants 撤销链/msgPref 恢复已激活，见 RUN-RECIPE §3.6-3.8；新增 F136 运行监控 / F137 变更留痕 / F138 我的导航 / F139 域名管理 / F140 报表看板 / **F141 文件页 UI 全链（②工具栏与上传入口 ③表格渲染 ④UI 上传落库——上传前后列表首行对比，后端存 UUID 文件名故禁用原名过滤断言 ⑤UI 删除+API 复核）/ F142 redirect 防护（安全路径跳转 + 开放重定向不外跳）**）。**b69 起终局信息捕获闭环**：无论用例成败都无条件汇聚 capture-hub 三通道——`pageerror`（未捕获页面异常，**计入退出码**：`failed===0 && pageErrors===0` 才 EXIT=0）、可疑反馈 Toast（失败/错误/异常语义聚合，供信噪比分析不判红）、hub 镜像 console error（按 `EXT_NOISE_RE` + SW 阻断同口径分「已知环境噪声 / 未分类」，未分类数进报告 JSON 供轮间对账）；报告 JSON 新增 `pageErrors / suspiciousToasts / toastTotal / hubConsoleErrors{total,noise,unclassified}` 字段。
+  `deep-e2e.mjs` **86 模块 / 1053 ✅ / 0 ❌ / 48 SKIP / 40.4min**（补充深测；b71 实测订正——
+  原记"84 模块 / 2106✅"为历史翻倍错误：全量单轮 1053 与分 6 段求和 1054 互证，
+  而全文件 `record(` 调用点仅 1167 处，单次运行不可能到 2106；详见 RUN-RECIPE §3.57.6）；
+  `a11y-full.mjs` **560 项检查 / 0 FAIL**（全站无障碍，b71 首轮 559/560 抓到 `el-avatar` 缺 `alt` 后修复复跑）。
+  运行配方、环境前置（可用内存 ≥2GB、全量期间零并行编译/测试）见 `stepby-vue/tests/e2e/RUN-RECIPE.md`。
+- `main.mjs`（Playwright 无头，登录 + 逐功能真实交互 + source-check 断言）。功能 26（通用文件上传）自 Tier A #7 存储多后端起新增"/common/download 正向回环"断言：上传→`GET /common/download?fileName=…&delete=false` 回读字节与原内容逐字节一致 + `download-filename` 头非空→按 `delete=true` 删除→再 `GET` 期望 404，把"下载代理（后端经 `state.storage` 读盘/取对象）真的能读能删"钉成真实链路，综合项由 10→11；功能 10 审计追踪自 Tier-S #2 起额外断言 `oper_diff` 字段级差异（API 级中间件真实产出 + UI 级详情页变更对比卡片渲染）；功能 48（Tier-S #3 PAT）真实浏览器链路验证令牌 scope 内 200 / 越权 403 / 令牌不得管理令牌 403 / 吊销后 401 + 个人中心令牌 tab 与 `/monitor/pat` 管理页渲染；功能 49（Tier-S #4 可拖拽仪表盘）真实浏览器验证工具栏渲染、echarts canvas 出图（3 张）、进入编辑态出现 6 个拖拽抓手、隐藏卡片出现占位、布局写入 `localStorage('dashboard-layout')` 且含 `visible:false`、刷新后持久化恢复为 5 张可见、恢复默认回到 6 张全显；功能 50（Tier-S #5 行内可编辑表格）在参数设置页真实双击 `configValue` 单元格 → 输入唯一值 → 回车触发 `PUT /system/config`（200 / code 0）→ 成功 toast + 单元格回显新值（实证 `shallowRef` 数组重赋值生效）→ 空值被必填校验拦截（不发 PUT + 错误 toast）→ 测试后直连 API 恢复原值（清理 LIVE 数据）。功能 41/42 的静态守卫（Perf-1 按需导入 / U5 单次聚合 / U14 用户趋势 / U18 resize 防抖 / U20 加载错误态）已随仪表盘卡片化重构同步更新：图表代码迁至 `views/dashboard/widgets/*` + `composables/useEchartsWidget.ts`，`useDashboardCharts.ts` 退役，改由 `useChart` 的实例级 `ResizeObserver` 承载自适应。
+- `collect-warnings.mjs`：告警/错误采集器。路由清单以 **`getRouters`（`sys_menu` status=0 父子 path 递归组合）为权威源**，覆盖 **54 条页面**（44 注册菜单叶子 + `/index` + 8 个 `/user/profile/*` 隐藏页含 `/user/profile/pat` 令牌 tab + 隐藏实时页 `/monitor/server`，含 `/monitor/frontendError`、`/monitor/pat`），逐页采集 **11 类信号**：`console`、`pageerror`、`requestfailed`、非预期 HTTP `response`（排除 favicon 与 401）、同源 JSON 的**业务错误码**（`code!=200/0`，捕获被页面静默吞掉的失败）、Toast（仅 error/warning 计数）、`.el-dialog`/`.el-message-box` 弹窗、真实 404 页、后端运行日志，以及两类"静默渲染缺陷"：**#10 i18n 未翻译键泄漏**（`t()` 词条缺失时 vue-i18n 回退渲染裸键，无 console/HTTP/Toast 任何信号；用真实聚合的顶层命名空间全集匹配，文件名/TLD/URL 三重护栏降误报，按"任一段命中命名空间"覆盖错误前缀型泄漏）、**#11 图片解码失败**（`<img>` 拿到 200 却 `naturalWidth=0`）。`INTERACT=1` 交互态三段扫描：**只读按钮 → 打开“新增”对话框 → 打开行内“编辑/查看”对话框/抽屉**（均只开不提、防污染数据），暴露仅交互态才渲染的报错（i18n 编译错误、数据水合错误）；行操作按钮是图标-only，故按 **`aria-label` 可访问名**（`getByRole`）命中而非文本；`EXT_NOISE_RE` 过滤浏览器扩展在严格 CSP 下的加载噪声；打印**交互动作覆盖计数**（只读 N / 新增 X 页开 Y / 行内编辑·查看 M 页开 K）防“扫描器静默空转”的假绿。**embed :8080 为权威全栈目标**（同源、真实后端与数据），当前基线 **INTERACT 54/54 页 0 信号（实测覆盖 只读 64 / 新增 19 页开 17 / 行内编辑·查看 12 页开 12）**。Tier-S #3 起交互扫描前先 `dismissTour` 移除首访引导遮罩（`.stepby-tour-mask` 会拦截「新增/编辑」点击致对话框根本没打开、使覆盖计数静默退化为 0），并把对话框信号判据从"仅看 `.el-dialog__wrapper` 是否 display:none"改为"有布局盒 `getClientRects()>0` 且最近浮层容器（`.el-dialog__wrapper`/`.el-overlay`）未隐藏"，修正了 `append-to-body` 关闭后残留隐藏节点被误报为信号的假阳性。运行时采集器只看单次可见渲染，静态 `i18n-keys.test.ts` 补齐未渲染分支/错误前缀的零漏防线（详见 `stepby-vue/tests/e2e/RUN-RECIPE.md`（原深化文档正文已不在库内，以库内测试文件与运行配方为准））。**#10 泄漏信号的一次真实命中**：Tier A #7 后复跑采集器曾报 `/dashboard i18nLeak=module.config`（数据相关，亦见 `module.other`）——仪表盘 `RecentOperLogWidget` 直接 `prop="title"` 裸渲染后端存储的 `module.xxx`，绕过了 `operlog` 页已有的标题翻译逻辑；抽出 `utils/operModuleTitle.ts` 共享纯函数并让 widget 复现后，`/dashboard` 由 `sig=1`→`0`，全量回到 0/54（实证该信号能抓 console/HTTP/Toast 全哑火的"看得见的坏"）。
+- 运行环境、两构建顺序（embedded→:8080 与 prod→:4173）、Playwright 浏览器目录、WS 计数与 source-check 防混淆约定见 `stepby-vue/tests/e2e/RUN-RECIPE.md`。
+- 真实浏览器循环捕获并修复（第一轮）：可观测性列表端点响应形状（扁平 `TableDataInfo`）、陈旧 dev DB 缺失 webhook 表/菜单导致的每登录 WARN 与 404 页、echarts resize 逻辑统一到 `useChart().resize()`。
+- 第二轮（`INTERACT` 交互态 · embed :8080）捕获并修复：三处 i18n 报文含未转义 `{}`/`{{}}` 致对话框表单编译报错（`msg/channel` 的 SMTP JSON 示例、`msg/template` 的 `{{变量}}` 提示、`report` 的 JSON 占位符，均以 `{'…'}` 字面量块转义）、`report` 页脚 `|` 被当复数分隔符截断（同法转义）、`/tool/swagger` iframe 被 PWA workbox `navigateFallback:'/index.html'` 兜底成 SPA shell（带 `X-Frame-Options: DENY`）而拦截（补 `navigateFallbackDenylist` 排除 `/swagger-ui`、`/v3/api-docs`、`/actuator`）。详见 `stepby-vue/tests/e2e/RUN-RECIPE.md`（原深化文档正文已不在库内，以库内测试文件与运行配方为准）。
+
+---
+
+## 3.5 常驻扫描器（判据质量与数据面，批七十三固化）
+
+这四把都是**可失败的机械对账**，不是报告型脚本；每把都配了"必须能抓到合成缺陷"的自检，
+防止"扫描器静默空转"式假绿。
+
+| 扫描器 | 命令 | 判据 | 何时必跑 |
+|---|---|---|---|
+| e2e 断言质量棘轮 | `python scripts/e2e_assertion_scan.py`（`--show N` 列明细） | 统计三类"等于没检验"的断言：`n >= 0` 恒真 / `catch(() => record(..., true))` / 字面 `true`；与 `scripts/e2e-assertion-baseline.json` 比对，**只允许下降**，新增即红（b73 终值 **0**，轨迹 158→157→155→0：轮 18-19 把"页面加载"与"登录取 token"两大家族分别换成 `assertPageLoaded` 与 `!!adminToken`）；`--selftest` 对合成样本验证"该报的恰好报、不该报的一处不报"。**判据清零不等于判据变强**：`assertPageLoaded` 的 `contentRoot`（含 SPA 外壳 `.app-container` 与 `.el-empty`）与 `text`（取 `body.innerText`）两条近乎恒真，b74 T1 处理 | 改 `main.mjs` / `deep-e2e.mjs` 判据后 |
+| 视图可达性 | `python scripts/view_reachability_scan.py` | 孤儿 `.vue`（无人 import 也无菜单引用）+ `sys_menu.component` 断链（菜单指向不存在的视图）；`Layout`/`ParentView` 哨兵特判 | views 增删改名、菜单种子改动后 |
+| 视图可达性自检 | `python scripts/view_reachability_selftest.py` | 向临时副本注入"一个孤儿视图 + 一个假 component"，断言**两条都转红**且干净仓库转绿（输出 `SYNTH_OK`）——证明上一行不是虚锁 | 与上行同批 |
+| 运行库数据卫生 | `python scripts/db_state_audit.py`（`--selftest` **14 条**双向判据：时间归一 8 + 锚点段完整性 6） | 软删残留、状态机卡死（如 `running` 永不终态）、超期未清、孤儿引用、**防篡改锚点段完整性**（`sys_log_archive_anchor` 区间内含幸存链行 ⇒ WARN，b74 轮 26 新增：这类锚点是修复前登记产生的，会让 verify-chain 报 broken 却与篡改无关，且代码修好后存量不会自动消失）；CRIT 必须为 0，INFO 需**逐条回库定性**后才允许动数据。**b74 轮 25 修掉一处静默少报**：`%f` 只吃 1–6 位小数秒而 sea-orm/PG 落库是 9 位 ⇒ `parse_time` 返回 None ⇒ 该行被全部时间判据跳过（6 行未来只报 1 行）；报告与退出码如常，属"少报"而非"报错"。自检即为此类形态而设：9 位必须解析、脏串必须拒 | 涉数据面的改动后、轮间对比 |
+| capture-kit 自检 | `node tests/e2e/capture-kit-selftest.mjs` | 断言工具自身形状判据：`evalError` 必须自曝（工具 bug 不得降级成产品缺陷）、失败请求聚合**不得抽样**、hub 上限生效 | 改 `capture-kit.mjs` / `e2e/run/runner.mjs` 后 |
+| Markdown 表格守卫 | `python scripts/md_table_guard.py`（`--selftest`） | 表头列数 === 每一数据行列数（分隔行参与校验）；单元格内出现**未转义**的字面 `\|` 一律红。台账大量写有 `off\|on`、`unwrap_or_else(\|e\| …)`、`(\?\|$)` 这类含竖线的内容，此前**静默撑破列**——渲染出一个空列并把后续单元格整体右移，而 diff 只有 1 个字符变化，人眼几乎发现不了（b73 实测踩到两次，b74 首跑全仓 **17 处**已渲染错位的表格）。`--selftest` 双向：注入字面竖线与缺分隔行两处合成违规必须**都转红**，干净样本必须零误报（`SYNTH_OK`） | 写/改任何含表格的 `.md`（AGENTS / TESTING / README / 台账）后 |
+| 租户隔离门禁自检 | `node scripts/tenant-audit.mjs --selftest`（门禁本体 `--full --gate`） | 10 条双向判据：R3 的三类权限键噪声（`perms: "a:b:c"` / 权限路由表 / `TENANT_FILTER_MATRIX` 前缀）不得报、两类真实键构造（`format!("report:{}", id)` 无 tid）**必须报**；R9 的模块引用必须**命名空间限定**（`entity:sys_oauth_user` 不算 `repository:sys_oauth_user` 的调用方），且 `use crate::repository::{a, b}` 分组形态逐个识别（否则真调用方看不见 = 漏报）。**接线**：ci.yml `tenant-guard` job 在门禁之后单列一步跑自检，`doc-gates` job 跑上述三把扫描器 | 改 `scripts/tenant-audit.mjs` 判据、或新增 Redis 键 / 白名单函数调用点时 |
+| 全链路双向对账 | `node scripts/verify/link-audit.mjs --gate`（`--selftest`、`--baseline`、`--db <sqlite>`） | 四计数（tables / routes / apis / pages）对 `scripts/link-audit-baseline.json` 不许漂移，且三类硬项非空即红：**L0** 生产端点注册在文件名不含 router 的 .rs（命名约定漂移会让扫描面静默缩小——`src/audit/router.rs` 的 3 条端点就是这么漏的）、**L1** 前端调的路径后端没有（点了必 404）、**L2** 实体层之外全仓无人使用的表。`--selftest` 58 条双向判据专门钉住实测踩过的假阳性成因：`'/system/pat/' + patId + '/rotate-ak'` 只取首字面量会截成 `/system/pat/*`；`{x}` 与 `${x}` 替换顺序写反会剩一个 `$*` 段；`#[cfg(test)]` 里的 `.route(` 不剔除则端点数虚高；花括号导入让 `entity::<table>` 形态不出现，会把在用的 `sys_role_data_rule` 误判成孤儿表；链路面因此**不收 `url:` 一种写法**——views/composables/store/utils 里 `axios.post(\`${BASE}/…\`)`、`fetch(...)`、`new WebSocket(wsUrl)`（含同文件一次性 const 的初值回溯）都算调用方。**口径全写在脚本头注释** | 增删路由 / api / 视图 / 实体，或改本脚本判据后 |
+| SQL 方言分支审计 | `python scripts/dialect_audit.py --gate`（`--selftest` 16 类样本） | SQLite-only token（`INSERT OR IGNORE`、`ON CONFLICT`、`RETURNING`、`$n` 占位符等）出现在**未按后端分叉**的位置即红；豁免通道：`#[cfg(test)]`、测试面文件、`adapt_placeholders(backend, sql)` 的调用实参、`match` 带 `_ =>` 兜底（该臂覆盖未点名方言）。实证动机：`initialize/menu.rs` 的归档菜单兜底只写了 SQLite 形态，PG 侧启动即 42601（迁移已分叉、兜底没分叉是本类缺陷的典型成对形态） | 新增/修改任何 `execute_raw`、迁移兜底、仓储 SQL 后 |
+| 租户索引计划验证 | `psql -f scripts/verify/mt6-tenant-index-plan-pg.sql`、`mysql < scripts/verify/mt6-tenant-index-plan-mysql.sql` | 两库各自用真实探针表跑 `EXPLAIN`（PG）与 `Handler_*/Sort_rows` 前后差值（MySQL），断言 `(tenant_id, login_time)` 复合索引在两种规模下都被命中且无 Sort；不符合期望计划形态时 **RAISE EXCEPTION / SIGNAL 让退出码非零**，这样预检能直接当门禁，而不是让人猜为什么红。实测结论与口径（含"MySQL 小表不索引命中不能当缺陷"）见 `deploy/README.md` §7.1 | 改租户表索引、分页排序或依赖 planner 行为的查询后 |
+| ts-rs 导出覆盖审计 | `python scripts/ts_export_audit.py`（`--selftest`、`--build`） | 把 `src/**/*.rs` 里**所有** `#[ts(export…)]` 的期望 `.ts` 名（两种落盘形态都算：写 `export_to` 的、只写 `export` 按类型名或 `rename` 落盘的）与"`export_ts` 实出集合"做包含判定，再对前端 `src/types/api/generated/` 反查孤儿。批七十六实测：根清单漏登 22 个类型（占声明数 20%）⇒ 按文档命令 `cargo ts` 刷新的类型是**过期的**且 CI 看不出来（CI 跑的是 `cargo test`，derive 兜底会把全部类型刷全，所以只有本地链路断）；收口后 声明 86 == 实出 86 == 库内 86。防误收：声明锚点限定行首（`export_ts.rs` 文件头那句"新增带 \`#[ts(export)]\` 的类型"是散文，不是声明），找不到可执行文件退出 2 而不是返回 0 | 改实体/VO 的 `#[ts(...)]`、`export_ts.rs` 根清单或前端生成类型目录后 |
+
+> **门禁"绿"必须能被证伪**（b74 教训固化）：`--gate` 打印的 PASS 只描述"扫描器这轮看见了什么"，不描述"代码处于什么状态"。
+> 租户审计器基线停在 2026-09-28、其后各批按增量口径跑（扫描文件 0 ⇒ 候选天然 0），台账据此记"PASS（基线键 0 → 0）"，
+> 实测 `--full --gate` 却新增 30 项；同期 R4 因输入路径腐化**数周从未真跑**，只产一条固定 high 被基线当噪声消化。
+> 因此：`--gate` 必须与 `--full` 成对（否则退出 1）、基线必须带 `full: true`、增量跑只写 `.incremental.*`、
+> 规则**读不到输入**一律硬失败并打印"校验没有跑"，不得降级成一条候选。同一口径适用于所有常驻扫描器——
+> 缺运行库 / 缺目标文件时退出码 2 才是正确行为，返回 0 的"跳过"就是假绿。
+
+> **载体的生效状态（b74 核实，防止把"写了 workflow"当成"有人在跑"）**：本根仓 `git remote -v` 为空
+> ⇒ `.github/workflows/ci.yml`（含 `doc-gates` / `tenant-guard`）**从未在任何平台执行过**；在跑的是
+> `stepbylabs/stepby-axum` 与 `stepbylabs/stepby-vue` 两个子仓的 CI。因此这批扫描器的**当日载体**是
+> ①发布预检 `deploy/scripts/preflight-check.sh §7`（需 SQLite 运行库的两把），②每批次收尾时人工执行
+> 下表全部命令并在台账留凭证。要让 ci.yml 真正生效，需用户明确指示后把根仓推送到 `stepbylabs/stepby`。
+
+---
+
+## 4. CI 自动化参考
+
+- `.github/workflows/ci.yml`：push/PR 到 `main`/`master` 时自动执行 后端 fmt/clippy/test（含 ts-rs 类型漂移检查：校验生成的 TS 类型与 `stepby-vue/src/types/api/generated/` 一致）、前端 typecheck/lint/test/build、多库 migration、`compose-config` job（对全部 5 个编排执行 `docker compose config --quiet`，覆盖 `include` 复用的 `deploy/docker-compose.db.yml`），以及尽力而为的安全审计。
+- `.github/workflows/security.yml`：独立安全流水线（cargo-audit / pnpm audit / gitleaks / cargo-deny，含每周定时）。
+- 负载压测脚本见 `load-test/`，使用说明见 `load-test/README.md`。

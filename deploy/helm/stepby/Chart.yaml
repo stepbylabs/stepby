@@ -1,0 +1,20 @@
+apiVersion: v2
+name: stepby
+description: Stepby 全栈（Rust axum 后端 + Vue3 前端 nginx）Kubernetes 部署图表；数据库/缓存由外部托管或另行部署
+type: application
+# version：图表自身版本（改模板就 +1）；appVersion：被测应用版本，与 stepby-axum/Cargo.toml 一致
+version: 0.2.0
+appVersion: "0.2.0"
+keywords:
+  - stepby
+  - axum
+  - vue3
+  - admin
+maintainers:
+  - name: stepbylabs
+home: https://github.com/stepbylabs/stepby-axum
+sources:
+  - https://github.com/stepbylabs/stepby-axum
+  - https://github.com/stepbylabs/stepby-vue
+annotations:
+  category: DeveloperTools

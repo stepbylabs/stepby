@@ -1,0 +1,48 @@
+{{- define "stepby.pvcSpec" -}}
+accessModes:
+  {{- toYaml .accessModes | nindent 2 }}
+resources:
+  requests:
+    storage: {{ .size | quote }}
+{{- if .storageClass }}
+storageClassName: {{ .storageClass | quote }}
+{{- end }}
+{{- end -}}
+{{- if .Values.persistence.uploads.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "stepby.fullname" . }}-uploads
+  labels:
+    {{- include "stepby.labels" . | nindent 4 }}
+    app.kubernetes.io/component: uploads
+spec:
+  {{- $p := deepCopy .Values.persistence.uploads }}
+  {{- include "stepby.pvcSpec" $p | nindent 2 }}
+{{- end }}
+{{- if .Values.persistence.backups.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "stepby.fullname" . }}-backups
+  labels:
+    {{- include "stepby.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backups
+spec:
+  {{- $p := deepCopy .Values.persistence.backups }}
+  {{- include "stepby.pvcSpec" $p | nindent 2 }}
+{{- end }}
+{{- if .Values.persistence.data.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "stepby.fullname" . }}-data
+  labels:
+    {{- include "stepby.labels" . | nindent 4 }}
+    app.kubernetes.io/component: data
+spec:
+  {{- $p := deepCopy .Values.persistence.data }}
+  {{- include "stepby.pvcSpec" $p | nindent 2 }}
+{{- end }}

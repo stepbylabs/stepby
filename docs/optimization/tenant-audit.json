@@ -1,0 +1,77 @@
+{
+  "generatedAt": "2026-10-18T23:20:26.014Z",
+  "root": "C:\\stepby-restore\\merged",
+  "full": true,
+  "scannedFiles": 583,
+  "skippedFiles": 0,
+  "totals": {
+    "R6": 1,
+    "R8": 7
+  },
+  "findings": [
+    {
+      "rule": "R6",
+      "severity": "info",
+      "file": "stepby-vue/src",
+      "line": 0,
+      "symbol": "frontend-census",
+      "evidence": "前端租户感知普查：api 目录 57 文件 tenant 字段=有；views 目录 133 文件 tenant 字段=有（windows=需人工判定各域列表页是否展示租户列/筛选）"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.1",
+      "evidence": "R8.1 已就绪：4 张表实体齐备（sys_tenant、sys_tenant_package、sys_tenant_domain、sys_tenant_menu）且 AppInitializer 有兜底"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.2",
+      "evidence": "R8.2 已就绪：config 缓存已两层（平台默认 + 租户覆盖，key 含 tid）"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.3",
+      "evidence": "R8.3 已就绪：已找到 host→租户 解析/注入点（stepby-axum/src/middleware/auth.rs、stepby-axum/src/middleware/tenant_host.rs、stepby-axum/src/middleware/uri_limit.rs）"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.4",
+      "evidence": "R8.4 已就绪：套餐白名单三处生效点齐备（授权∩ ensure_menus_in_package / 路由剪枝 prune_menu_tree_by_whitelist / 降级收敛 converge_tenant_role_menus）"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.5",
+      "evidence": "R8.5 已就绪：get_routers 已带租户/套餐维度（&self,\n        user_id: i64,\n        caller_tid: i64,\n    ) -> Result<Vec<RouterVo>, ServiceError> {）"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.6",
+      "evidence": "R8.6 已就绪：超管判定基于 sys_role.is_system + tenant_id==0（is_platform_super_admin），无 role_key 依赖"
+    },
+    {
+      "rule": "R8",
+      "severity": "info",
+      "file": "stepby-axum/src",
+      "line": 0,
+      "symbol": "R8 PASS R8.7",
+      "evidence": "R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs）"
+    }
+  ]
+}

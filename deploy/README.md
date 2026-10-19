@@ -1,0 +1,663 @@
+# Stepby 部署与运维
+
+本目录提供 Stepby 的全栈生产部署物：
+
+| 路径                              | 说明                                             |
+|-----------------------------------|--------------------------------------------------|
+| `docker-compose.db.yml`           | **数据库基础设施单一来源**：PostgreSQL 17 + Redis 7（被两个生产编排 `include` 复用，避免版本/配置漂移） |
+| `docker-compose.prod.yml`         | Compose 全栈编排：后端 + 前端(nginx) + PostgreSQL + Redis + 一次性迁移 |
+| `helm/stepby/`                     | Helm 图表：后端 + 前端（数据库/缓存用托管或另配 subchart）|
+| `prometheus/rules.yml`            | Prometheus 告警规则                              |
+| `README.md`（本文件）             | 部署与运维说明                                   |
+
+仓库根目录另有 `scripts/backup-db.sh`、`scripts/rollback.sh` 等运维脚本。
+
+> **数据库收敛说明**：`postgres` / `redis` 服务只定义一次于 `docker-compose.db.yml`，
+> 全栈编排（本目录 `docker-compose.prod.yml`）与后端独立编排（`stepby-axum/docker-compose.prod.yml`）
+> 均通过 `include` 引用，保证两套编排使用的镜像版本（PG 17 / Redis 7）与配置始终一致，
+> 避免出现数据库版本漂移导致的隐性问题。CI 的 `compose-config` job 会对全部编排执行
+> `docker compose config --quiet` 校验。
+
+---
+
+## 1. 全栈架构（Compose）
+
+```
+Browser
+   │  http (WEB_PORT, 默认 8088 → nginx 80)
+   ▼
+frontend (nginx)      # 托管 SPA + 反向代理
+   ├─ 静态资源 ─────────────────────────────────────────┐
+   ├─ /prod-api ──▶ backend (axum :8080) ──▶ postgres    │
+   ├─ /ws (websocket) ──▶ backend ──▶ redis              │
+   └─ /uploads ──▶ backend（local 存储后端时）            │
+migrate（一次性，跑完即退）在同一镜像内执行数据库迁移       │
+(依赖 postgres healthy，backend 依赖其 service_completed_successfully)
+```
+
+- 后端通过环境变量启动（`config.toml` 缺省时服务器走"仅环境变量模式"）。
+- 前端构建产物 `VITE_APP_BASE_API=/prod-api`，所有 API 走同源 `/prod-api`，无需 CORS。
+
+---
+
+## 2. 构建镜像
+
+### 后端
+
+```bash
+cd stepby-axum
+docker build -t stepby-backend:prod .
+```
+
+### 前端
+
+```bash
+cd stepby-vue
+docker build -t stepby-vue:prod .
+```
+
+> Compose 的 `up --build` 会依据 `deploy/docker-compose.prod.yml` 的 `build` 上下文
+> （`../stepby-axum` / `../stepby-vue`）自动构建，无需手动打 tag。
+
+---
+
+## 3. 使用 docker-compose.prod 部署
+
+### 3.1 环境变量
+
+Compose 从同目录 `.env`（或外部 shell 环境）读取变量，敏感项**只在环境变量/`.env` 中提供，绝不入库**。
+必填项（缺省会 fail-fast 启动失败）：
+
+```bash
+# 在 deploy/ 目录创建 .env
+cd deploy
+cat > .env <<'EOF'
+## 必填：数据库/缓存/JWT
+DATABASE_URL=postgres://stepby:强密码@postgres:5432/stepby      # 注意 host 用服务名 postgres
+REDIS_URL=redis://:强Redis口令@redis:6379/0                   # requirepass 已开启，URL 必须带密码
+JWT_SECRET=<至少32字符的强随机密钥>
+POSTGRES_PASSWORD=<PostgreSQL 密码>
+REDIS_PASSWORD=<Redis 访问口令>                                # 与 REDIS_URL 中口令一致；缺省即启动失败
+
+## 可选
+POSTGRES_USER=stepby
+POSTGRES_DB=stepby
+JWT_EXPIRE_HOURS=6
+WEB_PORT=8088                     # 对外 HTTP 端口（nginx 内部 80）
+# CLI 中也可直接用 export，但 .env 更便于版本外管理
+EOF
+```
+
+> ⚠️ **必须提供 `.env`**：`postgres` / `redis` 的口令使用 `${VAR:?}` 语法，变量缺失时
+> `docker compose config` / `up` 会**直接报错**（fail-fast），不会静默回落到弱默认口令。
+> `REDIS_PASSWORD` 必须与 `REDIS_URL` 中的口令一致——compose 的 redis 服务已强制
+> `requirepass`，后端用「无密码」的 `REDIS_URL` 连接会得到 `NOAUTH` 而无法工作。
+> 口令中**不要包含空格**（redis 的 `--requirepass` 以字符串形式传入）。
+>
+> 本地开发库编排（`stepby-axum/docker-compose.yml`）同口径：`POSTGRES_PASSWORD` /
+> `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` / `REDIS_PASSWORD` 均为必填，变量清单见
+> `stepby-axum/.env.example`。
+
+`docker compose` 会自动读取同目录 `.env` 完成插值；也可显式指定：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env up -d
+```
+
+### 3.2 启动
+
+```bash
+cd deploy
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+### 3.3 迁移
+
+首次部署时 `migrate` 一次性服务会自动执行（`/app/migration`，使用 `DATABASE_URL`），
+`backend` 只有在其 `service_completed_successfully` 后才启动。以后要单独重跑/查看：
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm migrate
+```
+
+> **升级公告（批次七十三，2026-10-17）**：新迁移 `m20261017_000001_common_role_grant_erosion` 把平台普通角色
+> `common`（`role_id=2`）历史上被误发的**写权限按钮**授权一次性收回（窄撤销：只删违反策略的行，
+> 管理员手工勾选的页面/只读按钮授权一律保留）。被回收的 6 项：`monitor:pat:revoke`、
+> `system:webhook:test-send`、`system:webhook:event:edit`、`system:scimgroup:edit|remove`、
+> `system:audit-change:export`；保留的例外（作用域限本人或受能力位默认 off 封顶）：
+> `tool:reportBoard:save` 与 `flow:definition:add|edit|publish|remove` / `report:dataset:edit`。
+> 判据单一事实源 = `governance::common_role_grant_where` / `COMMON_ROLE_WRITE_EXCEPTIONS`。
+> ⚠️ 采用「存量库启动不跑 `Migrator::up`」形态的部署（裸二进制/本地库）**不会**自动生效，
+> 需管理员在「系统管理 → 角色管理 → 普通角色 → 菜单权限」里取消勾选，或手工执行该迁移。
+
+### 3.4 SSO（OIDC Provider）启用条件（v4 加固后）
+
+SSO 默认关闭（`[sso] enabled=false`）。启用前必须满足以下**硬约束**：
+
+```bash
+## .env 追加（启用 SSO 时）
+SSO_ENABLED=true
+SSO_ISSUER=https://sso.example.com   # 必须 https 绝对地址（本机回环豁免），禁止按 Host 推导
+CONFIG_ENC_KEY=<至少32字符的强随机主密钥>   # 敏感凭据信封加密主密钥（id_token_secret / TOTP secret / sys.ai.api_key / sys.upload.s3.secret_key 等，v3-P1'-4 + G-14）
+CONFIG_ENC_KEY_PREVIOUS=<轮换期旧密钥，可选>   # G-14 密钥轮换过渡期旧密钥：仅用于解密 enc3:k0 存量信封（启动回填会自动把 v1/v2/k0 统一迁移为 enc3:k1；迁移完成后清空此变量重启即可）
+SSO_ACCESS_TOKEN_TTL_SECS=3600       # 可选：SSO 访问令牌（不透明）有效期
+```
+
+- **同源部署**：SSO authorize 依赖 `Admin-Token` Cookie（SameSite=Lax），本系统与前端
+  必须同源部署（Compose 的同源 Nginx 代理即满足）；跨源子域部署需要 SameSite=None 专用改造，当前不支持。
+- **Redis ≥ 6.2**：授权码一次性消费依赖 `GETDEL`；不透明令牌绑定（`sso:at:*`）、
+  会话索引与黑名单亦存于 Redis，SSO 启用时 Redis 不可用即授权链路不可用。
+- **启动自检**：`CONFIG_ENC_KEY` 已配置时，启动会自动把存量明文 `id_token_secret`
+  加密回填；存在与平台 JWT 命名空间（`jwt.audience`/`jwt.issuer`）撞名的 client_id 时告警。
+- **RP-initiated logout**：`GET|POST /sso/logout`（`id_token_hint` + `post_logout_redirect_uri`），
+  hint 验签通过才产生登出副作用与回跳；同源无 hint 的 Cookie 登出受 Sec-Fetch-Site 校验（防登出 CSRF）。
+
+### 3.4 升级 / 停止
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build backend frontend   # 滚动升级
+docker compose -f docker-compose.prod.yml down                             # 停止（保留数据卷）
+docker compose -f docker-compose.prod.yml down -v                          # 连同数据卷一起删除
+```
+
+> 前端 Nginx 默认以 `stepby_prod_net` 内网访问 `backend:8080`；若修改后端上游，请同步
+> `stepby-vue/nginx.conf`（默认 `upstream stepby_backend { server backend:8080; }`）。
+
+#### 升级到批次十九+（链感知保留）的存量库注意事项（2026-10-08）
+
+`sys_oper_log` 启用了 HMAC 防篡改链（管理页「链完整性校验」）。**历史背景**：批次十九之前，
+保留期清理（`cleanup_expired_logs`，默认 90 天）与手动「按时间范围清理」对日志做物理删除，
+会把 verify-chain 打成恒 `valid=false`（该缺陷在批次十九已修复：删除前自动登记清理锚点，
+`gap_count > 0` 表示清理缺口且校验通过）。
+
+- **升级前 verify-chain 已经 `valid=false` 的库**：断裂发生在旧版本，锚点无法追溯补录，
+  `valid=false` 将持续。处置二选一：① 接受历史包袱（新写入与未来清理均受锚点保护）；
+  ② 重置链基线——`DELETE FROM sys_oper_log; DELETE FROM sys_log_archive_anchor;`
+  （先停后端执行；基线清空后链从创世重新累积）。
+- **升级前 verify-chain 为 `valid=true` 的库**：无需任何操作，首次清理自动产生锚点。
+- 归档档位（`[sys_log].retention_mode = "archive"`）的 JSONL 落在出厂存储档
+  `uploads/0/audit-archive/`（S3 档为对应对象前缀），平台管理员经
+  `GET /monitor/operlog/archive/{anchorId}` 下载。
+
+---
+
+## 4. 访问与主机名 / Ingress
+
+### Compose 场景
+
+`frontend` 对外映射 `${WEB_PORT:-8088}:80`。若由反向代理（Nginx/Caddy）在最外层做 TLS 与域名绑定，
+把 `http://<域名>` 反代到 `http://<宿主IP>:8088`；并保持路径透传（域名根路径 → /）即可，
+SPA 兜底与 `/prod-api`、`/ws`、`/uploads` 已由前端 Nginx 处理。
+
+域名见 `.env` 处无需特殊配置（Nginx 容器不校验 Host，`server_name _`）。如要用同一 Nginx 暴露
+Swagger，可在最外层加一跳 `/swagger-ui` → `:8088/swagger-ui`。
+
+> 若采用非 80 的宿主端口，注意 CORS：Compose 部署为同源代理，通常不需要 CORS；
+> 如需直连 8080 后端，则要在 `CORS_ORIGINS` 显式配置站点 Origin。
+
+### Kubernetes / Ingress（Helm）
+
+```bash
+helm upgrade --install stepby deploy/helm/stepby \
+  --set ingress.enabled=true \
+  --set ingress.host=stepby.example.com \
+  --set ingress.className=nginx \
+  --set ingress.tlsSecretName=my-tls \
+  --set database.url="postgres://..." \
+  --set redis.url="redis://..." \
+  --set jwt.secret="<强随机密钥>"
+```
+
+Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`/ws`、`/uploads` 到后端 Service。
+详见 `deploy/helm/stepby/README.md`。
+
+---
+
+## 5. 数据库备份（PostgreSQL）
+
+### 应用内备份与自动轮转（2026-09-29 新增）
+
+系统内置备份功能（管理面 `/system/backup/*`，能力位 `system:backup:*`，仅平台管理员）：
+`POST /system/backup` 创建备份（60 秒防抖，重复提交返回 400「备份操作过于频繁」），
+落盘到 `<工作目录>/backups/`，记录写 `sys_backup_log`。
+
+**自动轮转**：每次成功创建整库备份（`manual`/`auto`）后，自动保留最近 **10** 份、
+更旧的连同备份文件一并清理（含 canonicalize 路径校验）；`tenant_export` 租户数据包
+留档与 `restore` 恢复记录不参与轮转；轮转失败仅告警、不影响备份结果。
+
+> 运维注意：容器部署时 `<工作目录>/backups/` 应挂载持久卷；轮转上限为代码常量
+> `RETAIN_SUCCESS_BACKUPS`（如需按部署调整请提 issue）。
+
+### 手动备份
+
+```bash
+# 从 Compose 容器内执行 pg_dump
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  pg_dump -U "${POSTGRES_USER:-stepby}" "${POSTGRES_DB:-stepby}" | gzip > stepby-$(date +%F).sql.gz
+```
+
+### 恢复
+
+```bash
+gunzip < stepby-2026-08-19.sql.gz | \
+  docker compose -f docker-compose.prod.yml exec -T postgres \
+  psql -U "${POSTGRES_USER:-stepby}" "${POSTGRES_DB:-stepby}"
+```
+
+### 推送异地 / 定时
+
+仓库提供 `scripts/backup-db.sh`（可 cron 调度）。建议：
+- 异地/对象存储保存，保留 N 天滚动；
+- 定时任务（cron）：`0 2 * * *  backup-db.sh`；
+- 备份前 CPU/IO 高峰期避开；
+- 也可走对象存储 `pg_dump` 到 S3/MinIO（`scripts/backup-db.sh` 见其注释）。
+
+### 多组件备份脚本（MT-4，第二十二批新增）
+
+`deploy/scripts/backup.sh`：一条命令覆盖 **PostgreSQL（pg_dump -Fc）/ MySQL（mysqldump
+单事务）/ Redis（BGSAVE + LASTSAVE 等待 + RDB 拷贝）**，凭据走环境变量（与 compose/.env
+对齐），空产物 fail、超期本地滚动清理（`BACKUP_KEEP_DAYS` 默认 14）：
+
+```bash
+BACKUP_DIR=/var/backups/stepby ./deploy/scripts/backup.sh
+# 只备部分组件：BACKUP_COMPONENTS=postgres,redis ./deploy/scripts/backup.sh
+# crontab：0 2 * * * BACKUP_DIR=/var/backups/stepby /opt/stepby/deploy/scripts/backup.sh
+```
+
+⚠️ 未经验证的备份不算备份：请定期在隔离环境走恢复演练。
+
+### 部署前置检查（WF-2 / MT-5 / MT-6，第二十二批新增）
+
+`deploy/scripts/preflight-check.sh`：发布前一键自检，`--strict` 时任何 FAIL 即非零退出
+（可接发布流水线门禁）：
+
+```bash
+./deploy/scripts/preflight-check.sh --env /opt/stepby/.env \
+  --domain app.example.com --port 8088 --strict
+```
+
+覆盖项：`.env` 必填（DATABASE_URL/REDIS_URL/JWT_SECRET）与 JWT_SECRET 弱模式
+（deny-list 与后端 `validate_secrets` 逐字对齐）、HTTPS 证书剩余天数（<21 天 WARN、
+<7 天 FAIL，WF-2）、Redis 可达 + requirepass（MT-5 多实例共享态前置）、MySQL 版本
+≥8 / PostgreSQL `statement_timeout`（MT-6）、端口占用、磁盘水位、
+**运行库数据面体检**（批七十四 §7：`scripts/db_state_audit.py` CRIT 必须为 0 +
+`scripts/view_reachability_scan.py --strict` 无孤儿视图 / 无断链 `sys_menu.component`；
+SQLite 路径自动探测，也可 `SQLITE_DB=/path/stepby.db` 指定；MySQL/PG 部署本项不适用 ⇒ WARN 跳过）。
+多副本部署（MT-5）另须确认：`[scheduler].cluster_mode = leader` + `[flow].scan_lock_enabled = true`
+（见 `config.toml.example` 注释与 `stepby-axum` README）。
+
+> **批七十四订正（发布门禁曾经"全绿但一行没跑"）**：本脚本 §2 证书 / §3 Redis / §4 数据库 / §5 端口
+> 四节都写成 `if have redis-cli && …`，但 **`have()` 从未定义** ⇒ bash 报 `command not found`、
+> `if` 恒假 ⇒ 五条发布检查在**任何**机器上都没执行过，脚本却照样汇总 `FAIL=0` 并让 `--strict` 返回 0。
+> 现补定义 `have()`。同一教训固化成口径：**门禁工具"看不见目标"必须响亮失败**（退出码 2 +
+> "校验没有跑"），返回 0 的跳过 / 只打 WARN 的降级一律按缺陷处理。
+
+---
+
+## 6. 切换存储后端 local / s3
+
+后端通过 `UPLOAD_BACKEND`（或 `[upload].backend`）选择存储后端，二者互不影响业务代码与前端。
+
+### local（默认）
+
+```ini
+# .env
+UPLOAD_BACKEND=local
+```
+
+文件写入后端 `/app/uploads`（Compose 映射到 `stepby_prod_uploads` 数据卷；Helm 走 PVC）。
+`/uploads/*` 由前端 Nginx 代理到后端静态托管。
+
+### s3（S3 兼容：MinIO / AWS S3 / OSS / COS）
+
+```ini
+# .env
+UPLOAD_BACKEND=s3
+S3_ACCESS_KEY=AKIA...
+S3_SECRET_KEY=<secret>
+S3_ENDPOINT=https://minio.example.com:9000   # 或 https://s3.cn-north-1.amazonaws.com.cn
+S3_REGION=cn-north-1
+S3_BUCKET=stepby-assets
+S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名，留空回退 S3_ENDPOINT
+```
+
+- 端点/寻址：MinIO/自建/OSS/COS 用路径风格（`path_style=true`，默认即 true）；AWS 虚拟主机风格可保持 `path_style=true` 并把 endpoint 设为 `https://s3.{region}.amazonaws.com`。
+- 切换后**无需重建镜像/改前端**；文件以 `uploads/{dir}/{uuid}.{ext}` 前缀写入对象存储，由公开 URL 访问。
+- Compose/Helm 中已预留对应环境变量，直接改 `.env` 或 `values.yaml` 的 `storageMode.s3.*` 即可。
+- 注意：从 local 切到 s3 时，历史本地文件不会自动迁移，需视需求搬运。
+
+---
+
+## 7. 生产核对清单
+
+- [ ] `.env` 中 `DATABASE_URL`/`REDIS_URL`/`JWT_SECRET`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD` 均已设置为强值（`JWT_SECRET` ≥32 字符，避免弱密钥拒绝启动；`REDIS_URL` 必须携带与 `REDIS_PASSWORD` 一致的口令）。
+- [ ] 首次登录后修改默认账号 `admin/admin123`。
+- [ ] 反代层启用 TLS（http 非 443 访问，WebSocket 自动降级 ws）。
+- [ ] 若部署 `docs_enabled`（Swagger），生产请通过 `configTomlOverride` 或配置关闭。
+- [ ] `trusted_proxies`（config.toml）按反代网络填写（Compose 场景若要求真实客户端 IP，填前端 Nginx 容器所在网段）。
+- [ ] Prometheus 采集 `/metrics` 并接入 `deploy/prometheus/rules.yml` 告警。
+
+### 7.1 多租户 / SSO / workflow 专项上线检查（台账 MT-4/MT-5/MT-6/WF-2、SSO-6）
+
+- [ ] **多租户域名链路（必做，MT-4）**：`server.trusted_proxies` 必须包含**反代/网关 IP 段**。
+      域名链路（`X-Tenant-Code` / Host→租户）**仅**在直连 peer ∈ 白名单时采信 header，
+      未配置会**静默失效**（全部回落平台租户、无任何报错）。
+      启动期自检 `tenant_host_chain_self_check` 会在"**已存在租户域名绑定但白名单为空**"这一
+      确定不一致组合上打 WARN ⇒ **上线后确认日志中无该 WARN**。
+- [ ] **租户域名证书（MT-5）**：为每个租户域名（或通配符）签发证书；证书属**网关职责**，
+      明确不进应用仓（通配符 vs 每域名由运维按域名数量决定）。
+      应用侧提供**证书需求输出集成点**（默认关）：`[acme] mode = "webhook"` 时，域名**状态迁移**会
+      向 `webhook_url` 推送 `cert.issue` / `cert.remove` 事件（HMAC-SHA256 签名，请求头
+      `X-Stepby-Event` / `X-Stepby-Signature`，载荷含 `host` / `tenantCode` / `verifyStatus`），
+      由运维侧脚本触发签发/吊销。**三种常见接法的配方**（任选其一，均为运维侧）：
+      - **certbot**：webhook 收到 `cert.issue` ⇒ `certbot certonly --webroot -w /var/www/acme -d $host`（或 `--manual --preferred-challenges dns`）；`cert.remove` ⇒ `certbot delete --cert-name $host`，随后 `nginx -s reload`。
+      - **acme.sh**：`cert.issue` ⇒ `acme.sh --issue -d $host --nginx` + `acme.sh --install-cert -d $host --key-file ... --fullchain-file ... --reloadcmd "nginx -s reload"`；`cert.remove` ⇒ `acme.sh --remove -d $host`。
+      - **Traefik / Ingress**：`cert.issue` ⇒ 由网关按 `Ingress` 注解 `cert-manager.io/cluster-issuer` 自动签发；webhook 仅作**通知/入账**（写入 CMDB 或触发 DNS 预检），`cert.remove` ⇒ 删除对应 `Certificate` 资源。
+      - ⚠️ `mode = "webhook"` 但地址非法/为空 ⇒ 启动打 **WARN**（拒绝静默失效）；`off`（默认）无任何副作用。
+- [ ] **多租户索引执行计划（MT-6）**：pg / mysql 已按同款倾斜造数实测并**跑成门禁**
+      （复现脚本 `scripts/verify/mt6-tenant-index-plan-pg.sql` / `-mysql.sql`，各自带断言，
+      计划形态与期望不符即非 0 退出；批七十五实测：pg 10 条探针、mysql 9 条探针全绿）。
+      结论（2026-10-18 重测订正，旧版本这里写的"MySQL 小表 + 大占比(60%) 会全表扫"实测**复现
+      不出来**，已按测量值改写）：
+      - **`idx_{table}_tid_time` = (tenant_id, time) 复合索引**：5.5 万行与 1 千行两档、
+        60% / 35% / 5% 三档占比，两方言都命中索引；PostgreSQL 计划恒为
+        `Limit → Index Scan Backward`（无 Sort），MySQL 为 `ref` + `Backward index scan`（无 filesort）。
+      - **真正的方言差异在"租户独占整表"**（占比≈100%，即单租户/私有化部署）：MySQL 选
+        `ALL` + `Using where; Using filesort`，PostgreSQL 仍走索引且无 Sort。
+        ⇒ 所以**不要**把"必须命中索引"写成 MySQL 的通用断言（它取决于占比），
+        而要把"占比接近 1 时 MySQL 退化成全表扫 + filesort"当作已知形态登记。
+      - **只有 `idx_{table}_tid` 单列索引的表（大量真表现状）两方言都必然排序**
+        （Sort / Using filesort）⇒ 列表页按时间排序时，`(tenant_id, time)` 复合索引
+        **不是优化项而是必需项**；新增此类列表页时要一并登记复合索引。
+- [ ] **多实例部署（WF-2）**：后端多副本时**必须**置 `[scheduler].cluster_mode = "leader"`
+      （取值为**模式**而非裸 bool：`auto | single | leader | all`，见 `config.toml.example`）。
+      - `auto`（默认）= 沿用各任务历史开关 ⇒ **对存量部署零行为变更**：flow 任务跟随
+        `[flow].scan_lock_enabled`（默认 `false` = 接受**单实例**假设），mmdb 任务保持加锁；
+      - `leader` = 内置任务**整轮**互斥（含 flow 扫描与 mmdb 更新），多副本只允许一个实例执行；
+      - `single` / `all` = 显式声明单实例（不加锁）/ 每实例都执行（如无副作用任务）；
+      - 合法取值外的配置会**回落 `auto` 并打 WARN**（fail-safe，不会意外开锁或关锁）。
+      即便不加锁，正确性由逐任务 `SETNX` 去重 + `sys_flow_task.last_reminded_at` 兜底，
+      锁只省**重复扫描**的成本；`sys_job` 逐任务防重入锁不受本开关影响。
+      另请**显式声明副本数** `[scheduler].replicas`（默认 `1`）：仅用于启动日志与
+      **误配自检** —— `replicas > 1` 且 `cluster_mode = "auto"` 时启动打 **WARN**
+      （提示"多副本 + auto 可能重复扫描"），不改变任何调度行为。
+- [ ] **多实例限流（M-8 收口）**：后端多副本时**必须**置 `[rate_limit].mode = "redis"`
+      （或环境变量 `RATE_LIMIT_MODE=redis`）。取值为**模式**而非裸 bool：`local | redis`。
+      - `local`（默认）= 进程内令牌桶，**单实例**精确；多副本时各实例独立计数，
+        攻击者轮询不同副本即可把配额放大 N 倍（这是长期登记的 M-8 限制）；
+      - **启动期自检（2026-10-13 新增）**：`[scheduler].replicas > 1` 且 `[rate_limit].mode = "local"`
+        时启动打 **WARN**（拒绝静默放大，与 WF-2 同族）——上线后**确认日志中无该 WARN**；
+        默认 `replicas = 1` 不触发，对存量单实例部署零行为变更。
+      - `redis` = Redis 分布式令牌桶（Lua 原子执行），多副本**共享同一配额**；
+        Redis 命令失败时 **fail-closed 返回 503**（限流器不可用却放行 = 攻击者获准）。
+      - `key_ttl_secs`（默认 300，夹在 60..=86400）为桶键 TTL；实际生效值还会与
+        「桶自然补满秒数 × 2」取大，避免提前过期把限流悄悄放宽。
+      - 合法取值外的配置会**回落 `local` 并打 WARN**（fail-safe，不拒绝启动）。
+- [ ] **共享态存储档位（SharedStore 双档，单文件零依赖部署）**：`[cache].mode = "auto"（默认）| local | redis`
+      （或环境变量 `CACHE_MODE`）。token/验证码/黑名单/密码版本/租户运行时键/分布式锁/幂等
+      等共享态的承载方式：
+      - `auto`（默认）：`[redis].url` 有效 → `redis` 档（存量部署升级后行为逐字节不变）；
+        未配置/占位符 → `local` 档（**零依赖单文件启动**：SQLite + local 共享态，空目录双击即跑）。
+      - `local`：业务同库纯 SQL 承载（`sys_shared_kv` / `sys_shared_lock` /
+        `sys_token_revocation` 三表 + `sys_user.password_version` 列）。单机部署推荐：
+        少一个 Redis 依赖，共享态随库持久、随备份走；多实例可共享 DB（SQLite 后端
+        建议单实例——单写者，`pool` 已锁 `max_connections=1`，多副本启动打 WARN）。
+      - `redis`：现状 Redis 命令；**S1 安全态（吊销/密码版本/历史 SSO 阻断）低频写双写
+        DB 权威层**，启动期从 DB 幂等回填 Redis ⇒ 配好 `[redis].url` 后**重启即切**，
+        与 `local` 档双向切换无缝（无需数据迁移、无需全员重登；S2 短期态
+        如在线会话/SSO 登录态随切换自然过期，建议低峰期执行）。
+      - 合法取值外的配置会**回落 `auto` 并打 WARN**（fail-safe）；显式 `redis` 但 url
+        无效 → **拒绝启动**（fail-closed）。切换矩阵与验证方法见
+        `docs/optimization/ZERO-DEPENDENCY-DEPLOYMENT-PLAN-2026-10-01.md` §4.5。
+      - ⚠️ `local` 档 + `replicas > 1` 时多实例共享 DB 权威层；但 WS 定向消息仍仅
+        本实例可见（既有单实例语义），如需跨实例定向推送请使用 `redis` 档并扩展
+        WS 广播通道（后续路线）。
+- [ ] **SSO 指标告警（SSO-6 / 终稿 D7）**：`deploy/prometheus/rules.yml` 的 `stepby-sso` 规则组
+      已内置 4 条模板（`StepbySsoTokenFailureRate` 令牌失败率 / `StepbySsoTokenServerError`
+      服务端错误 / `StepbySsoAuthorizeRejectedSpike` 授权被拒突增 / `StepbySsoRevocationSilent`
+      吊销链路静默），**阈值均为保守默认值**，按业务规模调整后再启用（SSO 未启用时无序列、不触发）。
+- [ ] **SLO / SLI 与错误预算（监控；本模板已内置，**目标值由业务定**）**：`deploy/prometheus/rules.yml`
+      的 `stepby-slo` 规则组含 **10 条记录规则 + 6 条告警** —— 两个黄金信号的 SLI
+      （① 可用性 = `1 − 5xx 占比`；② 延迟 = `耗时 ≤0.5s 占比`）+ 各自的**错误预算燃尽率**。
+      默认按**保守模板口径**计算：可用性目标 **99.9% / 30 天**（允许错误率 0.001）、
+      延迟目标 **99% / 30 天**（允许错误率 0.010）。燃尽告警用**多窗口**（长窗口 **且** 5m 短窗口）
+      抑制瞬时抖动：**快燃尽 `>14.4`**（1 小时烧掉 2% 月预算，`critical`）、
+      **慢燃尽 `>6`**（6 小时烧掉 5% 月预算，`warning`），另有 2 条「30 天 SLI 已跌破目标」提示。
+      ⚠️ **SLO 目标值与 `0.5s` 延迟阈值都属业务决策**：请按自己的接口画像调整 `expr` 里的分母常量
+      （`0.001` / `0.01`）与 `le` 桶（合法桶边界见 `stepby-axum/src/observability/metrics.rs`
+      的 `DURATION_BUCKETS_S`）。30 天窗口用 `avg_over_time(...[30d])` 而非 `rate(...[30d])`（内存友好）；
+      无流量时 `clamp_min(..., 1)` 保证不产生 `Inf`/`NaN` 误报。
+- [ ] **SSO 可选开关（批次 D，三者为独立可选增强，默认 `false` = 现状）**（见 `config.toml.example` 的 `[sso]`）：
+      - `introspection_enabled`：启用 RFC 7662 令牌自省端点 `/sso/introspect`（**OFF ⇒ 路由不存在**，
+        返回 404）。开启时 `discovery` 会追加 `introspection_endpoint`，RP 可校验**本服务器签发**的
+        access_token（仅对签发该令牌的客户端返回 `active: true`，且需 `verify_token_client` 通过）。
+      - `audit_authorize_get`：在 `authorize` 成功时写一条操作日志（`client_id` / `redirect_uri` /
+        `scope` / peer），用于"谁在何时授权了哪个 RP"的可审计性。写入为 best-effort，失败仅 WARN。
+      - `proxy_logo_uri`：consent 页的 RP 图标改为经后端 `/sso/client-logo/{clientId}` **反代**拉取
+        （避免浏览器直连外部 `logo_uri` 的隐私/混合内容问题）。SSRF 双校验 + 仅 `image/*` + 限体积 256KB
+        + 5s 超时 + **不跟随重定向**；OFF ⇒ 前端仍走 RP 直填的 `logoUri`（= 历史行为）。
+      - `userinfo_cache_ttl_secs`（本轮新增，原「D11 定案不修」按准则⑥改判为开关）：`0`（默认）= 不缓存
+        = 历史行为；`> 0` = 按 access_token 哈希做**服务端**响应缓存，**硬上限 300 秒**。
+        ⚠️ 与「停用即断链 / 吊销即时生效」存在**真实冲突**——开启即接受最多 300 秒的吊销延迟，
+        请按「性能 vs 即时性」自行权衡（这也是它默认关闭的原因）。
+      - `consent_ticket`（本轮新增，**D9 SSO-3 最后一项**，原「登记为单独专题」按准则⑥改判为开关）：
+        `off`（**默认**）= 不签发、不校验同意票 = 历史行为（逐字节等价）；
+        `required` = `authorize` 判定需同意时签发**一次性服务端票据**（随机 id 落 Redis，
+        票面 = `clientId`/`redirectUri`/`scope`/`state`/`nonce`/`codeChallenge` + 发起用户 `userId`），
+        经 `/sso-consent?ticket=...` 交前端回传；`POST /sso/consent` 必须带票且回显参数与票面
+        **逐字一致**（`None` 与空串归一后比），否则 400；校验通过即**一次性消费**（批准/拒绝都消费）。
+        ⚠️ 票据是**服务端真相**（随机 id + Redis 票面，**不引入新的签名密钥**）；
+        Redis 未命中/过期/被篡改/属他人用户 ⇒ 400（fail-closed，错误文案不区分失败原因以防探测）。
+        `consent_ticket_ttl_secs`（默认 300，夹取 `60..=1800`）控制票据生命周期。
+        ⚠️ 开启会改变同意页契约（前端必须回传 `ticket`）——前端已做兼容：后端不下发则字段缺省。
+        **何时开启**：合规要求"同意参数不可被中间人篡改"、或同意页可能被第三方嵌入时；
+        若已用同源反代 + 严格 CSP 收敛了浏览器面，可保持默认 `off`。
+- [ ] **JWT 密钥轮换（零停机，本轮新增）**：`[jwt].previous_secrets`（或环境变量 `JWT_PREVIOUS_SECRETS`，
+      逗号分隔）登记**旧签名密钥**，仅用于**验签回退**，永不用于签发。
+      流程：① 生成新密钥 → 把当前密钥移入 `previous_secrets`、`secret` 换成新密钥 → 滚动发布；
+      ② 过渡期内新 token 用新密钥签发、旧 token 用旧密钥验签（**用户无感，不被登出**）；
+      ③ 待超过 `expire_hours`（最长有效期）后**清空该列表** ⇒ 轮换完成。
+      ⚠️ 旧密钥同样受强密钥校验（≥32 字符、不得命中弱模式）——弱旧密钥会**拒绝启动**（fail-closed）；
+      过渡期启动日志会打 INFO「JWT 密钥轮换过渡期」；缺省 `[]` = 单密钥（与改造前逐字节等价）。
+- [ ] **出站领域事件（`[events]`，本轮新增）**：默认 `off` = 一个字节都不发。
+      `outbound = "webhook"` 时把租户生命周期事件推给 `webhook_url`，由**你自己的接收端**转发到
+      MQ / 通知 / 数仓（本项目**不内置** Kafka/RabbitMQ/Redis Stream，避免把你锁死在单一栈上）。
+      信封 `{ source, event, occurredAt, data }`；请求头 `X-Stepby-Event`，配置 `secret` 后追加
+      `X-Stepby-Signature: sha256=<HMAC-SHA256(body)>`。
+      事件：`tenant.created` / `tenant.status_changed` / `tenant.deleted` / `tenant.restored`。
+      ⚠️ fire-and-forget（失败只 WARN，不影响租户业务）；`outbound = webhook` 但地址缺失/非 http(s)
+      ⇒ 启动打 **WARN** 并按 `off` 处理（拒绝静默失效）。
+- [ ] **SSO `client_secret` 零停机轮换（SSO D9，本轮由「定案不做」改判为落地）**：
+      客户端管理页 每行新增「轮换密钥」与「结束读取期」两个动作
+      （`POST` / `DELETE /system/oauth/client/{id}/rotate-secret`，复用 `system:oauth:client:edit` 权限，
+      **不新造 perm** ⇒ 不产生假入口）。流程：
+      ① 轮换 ⇒ 新密钥**立即生效**、旧密钥摘要进 `previous_client_secret_hash`（**双密钥读取期**），
+         明文新密钥**仅响应一次**返回；
+      ② RP 换配期间旧密钥仍可通过鉴权（服务端会打 WARN 提示"仍在用旧密钥"，便于收口）；
+      ③ 换配完成后「结束读取期」⇒ 旧密钥**立即失效**（幂等）。
+      ⚠️ 读取期**只保留一把**旧密钥（连续轮换两次则更早的密钥不再可用）；
+      缺省（从未轮换）为 `NULL` = 单密钥，与改造前逐字节等价。
+      **替代方案说明**：若 RP 支持双密钥并行配置（多数 SDK 不支持），可跳过读取期直接轮换。
+- [ ] **HTTP 状态码约定（P2-33，本轮由「定案跳过」改判为默认关开关）**：
+      `[server].http_status_convention = "legacy" | "restful"`。
+      - `legacy`（**默认 = 现状**）：已知业务码映射同名真实 HTTP 状态，**未归类业务码回落 200**
+        （`body.code` 才是权威业务码）；
+      - `restful`：业务失败**绝不返回 200** —— 标准域（400..=599）取该状态，2xx 取 200，
+        其余自定义业务码（如 TOTP `1003`）按 `400` 归类。
+      ⚠️ 两档**只在未归类业务码**上分叉（已知码完全一致）；若你的网关/监控想直接按 HTTP 状态码
+      告警，选 `restful`；若要与 `spec.md`「HTTP 状态码统一 200」逐字对齐或兼容既有前端习惯，
+      保持默认 `legacy`。非法值**回落 `legacy` 并打 WARN**（不拒绝启动）。
+      前端 `request.ts` 的成功/失败两个分支均已识别 `body.code`（含 1003），切换不会断链。
+- [ ] **Passkey / WebAuthn 上线核对（能力位 `auth.webauthn`，默认 `off`）**：
+      - **信任锚（配错即认证恒失败）**：`[webauthn].rp_id`（**域名后缀，不含 scheme/端口**，如 `example.com`）
+        与 `[webauthn].origin`（**含 scheme**，如 `https://example.com`）必须与用户实际访问的来源一致。
+        二者留空时由 `[server].cors_origins` **首个来源推导兜底**，且推导用的是"末两段标签"的保守启发式
+        （多级公共后缀如 `a.example.co.uk` 不精确）⇒ **生产必须显式配置**。
+      - **必须 HTTPS**（`http://localhost` 例外，仅开发/内网）：WebAuthn 要求安全上下文，否则
+        `navigator.credentials` 不可用（前端已做支持性检测并隐藏入口）。
+      - **多租户注意**：passkey 绑定在**单一 `rp_id`** 上；若租户使用**自定义域名**（`[features] tenant.domain_self_service`），
+        该域名下需重新绑定（浏览器按 rp_id 隔离凭据）——如需多域支持，应部署为多实例/多 rp_id。
+      - **登录路径语义**：passkey 登录为**无密码**单步强多因子（持有 + 用户验证），故该路径**不叠加 TOTP**；
+        密码登录路径的 TOTP 二次验证不受影响。登录两阶段端点（`/login/webauthn/*`）已挂**限流**；
+        对"用户不存在 / 无凭据"返回与密码登录失败**同形**的通用错误（**防用户名枚举**）。
+      - **依赖说明（可替换）**：本能力用 **`passkey-server` 0.1.4（纯 Rust，MIT）** 实现——刻意**不**引入
+        `webauthn-rs`（其 `webauthn-rs-core` 硬依赖**原生 OpenSSL**，会破坏本仓"无原生 TLS/加密依赖"的构建姿态，
+        且本机无 OpenSSL 无法本地验证）。服务层已把库调用收敛在 `webauthn_service` 内，
+        **后续若要换库（含 `webauthn-rs`）只需改该文件**，不必动 handler/router/前端契约。
+      - 关闭态（默认）⇒ 全部端点 **404**（"能力不存在"），前端登录页入口按浏览器支持性检测隐藏。
+- [ ] **出站 webhook 熔断（`[resilience].outbound_breaker`，本轮新增，默认 `off` = 现状）**：
+      作用于 `[acme]` 与 `[events]` 共用的出站推送（fire-and-forget POST）。目标端点下线时，
+      改造前**每一个事件**都会重新发一次请求 + 一条 WARN；打开熔断后同一目标 URL **连续失败达
+      `failure_threshold`（默认 5）次**即"打开" ⇒ `cooldown_secs`（默认 60）内**直接跳过发送**，
+      到期放行**一次探测**（半开），探测成功即恢复（连续失败计数清零），失败则重新计时。
+      ⚠️ 熔断是**进程内**状态（多副本各自独立判定），只决定"是否发出/记账"，
+      **不影响业务结果**（推送本就是 fire-and-forget）。
+      ⚠️ 状态迁移打 WARN（打开 / 恢复，URL **只记 host** 脱敏），跳过发送打 DEBUG（避免日志风暴）。
+      ⚠️ 非法 `outbound_breaker` 取值回落 `off` 并打 WARN（fail-safe，不拒绝启动）；
+      `failure_threshold` 夹在 `1..=1000`、`cooldown_secs` 夹在 `1..=86400`。
+      **建议**：接收端有 SLA 时打开；纯人工排查阶段可保持 `off`（日志噪声更易定位）。
+      见 `config/config.toml.example` 的 `[resilience]` 段。
+
+### 7.2 能力位矩阵（能力 × 默认值 × 风险 × 开启前置）
+
+> 项目定位：**开源中后台管理系统，能力「大而全」，让使用者自己选择或配置**。
+> 高危能力**默认关闭**（关闭态 = 迁移前行为 = 现状），按需**显式开启**。
+> 单一事实源：**零依赖共享 crate `stepby-axum/governance`**（`FEATURES` / `CONFIGS`）——
+> 由 `stepby-axum`（lib）与 `migration` **共同依赖同一份数据**。此前 `migration` crate 无法依赖
+> lib，只能保留一份「同值本地副本」并靠注释约束「修改时必须两处同步」，属结构性漂移风险
+> （2026-09-26 的治理静默失效事故即同类形态），现已从物理上消除复制路径。
+> 能力位 → 解锁的平台专属权限白名单内联在 `governance::Item::unlocked`（逐条枚举，禁止前缀通配）。
+
+**三层开关（缺任一层均不生效）**：
+
+| 层 | 位置 | 语义 |
+|---|---|---|
+| ① 平台 | `config.toml` 的 `[features]` 段 | 本实例**能开什么**（天花板） |
+| ② 套餐 | `sys_tenant_package.features`（JSON） | 该套餐**能开什么**；**只能收窄平台层**，反向抬高无效 |
+| ③ 角色 | `sys_role_menu` + 授权门禁 | 这个人**能用什么** |
+
+> ⚠️ 只在菜单层放开会产生「菜单可见但请求 403」的**假入口**。因此②必须与③联动：
+> 套餐开启能力位后，平台专属权限才"可授予"；关闭时**保存即收敛**（回收已下放的菜单授权）。
+
+| 能力位 | 默认值 | 可选模式 | 风险 | 开启前置（缺一不可） |
+|---|---|---|---|---|
+| `ai.copilot` | `off` | `off` / `on` | **高（数据面）**：开放 AI 助手（NL2SQL）——自然语言生成 SQL 查询业务数据。**四重护栏缺一不可**：① 平台层 `[ai].enabled`（默认 `false`，off 时 `/ai/*` 全部 403）；② SQL 守卫（`ai/sql_guard`：仅 SELECT / 单语句 / 注释剥离 / 表白名单 `[ai].allowed_tables` / 关键字黑名单）；③ **租户隔离强制**——非平台调用者的 SQL 必须含 `tenant_id = {tid}`（提示词强制 + 守卫兜底校验，v4.1-A3）；④ 行数上限（守卫注入 `LIMIT`，`[ai].max_rows`）。PAT 会话一律 403（B2）；LLM 密钥经 `AI_API_KEY` 环境变量注入 | ① `[ai].enabled = true` 且 `[ai].base_url` / `api_key` / `model` 配置齐备（OpenAI 兼容协议：OpenAI / DeepSeek / Ollama /v1 / vLLM）；② `[features]` 置 `on`；③ 套餐 `features` 置 `on`；④ 授予角色菜单 4100（perms `ai:chat`）。off / 未配置 ⇒ 403 + 明确降级提示（不暴露内部错误） |
+| `tenant.domain_self_service` | `off` | `off` / `full` | 中：租户可自助增删**本租户**域名。服务层按 `tenant_id` 收窄（`DomainScope`），且租户**只能新增自定义域名**（需 DNS TXT 验证）——子域名是平台分配的免验证类型，放给租户等于允许其无验证占用任意主机名（host→tid 劫持），故服务层显式拒绝 | ① `[features]` 置 `full`；② 套餐 `features` 置 `full`；③ 授予租户管理员角色域名菜单（`3900-3904`，平台开启后由启动治理自动回填给 role_id=2 作新建租户模板） |
+| `backup.visibility` | `off` | `off` / `view_only` / `full` | 中：租户可读**本租户**的租户数据包（`backup_type='tenant_export'`）列表/详情；`full` 追加**下载**。**恒不含**创建整库备份、恢复（覆盖现库）、删除 | ① `[features]` 非 `off`；② 套餐 `features` 非 `off`；③ **分档解锁**——`view_only` ⇒ 仅 `system:backup:list` / `:query`（菜单 3625 只读面）；`full` ⇒ 追加 `system:backup:download`。服务层行级收窄 `backup_type='tenant_export' AND tenant_id=自己`；请求层 `TENANT_VISIBLE_ROUTES` 按档位放行（`full` 才放行 `/system/backup/download/`） |
+| `backup.tenant_self_export` | `off` | `off` / `on` | 中：租户可把**本租户**数据包导出为 JSON（`POST /system/backup/self-export`，**无租户参数** ⇒ 不存在传他租户 id 的越权面） | ① `[features]` 置 `on`；② 套餐 `features` 置 `on`；③ 授予租户角色 `system:backup:export`（菜单 3626）。**平台代导出** `POST /system/backup/tenant-export/{tenantId}` 仍平台专属（能力位不放行该路径） |
+| `nav.l3` | `off` | `off` / `view_only` / `full` | 低：租户自建导航**仅视图层重组**（换父 / 排序 / 显隐），不新增 component/perms/节点；加载期钳制 `L3 ⊆ L2 ∩ 角色授权`（只对**已在钳制后菜单树上**的节点生效，`ref_menu_id` 不在树上 ⇒ 整行忽略） | ① `[features]` 非 `off`；② 套餐 `features` 非 `off`；③ **分档解锁**——`view_only` ⇒ 仅 `system:tenantMenu:list`（菜单 3627，只读页）；`full` ⇒ 追加 `system:tenantMenu:add/edit/remove`（菜单 3628-3630）。服务层 `NavScope::allows_write()` 按同档位守卫（`view_only` 下写请求一律 403），故不产生"菜单可见但请求 403"的假入口 |
+| `privacy.user_erasure` | `off` | `off` / `precheck` / `full` | **高（不可逆）**：把租户用户的 PII 置换为匿名占位、释放全局唯一登录键、清空密码并停用 + 软删，同时即时吊销其全部会话 / PAT / SSO 令牌。**审计留痕保留**（不物理删除审计）。**仅平台管理员**（`tid=0`）可触发；目标若属平台租户（`tenant_id=0`）或超管（`user_id=1`）一律拒绝 | ① `[features]` 非 `off`（本能力位**不**向租户解锁任何 perm ⇒ 租户侧无入口，也不需要套餐位）；② **档位即能力**——`precheck` ⇒ 仅只读预检端点可用（`GET /system/user/{userId}/anonymize/precheck`），执行端点返回 **404**；`full` ⇒ 执行端点（`POST …/anonymize`）可用。两条路由复用既有 `system:user:remove` 权限（**不新造 perm**，避免假入口）；前端入口按 `getInfo` 下发的 `showUserErasure` 显示（服务端单点判定，非平台/关闭态**不下发入口**） |
+| `auth.webauthn` | `off` | `off` / `on` | **高**：开放 **Passkey（WebAuthn/FIDO2）** 注册与**无密码登录**。开启后：已登录用户可在个人中心「通行密钥」绑定/查看/删除凭据；登录页出现「使用通行密钥登录」（免密码；passkey 本身即"持有 + 用户验证"的强多因子，故该路径**不再**要求 TOTP 二次验证）。凭据按用户实名绑定（`sys_user_credential`）；`credential_id` 为**认证面全局唯一键**（登录前无法解析租户）；越权删除 0 行 ⇒ **404**；登录两阶段端点挂**限流** | ① `[features]` 置 `on`（登录面能力，**不**向租户解锁任何 perm）；② **必须显式配置 `[webauthn].rp_id` 与 `.origin`**（WebAuthn 的**信任锚**，配错 ⇒ 认证恒失败；留空时从 `[server].cors_origins` 首个来源推导兜底，**多域名/多租户场景必须显式配置**）；③ **必须 HTTPS**（`http://localhost` 例外，仅开发/内网）；④ off ⇒ 全部端点 **404**（"能力不存在"语义，与 `[sso].introspection_enabled` 同口径） |
+| `role.field_perm` | `off` | `off` / `on` | 中：**字段级权限**——按角色隐藏用户列表的敏感列（首期白名单 `sys_user`: phonenumber / email）。**三层开关缺一不可**：① 平台 `sys_config` 键 `sys.fieldPerm.enabled`（热加载，默认 `false`）；② 套餐能力位（`governance` FEATURES `role.field_perm`）；③ 角色授权矩阵（`sys_role_field_perm`，角色管理页「字段权限」按钮 4120/4121 配置）。管理员（user_id=1 / 平台超管角色）恒不受限；隐藏优先于 PII 掩码叠加；**关闭态零行为变化**（可证伪单测锁定）。矩阵读写 API 关闭态一律 403 + `error.fieldperm.disabled`；列表动态隐藏由 `GET /system/user/field-hidden`（仅登录，fail-safe 恒空）驱动 | ① `sys_config` 置 `sys.fieldPerm.enabled=true`（参数设置页热加载即生效）；② 套餐 `features` 置 `on`；③ 授予角色菜单 4120（读）/4121（写）；④ 在角色管理对目标角色勾选隐藏字段 |
+| `webhook.events` | `on` | `on` | 低：**webhook 事件目录与订阅收敛**（m20261003_000002/000004）——`sys_webhook_event` 目录（16 种子）+ `subscribed_events` 订阅（NULL/空=全部）+ test-send 真实发送 + 存量 `event_types` 逗号口径自动转换。**租户硬隔离**：事件仅投递同租户 hook（`filter_groups_by_tenant` 单一口径，dispatch/emit 两链一致，2026-10-04 修复跨租户泄漏）。关闭语义：停用对应 hook 即可（事件目录本身只读无风险） | 无需开启（默认随 m20261003_000002/4 迁移就绪）；使用前置：系统工具→回调配置创建 hook 并勾选订阅事件；test-send 验证连通性 |
+| `openapi.ak_sk` | `off`（未创建即无暴露面） | 按 PAT 逐个开通 | 中：**AK/SK 签名开放 API**——创建 PAT 时勾选 `withAk` 生成 access_key/secret_key（SK 信封加密存储，明文仅创建/轮换响应返回一次）；`/open/v1/*` 端点走 `X-CA-*` HMAC-SHA256 签名 + nonce 防重放 + 时间戳 ±300s 窗口；轮换/吊销走 `/system/pat/{id}/rotate-ak\|revoke-ak`（敏感操作独立限流 10 次/小时/用户，fail-closed）。PAT Bearer 一律禁止操作 AK（防令牌自签扩权）。组件自带 Prometheus 指标（`ak_*`） | ① 个人中心→API 令牌→新建令牌勾选「同时开通 AK/SK」；② 生产必须配置 `CONFIG_ENC_KEY`（未配置时 SK 明文落库——迁移期行为，与 oauth client_secret 同策略）；③ 客户端按签名规范调用（示例见 `middleware/ak_sign.rs` 模块注释与 `tests/e2e/main.mjs` feature 79） |
+| `audit.change`（变更留痕） | `on`（自动） | — | 低：**数据变更留痕审计**（m20261003_000001）——user/role/config/web_hook 等核心写路径在事务内自动记录前后快照 + 字段 diff（敏感列 `***` 打码）；`sys_oper_log.chain_hash` HMAC-SHA256 防篡改链 + `GET /monitor/operlog/verify-chain` 完整性校验。无开关（审计增强，关闭态即"无留痕"的旧行为） | 无需开启；使用前置：授予角色菜单 4000（`system:audit-change:*`，日志管理目录下「变更留痕」页） |
+| `tool.reportBoard`（报表看板） | `on` | — | 低：**配置化只读报表**（v1，表单配置非拖拽）——个人看板（`sys_report_board`，仅本人可见）+ 图表卡片（line/bar/pie）+ **数据源白名单**（login_trend / login_fail_trend / user_growth / online_count / today_anomaly_ips / msg_delivery，每源独立聚合函数，杜绝任意 SQL/URL 注入面） | 无需开启；使用前置：授予角色菜单 4130（`tool:reportBoard:list`）/4131（`tool:reportBoard:save`）；数据源白名单扩展需后端 `SOURCES` 登记并实现独立聚合函数 |
+| `pat.max_per_user` | `50`（env 可覆盖） | 数值 | 低（守卫）：每用户有效 PAT 数上限（超限 400 `error.pat.count_exceeded`）。启动只读（`[pat]` 段），`PAT_MAX_PER_USER` 环境变量可覆盖（须 > 0）；生产建议 20-30 收紧，CI/E2E 用 env 放宽 | 无前置；调整后重启生效（启动时只读配置，C7 口径） |
+
+**`nav.l3` 的档位语义与回退规则（批次 3，`sys_tenant_nav_service` + `auth_service::apply_l3_overrides`）**：
+
+- **档位**：`off`（默认）⇒ 租户操作者访问 5 个 L3 端点一律 **403**（关闭态即现状）；`view_only` ⇒ 仅 `list` / `options`；`full` ⇒ 可读写。平台操作者（`tid=0`）恒可读写全部租户（不受能力位影响，与域名链路同口径）。
+- **硬边界（写入时校验）**：`ref_menu_id` 必须存在、`menu_type ∈ {M,C}`、`status='0'`、`perms` 非平台专属前缀、且 ⊆ 套餐白名单（L2）；同租户不得重复挂载；`parent_id` 只能为 0 或本租户另一 L3 行；删除前必须无子节点。
+- **加载期回退（保守，宁可不动也不产出畸形导航）**：父级 L3 行不存在 / 其引用节点不在钳制后的树上 / 自父 / 成环 / 深度 > 64 ⇒ 该行**整体忽略**（不移动、不改序、不改显隐），节点留在平台默认位置；L3 行 `status='1'`（停用）同理。
+- **`visible='1'` 口径**：落到既有 `menu_to_router` 的 `hidden: status == "1"`，前端渲染无需改动。
+
+**`backup.visibility` 的档位语义与**升级注意（MT-7，批次 A）**：
+
+- **档位**：`off`（默认）⇒ 租户操作者访问 `/system/backup/*` 一律 **403**（关闭态即现状）；`view_only` ⇒ 仅 `list` / 纯数字详情（`GET /system/backup/{backupId}`）；`full` ⇒ 追加下载（`GET /system/backup/download/{backupId}`）。
+- **写面恒不可达**：创建备份 / 恢复（覆盖现库）/ 删除**不属任何档位**，即使 `full` 也保持平台专属（`platform_only_guard`）。原因：恢复会覆盖现库，属平台级破坏性操作，下放给租户无安全边界可守。
+- **⚠️ 旧键改名（升级必读）**：批次 2 的键名 `backup.readonly_visible`（单档 `off | on`）已在批次 A **更名为 `backup.visibility`**（`off | view_only | full`）。升级时请把 `[features]` 段中的旧键改为新键：旧 `on` ⇒ 新 `view_only`（**保守默认**：不自动升级为可下载）。
+  未改名的**旧键会被忽略**（未知 key 不生效）⇒ 表现为「能力位静默回落 off」。启动日志的能力位姿态行（有开启项打 WARN 并列出 `key=mode`）可用于核对是否漏改。
+- **档位比较口径**：请求层守卫与启动治理共用 `common::features::mode_reaches(current, required)` 单一事实源（`off < view_only < full`；同档位视为达到），避免"两处各写一套比较"产生的口径漂移。
+
+**能力位的两个"启动治理"动作（`ensure_tenant_role_menu_governance`，每次启动幂等执行）**：
+
+| 动作 | 触发 | 行为 |
+|---|---|---|
+| ① **剔除** | perms 命中 `PLATFORM_ONLY_PERM_PREFIXES` **且不在**解锁清单内 | 从 role_id=2 与全部非平台租户角色移除这些菜单授权（防"菜单可见但请求 403"的假入口） |
+| ①' **回填** | perms **在**解锁清单内 | 重新授予 **role_id=2**（新建租户默认管理员角色的菜单模板），使开启能力位后新建租户自动获得自助页面；**不回填存量租户角色**（避免静默扩权，存量租户按需授予） |
+
+> ⚠️ 两者必须**严格对称**：只有剔除没有回填 ⇒ 能力位每次重启后"授权被收回"；只有回填没有剔除 ⇒ 关闭能力位后假入口残留。
+>
+> ⚠️ 判定粒度是 **perms 粒度 + 档位阈值**（不是前缀粒度、也不是裸 `is_on`）——清单单一事实源
+> `common::features::{unlocked_capability_perms, perms_not_in_clause}`，数据源 `governance::Item::unlocked`
+> （`(所需最低档位, perms 清单)` 列表；单测 `test_unlocked_perms_are_perm_granular`
+> 锁死"部分解锁前缀不得整前缀放开"，`test_unlocked_perms_respect_mode_threshold` 锁死"档位不足不得解锁"）。
+> 原因（perms 粒度）：`system:backup:` 是**部分解锁**前缀（只读 3 条 + 导出 1 条可下放），
+> 若按前缀粒度"整前缀免剔 + 整前缀回填"，会把创建备份 / 恢复（**覆盖现库**）/ 删除的菜单
+> 一并授予 role_id=2，重造"菜单可见但请求一律 403"的假入口。
+> 原因（档位阈值）：三态能力位（`nav.l3 = off | view_only | full`）的只读面与写面必须**分别解锁**，
+> 否则 `view_only` 下会把 add/edit/remove 按钮菜单一并授予 role_id=2。
+> 默认（能力位全 `off`）时解锁清单为空 ⇒ 剔除清单 = 全量 ⇒ 与改造前逐条等价。
+
+**相关展示层开关（`[ui]` 段，非能力位）**
+
+展示层策略同样按"提供开关"准则做成可配置项；它**不构成服务端安全边界**（数据面隔离始终由服务层 `tenant_scope` 承担），默认值 = 现状。
+
+| 配置项 | 默认值 | 可选模式 | 语义 | 开启影响 |
+|---|---|---|---|---|
+| `[ui].show_tenant_column` | `auto` | `auto` / `always` / `never` | 业务列表页是否显示「所属租户」归属列。`auto` = **仅平台操作者（`tid=0`）可见**（= 历史行为，即 F-6 原定案"业务页不加"）；`always` = 平台与租户均可见；`never` = 一律隐藏 | `always` 下租户用户也会看到自己的租户号/「平台」标签（其可见数据仍只有本租户，不产生越权）；非法取值回落 `auto` 并告警 |
+| `[ui].tenant_filter` | `off` | `off` / `platform` / `always` | 业务列表页「按租户筛选」入口的**可见范围**。`off` = 不提供入口（= 历史行为）；`platform` = 仅平台操作者（`tid=0`）可见；`always` = 平台与租户均可见 | 租户传自己的租户号 = 结果不变；传他人租户号 = **空集**（显式 `tenantId` 与行级 `tenant_scope` **相与**，只收窄不放宽 ⇒ 不构成安全边界）；非法取值回落 `off` 并告警 |
+
+- 判定口径只有一处：服务端在 `getInfo` 时按上表算出布尔（`GetInfoVo.show_tenant_column` 与
+  `show_tenant_filter`）下发，前端组件 `TenantColumn` / `TenantFilter` 只消费该布尔，不做二次推断。
+- 已接入页面：操作日志、登录日志、前端错误日志、用户管理（两者接入的页面一致）。
+
+**风控 / 上传扫描集成点（`[risk_control]` / `[upload_scan]` 段）**
+
+同属准则⑥（原判"不进本仓"改为"提供集成点/开关"）：本仓**不内置杀毒引擎与风控数据源**，
+只提供开关 + 判定内核 + 审计留痕，全部默认 `off`（= 现状，与改造前逐字节等价）。
+
+| 配置项 | 默认值 | 可选模式 | 语义 | 开启影响 |
+|---|---|---|---|---|
+| `[risk_control].login_ua_filter` | `off` | `off` / `block` / `strict` | 登录面工具型 UA 处置：`block` = 命中 `login_ua_blocklist`（留空则内置 9 条命令行/抓取工具特征）即 403 + 写失败登录日志，**空 UA 放行**；`strict` = 在 `block` 基础上额外拒绝空 UA | UA 是**弱信号**（可伪造），本档位只挡批量脚本的"顺手尝试"，**不是安全边界**；改个 header 即可绕过。三条登录链路（密码 / WebAuthn / OAuth）共用同一判据 |
+| `[risk_control].login_ua_blocklist` | `[]` | 字符串数组 | 自定义特征（**大小写无关子串**）；留空用内置清单 | 若收录 `node` / `axios` / `okhttp` 等合法 SDK 也在用的标识，会误伤使用者自己的服务端集成 |
+| `[risk_control].login_geo_alert` | `off` | `off` / `alert` | 与**本租户内**同用户名最近一次**成功**登录的归属地做**粗粒度（国家 + 省份）**比对，不同 ⇒ 打 WARN + 把对比结果写进本次成功登录日志的 `msg`（可审计） | 只告警**不拦截**（IP 库受 VPN / 运营商出口 / 移动网络影响，拦截会把用户锁在门外）；`alert` 档每次成功登录多 1 次单行只读查询；城市/ISP 漂移不会告警 |
+| `[upload_scan].mode` | `off` | `off` / `http` | `http` = 把上传文件字节 POST 给 `url` 声明的扫描端点，按响应 `{"clean":bool}` 判定是否放行 | 上传主链路**新增一次外部 HTTP 往返**（超时见 `timeout_secs`，默认 10s）；`off` 档**零出站**（不校验地址、不建 HTTP 客户端） |
+| `[upload_scan].url` / `[upload_scan].token` | `""` / `""` | HTTP(S) URL / Bearer 令牌 | 扫描端点；地址经 `common::ssrf` 静态 + 动态双重校验 | 指向内网 / 环回 / 链路本地 / 云元数据地址会被判为"扫描器不可用"，**不是**静默放行 |
+| `[upload_scan].fail_closed` | `true` | `true` / `false` | 扫描器不可用（地址非法 / DNS 被拒 / 连接失败 / 超时 / 非 2xx / 响应不合约）时：`true` = **503 拒绝上传**；`false` = 记 WARN 后放行 | 默认 **fail-closed**：开启扫描即表示"把它当上传闸门"，若它挂了还放行，则"一挂 = 等同于没扫描"。确需降级放行的部署显式置 `false`（风险自负） |
+
+- 扫描生效的上传入口 **3 处**（均在**落盘之前**）：`/common/upload`、`/system/file/upload`、
+  `/system/user/profile/avatar`。
+- 请求/响应契约（`Content-Type`、`X-Stepby-Filename` 经 URL 编码防头注入、`detail` 只落日志**不回显**
+  以防反射注入）见 `stepby-axum/config/config.toml.example` 的 `[upload_scan]` 段注释。
+
+**可观测与资源档位（`[health]` 段 / `[ai].max_concurrency`，b72）**
+
+同属准则①（默认值 = 现状 = 关闭态即安全态）：`/health` 是 LB 与监控抓取面，**加探活即改变对外行为**，
+故默认 `off` 且 off 档响应体与改造前逐字段等价（集成契约锁钉死）。
+
+| 配置项 | 默认值 | 可选模式 | 语义 | 开启影响 |
+|---|---|---|---|---|
+| `[health].external_probes` | `off` | `off` / `basic` | `basic` = `/health` 聚合五个外部依赖探针（`mail` SMTP handshake（**绝不发信**）/ `ai` `GET {base}/models`（**零 token**）/ `storage` 写-删往返（无残留）/ `webhook` 只数库不投递 / `ip_geo` DNS TXT），响应新增 `external`（数组）与 `externalStatus`（`UP\|DEGRADED\|DOWN`）。可选依赖未配置 ⇒ `SKIPPED`，在聚合中**中性**（不误杀实例） | 每次真实探测构成对外呼：受 `probe_timeout_ms`（clamp 200..=10000）+ `probe_cache_ttl_secs`（clamp 5..=3600）**结果缓存** + **轮次互斥**（同轮并发只跑一次）三重预算约束；`detail` 一律脱敏（URL userinfo 剥离、`password=/token=/secret=/bearer` → `<redacted>`、**文件系统绝对路径折叠为 `<path>`**（b73：`/health` 挂在 `router/public.rs` 是免鉴权端点，带出 `D:\...\uploads\file` 等于把部署目录结构交给未认证访问者；源头 `writable_probe` 亦已改为只报目录名）、200 字符截断）；探活自身计入 `stepby_outbound_*{component="probe:…"}`。**不提供 `full` 档**（真实发信/发回调属攻击面而非健康面）；非法取值回落 `off` 并告警 |
+| `[ai].max_concurrency` | `4` | 1..256（越界收敛） | LLM 推理入口（`/ai/chat` 与 `/ai/replay` **共用同一闸**）的进程内并发上限；闸满 ⇒ **立即 429 + `Retry-After` + `error.ai.busy`**，并记 `stepby_outbound_requests_total{component="ai",outcome="rejected"}` | 与 WebHook 出站闸（不可重放 ⇒ 排队）**刻意相反**：推理是可重来的人类请求，等 60s 不如立即拒。**启动只读**（改后需重启）——刻意不读 `sys.ai.*` 热键，否则"管理端显示 8、实际 4"的行为分裂（AGENTS C.7） |
+| `[sys_log].retention_catchup_on_start` | `true` | `true` / `false` | 启动期若 `retention:last_success_at` 标记缺失/不可解析/距今 **≥20 小时** ⇒ 补跑一轮保留期清理（`cleanup_expired_logs` 唯一补偿路径；cron 固定在 03:00，而发布/重启几乎总在凌晨之外 ⇒ 漏跑即整日无补偿，dev 库实测 30529 行超期堆积） | 默认开**不构成新增删除风险**：补跑调用的就是每日那一轮，删除口径仍完全由 `[sys_log].retention_mode` 与各 `*_retention_days` 决定（`keep` 档下补跑为空转跳过）。多副本共库经 `set_nx_ex` 抢占键收敛到**单实例**执行（claim TTL 600s），整体受 `spawn_tracked` 的 600s 超时 + 结局留痕 + `bg:` 指标约束；阈值不变式（`<24h`、标记 TTL `>` 阈值）用**编译期 assert** 钳住。**启动只读**；集成测试基线钳为 `false`（AGENTS 开关规范⑧已登记） |
+
+**上线核对**：
+
+- [ ] 启动日志确认能力位姿态：全关时打 1 行 INFO「能力位：平台层全部关闭」；
+      有开启项时打 **WARN** 并逐条列出 `key=mode` ⇒ **无预期外 WARN**。
+- [ ] 每一项开启的能力位，其**服务层已按 `tenant_id` 收窄**（核对
+      注册表 `governance::Item::unlocked` 的守卫要求），并运行
+      `node scripts/tenant-audit.mjs --full --gate`（PASS）。
+      **`--gate` 必须与 `--full` 成对**（批七十四固化）：增量模式一个文件都不扫 ⇒ R1/R2/R9 天然 0 候选
+      ⇒ "PASS（基线键 0 → 0）"只说明扫描器这轮什么也没看见；CI 与本清单都以 `--full` 为准，
+      且基线 `tenant-audit.json` 必须带 `full: true`，否则门禁直接拒绝比对。
+      配套判据自检：`node scripts/tenant-audit.mjs --selftest`（SYNTH_OK）。
+- [ ] 关闭能力位后确认「角色菜单授权已同步回收」（保存接口返回成功，且
+      原已授权的平台专属菜单从 `sys_role_menu` 移除）。
+- [ ] 若开启 `[upload_scan].mode = "http"`：**先用真实样本验证闸门真的生效** ——
+      传一个会被判恶意的文件确认返回 400（而非放行）；再停掉扫描端点确认 `fail_closed = true` 时返回 **503**
+      （若此时上传仍成功，说明扫描根本没接上，属静默失效）。
+- [ ] 若开启 `[risk_control].login_ua_filter`：用 `curl` 直接 POST `/login` 验证被拒（403 + 登录日志留痕）；
+      再**用浏览器正常登录一次**验证不误伤日常用户（`strict` 档需额外确认"无 UA 客户端被拒"符合预期）。
+- [ ] **敏感操作独立限流（b72，AGENTS C.10）生效后必须双向验证**：① 爆破侧——连续请求
+      `/system/user/profile/updatePwd` 至桶满，确认返回 **429 + `Retry-After`**；② 业务侧——打满之后
+      `GET /system/user/list` **仍须正常放行**（跨档饿死是 b72 修掉的真实缺陷：桶键曾按 (租户,IP) 全规则共用）；
+      ③ 播种侧——`SELECT route_pattern, capacity, refill_per_second FROM sys_rate_limit` 应有 19 条敏感档，
+      且**管理员调过的配额不被重启覆盖**（`ensure_sensitive_rate_limit_tiers` 只补缺失键）。
+- [ ] 若开启 `[health].external_probes = "basic"`：先确认 `/health` 里 `external[]` 的每个 `name` 都有终态
+      （不得长期 `SKIPPED` 掩盖"其实没配"），再确认 `externalStatus` 与自身依赖事实相符；
+      **压测或让 LB 高频抓取前先看 `probe_cache_ttl_secs`**（缓存 + 轮次互斥失效时探活会放大成对依赖的攻击流量），
+      并核对 `stepby_outbound_requests_total{component="probe:…"}` 增速 ≈ 缓存档位下的轮次速率，而非 QPS。

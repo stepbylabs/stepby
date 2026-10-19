@@ -1,0 +1,35 @@
+stepby 已部署到 namespace {{ .Release.Namespace }}。
+
+组件：
+  后端 Service  {{ include "stepby.backendName" . }}:{{ .Values.service.port }}   （仅集群内）
+  前端 Service  {{ include "stepby.frontendName" . }}:{{ .Values.service.frontendPort }}
+{{- if .Values.ingress.enabled }}
+  Ingress      http{{ if .Values.ingress.tlsSecretName }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+  ⚠️ ingress.enabled=false ⇒ 没有对外入口，请用 kubectl port-forward 验证：
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "stepby.frontendName" . }} 8088:{{ .Values.service.frontendPort }}
+{{- end }}
+
+上线前必须确认（deploy/README.md 第 7 节检查表）：
+  1. TLS：{{ if .Values.ingress.tlsSecretName }}已设置 ingress.tlsSecretName={{ .Values.ingress.tlsSecretName }}{{ else }}**未设置 ingress.tlsSecretName ⇒ 目前是明文 HTTP，生产不得这样跑**{{ end }}
+  2. 可信反代：config.trustedProxies = {{ .Values.config.trustedProxies }}
+{{- if not .Values.config.trustedProxies }}
+     **为空 ⇒ 多租户域名/租户码链路会静默回落平台租户**（MT-4），必须填反代所在网段
+{{- end }}
+  3. 文档面：config.docsEnabled = {{ .Values.config.docsEnabled }}{{ if .Values.config.docsEnabled }}  ⚠️ 生产建议关闭{{ end }}
+  4. 权限 fail-closed：config.permissionDenyByDefault = {{ .Values.config.permissionDenyByDefault }}{{ if not .Values.config.permissionDenyByDefault }}  ⚠️ 生产建议为 true{{ end }}
+  5. 指标令牌：{{ if or .Values.config.metricsToken .Values.config.metricsTokenExistingSecret }}已配置{{ else }}未配置（/metrics 无 token，请依赖网络隔离）{{ end }}
+  6. 口令来源：{{ if or .Values.database.existingSecret .Values.database.url }}DATABASE_URL 已注入{{ else }}**DATABASE_URL 未注入 ⇒ 后端 fail-closed 拒绝启动**{{ end }}
+  7. 存储档位：config.uploadBackend = {{ .Values.config.uploadBackend }}{{ if eq .Values.config.uploadBackend "s3" }}（需 storageMode.s3.* 与凭据 Secret）{{ end }}
+{{- if .Values.autoscaling.enabled }}
+  8. HPA 已开启（{{ .Values.autoscaling.minReplicas }}–{{ .Values.autoscaling.maxReplicas }}）；
+     注意 deployment.replicas 只作首值，之后由 HPA 接管。
+{{- end }}
+{{- if not .Values.persistence.backups.enabled }}
+  ⚠️ persistence.backups.enabled=false：应用内备份（/system/backup → <工作目录>/backups）
+     将随 Pod 重建丢失。要么挂上卷，要么由外部 pg_dump 承担（deploy/scripts/backup.sh）。
+{{- end }}
+
+冒烟验证：
+  curl -sS http://{{ if .Values.ingress.enabled }}{{ .Values.ingress.host }}{{ else }}<port-forward 地址>{{ end }}/health
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "stepby.backendName" . }} --tail=50

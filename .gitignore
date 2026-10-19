@@ -1,0 +1,114 @@
+# OS 文件
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE
+.idea/
+.vscode/
+.fleet/
+.trae/
+*.iml
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+
+# 依赖目录（子目录已有各自 .gitignore，此处兜底）
+node_modules/
+target/
+dist/
+# pnpm 本地 store（本机会话级安装缓存，不纳入版本库）
+.pnpm-store/
+
+# 后端嵌入用前端产物（构建时由 build-all.ps1 自动复制生成）
+stepby-axum/frontend-dist/
+
+# 构建产物
+*.tsbuildinfo
+
+# 临时测试文件
+_test_*
+_visual_*
+_tmp_*
+_cleanup_*
+_verify_*
+_analyze_*
+_diagnose_*
+.routers_dump.json
+menu_data.json
+# 租户审计器增量游标（运行时状态，不纳入版本库；报告与 json 证据仍入库）
+scripts/.tenant-audit-cursor.json
+dump.rdb
+.test_token.txt
+.build-output.log
+tests-run.log
+
+# Agent 内部簿记 / 一次性取证脚本（批七十六补：上面那句"不纳入版本库"此前只覆盖了 .workbuddy/）
+# 机械核对方式：把本文件放进一次性 git 仓逐条 `git check-ignore --no-index`（_probe/ignore_check.py）。
+# 实测漏网形态：`_c1.txt`、`push-all.mjs`、`scan_out.txt`、`.git-msg-*.txt`、`backups/` 等
+# 全部 NOT-IGNORED ⇒ 收尾时一次 `git add -A` 就会把 40 KB 级探针脚本、旧提交草稿、
+# 回滚运行时状态一起提交进仓库。
+/_c*.txt
+/_e.txt
+/_rootmsg.txt
+/_release_v*.json
+/_scratch/
+/.tmp-dbg/
+/scan_out.txt
+/push-all.mjs
+/audit_*.py
+/.git-msg-*.txt
+*.provenance
+# 运维脚本的本地回滚状态（scripts/rollback.sh 生成，属运行时数据）
+/backups/
+# 子仓里同类的一次性补丁脚本
+stepby-axum/fix_*.py
+
+# 数据库
+*.db
+*.rdb
+*.sqlite
+
+# 日志
+stepby-axum/logs/
+
+# 截图（CI artifacts）
+screenshots/
+_visual_screenshots/
+.ux-responsive-screens/
+# U3 移动端 375px 验证截图产物（详见 docs/optimization/U3-mobile-check-2026-08-21.md，不纳入 git）
+.mobile375-screens/
+
+# 编译产物
+verify-embedded/
+
+# 文档归档（已移动）
+# OPTIMIZATION_PLAN*.md 已移到 docs/optimization/
+
+# 测试报告
+TEST_REPORT_*.md
+DEPLOYMENT_TEST_REPORT*.md
+
+# AI 指令文件
+Trae Work*.md
+
+# Agent 内部簿记（记忆/临时提交草稿），不纳入版本库
+.workbuddy/
+
+# Playwright 浏览器下载目录（CI / 本地测试运行时生成）
+.pw-browsers/
+
+# 根级一次性会话脚本（_fix_menus.py / _gc_priv6.py / _probe.mjs 这类）——
+# 只服务于当次会话，且历史上出过"硬编码远端 token 被留在脚本里"的情况，一律不入库。
+/_*.py
+/_*.ps1
+/_*.mjs
+/_*.cjs
+/_*.sh

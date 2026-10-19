@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""sensitive_route_audit.py —— 敏感写端点**反向**审计（C.10 的第二半把锁）
+
+为什么需要它：`SENSITIVE_LIMIT_TIERS` 已有的三条形状锁全是正向的——
+"登记的档位必须是真实注册的路由模板 / 必须严格紧于全局默认 / 必须用 `{id}` 占位符形态"。
+它们能证明"登记的都登记对了"，但没有一条能回答 AGENTS C.10 的强制问句：
+**"该登记的都登记了吗？"** 于是 `DELETE /system/user/{id}`（C.10 原文点名"用户删除"）、
+PAT 明文签发、`logininfor/unlock`（解爆破的闸门本身）、批量强退、`webHook/{id}/test`
+（SSRF 面）、各 `*/clean`（审计销毁面）等敏感写端点长期只靠全局 `*` 档兜底——
+而全局档语义是"别把服务打爆"，不是"别把某个凭据/某个目标爆破成功"。
+
+判据：命中 `SENSITIVE_BUCKETS` 任一条目的已注册写路由，必须在 `SENSITIVE_LIMIT_TIERS`
+里拥有**自有 route_pattern**（回落 `*` 不算覆盖）。差集非空 ⇒ 退出码 1。
+
+`*` 回落不算覆盖的理由（b72 F71 实证）：共用 (租户,IP) 共享桶时，敏感档打满会饿死全站，
+而"没配自有档"的端点走共享桶 ⇒ 爆破它不影响业务，但同样**没人管它被爆破了几次**。
+两种形态都有问题，故分桶口径与登记要求必须同时成立。
+
+用法：
+    python scripts/sensitive_route_audit.py                 # 审计（默认 axum 仓在 ./stepby-axum）
+    python scripts/sensitive_route_audit.py --json          # 机器可读快照（轮间对账）
+    python scripts/sensitive_route_audit.py --selftest      # 合成违规必须转红 + 干净仓必须转绿
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# Windows 控制台缺省 GBK：本报告用 ✗/⇒ 标记缺口，GBK 不可编码 ⇒ print 直接抛
+# UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
+# 报告"这条路径上**——即 `--selftest` 转绿、正式跑批却崩，属"自检掩盖主路径"的形态。
+# 统一按 UTF-8 输出（与同批其它扫描器同口径）。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    except (AttributeError, ValueError):
+        pass
+
+# ---------------------------------------------------------------------------
+# 敏感面枚举判据：按"未认证/低权者能用它推断或达成什么"分桶，不按代码归属。
+# 每条 = (桶名, 理由, 路径正则, HTTP 方法集合)
+# ---------------------------------------------------------------------------
+SENSITIVE_BUCKETS: list[tuple[str, str, str, tuple[str, ...]]] = [
+    (
+        "credential-change",
+        "凭据与第二因子面：改密/重置他人密码/匿名化/TOTP 与 Passkey 生命周期",
+        r"(/updatePwd|/resetPwd|/anonymize|/totp/(setup|verify|disable)"
+        r"|/webauthn/(register|assertion|delete|remove)|/deleteAll)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "secret-issue-rotate-revoke",
+        "机密签发/轮换/吊销：PAT 签发与轮换、OAuth client secret 轮换、第三方解绑",
+        r"(/profile/tokens|/tokens/|/rotate|/secret|/unbind)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "session-kill",
+        "会话面：吊销他人会话/批量强退/解锁被锁账号（解锁本身是爆破闸门）",
+        r"(/forceLogout|/batchLogout|/deleteToken|/unlock/|/revoke|/my-session/)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "destructive-bulk",
+        "批量销毁面：各模块 clean/purge、用户与租户删除、批量导入覆写",
+        r"(/clean|/purge|^/system/user/\{[^}]+\}$|/removeAll|/importData)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "outbound-probe",
+        "出站探测面：webhook/消息渠道/存储/AI 配置的 test 与 switchBackend——"
+        "每一次调用都会让服务端向**调用者指定的目标**发一次真实请求（SSRF 面 + 中继滥用面）",
+        r"(/test$|/test/|/test-|/testConnection|/switchBackend|/synchDb|/genCode)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "restore-and-backup",
+        "恢复与导出面：备份恢复、备份自导出、租户恢复/停用（会即时吊销会话）",
+        r"(/restore|/self_export|/selfExport|/backup/|/resume|/suspend)",
+        ("POST", "PUT", "DELETE"),
+    ),
+    (
+        "governance-write",
+        "治理写面：限流规则、能力位/套餐、数据权限规则、菜单与角色授权变更"
+        "（改这些等于改「谁能做什么」）",
+        r"(^/system/rateLimit|/system/tenantPackage|/system/dataRule|/system/role|"
+        r"/system/menu|/system/tenant/(domain|nav))",
+        ("POST", "PUT", "DELETE"),
+    ),
+]
+
+WRITE_METHODS = ("POST", "PUT", "DELETE", "PATCH")
+
+
+def read(path: str) -> str:
+    with io.open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
+    """从 src/router/*.rs 抽取 (method, path, 文件名)。
+
+    axum 形态：`.route("/a/b", get(handler::x))`，可能跨行（参数各占一行）。
+    用整文件正则 + DOTALL 抓，避免逐行扫描漏掉折行形态（b73 §3.19 同类教训：
+    判据只覆盖单行形态 = 一半是盲区）。
+    """
+    routes: list[tuple[str, str, str]] = []
+    router_dir = os.path.join(AXUM_ROOT, "src", "router")
+    pat = re.compile(
+        r"\.route\(\s*\"([^\"]+)\"\s*,\s*(get|post|put|delete|patch)\s*\(", re.S | re.I
+    )
+    for name in sorted(os.listdir(router_dir)):
+        if not name.endswith(".rs"):
+            continue
+        text = read(os.path.join(router_dir, name))
+        for m in pat.finditer(text):
+            routes.append((m.group(2).upper(), m.group(1), name))
+    # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
+    return routes
+
+
+def parse_tiers(AXUM_ROOT: str) -> list[str]:
+    """抽取 SENSITIVE_LIMIT_TIERS 的 route_pattern 首列。"""
+    text = read(os.path.join(AXUM_ROOT, "src", "initialize", "rate_limit.rs"))
+    body = text.split("SENSITIVE_LIMIT_TIERS", 1)
+    if len(body) != 2:
+        raise SystemExit("[sensitive_route_audit] 未找到 SENSITIVE_LIMIT_TIERS（改名了？先修脚本判据）")
+    seg = body[1]
+    # 条目形如 ( "/path", 5, 0.05, "理由" )；也兼容同型 const 数组的折行
+    pats = re.findall(r"\(\s*\"([^\"]+)\"\s*,\s*\d+\s*,\s*[0-9.]+", seg)
+    return pats
+
+
+def normalize(path: str) -> str:
+    """把 `{id}` / `{userId}` 等占位符归一，供路由模板与档位 pattern 对账。"""
+    return re.sub(r"\{[^}]+\}", "{}", path)
+
+
+def audit(AXUM_ROOT: str) -> dict:
+    routes = parse_routes(AXUM_ROOT)
+    tiers = {normalize(p) for p in parse_tiers(AXUM_ROOT)}
+    buckets = [(n, why, re.compile(rx), methods) for n, why, rx, methods in SENSITIVE_BUCKETS]
+
+    covered: dict[str, list[str]] = {}
+    gaps: list[dict] = []
+    for method, path, src in routes:
+        if method not in WRITE_METHODS:
+            continue
+        norm = normalize(path)
+        for name, why, rx, methods in buckets:
+            if method not in methods:
+                continue
+            if not rx.search(path):
+                continue
+            covered.setdefault(name, []).append(f"{method} {norm}")
+            # 覆盖判据：自有档位 pattern 与路由模板归一后逐字相等（前缀通配不算覆盖，
+            # 否则一条 `/system/x` 会把整族洗白——同 b73"禁前缀通配"口径）
+            if norm in tiers:
+                continue
+            gaps.append({"bucket": name, "method": method, "path": norm, "source": src})
+    return {
+        "routes_total": len(routes),
+        "sensitive_total": sum(len(v) for v in covered.values()),
+        "by_bucket": {k: sorted(set(v)) for k, v in sorted(covered.items())},
+        "tiers_total": len(tiers),
+        "gaps": sorted(gaps, key=lambda g: (g["bucket"], g["path"])),
+    }
+
+
+def render(rep: dict) -> str:
+    lines = []
+    lines.append("=" * 74)
+    lines.append("敏感写端点反向审计（该登记的都登记了吗）")
+    lines.append("=" * 74)
+    lines.append(
+        "已注册路由 %d 条 / 命中敏感面 %d 条 / 已登记档位 %d 条"
+        % (rep["routes_total"], rep["sensitive_total"], rep["tiers_total"])
+    )
+    for bucket, items in rep["by_bucket"].items():
+        lines.append("  [%s] %d 条" % (bucket, len(items)))
+    if rep["gaps"]:
+        lines.append("-" * 74)
+        lines.append("缺口（敏感写端点无自有档位，回落全局 `*`）：%d 条" % len(rep["gaps"]))
+        for g in rep["gaps"]:
+            lines.append("   ✗ %-18s %s %s   (%s)" % (g["bucket"], g["method"], g["path"], g["source"]))
+        lines.append("处置：在 src/initialize/rate_limit.rs::SENSITIVE_LIMIT_TIERS 增登记一条")
+    else:
+        lines.append("  ✅ 敏感写端点全部拥有自有档位")
+    return "\n".join(lines)
+
+
+def selftest() -> int:
+    """合成违规必须被报出，干净仓必须无缺口（证明本审计不是虚锁）。"""
+    root = find_root()
+    baseline = audit(root)
+    tmp = tempfile.mkdtemp(prefix="srs-selftest-")
+    try:
+        dst = os.path.join(tmp, "stepby-axum")
+        os.makedirs(os.path.join(dst, "src", "router"), exist_ok=True)
+        os.makedirs(os.path.join(dst, "src", "initialize"), exist_ok=True)
+        shutil.copytree(
+            os.path.join(root, "src", "router"),
+            os.path.join(dst, "src", "router"),
+            dirs_exist_ok=True,
+        )
+        io.open(
+            os.path.join(dst, "src", "initialize", "rate_limit.rs"),
+            "w",
+            encoding="utf-8",
+        ).write(read(os.path.join(root, "src", "initialize", "rate_limit.rs")))
+        # 注入一条合成敏感写路由（爆破类：解锁任意账号）
+        synth = os.path.join(dst, "src", "router", "zz_synth_router.rs")
+        io.open(synth, "w", encoding="utf-8").write(
+            'pub fn synth() {\n'
+            '    Router::new()\n'
+            '        .route("/zz/synth/unlock/{userName}", delete(h::x))\n'
+            "}\n"
+        )
+        injected = audit(dst)
+        hit = [g for g in injected["gaps"] if "zz/synth" in g["path"]]
+        os.remove(synth)
+        restored = audit(dst)
+        ok_synth = len(hit) == 1
+        ok_clean = len(restored["gaps"]) == len(baseline["gaps"])
+        print("合成违规被抓: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
+        print("移除后回归基线: %s" % ok_clean)
+        print("真实仓当前缺口数: %d" % len(baseline["gaps"]))
+        return 0 if (ok_synth and ok_clean) else 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def find_root() -> str:
+    for cand in ("stepby-axum", "../stepby-axum", "."):
+        if os.path.isdir(os.path.join(cand, "src", "router")):
+            return cand
+    raise SystemExit("[sensitive_route_audit] 找不到 stepby-axum/src/router，请在仓根运行或用 --root")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="敏感写端点反向审计")
+    ap.add_argument("--root", help="stepby-axum 目录（默认自动定位）")
+    ap.add_argument("--json", action="store_true", help="输出 JSON 快照")
+    ap.add_argument("--selftest", action="store_true", help="合成违规自检")
+    ap.add_argument("--strict", action="store_true", help="存在缺口即退出码 1（默认即 1）")
+    args = ap.parse_args(argv)
+    if args.selftest:
+        return selftest()
+    root = args.root or find_root()
+    rep = audit(root)
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    else:
+        print(render(rep))
+    return 1 if rep["gaps"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

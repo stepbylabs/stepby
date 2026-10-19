@@ -1,0 +1,252 @@
+# =============================================================================
+# stepby Helm Chart 默认值
+# =============================================================================
+# 约定一：本文件里**每一个键都必须被某个模板消费**——写了却没人读的键是假旋钮
+# （`scripts/helm_values_audit.py` 会双向核对：未消费的键、被消费但未声明的键都判缺陷）。
+# 约定二：后端可注入的环境变量以 `stepby-axum/src/config/settings.rs` 的
+# `apply_env_overrides()` 为单一事实源；本 chart 只设该清单里存在的名。
+# 约定三：口令/密钥优先用 `*ExistingSecret` 引用现成 Secret（`helm get values` 与
+# release secret 会明文保存 `--set` 传入的值）。
+
+# ---------- 命名与副本 ----------
+# 后端/前端 Service 名固定为 `backend` / `frontend`（与 compose 服务名、stepby-vue/nginx.conf
+# 的上游一致）。改名等于改集群 DNS 名，必须同步改 configmap-nginx 与 RUN-RECIPE §(4) 的校验。
+backendName: backend
+frontendName: frontend
+# helm 惯例的两个覆盖点：留空 ⇒ 分别回落 Chart.Name 与 <release>-<chart>
+nameOverride: ""
+fullnameOverride: ""
+replicaCount: 2
+# 滚动升级时就绪后再稳定观察的秒数（防"起来就崩"的 Pod 被计为成功）
+minReadySeconds: 5
+revisionHistoryLimit: 5
+
+image:
+  repository: stepby-backend
+  # 留空 ⇒ 回落 Chart.AppVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+frontendImage:
+  repository: stepby-vue
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+service:
+  # 后端 Service 端口：nginx 上游、/health 探针、SERVER_PORT 都按它渲染
+  port: 8080
+  type: ClusterIP
+  # 前端 Service 端口（Ingress 指向它；容器内 nginx 监听 80）
+  frontendPort: 80
+
+# ---------- 运行时配置（非敏感，全部有 settings.rs 的 env 注入口） ----------
+config:
+  # 反代可信代理网段（CIDR，逗号拼接后走 TRUSTED_PROXIES）。
+  # **多租户域名/租户码链路依赖它**：不在白名单时 header 一律不采信，静默回落平台租户
+  # （deploy/README.md 第 7.1 节 MT-4 上线硬要求）。
+  trustedProxies:
+    - 10.244.0.0/16
+  # Swagger / 文档面（DOCS_ENABLED）：生产保持 false
+  docsEnabled: false
+  # 未登记权限点的接口默认拒绝（PERMISSION_DENY_BY_DEFAULT）
+  permissionDenyByDefault: true
+  # 日志级别（tracing EnvFilter 口径）
+  rustLog: info
+  # 令牌有效期小时（JWT_EXPIRE_HOURS）
+  jwtExpireHours: 6
+  # 存储后端：local | s3（UPLOAD_BACKEND；s3 档必须同时配 storageMode.s3.*）
+  uploadBackend: local
+  # 共享态存储档位：auto | local | redis（CACHE_MODE）
+  sharedStore: auto
+  # 限流存储档位：auto | local | redis（RATE_LIMIT_MODE）
+  rateLimitMode: auto
+  # 系统日志保留天数（LOG_RETENTION_DAYS）
+  logRetentionDays: 90
+  # SSO（OIDC Provider）开关；开启须另配 issuer 与 RS256 密钥（deploy/README.md 3.4）
+  ssoEnabled: false
+  ssoIssuer: ""
+  # 浏览器直连后端时才需要（同源反代形态留空）
+  corsOrigins: []
+  # /metrics 访问令牌（MONITOR_METRICS_TOKEN）。推荐用 metricsTokenExistingSecret 引用现成 Secret。
+  metricsToken: ""
+  metricsTokenExistingSecret: ""
+  metricsTokenSecretKey: MONITOR_METRICS_TOKEN
+
+# ---------- 数据库 / Redis / 密钥（敏感） ----------
+# 单一引用点：`database.existingSecret` 指向的那个 Secret 必须同时承载
+# DATABASE_URL / REDIS_URL / JWT_SECRET / CONFIG_ENC_KEY 四个键（键名可用下面的 *SecretKey 改）。
+# 刻意不给 redis/jwt 各配一个 existingSecret——四处各指一个 Secret 会让"少配一处"变成
+# 静默回落，而连接凭据必须同源。
+database:
+  # 例：postgres://stepby:pass@stepby-postgres:5432/stepby
+  url: ""
+  # 或引用已存在的 Secret（推荐）。两者都不给 ⇒ 渲染直接失败（不产出指向空 Secret 的 Pod）
+  existingSecret: ""
+  urlSecretKey: DATABASE_URL
+redis:
+  url: ""
+  urlSecretKey: REDIS_URL
+jwt:
+  secret: ""
+  secretKey: JWT_SECRET
+  # 配置加密主密钥（>=32 字符；IP 库 License Key 与参数敏感项加解密用）
+  configEncKey: ""
+  configEncKeySecretKey: CONFIG_ENC_KEY
+mail:
+  # SMTP 密码（MAIL_PASSWORD）；留空 ⇒ 不注入
+  password: ""
+  # 引用现成 Secret 的名字（留空时用 chart 自建 Secret 承载上面这些值）
+  existingSecret: ""
+  passwordSecretKey: MAIL_PASSWORD
+
+# 追加环境变量：明文键值走 extraEnv，敏感值走 extraEnvFromSecretKeys
+extraEnv: {}
+extraEnvFromSecretKeys: []
+
+# ---------- 对象存储（deploy/README.md 第 6 节口径；凭据只能在 Secret 里） ----------
+storageMode:
+  s3:
+    endpoint: ""
+    region: us-east-1
+    bucket: ""
+    publicEndpoint: ""
+    pathStyle: true
+    credentialsExistingSecret: ""
+    accessKeySecretKey: S3_ACCESS_KEY
+    secretKeySecretKey: S3_SECRET_KEY
+
+# ---------- WebAuthn（可选；设置 rpId 必须同时给 origin） ----------
+webauthn:
+  rpId: ""
+  origin: ""
+
+# ---------- ServiceAccount / 安全上下文 ----------
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  # 必须与 stepby-axum/Dockerfile 里 appuser 的 uid:gid（1000:999）一致。
+  # 不一致的后果是实测过的：镜像内 /app/{uploads,data,logs} 归 1000:999 且模式 755，
+  # 换成别的 uid 就写不进日志目录，tracing-appender 初始化直接 panic ⇒ Pod 反复重启。
+  # PVC 由 fsGroup 补上组可写，但**没挂卷的目录（logs）只能靠 uid 对上**。
+  runAsUser: 1000
+  runAsGroup: 999
+  fsGroup: 999
+securityContext:
+  allowPrivilegeEscalation: false
+  # 后端运行时要写 uploads/backups，根文件系统不能只读
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# ---------- 前端（nginx）的安全上下文：**不能复用后端那一套** ----------
+# 实测口径（用 stepby-vue:prod 直接跑容器逐项量出来的，不是照抄清单）：
+#   - `--user 1000:999`（等价于后端那套 runAsUser/runAsNonRoot）⇒
+#     `[emerg] mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)`，
+#     外加一条 `the "user" directive makes sense only if the master process runs with
+#     super-user privileges` ⇒ Pod 直接 CrashLoopBackOff；
+#   - capabilities.drop ALL 且**不加任何能力**（uid 0）⇒
+#     `[emerg] chown("/var/cache/nginx/client_temp", 101) failed (1: Operation not permitted)`；
+#   - 加 CHOWN+SETGID+SETUID 三项即跑通并真实出页（master 以 uid 0 启动、worker 降到 nginx(101)）。
+#     不需要 NET_BIND_SERVICE：绑低位端口的是 uid 0 的 master，不是非 root 进程。
+# 因此前端单独一组值：uid 交给镜像，只收紧"能被证明多余"的部分。
+frontendPodSecurityContext: {}
+frontendSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false      # nginx 要写 /var/cache/nginx 与 /run/nginx.pid
+  capabilities:
+    drop:
+      - ALL
+    add:
+      - CHOWN
+      - SETGID
+      - SETUID
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
+frontendResources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# ---------- 存储卷 ----------
+persistence:
+  uploads:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    mountPath: /app/uploads
+  backups:
+    # 应用内备份（/system/backup）落 <工作目录>/backups/，容器必须持久化，否则重启即丢
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    mountPath: /app/backups
+  data:
+    # SQLite 档才需要（PG/Redis 外部部署时保持 false）
+    enabled: false
+    size: 10Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    mountPath: /app/data
+
+# ---------- 自动扩缩（HPA） ----------
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+  # behavior 原样透传 autoscaling/v2 的 behaviour 字段；留空 ⇒ 用集群默认扩缩速率
+  behavior: {}
+
+# ---------- Ingress ----------
+ingress:
+  enabled: true
+  className: nginx
+  host: stepby.example.com
+  # TLS Secret 名；留空 ⇒ 只发 HTTP（生产务必设置）
+  tlsSecretName: ""
+  annotations: {}
+  # WebSocket 长连接与上传体积（nginx-ingress 注解；其它 ingress class 会忽略未知注解）
+  proxyReadTimeout: "3600"
+  proxyBodySize: "50m"
+
+# ---------- 调度与探针 ----------
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+podAnnotations: {}
+probes:
+  startup:
+    failureThreshold: 30
+    periodSeconds: 5
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3

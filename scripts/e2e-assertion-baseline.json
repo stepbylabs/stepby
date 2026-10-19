@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-10-19T02:58:55+0800",
+  "total": 0,
+  "by_kind": {},
+  "files": {
+    "./stepby-vue/tests/e2e/main.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/deep-e2e.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/a11y-full.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/capture-kit.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/collect-warnings.mjs": {
+      "total": 0,
+      "by_kind": {}
+    }
+  }
+}

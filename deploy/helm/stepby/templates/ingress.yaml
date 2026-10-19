@@ -1,0 +1,44 @@
+{{- if .Values.ingress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "stepby.fullname" . }}
+  labels:
+    {{- include "stepby.labels" . | nindent 4 }}
+  {{- if or .Values.ingress.annotations .Values.ingress.proxyReadTimeout .Values.ingress.proxyBodySize }}
+  annotations:
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if .Values.ingress.proxyReadTimeout }}
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ .Values.ingress.proxyReadTimeout | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ .Values.ingress.proxyReadTimeout | quote }}
+    {{- end }}
+    {{- if .Values.ingress.proxyBodySize }}
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.ingress.proxyBodySize | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          # 全量交给前端 nginx：/prod-api、/ws、/uploads 的反代规则在容器内完成
+          # （见 configmap-nginx.yaml），Ingress 层不再逐路径拆分，避免两处规则漂移。
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "stepby.frontendName" . }}
+                port:
+                  number: {{ .Values.service.frontendPort }}
+{{- end -}}

@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+r"""md_table_guard.py —— Markdown 表格"单元格内不得出现字面竖线"的常驻守卫
+
+为什么需要：台账/AGENTS/TESTING 里的表格是管道分隔的，单元格内写 `a|b`（正则、Rust 闭包、
+枚举串）会**静默撑破列**——渲染出一个空列并把后续单元格整体右移，读者看到的是"内容错位"，
+而 diff 里只有 1 个字符变化，人眼几乎发现不了。b73 实测踩到两次：
+`(\?|$)`（轮 10 行）与 `.unwrap_or_else(|_| …)`（另一仓同族教训）。
+
+判据：对每个 Markdown 表格，表头行的列数 === 每一数据行的列数（分隔行也参与校验）。
+`--selftest` 向临时副本注入一处字面竖线，断言必须转红（证明本守卫不是虚锁）。
+
+用法：
+    python scripts/md_table_guard.py [文件…]           # 缺省扫 docs/optimization/*.md + 三个根文档
+    python scripts/md_table_guard.py --selftest
+退出码：0 = 全部一致；1 = 存在列数不一致的行。
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import io
+import os
+import re
+import sys
+import tempfile
+
+SEP_RE = re.compile(r"^\s*\|?[\s:|-]+\|[\s:|-]*$")
+
+
+def split_row(line: str) -> list[str]:
+    """按未转义的 | 切分一行（去掉首尾空单元），转义 \\| 不算分隔。"""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    cells, buf, i = [], "", 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "\\" and i + 1 < len(s) and s[i + 1] == "|":
+            buf += "|"
+            i += 2
+            continue
+        if ch == "|":
+            cells.append(buf)
+            buf = ""
+            i += 1
+            continue
+        buf += ch
+        i += 1
+    cells.append(buf)
+    return cells
+
+
+def fenced(text: str):
+    """把代码块标记出来，避免 ``` 内的示例表格被误判。返回逐行是否处于围栏内。"""
+    inside = [False] * len(text)
+    active = False
+    for idx, line in enumerate(text):
+        if line.lstrip().startswith("```") or line.lstrip().startswith("~~~"):
+            inside[idx] = True  # 围栏行本身不校验
+            active = not active
+            continue
+        inside[idx] = active
+    return inside
+
+
+def check_file(path: str) -> list[str]:
+    lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
+    fenced_mask = fenced(lines)
+    problems: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if fenced_mask[i] or not line.lstrip().startswith("|"):
+            i += 1
+            continue
+        # 收集连续表格行
+        block = []
+        while i < len(lines) and lines[i].lstrip().startswith("|") and not fenced_mask[i]:
+            block.append((i + 1, lines[i]))
+            i += 1
+        if len(block) < 2:
+            continue
+        header_no, header = block[0]
+        ncols = len(split_row(header))
+        # 分隔行必须存在且列数一致
+        sep_no, sep = block[1]
+        if not SEP_RE.match(sep):
+            problems.append(f"{path}:{sep_no}: 表头下缺少分隔行（或分隔行本身被写坏）")
+        elif len(split_row(sep)) != ncols:
+            problems.append(
+                f"{path}:{sep_no}: 分隔行列数 {len(split_row(sep))} ≠ 表头 {ncols}（表头在第 {header_no} 行）"
+            )
+        for no, row in block[2:]:
+            n = len(split_row(row))
+            if n != ncols:
+                why = ""
+                # 定位可疑的字面竖线：出现在反引号片段里的 a|b
+                m = re.search(r"`[^`]*\|[^`]*`", row)
+                if m:
+                    why = f"；疑似单元格内含字面竖线：{m.group(0)[:60]!r}"
+                problems.append(
+                    f"{path}:{no}: 该行 {n} 列 ≠ 表头 {ncols} 列{why}\n    {_clip(row)}"
+                )
+    return problems
+
+
+def _clip(row: str, n: int = 110) -> str:
+    r = row.strip()
+    return r if len(r) <= n else r[:n] + "…"
+
+
+def default_targets(root: str) -> list[str]:
+    out = []
+    for pat in (
+        os.path.join(root, "AGENTS.md"),
+        os.path.join(root, "TESTING.md"),
+        os.path.join(root, "SECURITY.md"),
+        os.path.join(root, "CHANGELOG.md"),
+        os.path.join(root, "README.md"),
+        os.path.join(root, "deploy", "README.md"),
+        os.path.join(root, "docs", "optimization", "*.md"),
+    ):
+        out.extend(sorted(glob.glob(pat)) or ([pat] if os.path.isfile(pat) else []))
+    return [p for p in out if os.path.isfile(p)]
+
+
+def selftest() -> int:
+    """注入一处单元格内字面竖线 ⇒ 必须被抓；干净样本 ⇒ 必须不报。"""
+    good = "| A | B |\n|---|---|\n| `x` | `y` |\n"
+    bad = "| A | B |\n|---|---|\n| `a` | 正则 `(\\?|$)` 改 |\n"
+    tmp = tempfile.mkdtemp(prefix="mdtab-")
+    gp, bp = os.path.join(tmp, "good.md"), os.path.join(tmp, "bad.md")
+    io.open(gp, "w", encoding="utf-8").write(good)
+    io.open(bp, "w", encoding="utf-8").write(bad)
+    hit = check_file(bp)
+    clean = check_file(gp)
+    # 第二项自检：表头下缺分隔行也必须被抓（防"只数列数"的单一判据）
+    bad2 = os.path.join(tmp, "bad2.md")
+    io.open(bad2, "w", encoding="utf-8").write("| A | B |\n| x | y |\n| p | q |\n")
+    hit2 = check_file(bad2)
+    print("合成违规被抓（单元格内字面竖线）: %s" % (len(hit) == 1))
+    print("干净样本零误报: %s" % (len(clean) == 0))
+    print("缺分隔行被抓: %s" % (len(hit2) >= 1))
+    ok = len(hit) == 1 and len(clean) == 0 and len(hit2) >= 1
+    print("SYNTH_OK" if ok else "SYNTH_FAIL")
+    return 0 if ok else 1
+
+
+def main(argv: list[str]) -> int:
+    # Windows 控制台缺省 GBK：✅/✗ 属 GBK 不可编码字符，会让"全部通过"分支直接抛
+    # UnicodeEncodeError（b74 实测：门禁的结论变成一个 traceback，退出码非 0）。
+    # 门禁崩溃不等于失败，但等于**没有结论**——统一按 UTF-8 输出（与同批扫描器一致）。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(description="Markdown 表格列一致性守卫")
+    ap.add_argument("files", nargs="*", help="待检文件（缺省扫 docs 与根文档）")
+    ap.add_argument("--root", default=".", help="仓库根（用于缺省目标定位）")
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args(argv)
+    if args.selftest:
+        return selftest()
+    targets = args.files or default_targets(args.root)
+    # 零目标必须响亮失败：否则"docs 目录不在 / 跑错 cwd"会输出"扫描文件：0 个 ✅"，
+    # 与真正全绿不可区分（同批教训：e2e_assertion_scan 的目标缺失、tenant-audit R4 的路径腐化）。
+    if not targets:
+        print(f"[ERR] 没有任何待检文件（root={args.root}）⇒ 守卫**没有跑**，不是通过。"
+              f"请在仓库根执行，或显式传文件参数。", file=sys.stderr)
+        return 2
+    all_probs: list[str] = []
+    for f in targets:
+        all_probs.extend(check_file(f))
+    print("=" * 74)
+    print("Markdown 表格守卫（单元格内不得有字面竖线 / 列数必须一致）")
+    print("=" * 74)
+    print("扫描文件：%d 个" % len(targets))
+    if all_probs:
+        for p in all_probs:
+            print("  ✗ " + p)
+        print("\n合计 %d 处列数不一致" % len(all_probs))
+        return 1
+    print("  ✅ 全部表格列数一致，无单元格内字面竖线")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

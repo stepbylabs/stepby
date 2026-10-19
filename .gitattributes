@@ -1,0 +1,23 @@
+# 根仓（治理/编排层）换行口径。原文件随 2026-10-18 的工作区丢失且无任何通道留有副本，
+# 本文件是**按同一策略重写**的（在 quality-batch-75 台账里如实标注为"重写"而非"恢复"）：
+# 两个子仓的 blob 均为 LF、stepby-vue/.editorconfig 声明 end_of_line = lf，而本机
+# core.autocrlf=true ⇒ 没有本文件时 checkout 会得到 CRLF，scripts/*.sh 与跨行断言随之漂移。
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.svg text eol=lf
+*.woff2 binary
+*.ttf binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.db binary
+*.mmdb binary
+
+# 以下一行是从 $MFT 记录（ref 261212143623，size=39）里复原的根仓原文：
+graphify-out/graph.json merge=graphify

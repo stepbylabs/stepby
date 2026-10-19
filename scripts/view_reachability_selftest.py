@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""view_reachability_scan.py 的自证脚本（b73 常驻）：证明两条判据**真的会红**，而不是空转。
+
+回归锁最怕"虚锁"——扫描器写错（正则没匹配、路径没解析）时最常见的情形是
+"永远输出 0 处问题"，看起来全绿其实什么都没查。本脚本用两个变异样本各打一条判据：
+  ① 往 views/ 丢一个无人引用的 .vue → 必须报孤儿；
+  ② 往 sys_menu 副本插一条指向不存在文件的 component → 必须报断链；
+最后再跑一次干净仓库，要求全绿（防止扫描器把正常仓库也判红）。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCAN = os.path.join(HERE, "view_reachability_scan.py")
+VIEWS = os.path.join(ROOT, "stepby-vue", "src", "views")
+DB = os.path.join(ROOT, "stepby-axum", "data", "stepby.db")
+
+
+def run(args: list[str]) -> tuple[int, str]:
+    p = subprocess.run([sys.executable, SCAN] + args, capture_output=True, text=True, encoding="utf-8")
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def main() -> int:
+    problems: list[str] = []
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    except Exception:
+        pass
+    if not os.path.isfile(DB):
+        print(f"[ERR] 自检需要 SQLite 运行库 {DB}（本判据要往 sys_menu 副本插断链行）。\n"
+              f"      库缺失 ⇒ **自检没有跑**，不得输出 SYNTH_SKIP 后返回 0——那会让虚锁检查本身变成虚锁。"
+              f"      起一次嵌入式栈或用 --db 指定路径。", file=sys.stderr)
+        return 2
+
+    orphan = os.path.join(VIEWS, "__scan_selftest_orphan__.vue")
+    tmp_root = tempfile.mkdtemp(prefix="vrscan_")
+    tmp_db = os.path.join(tmp_root, "broken.db")
+    try:
+        # ① 孤儿视图变异
+        with open(orphan, "w", encoding="utf-8") as fh:
+            fh.write("<template><div>selftest</div></template>\n")
+        code, out = run([])
+        if "__scan_selftest_orphan__" not in out:
+            problems.append("放入无人引用的 .vue 却未报孤儿（判据①失效）")
+
+        # ② 断链 component 变异（在库副本上做，绝不碰真库）
+        shutil.copyfile(DB, tmp_db)
+        con = sqlite3.connect(tmp_db)
+        con.execute(
+            "INSERT OR REPLACE INTO sys_menu (menu_id, menu_name, parent_id, order_num, path, component,"
+            " menu_type, visible, status, is_frame, is_cache, create_by, del_flag)"
+            " VALUES (999999, '自测断链', 0, 1, 'scan-selftest', 'tool/ScanSelftestMissing', 'C', '0', '0', '1', '0', 'admin', '0')"
+        )
+        con.commit()
+        con.close()
+        code, out = run(["--db", tmp_db, "--strict"])
+        if "tool/ScanSelftestMissing" not in out or code == 0:
+            problems.append(f"菜单 component 指向不存在的视图却未报断链（判据②失效，exit={code}）")
+    finally:
+        if os.path.isfile(orphan):
+            os.remove(orphan)
+        # 库副本可能带 -wal/-journal 残留，整目录删才有意义（temp 目录由本脚本创建，可安全清理）
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+    # ③ 干净仓库必须全绿（防"永远报红"的另一向失效）
+    code, out = run(["--strict"])
+    if code != 0:
+        problems.append(f"干净仓库被判红（exit={code}）：\n{out}")
+
+    print(out.strip()[-400:])
+    print("SYNTH_FAIL: " + " | ".join(problems) if problems else "SYNTH_OK")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

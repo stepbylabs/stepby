@@ -1,0 +1,162 @@
+{
+  "docs/SECURITY.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/quality-batch-73-2026-10-17.md:139、docs/optimization/quality-batch-73-2026-10-17.md:555、scripts/recovery_gap_allow.json:12"
+  },
+  "docs/architecture-reservation.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/topic-ai-nl2sql-final-2026-09-23.md:561、scripts/recovery_gap_allow.json:17"
+  },
+  "docs/code-audit-2026-08-06.md": {
+    "verdict": "正文丢失，引用已改指现存文档",
+    "reason": "审计正文在全部恢复通道（file-history 全文备份、WorkBuddy diff、会话转录、磁盘级 undelete 索引）里都没有副本，按\"不得凭记忆伪造正文\"的口径不复写。它登记过的已知限制（Rolldown/Vite 代码分割 bug 与 codeSplitting: false）现行说明在 docs/optimization/OPTIMIZATION_PLAN_ROUNDS101-102.md，vite.config.ts 的注释已改指该文档；剩余两处提及只是\"这份文档曾经存在\"的历史记录。",
+    "refs": "docs/optimization/quality-batch-75-2026-10-18.md:94，stepby-vue/vite.config.ts:160"
+  },
+  "docs/migrations.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/workflow-pending-items-ledger-2026-09-26.md:197、scripts/recovery_gap_allow.json:22、stepby-axum/migration/src/migrations/m20260820_000001_demo_seed.rs:148"
+  },
+  "docs/optimization/menu-id-registry.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/topic-multitenant-sso-audit-2026-09-23.md:19、docs/optimization/workflow-pending-items-ledger-2026-09-26.md:197、scripts/recovery_gap_allow.json:27"
+  },
+  "docs/optimization/multitenant-pending-items-ledger-2026-09-25.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/tier2-filter-matrix-2026-09-25.md:4、docs/optimization/topic-multitenant-sso-audit-2026-09-23.md:965、docs/optimization/topic-multitenant-sso-audit-2026-09-23.md:1993"
+  },
+  "docs/optimization/quality-batch-NN-YYYY-MM-DD.md": {
+    "verdict": "模式占位",
+    "reason": "CONTRIBUTING 里的是台账文件名模板（NN/YYYY 是占位符），不是具体路径",
+    "refs": "CONTRIBUTING.md:64、scripts/recovery_gap_allow.json:37"
+  },
+  "docs/optimization/topic-workflow-approval-2026-09-22.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/topic-ai-nl2sql-final-2026-09-23.md:56、scripts/recovery_gap_allow.json:42"
+  },
+  "docs/optimization/topic-workflow-approval-final-2026-09-23.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/topic-ai-nl2sql-final-2026-09-23.md:429、docs/optimization/workflow-pending-items-ledger-2026-09-26.md:5、scripts/recovery_gap_allow.json:47"
+  },
+  "docs/testing-deepening-2026-09-22.md": {
+    "verdict": "正文丢失，引用已改指现存文档",
+    "reason": "同上：恢复通道无副本，不复写正文。该文档描述的深化测试判据如今由库内产物承载——stepby-vue/src/i18n/i18n-keys.test.ts（静态零漏防线）、stepby-vue/tests/e2e/RUN-RECIPE.md（运行配方与环境前置）、以及 TESTING.md §3 采集器条目本身；TESTING.md 的两处引用已改指这三者。",
+    "refs": "docs/optimization/quality-batch-75-2026-10-18.md:94"
+  },
+  "scripts/migrate-gitee-credential.ps1": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/multitenant-link-audit-2026-10-03.md:156、scripts/recovery_gap_allow.json:52"
+  },
+  "scripts/switch-drill.ps1": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/multitenant-link-audit-2026-10-03.md:198、scripts/recovery_gap_allow.json:57"
+  },
+  "stepby-axum/.mig-verify.mjs": {
+    "verdict": "产物",
+    "reason": "构建/运行时产物或临时脚本，不入版本库；引用处已说明是临时的",
+    "refs": "scripts/recovery_gap_allow.json:67、stepby-vue/tests/e2e/RUN-RECIPE.md:377"
+  },
+  "stepby-axum/benches/example.rs": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1029、scripts/recovery_gap_allow.json:72"
+  },
+  "stepby-axum/docs/scaling.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:924、scripts/recovery_gap_allow.json:77"
+  },
+  "stepby-axum/scripts/backup_db.sh": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:921、scripts/recovery_gap_allow.json:82"
+  },
+  "stepby-axum/scripts/backup_redis.sh": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:922、scripts/recovery_gap_allow.json:87"
+  },
+  "stepby-axum/scripts/rollback.sh": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:923、scripts/recovery_gap_allow.json:92"
+  },
+  "stepby-axum/src/config/setting.rs": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS101-102.md:226、scripts/recovery_gap_allow.json:97"
+  },
+  "stepby-axum/src/service/sys_job_log_service.rs": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1175、scripts/recovery_gap_allow.json:102"
+  },
+  "stepby-axum/src/service/x_tests.rs": {
+    "verdict": "合成样本文件名，不是路径引用",
+    "reason": "scripts/verify/link-audit.mjs 的 --selftest 用它是了钉住 isTestFile() 对 `*_tests.rs` 形态的判定（测试面文件不得计入生产链路面）。仓库里不存在该文件，也不需要存在；把它改成真实文件反而会让自检随重命名漂移。",
+    "refs": "scripts/verify/link-audit.mjs:793"
+  },
+  "stepby-axum/src/utils/extract.rs": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1193、scripts/recovery_gap_allow.json:107"
+  },
+  "stepby-axum/src/utils/page.rs": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1190、scripts/recovery_gap_allow.json:112"
+  },
+  "stepby-vue/CONTRIBUTING.md": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:974、scripts/recovery_gap_allow.json:117"
+  },
+  "stepby-vue/dist/perf-budget-report.json": {
+    "verdict": "产物",
+    "reason": "构建/运行时产物或临时脚本，不入版本库；引用处已说明是临时的",
+    "refs": ".github/workflows/ci.yml:160、scripts/recovery_gap_allow.json:122"
+  },
+  "stepby-vue/playwright.config.ts": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:969、scripts/recovery_gap_allow.json:127"
+  },
+  "stepby-vue/src/components/Breadcrumb/src/Breadcrumb.vue": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1111、scripts/recovery_gap_allow.json:132"
+  },
+  "stepby-vue/src/layout/components/RightPanel/index.vue": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1120、docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1155、scripts/recovery_gap_allow.json:137"
+  },
+  "stepby-vue/src/layout/components/TreePanel.vue": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1113、docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:1158、scripts/recovery_gap_allow.json:142"
+  },
+  "stepby-vue/src/router/permission.ts": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:739、scripts/recovery_gap_allow.json:147"
+  },
+  "stepby-vue/src/types/api/monitor/server.ts": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:809、scripts/recovery_gap_allow.json:152"
+  },
+  "stepby-vue/tsconfig.strict.json": {
+    "verdict": "历史记录",
+    "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
+    "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:967、scripts/recovery_gap_allow.json:157"
+  }
+}

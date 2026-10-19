@@ -1,0 +1,299 @@
+# =============================================================================
+# deploy/prometheus/rules.yml — Stepby 告警与 SLO 规则
+# =============================================================================
+# 单一事实源约束：**本文件出现的每个指标名与标签，必须能在 /metrics  exposition 里出现**。
+#   指标定义处：stepby-axum/src/handler/health.rs（进程/DB/Redis 段）、
+#               stepby-axum/src/observability/metrics.rs（HTTP/SSO/凭据/任务/前端 Vitals 段）
+#   直方图桶：DURATION_BUCKETS_S = [0.005,0.01,0.025,0.05,0.1,0.25,0.5,1.0]（故 le="0.5" 存在）
+#   前端预算阈值：与 stepby-vue/perf-budget.json 的 runtime 段同源（LCP 2500 / FCP 1800 /
+#                 INP 200 / TTFB 800 毫秒，CLS 0.1）；指标以**秒**为单位，故这里除以 1000。
+# 采集前置：/metrics 受 `MONITOR_METRICS_TOKEN`（Helm）保护时，抓取端要带
+#           `Authorization: Bearer <token>`；标签 `job="stepby"` 由抓取配置提供。
+#
+# 校验（可复跑，勿只读 YAML）：
+#   docker run --rm -v "$PWD/deploy/prometheus:/r:ro" --entrypoint=/bin/promtool \
+#     prom/prometheus promcheck rules /r/rules.yml
+#
+# 阈值口径：核心可用性组是**保守默认**，可直接上线；stepby-slo 的目标值（99.9% / 99% / 30 天）
+# 属业务承诺，换项目时必须重算，不要照抄。
+
+groups:
+  # ---------------------------------------------------------------------------
+  # 1) 核心可用性（README.md 承诺的四类：实例宕机、数据库断开、内存过高、疑似重启循环）
+  # ---------------------------------------------------------------------------
+  - name: stepby-core
+    rules:
+      - alert: StepbyInstanceDown
+        # 用 absent() 而不是 up{}：up 是 Prometheus 自己的抓取结果，一旦抓取任务改名/换端口，
+        # up 会把"抓取配置坏了"报成"应用宕机"。stepby_uptime_seconds 缺席才真的等于"这个实例
+        # 没在提供服务或没在被采"。
+        expr: absent(stepby_uptime_seconds{job="stepby"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stepby 实例无指标（疑似宕机或抓取失败）"
+          description: "{{ $labels.job }} 已 2 分钟没有上报 stepby_uptime_seconds。先确认进程存活，再确认 /metrics 抓取与 token。"
+
+      - alert: StepbyDatabaseDisconnected
+        expr: stepby_db_connected{job="stepby"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stepby 数据库连接断开（backend={{ $labels.backend }}）"
+          description: "连通性自检连续 1 分钟为 0。/health 的 db 分量此时已是 down，接口会大面积 500。"
+
+      - alert: StepbyMemoryHigh
+        expr: stepby_process_resident_memory_bytes{job="stepby"} > 1.5e9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stepby 常驻内存超过 1.5GB（当前 {{ $value | humanize }} GB 量纲（字节原值 {{ $value }}））"
+          description: "compose 默认 limit 为 1GB、Helm 默认 limits.memory=1Gi。持续逼近上限说明要么该扩内存，要么有缓存/连接泄漏——先看 stepby_db_pool_size 与 stepby_job_executions_total 是否同步上涨。"
+
+      - alert: StepbyRestartLoop
+        # 30 分钟窗口内 uptime 低于 30 秒的采样点 ≥3 个 ⇒ 反复冷启动。
+        # 用 subquery 计数而不是 changes(stepby_uptime_seconds)：uptime 每次都是"从 0 增长"，
+        # changes() 会把正常递增也算成重启，稳定虚报。
+        expr: count_over_time((stepby_uptime_seconds{job="stepby"} < 30)[30m:1m]) >= 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stepby 疑似重启循环（30 分钟内 ≥3 次冷启动）"
+          description: "检查迁移是否失败（stepby-axum 启动会 fail-closed 拒绝带旧 schema 启动）、CONFIG_ENC_KEY/JWT_SECRET 是否缺失、以及 OOMKilled 事件。"
+
+  # ---------------------------------------------------------------------------
+  # 2) SSO / OIDC（deploy/README.md §7.1 SSO-6 承诺的 4 条模板）
+  #    事件与结局取值来自 stepby_sso_events_total{event,outcome}：
+  #      event   ∈ authorize | token_issued | token_refreshed | token_revoked | logout
+  #      outcome ∈ ok | login | consent | invalid_request | invalid_grant
+  #    SSO 未启用时无序列 ⇒ 这些表达式全部不触发（不需要 absent 反向判断）。
+  # ---------------------------------------------------------------------------
+  - name: stepby-sso
+    rules:
+      - alert: StepbySsoTokenFailureRate
+        expr: |
+          (
+            sum(rate(stepby_sso_events_total{job="stepby",event=~"token_issued|token_refreshed",outcome!~"ok|login|consent"}[10m]))
+            /
+            clamp_min(sum(rate(stepby_sso_events_total{job="stepby",event=~"token_issued|token_refreshed"}[10m])), 1)
+          ) > 0.20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSO 令牌兑换失败率 > 20%（当前 {{ $value | humanizePercentage }}）"
+          description: "invalid_grant/invalid_request 占比升高：常见于 client_secret 轮换后调用方未同步、code_verifier/PKCE 用法错误、或 issuer 与跳转地址不一致。"
+
+      - alert: StepbySsoTokenServerError
+        # 令牌端点的 5xx：outcome 只承载协议级结局（4xx 语义），服务端错误必须看 HTTP 状态。
+        expr: sum(rate(stepby_http_requests_total{job="stepby",path=~"/oauth/.*|/sso/.*",status=~"5.."}[5m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSO 端点出现服务端错误（5xx）"
+          description: "RS256 签名/密钥轮换或 issuer 配置出问题时最先在这里现形；同时看 /health 的 sso 分量与后端日志中的 oauth 关键字。"
+
+      - alert: StepbySsoAuthorizeRejectedSpike
+        expr: |
+          sum(rate(stepby_sso_events_total{job="stepby",event="authorize",outcome=~"invalid_request|consent"}[15m])) > 3
+          and
+          sum(rate(stepby_sso_events_total{job="stepby",event="authorize"}[15m])) > 3
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSO 授权请求被拒/异常放行突增"
+          description: "authorize 的非正常结局持续 >3/s：可能是第三方客户端参数错误风暴，也可能是同意页坏了（consent 计数应与流量同比例，不涨反降需查同意页渲染）。"
+
+      - alert: StepbySsoRevocationSilent
+        # "吊销链路静默"= 令牌还在正常签发、却长时间没有任何吊销动作。
+        # 刻意不用 absent()：SSO 关闭时没有序列 ⇒ 不该报；只在"确实在发令牌"时才要求吊销通道有活动。
+        expr: |
+          (
+            sum(rate(stepby_sso_events_total{job="stepby",event=~"token_issued|token_refreshed"}[1h])) > 0
+          )
+          unless
+          (
+            sum(increase(stepby_sso_events_total{job="stepby",event="token_revoked"}[7d])) > 0
+          )
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSO 吊销链路 7 天内无任何事件，但仍在签发令牌"
+          description: "可能是撤销端点不可达、也可能是吊销入口在 UI 上不可达（token 撤销与 SCIM 停用是两条链路，逐条确认后再关闭本告警）。"
+
+  # ---------------------------------------------------------------------------
+  # 3) SLO / 错误预算（deploy/README.md 承诺：10 条记录规则 + 6 条告警）
+  #    两个黄金信号：
+  #      ① 可用性 = 1 − 5xx 占比，目标 99.9% / 30 天 ⇒ 错误预算 0.001
+  #      ② 延迟   = 耗时 ≤ 0.5s 占比，目标 99% / 30 天 ⇒ 违约预算 0.010
+  #    燃尽率 = 实际错误率 / 目标错误率；>14.4（2h 窗口）为 critical，>6（6h 窗口）为 warning。
+  # ---------------------------------------------------------------------------
+  - name: stepby-slo
+    rules:
+      # ---- 记录规则 1-4：短窗口的 SLI 本身 ----
+      - record: stepby:slo:http_requests:rate1h
+        expr: sum(rate(stepby_http_requests_total{job="stepby"}[1h]))
+
+      - record: stepby:slo:http_errors:rate1h
+        expr: sum(rate(stepby_http_requests_total{job="stepby",status=~"5.."}[1h]))
+
+      - record: stepby:slo:availability:ratio1h
+        expr: |
+          1 - (stepby:slo:http_errors:rate1h / clamp_min(stepby:slo:http_requests:rate1h, 1))
+
+      - record: stepby:slo:latency:ratio1h
+        # le="0.5" 落在 DURATION_BUCKETS_S 内（桶缺失时 PromQL 直接算错，故指标改动要同步这里）
+        expr: |
+          sum(rate(stepby_http_request_duration_seconds_bucket{job="stepby",le="0.5"}[1h]))
+          /
+          clamp_min(sum(rate(stepby_http_request_duration_seconds_count{job="stepby"}[1h])), 1)
+
+      # ---- 记录规则 5-6：30 天窗口的 SLI（判"目标是否已不可达"） ----
+      - record: stepby:slo:availability:ratio30d
+        expr: |
+          1 - (
+            sum(rate(stepby_http_requests_total{job="stepby",status=~"5.."}[30d]))
+            /
+            clamp_min(sum(rate(stepby_http_requests_total{job="stepby"}[30d])), 1)
+          )
+
+      - record: stepby:slo:latency:ratio30d
+        expr: |
+          sum(rate(stepby_http_request_duration_seconds_bucket{job="stepby",le="0.5"}[30d]))
+          /
+          clamp_min(sum(rate(stepby_http_request_duration_seconds_count{job="stepby"}[30d])), 1)
+
+      # ---- 记录规则 7-10：错误预算余额（燃尽告警的可读版本，面板直接用） ----
+      - record: stepby:slo:availability:error_budget_remaining
+        expr: |
+          1 - (
+            stepby:slo:availability:ratio30d - 0.999
+          ) / 0.001
+
+      - record: stepby:slo:latency:error_budget_remaining
+        expr: |
+          1 - (0.99 - stepby:slo:latency:ratio30d) / 0.01
+
+      - record: stepby:slo:availability:error_rate:target
+        expr: vector(0.001)
+
+      - record: stepby:slo:latency:error_rate:target
+        expr: vector(0.010)
+
+      # ---- 告警 1-2：可用性错误预算燃尽（fast 2h / slow 6h） ----
+      - alert: StepbyAvailabilitySloFastBurn
+        expr: |
+          (
+            stepby:slo:http_errors:rate1h / clamp_min(stepby:slo:http_requests:rate1h, 1)
+          ) > (14.4 * 0.001)
+        for: 2h
+        labels:
+          severity: critical
+        annotations:
+          summary: "可用性 SLO 快速燃尽（错误率 > 14.4× 目标）"
+          description: "按此速率 30 天预算将在 ~2 天内烧完。先看是否集中在少数 path：sum by(path) (rate(stepby_http_requests_total{status=~\"5..\"}[10m]))。"
+
+      - alert: StepbyAvailabilitySloSlowBurn
+        expr: |
+          (
+            stepby:slo:http_errors:rate1h / clamp_min(stepby:slo:http_requests:rate1h, 1)
+          ) > (6 * 0.001)
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: "可用性 SLO 慢性燃尽（错误率 > 6× 目标）"
+          description: "不紧急但会吃掉整月预算，适合排进本周修复队列。"
+
+      # ---- 告警 3-4：延迟 SLO 燃尽 ----
+      - alert: StepbyLatencySloFastBurn
+        expr: |
+          (1 - stepby:slo:latency:ratio1h) > (14.4 * 0.010)
+        for: 2h
+        labels:
+          severity: critical
+        annotations:
+          summary: "延迟 SLO 快速燃尽（>0.5s 的请求占比超 14.4× 预算）"
+          description: "常见成因：N+1 查询（看 stepby_db_pool_busy 是否贴住 stepby_db_pool_size）、慢任务占用线程池。"
+
+      - alert: StepbyLatencySloSlowBurn
+        expr: |
+          (1 - stepby:slo:latency:ratio1h) > (6 * 0.010)
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: "延迟 SLO 慢性燃尽（>0.5s 占比超 6× 预算）"
+          description: "对照 stepby_http_request_duration_seconds_sum/count 的均值定位是整体变慢还是长尾变厚。"
+
+      # ---- 告警 5-6：30 天 SLI 已跌破目标（预算已耗尽，不是"在耗尽"） ----
+      - alert: StepbyAvailabilitySloBreached30d
+        expr: stepby:slo:availability:ratio30d < 0.999
+        for: 1d
+        labels:
+          severity: critical
+        annotations:
+          summary: "过去 30 天可用性 SLI 已低于目标 99.9%"
+          description: "错误预算已耗尽。要么在 SLO 文档里正式调整目标值，要么把本周期内的稳定性项排到功能之前。"
+
+      - alert: StepbyLatencySloBreached30d
+        expr: stepby:slo:latency:ratio30d < 0.99
+        for: 1d
+        labels:
+          severity: critical
+        annotations:
+          summary: "过去 30 天延迟 SLI（≤0.5s 占比）已低于目标 99%"
+          description: "与 perf-budget.json 的构建体积预算一起看：包体膨胀会同时打在首屏与交互延迟上。"
+
+  # ---------------------------------------------------------------------------
+  # 4) 前端 Web Vitals（stepby-vue/docs/performance.md 承诺的 4 条规则）
+  #    指标单位是秒；阈值来自 stepby-vue/perf-budget.json 的 runtime 段（唯一事实源）。
+  #    分位数用 _bucket 直方图；无序列（没人上报/低流量）时表达式自然为空 ⇒ 不虚报。
+  # ---------------------------------------------------------------------------
+  - name: stepby-frontend-vitals
+    rules:
+      - alert: StepbyFrontendLcpP75Degraded
+        expr: |
+          histogram_quantile(0.75, sum by (le, name) (rate(stepby_frontend_vital_seconds_bucket{job="stepby",name="LCP"}[30m]))) > 2.5
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "前端 LCP p75 > 2.5s（perf-budget.json 的 lcpMs=2500）"
+          description: "先分设备看：stepby_frontend_vital_seconds_bucket{name=\"LCP\",device=\"mobile\"} 通常先劣化。"
+
+      - alert: StepbyFrontendINPP75Degraded
+        expr: |
+          histogram_quantile(0.75, sum by (le, name) (rate(stepby_frontend_vital_seconds_bucket{job="stepby",name="INP"}[30m]))) > 0.2
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "前端 INP p75 > 200ms（perf-budget.json 的 inpMs=200）"
+          description: "交互卡顿：查长任务与大列表渲染，重点看刚上线的表格/图表页。"
+
+      - alert: StepbyFrontendClsDegraded
+        expr: max by (device) (stepby_frontend_cls{job="stepby"}) > 0.1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "前端 CLS > 0.1（device={{ $labels.device }}）"
+          description: "布局位移多为骨架屏高度未占位、图片缺 width/height、异步注入的横幅。CLS 是累计 gauge，故用 max 而非 rate。"
+
+      - alert: StepbyFrontendTtfbP75Degraded
+        expr: |
+          histogram_quantile(0.75, sum by (le, name) (rate(stepby_frontend_vital_seconds_bucket{job="stepby",name="TTFB"}[30m]))) > 0.8
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "前端 TTFB p75 > 800ms（perf-budget.json 的 ttfbMs=800）"
+          description: "首字节慢多半是服务端：与 stepby:slo:latency:ratio1h、stepby_db_pool_busy 交叉验证，别急着在前端找原因。"

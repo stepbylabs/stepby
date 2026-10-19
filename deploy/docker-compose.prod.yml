@@ -1,0 +1,166 @@
+# =============================================================================
+# deploy/docker-compose.prod.yml — Stepby 全栈生产编排
+# =============================================================================
+#
+# 用途：
+#   一条命令拉起「后端 + 前端(nginx) + PostgreSQL + Redis + 一次性迁移」的全栈生产环境。
+#   数据库/缓存不在本文件定义：`postgres` / `redis` 经 `include` 复用
+#   `docker-compose.db.yml`（单一来源），与后端独立编排 `stepby-axum/docker-compose.prod.yml`
+#   共用同一份镜像版本与口令口径，杜绝两套编排漂移。
+#   只需要后端（前端另置 CDN/反代）时用 `stepby-axum/docker-compose.prod.yml`。
+#
+# 前置：
+#   同目录 `.env` 提供 DATABASE_URL / REDIS_URL / JWT_SECRET / POSTGRES_PASSWORD / REDIS_PASSWORD
+#   （必填项用 `${VAR:?}`，缺失时 `docker compose config` / `up` 直接报错，不会静默回落弱口令）。
+#   口令不得含空格；`REDIS_URL` 中的口令必须与 `REDIS_PASSWORD` 一致，否则后端拿到 NOAUTH。
+#
+# 用法（详见 deploy/README.md 第 3 节）：
+#   cd deploy
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build   # 首次部署
+#   docker compose -f docker-compose.prod.yml ps                              # 查看就绪状态
+#   docker compose -f docker-compose.prod.yml run --rm migrate                # 单独重跑迁移
+#   docker compose -f docker-compose.prod.yml logs -f backend                 # 跟后端日志
+#   docker compose -f docker-compose.prod.yml up -d --build backend frontend   # 滚动升级应用
+#   docker compose -f docker-compose.prod.yml down                              # 停止（保留数据卷）
+#   ⚠️ 不要在生产用 `down -v`：会连数据库数据卷一起删除，且无二次确认。
+#
+# 启动顺序（由 depends_on 条件钉住，不是靠 sleep 撞运气）：
+#   postgres/redis healthy → migrate 成功退出 → backend healthy → frontend 起（nginx 反代 backend:8080）
+#
+# 对外端口：
+#   仅 `${WEB_PORT:-8088}:80`（前端 nginx）。后端 8080 只在容器网络内暴露；
+#   `/prod-api`、`/ws`、`/uploads` 由 stepby-vue/nginx.conf 反代到 `backend:8080`。
+#   TLS 与域名绑定交给最外层反代；同源代理形态下通常无需配 CORS_ORIGINS。
+
+include:
+  - docker-compose.db.yml
+
+services:
+  # 一次性迁移作业：跑完即退出，成功退出码 0 才算完成（backend 等的是 service_completed_successfully，
+  # 迁移失败 ⇒ backend 永远不起，问题直接暴露在 `docker compose ps` 与 migrate 日志里，
+  # 不会出现"库结构没跟上但服务带着旧 schema 跑"的隐性状态）。
+  migrate:
+    build:
+      context: ../stepby-axum
+      dockerfile: Dockerfile
+    image: stepby-backend:prod
+    container_name: stepby-migrate
+    restart: "no"
+    command: ["/app/migration"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set, e.g. postgres://user:pass@postgres:5432/stepby}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL must be set, e.g. redis://:pass@redis:6379/0}
+      TZ: Asia/Shanghai
+      RUST_LOG: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stepby_prod_net
+
+  backend:
+    build:
+      context: ../stepby-axum
+      dockerfile: Dockerfile
+    image: stepby-backend:prod
+    container_name: stepby-backend
+    restart: always
+    expose:
+      - "8080"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set, e.g. postgres://user:pass@postgres:5432/stepby}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL must be set, e.g. redis://:pass@redis:6379/0}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a strong secret >= 32 chars}
+      JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-6}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8080
+      # 跨域白名单（逗号分隔）。同源反代形态留空即可；仅当允许浏览器直连 8080 时才需要设置。
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # 存储后端：local | s3（S3 档需同时提供下列 S3_* 或改用 MinIO/RustFS）
+      UPLOAD_BACKEND: ${UPLOAD_BACKEND:-local}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
+      # 配置加密主密钥（>=32 字符，「系统管理 → 参数设置」里的敏感项用它加解密）
+      CONFIG_ENC_KEY: ${CONFIG_ENC_KEY:-}
+      # 邮件 SMTP 密码（可选；未设置时邮件通道按 config.toml / 运行时键判定）
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      # 权限 fail-closed：新增接口未登记权限点时默认拒绝（生产推荐 true）
+      PERMISSION_DENY_BY_DEFAULT: ${PERMISSION_DENY_BY_DEFAULT:-true}
+      # /metrics 访问令牌；留空则由 remote IP 白名单口径限制
+      MONITOR_METRICS_TOKEN: ${MONITOR_METRICS_TOKEN:-}
+      # SSO（OIDC Provider）开关与密钥口径见 deploy/README.md 第 3.4 节
+      SSO_ENABLED: ${SSO_ENABLED:-false}
+      TZ: Asia/Shanghai
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      # 上传文件（头像/附件/审计归档）持久化，重建容器不丢
+      - stepby_prod_uploads:/app/uploads
+      # 日志目录持久化：容器重启后还能回溯崩溃现场（编排层轮转交给 log driver）
+      - stepby_prod_logs:/app/logs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stepby_prod_net
+    healthcheck:
+      # 镜像里已有 HEALTHCHECK，这里显式声明是为了让 frontend 的 depends_on 条件可用
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  frontend:
+    build:
+      context: ../stepby-vue
+      dockerfile: Dockerfile
+    image: stepby-vue:prod
+    container_name: stepby-frontend
+    restart: always
+    ports:
+      - "${WEB_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - stepby_prod_net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 32M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  stepby_prod_uploads:
+  stepby_prod_logs:

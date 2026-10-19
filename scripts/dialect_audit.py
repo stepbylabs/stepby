@@ -1,0 +1,725 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""SQL 方言分支审计：把"只在某一方言成立的裸 SQL 混进多方言代码路径"变成一条可重复门禁。
+
+为什么需要它
+------------
+后端同一批启动兜底/仓库层 SQL 会在 SQLite、PostgreSQL、MySQL 三种后端上执行，而 sea-orm 的
+`Statement::from_string/from_sql_and_values` **不会**翻译方言差异。于是这类写法必然是缺陷：
+
+    INSERT OR IGNORE ...        —— SQLite 专属（PG 报 syntax error at or near "OR"）
+    INSERT IGNORE ...           —— MySQL 专属
+    ON CONFLICT DO NOTHING      —— PostgreSQL 专属
+    datetime('now')             —— SQLite 专属（PG/MySQL 没有这个函数）
+    $1 占位符                   —— PG 口径（SQLite/MySQL 用 ?）
+
+批七十五在 PostgreSQL 上首次真实拉起 compose 全栈时命中一个：`ensure_archive_menus` 用了
+SQLite 的 `INSERT OR IGNORE`，启动即失败、容器无限重启 —— 而**同一条种子的迁移侧早就按方言
+分支过**（m20261012_000001 的注释还写着"INSERT OR IGNORE 为 SQLite 专属"），漏的是镜像的
+兜底那一侧。单靠人眼"再检查一遍"防不住这种"改了迁移忘了兜底"的成对失法，所以需要扫描器。
+
+判定口径
+--------
+命中一个方言专属 token 后，看它**是否落在按 backend 分支的 match 分支里**：
+  - 落在 `DatabaseBackend::Sqlite => …` 分支内的 SQLite token ⇒ 合规（本来就只给 SQLite 用）；
+  - 落在别的方言分支里、或根本不在任何 backend match 里 ⇒ FINDING。
+测试面（`src/integration_tests/**`、`#[cfg(test)]` 模块、`tests/` 目录）只在 SQLite 内存库上跑，
+按方言写成 SQLite 专属是**正确**的，归入"豁免"计数而不是静默忽略（豁免数异常增长本身就是信号）。
+
+`--gate` 时任何 FINDING ⇒ 退出码 1。`--selftest` 用一个临时目录证明：合规的不报、该报的三种
+（裸 SQLite / 裸 PG / 裸 MySQL 占位符）都报、测试面确实走豁免。
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import re
+import sys
+import tempfile
+import shutil
+
+# ---------- 方言专属 token ----------
+# 每个 token 配"允许出现在哪些方言分支里"，而不是绑死单一方言 —— 否则会把合法写法判成违规：
+#   ON CONFLICT / RETURNING 是 PostgreSQL **和** SQLite 都有（MySQL 8 没有），
+#   写在 `DatabaseBackend::Sqlite =>` 分支里完全正确（sys_user_pref.rs 的 upsert 就是这样）。
+DIALECT_TOKENS = {
+    "Sqlite": [
+        (r"INSERT\s+OR\s+IGNORE", "SQLite 专属 INSERT OR IGNORE", {"Sqlite"}),
+        (r"INSERT\s+OR\s+REPLACE", "SQLite 专属 INSERT OR REPLACE", {"Sqlite"}),
+        (r"datetime\(\s*'now'", "SQLite 专属 datetime('now')", {"Sqlite"}),
+        (r"AUTOINCREMENT", "SQLite 专属 AUTOINCREMENT", {"Sqlite"}),
+        (r"\bPRAGMA\b", "SQLite 专属 PRAGMA", {"Sqlite"}),
+        (r"\bstrftime\(", "SQLite 专属 strftime()", {"Sqlite"}),
+    ],
+    "MySql": [
+        (r"INSERT\s+IGNORE", "MySQL 专属 INSERT IGNORE", {"MySql"}),
+        (r"ON\s+DUPLICATE\s+KEY\s+UPDATE", "MySQL 专属 ON DUPLICATE KEY UPDATE", {"MySql"}),
+        (r"\bSTRAIGHT_JOIN\b", "MySQL 专属 STRAIGHT_JOIN", {"MySql"}),
+        (r"ENGINE\s*=\s*InnoDB", "MySQL 专属 ENGINE=InnoDB 表选项", {"MySql"}),
+        (r"\bSQL_CALC_FOUND_ROWS\b", "MySQL 专属 SQL_CALC_FOUND_ROWS（8.0 已废弃）", {"MySql"}),
+        (r"\bGROUP_CONCAT\(", "MySQL 专属 GROUP_CONCAT（PG 用 string_agg）", {"MySql"}),
+        (r"\bIFNULL\(", "MySQL 专属 IFNULL（PG 用 COALESCE）", {"MySql"}),
+    ],
+    "Postgres": [
+        (r"ON\s+CONFLICT\b", "PostgreSQL/SQLite 才有 ON CONFLICT（MySQL 8 无）", {"Postgres", "Sqlite"}),
+        (r"\bILIKE\b", "PostgreSQL 专属 ILIKE", {"Postgres"}),
+        (r"::(jsonb|text|int|bigint|uuid)\b", "PostgreSQL 专属 :: 类型转换", {"Postgres"}),
+        (r"\bRETURNING\b", "PostgreSQL/SQLite 才有 RETURNING（MySQL 8 无）", {"Postgres", "Sqlite"}),
+        (r"\bSERIAL\b", "PostgreSQL 专属 SERIAL", {"Postgres"}),
+        (r"\bDISTINCT\s+ON\b", "PostgreSQL 专属 DISTINCT ON", {"Postgres"}),
+        # sea-orm 的 SQLite 驱动也接受 $n 形态，所以 SQLite 一并算允许（否则 m2026… 那批
+        # `_ => "… $1 …"` 的兜底分支会被误判）。
+        (r"\$\d", "PostgreSQL 占位符 $n（MySQL 用 ?）", {"Postgres", "Sqlite"}),
+    ],
+}
+
+# 只有当字符串里同时出现这些词之一，才认为"这是一段裸 SQL"（避免把普通提示语当 SQL）。
+# 幂等 INSERT 的两个方言写法都要求**后面带 INTO**：这样 `tracing::info!("…INSERT OR IGNORE
+# 幂等…")` 这类只提语法名的文案不会自己满足 marker；而真正的 `INSERT OR IGNORE INTO t …`
+# 一条都不会漏（marker 收紧到不要认裸 "INSERT OR" 时，selftest 的测试面样本直接变成"既不报也
+# 不计豁免"的**漏报**——少报比误报危险得多，所以这里以 INTO 为锚而不是砍掉整个形态）。
+SQL_MARKERS = re.compile(
+    r"\b(INSERT\s+INTO|INSERT\s+OR\s+(?:IGNORE|REPLACE)\s+INTO|INSERT\s+IGNORE\s+INTO|"
+    r"UPDATE\s+\w+\s+SET|DELETE\s+FROM|SELECT\s+.+FROM|CREATE\s+(TABLE|INDEX)|ALTER\s+TABLE)\b",
+    re.IGNORECASE,
+)
+
+# 日志宏里的字符串不是 SQL，永远不判
+LOG_MACRO = re.compile(r"\b(?:tracing::)?(?:info|warn|debug|error|trace|println|print|panic|assert)\s*!\s*\(")
+
+# Rust 字符字面量：'x' / '\n' / '\''（生命周期不匹配这个形状）
+RE_CHAR_LIT = re.compile(r"'(?:\\.|[^'\\])'")
+
+# 测试面：这些路径下的 SQL 只在 SQLite 内存库上执行，方言写死是设计而非缺陷
+TEST_PATH_RE = re.compile(r"(^|/)integration_tests(/|$)|(^|/)tests(/|$)")
+
+
+def strip_comments(text: str) -> str:
+    """把注释替换成等长空格（保住行号），只留代码。
+
+    为什么要单独处理：文档注释里大量出现"INSERT OR IGNORE 为 SQLite 专属"这类**说明性**文字，
+    不剥掉就是满屏假阳性。
+    """
+    out = []
+    i = 0
+    n = len(text)
+    in_str = False
+    str_ch = ""
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == str_ch:
+                in_str = False
+            i += 1
+            continue
+        if ch == "'":
+            # Rust 里 `'` 有两种身份：**字符字面量** `'"'` / `'\n'` 与 **生命周期** `'static。
+            # 把生命周期当字符串起点会让扫描器从此瞎掉（selftest 抓到过：`-> &'static str`
+            # 之后的注释全部没被剥掉 ⇒ 纯注释里的 "INSERT OR IGNORE" 被当成违规）。
+            m_lit = RE_CHAR_LIT.match(text, i)
+            if m_lit:
+                out.append(" " * (m_lit.end() - i))
+                i = m_lit.end()
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            str_ch = '"'
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            if j == -1:
+                out.append(" " * (n - i))
+                break
+            out.append(" " * (j - i))
+            i = j
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            j = n if j == -1 else j + 2
+            out.append("".join(c if c == "\n" else " " for c in text[i:j]))
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def backend_match_ranges(code: str) -> list[tuple[int, int, str]]:
+    """找"按方言分支"的代码区间：match 分支 + 兜底 `_ =>` 臂 + 谓词/比较式分支。
+
+    四形态都要认，漏一个就是成片的假阳性（都是实测到的）：
+      1) `match backend { DatabaseBackend::Sqlite => …, … }` 的具名臂；
+      2) 同一个 match 里的 **`_ =>` 兜底臂**：它覆盖"其余没被点名"的方言（迁移里大量
+         `DatabaseBackend::MySql => …, _ => "INSERT IGNORE …"` 之外的兜底写法，以及
+         `MySql => 用 ?，_ => 用 $1` 的 sys_dept_service）；
+      3) `if backend == DatabaseBackend::X { … }` / `matches!(backend, DatabaseBackend::X)`；
+      4) 迁移里的谓词 `if is_sqlite(manager) { … } else if is_postgres(manager) { … }`。
+    """
+    ranges: list[tuple[int, int, str]] = []
+    all_d = ("Sqlite", "MySql", "Postgres")
+    # governance crate 用的是自己的 `Dialect` 枚举（Sqlite/Postgres/MySql），语义与 sea-orm 的
+    # DatabaseBackend 一一对应，所以两种都当分支 token。
+    ARM_TOKEN = re.compile(r"(?:DatabaseBackend|Dialect)::(Sqlite|MySql|Postgres)")
+    for m in re.finditer(r"\bmatch\s+[^\{]{0,200}?\{", code, re.S):
+        body_open = m.end() - 1
+        close = _match_brace(code, body_open)
+        if close is None:
+            continue
+        inner_lo, inner_hi = body_open + 1, close
+        # 不再要求 match 的头"看起来像 backend"：真实代码里 governance 是 `match self`，
+        # 主 crate 有 `match db.get_database_backend()` 换行写法。改为**看臂**：体内没有
+        # 任何方言臂就跳过，这样既不漏也不把无关 match 拖进来。
+        marks: list[tuple[int, str | None]] = []
+        for a in ARM_TOKEN.finditer(code, inner_lo, inner_hi):
+            marks.append((a.start(), a.group(1)))
+        if not marks:
+            continue
+        for wm in re.finditer(r"(?<![\w])_\s*=>", code[inner_lo:inner_hi]):
+            marks.append((inner_lo + wm.start(), None))
+        marks = sorted((p, d) for p, d in marks)
+        named = {d for _, d in marks if d}
+        for idx, (arm_tok, dialect) in enumerate(marks):
+            nxt = marks[idx + 1][0] if idx + 1 < len(marks) else inner_hi
+            for cand in _arm_bodies(code, arm_tok, nxt):
+                end = _arm_end(code, cand, nxt)
+                if dialect is not None:
+                    ranges.append((cand, end, dialect))
+                else:
+                    # `_ =>` 兜底臂：覆盖本 match 未点名的方言（可能多个，逐个登记区间）
+                    for d in all_d:
+                        if d not in named:
+                            ranges.append((cand, end, d))
+    # `== / != / matches!(x, …)` 与谓词 is_sqlite(…) 之后的那块
+    pat = re.compile(r"(?:==|!=|matches!\([^,]+,\s*)\s*(?:DatabaseBackend|Dialect)::(\w+)|\bis_(sqlite|postgres|mysql)\s*\(")
+    for m in pat.finditer(code):
+        if m.group(1):
+            dialect = {"Sqlite": "Sqlite", "MySql": "MySql", "Postgres": "Postgres"}.get(m.group(1))
+        else:
+            dialect = {"sqlite": "Sqlite", "postgres": "Postgres", "mysql": "MySql"}[m.group(2)]
+        if dialect is None:
+            continue
+        brace = code.find("{", m.end())
+        if brace == -1:
+            continue
+        close = _match_brace(code, brace)
+        if close is None:
+            continue
+        ranges.append((brace, close + 1, dialect))
+    ranges.extend(_chain_ranges(code))
+    return ranges
+
+
+def _arm_bodies(code: str, start: int, limit: int) -> list[int]:
+    """一个 arm 里可能有多个 pattern（`A | B => …`）；只取 `=>` 之后的体起点。"""
+    seg = code[start:limit]
+    arrow = seg.find("=>")
+    if arrow == -1:
+        return []
+    return [start + arrow + 2]
+
+
+def _arm_end(code: str, body_start: int, limit: int) -> int:
+    """arm 体的终点：若是块 `{ … }` 就配平，否则到 limit。"""
+    i = body_start
+    while i < limit and code[i] in " \n\r\t":
+        i += 1
+    if i < limit and code[i] == "{":
+        close = _match_brace(code, i)
+        if close is not None:
+            return close + 1
+    return limit
+
+
+def _match_brace(code: str, open_idx: int) -> int | None:
+    depth = 0
+    in_str = False
+    i = open_idx
+    n = len(code)
+    while i < n:
+        c = code[i]
+        if in_str:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def enclosing_call(code: str, idx: int) -> str | None:
+    """idx 处所处**最内层函数调用**的被调名（往前扫括号，深度归零后取标识符）。
+
+    为什么不用"往前的 160 字符里有没有 adapt_placeholders("：那是按字符距离判结构，
+    实测两头都错 —— 上一条语句的 `));` 会落进窗口（把合法写法判成违规），而下一条语句
+    离得够近时又会串台（把没适配的判成已适配）。这里按括号深度找真正的调用栈。
+    """
+    depth = 0
+    i = idx - 1
+    while i >= 0:
+        c = code[i]
+        if c == ')':
+            depth += 1
+        elif c == '(':
+            if depth == 0:
+                j = i - 1
+                while j >= 0 and (code[j].isalnum() or code[j] in "_:"):
+                    j -= 1
+                name = code[j + 1:i]
+                return name or None
+            depth -= 1
+        i -= 1
+    return None
+
+
+def in_cfg_test(code: str, pos: int) -> bool:
+    """当前位置是否在 `#[cfg(test)]` 模块里（从 pos 往前找最近的模块属性，配平判断）。"""
+    head = code[:pos]
+    last = head.rfind("#[cfg(test)]")
+    if last == -1:
+        return False
+    # cfg(test) 属性之后必须还开着它的 mod 体才算"在里面"
+    brace = head.find("{", last)
+    if brace == -1:
+        return False
+    close = _match_brace(code, brace)
+    return close is not None and close > pos
+
+
+def _cond_dialect(code: str, pos: int) -> tuple[int, str] | None:
+    """pos 处是否为"方言条件"（`is_sqlite(` / `== DatabaseBackend::X`），返回 (条件终点, 方言)。
+
+    只认 `if` / `else if` 起头的条件：其它位置的 `is_sqlite(` 不是分支控制流，认了会把无关代码
+    划成"已分支"，那是漏报的入口。
+    """
+    pre = code[:pos].rstrip()
+    if not (pre.endswith("if") or pre.endswith("else if")):
+        return None
+    m = re.match(r"is_(sqlite|postgres|mysql)\s*\(", code[pos:])
+    if m:
+        d = {"sqlite": "Sqlite", "postgres": "Postgres", "mysql": "MySql"}[m.group(1)]
+        return pos + m.end(), d
+    m = re.match(r"[^\{\n]{0,80}?DatabaseBackend::(Sqlite|MySql|Postgres)", code[pos:])
+    if m:
+        return pos + m.end(), m.group(1)
+    return None
+
+
+def _chain_ranges(code: str) -> list[tuple[int, int, str]]:
+    """`if 方言A { } else if 方言B { } else { }` 链里，最后的 **else 块覆盖链上没点名的方言**。
+
+    为什么必须有这条：迁移里成片的 `if is_sqlite(…) { INSERT OR IGNORE } else if is_postgres(…)
+    { … } else { INSERT IGNORE }` —— 兜底 else 就是 MySQL 分支。不认它，谓词写法的每个迁移都会
+    报一条假阳性。selftest 的 predicate_arm 样本就是钉这一点的。
+    """
+    ranges: list[tuple[int, int, str]] = []
+    all_d = ("Sqlite", "MySql", "Postgres")
+    for m in re.finditer(r"\bif\s+", code):
+        cond_start = m.end()
+        cur = _cond_dialect(code, cond_start)
+        if cur is None:
+            continue
+        named: set[str] = set()
+        close = None
+        while cur is not None:
+            cond_end, d = cur
+            brace = code.find("{", cond_end)
+            close = _match_brace(code, brace) if brace != -1 else None
+            if close is None:
+                break
+            ranges.append((brace, close + 1, d))
+            named.add(d)
+            m2 = re.match(r"\s*else\s+if\s+", code[close + 1:close + 90])
+            if not m2:
+                break
+            cur = _cond_dialect(code, close + 1 + m2.end())
+        if not named or close is None:
+            continue
+        m3 = re.match(r"\s*else\s+(?!if\b)", code[close + 1:close + 90])
+        if not m3:
+            continue
+        brace2 = code.find("{", close + 1 + m3.end())
+        close2 = _match_brace(code, brace2) if brace2 != -1 else None
+        if close2 is None:
+            continue
+        for d in all_d:
+            if d not in named:
+                ranges.append((brace2, close2 + 1, d))
+    return ranges
+
+
+def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
+    """返回 (findings, 合规数, 豁免数)。
+
+    同一条线上的同类 token 合并成一条 finding（`$1…$5` 是 5 次命中、1 个问题）：
+    否则一条语句会把报告刷成 5 行，看的人分不清是一个还是五个缺陷。
+    """
+    stripped = strip_comments(code)
+    ranges = backend_match_ranges(stripped)
+    exempt = 0
+    ok = 0
+    hits: dict[tuple[int, str], int] = {}
+    hit_pos: dict[tuple[int, str], tuple[int, str]] = {}
+    is_test_file = bool(TEST_PATH_RE.search(rel))
+    for dialect_tokens in DIALECT_TOKENS.values():
+        for rx, why, allowed in dialect_tokens:
+            for m in re.finditer(rx, stripped):
+                pos = m.start()
+                line = stripped.count("\n", 0, pos) + 1
+                # 日志宏的字符串不是 SQL：`tracing::info!("…INSERT OR IGNORE 幂等…")`
+                # 这种提到语法名的日志文案必须放过（同租户治理路径实测踩过）。
+                line_start = stripped.rfind("\n", 0, pos) + 1
+                if LOG_MACRO.search(stripped[line_start:pos]):
+                    continue
+                # 只看像 SQL 的上下文：命中点前后 220 字符内要有真正的 SQL 语句
+                window = stripped[max(0, pos - 220):pos + 220]
+                if not SQL_MARKERS.search(window):
+                    continue
+                # migration::lib.rs 的 adapt_placeholders(backend, "…$1…") 是**官方适配口**：
+                # 它把 $n 改写成 ? （非 PG 后端），所以写 $n 是正确用法而不是方言漏判。
+                # 只豁免占位符这一类 token —— ON CONFLICT 之类语义差异它可不管。
+                # 窗口取"字面量左引号之前的 160 字符"而不是 pos 之前：真实调用里
+                # `adapt_placeholders(backend, "UPDATE … $1 … $2 …")` 的第二个占位符离函数名
+                # 远得超过任何合理的 pos 前置窗口，按 pos 判会漏（m20260801/m20260802 实测）。
+                if rx == r"\$\d":
+                    q = stripped.rfind('"', 0, pos)
+                    # 结构化判定：这个字面量本身是不是 adapt_placeholders(…) 的实参
+                    adapted = q != -1 and (enclosing_call(stripped, q) or "") == "adapt_placeholders"
+                    if not adapted:
+                        # 另一形态（m20260802_000004 实测）：`let sql = format!("… $1 …", now);`
+                        # 之后 `adapt_placeholders(backend, &sql)`。要求**同一个变量名**被喂给适配器
+                        # 才豁免 —— 只看"附近有没有 adapt_placeholders"会把同函数里另一条没适配的
+                        # 语句一起放过，那是漏报。
+                        mv = re.search(r"let\s+(?:mut\s+)?(\w+)\s*=\s*format!\(", stripped[max(0, pos - 300):pos])
+                        if mv:
+                            ahead = stripped[pos:pos + 1500]
+                            adapted = bool(re.search(
+                                r"adapt_placeholders\([^)]*&" + re.escape(mv.group(1)) + r"\b", ahead))
+                    if adapted:
+                        ok += 1
+                        continue
+                guarded = any(s <= pos < e and d in allowed for s, e, d in ranges)
+                if guarded:
+                    ok += 1
+                    continue
+                if is_test_file or in_cfg_test(stripped, pos):
+                    exempt += 1
+                    continue
+                key = (line, why)
+                hits[key] = hits.get(key, 0) + 1
+                if key not in hit_pos:
+                    snippet = re.sub(r"\s+", " ", stripped[max(0, pos - 40):pos + 60]).strip()
+                    hit_pos[key] = (line, snippet)
+    findings: list[str] = []
+    for (line, why), n in sorted(hits.items()):
+        _, snippet = hit_pos[(line, why)]
+        times = "" if n == 1 else f"（本行 {n} 处）"
+        findings.append(f"{rel}:{line}: {why}{times}（未在按 backend 分支的 match 分支内）| …{snippet[:110]}…")
+    return findings, ok, exempt
+
+
+def walk(root: str) -> list[str]:
+    files = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in ("target", "node_modules", ".git", "frontend-dist")]
+        for fn in filenames:
+            if fn.endswith(".rs"):
+                files.append(os.path.join(dirpath, fn))
+    return files
+
+
+# ---------- selftest ----------
+SELFTEST_FILES = {
+    # 合规：SQLite token 在 Sqlite 分支里
+    "guarded.rs": '''
+pub async fn ok(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let backend = db.get_database_backend();
+    let prefix = match backend {
+        DatabaseBackend::Sqlite => "INSERT OR IGNORE INTO ",
+        DatabaseBackend::Postgres => "INSERT INTO ",
+        DatabaseBackend::MySql => "INSERT IGNORE INTO ",
+        _ => "INSERT INTO ",
+    };
+    let sql = format!("{}sys_menu (a) VALUES (1)", prefix);
+    if backend == DatabaseBackend::Postgres {
+        return db.execute_unprepared("INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING").await;
+    }
+    db.execute_unprepared(sql).await
+}
+''',
+    # 违规 1：裸 SQLite INSERT OR IGNORE（就是批七十五在 PG 上撞到的那一类）
+    "bare_sqlite.rs": '''
+pub async fn bad(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_string(
+        db.get_database_backend(),
+        "INSERT OR IGNORE INTO sys_menu (menu_id, name) VALUES (4180, 'x')".to_string(),
+    ))
+    .await
+}
+''',
+    # 违规 2：裸 PG ON CONFLICT（MySQL/SQLite 都会挂）
+    "bare_pg.rs": '''
+pub async fn bad2(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_unprepared("UPDATE sys_config SET v = '1' WHERE k = 'x' RETURNING id").await
+}
+''',
+    # 违规 3：MySQL 专属占位与函数
+    "bare_mysql.rs": '''
+pub async fn bad3(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_unprepared("SELECT GROUP_CONCAT(name) FROM sys_menu").await
+}
+''',
+    # 豁免：测试面里写死 SQLite 是设计
+    "integration_tests/in_test.rs": '''
+pub async fn seed(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_unprepared("INSERT OR IGNORE INTO sys_tenant (tenant_id) VALUES (7)").await
+}
+''',
+    # 噪声控制：只在注释里提到 SQLite 语法 ⇒ 不得报
+    "comments_only.rs": '''
+// INSERT OR IGNORE 是 SQLite 专属写法，这里只是说明
+pub fn note() -> &'static str {
+    // 参见迁移 m20261012_000001：INSERT OR IGNORE 为 SQLite 专属
+    "文档字符串里没有 SQL"
+}
+''',
+    # 合规：`_ =>` 兜底臂覆盖未点名的方言（迁移里大量这种 MySql 具名 + _ 兜底的写法），
+    #       以及 sys_dept_service 的 `MySql => 用 ? / _ => 用 $1`
+    "wildcard_arm.rs": '''
+pub async fn m(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let backend = db.get_database_backend();
+    let sql = match backend {
+        DatabaseBackend::MySql => "UPDATE sys_dept SET ancestors = REPLACE(ancestors, ?, ?) WHERE x",
+        _ => "UPDATE sys_dept SET ancestors = REPLACE(ancestors, $1, $2) WHERE y ILIKE $3",
+    };
+    db.execute_unprepared(sql).await
+}
+''',
+    # 合规：迁移里的谓词分支 is_sqlite / is_postgres / else
+    "predicate_arm.rs": '''
+pub async fn p(manager: &SchemaManager) -> Result<(), DbErr> {
+    let body = "sys_menu (menu_id) VALUES (1)";
+    let sql = if is_sqlite(manager) {
+        format!("INSERT OR IGNORE INTO {}", body)
+    } else if is_postgres(manager) {
+        format!("INSERT INTO {} ON CONFLICT DO NOTHING", body)
+    } else {
+        format!("INSERT IGNORE INTO {}", body)
+    };
+    manager.get_connection().execute_unprepared(&sql).await
+}
+''',
+    # 合规：ON CONFLICT 写在 Sqlite 臂里（SQLite 3.24+ 也有 ON CONFLICT DO UPDATE）
+    "sqlite_upsert.rs": '''
+pub async fn u(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let sql = match db.get_database_backend() {
+        DatabaseBackend::Sqlite => "INSERT INTO sys_user_pref (user_id) VALUES (?) ON CONFLICT(user_id) DO UPDATE SET x=excluded.x",
+        DatabaseBackend::Postgres => "INSERT INTO sys_user_pref (user_id) VALUES ($1) ON CONFLICT(user_id) DO UPDATE SET x=excluded.x",
+        DatabaseBackend::MySql => "INSERT INTO sys_user_pref (user_id) VALUES (?) ON DUPLICATE KEY UPDATE x=VALUES(x)",
+        _ => unreachable!(),
+    };
+    db.execute_unprepared(sql).await
+}
+''',
+    # 合规：日志文案里出现 SQLite 语法名，不是 SQL
+    "log_text.rs": '''
+pub async fn l(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let r = db.execute_unprepared("INSERT INTO sys_config (k) VALUES ('a')").await?;
+    tracing::info!("治理参数项缺行补齐完成（扫描 {} 项，INSERT OR IGNORE 幂等）", 3);
+    Ok(())
+}
+''',
+    # 违规 4：兜底臂用错方向 —— MySQL 专属写法落在只覆盖 Sqlite/Postgres 的 `_` 臂里
+    "wildcard_wrong.rs": '''
+pub async fn m2(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let sql = match db.get_database_backend() {
+        DatabaseBackend::MySql => "SELECT name FROM sys_menu",
+        _ => "SELECT GROUP_CONCAT(name) FROM sys_menu",
+    };
+    db.execute_unprepared(sql).await
+}
+''',
+    # 合规：governance crate 自己的 Dialect 枚举分支（与 DatabaseBackend 一一对应）
+    "dialect_enum.rs": '''
+pub enum Dialect { Sqlite, Postgres, MySql }
+impl Dialect {
+    fn upsert_tail(self) -> &'static str {
+        match self {
+            Dialect::Postgres | Dialect::Sqlite => " ON CONFLICT DO NOTHING",
+            Dialect::MySql => " ON DUPLICATE KEY UPDATE id = id",
+        }
+    }
+}
+''',
+    # 违规 5：$n 占位符**没有**经过 adapt_placeholders、也不在任何方言分支里
+    #        （对照组：下面 placeholder_adapted 才是正确写法）
+    "bare_placeholder.rs": '''
+pub async fn bp(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_string(
+        DatabaseBackend::MySql,
+        "UPDATE sys_menu SET i18n_key = $1 WHERE menu_id = $2".to_string(),
+    ))
+    .await
+}
+''',
+    # 合规：官方适配口 adapt_placeholders(backend, "…$1…") 自带方言换算
+    "placeholder_adapted.rs": '''
+pub async fn pa(conn: &C, backend: DatabaseBackend) -> Result<(), DbErr> {
+    conn.execute_raw(Statement::from_sql_and_values(
+        backend,
+        adapt_placeholders(backend, "UPDATE sys_menu SET i18n_key = $1 WHERE menu_id = $2"),
+        ["x".into()],
+    ))
+    .await
+}
+''',
+    # 合规：`let sql = format!("…$1…")` + 后面 `adapt_placeholders(backend, &sql)`
+    "placeholder_via_var.rs": '''
+pub async fn pv(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(), DbErr> {
+    let sql = format!("INSERT INTO sys_menu (a, b) VALUES ($1, $2) AND x = {}", "NOW()");
+    db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await
+}
+''',
+    # 违规 6：同一函数里两条语句，**只有第一条**过了适配器 ⇒ 第二条必须仍然报
+    #        （对照组：只按"附近有没有 adapt_placeholders"判就会把两条一起放过，那是漏报）
+    "placeholder_partial.rs": '''
+pub async fn pp(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(), DbErr> {
+    let sql = format!("UPDATE sys_menu SET a = $1 WHERE id = $2");
+    db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await?;
+    db.execute_raw(Statement::from_sql_and_values(
+        backend,
+        "UPDATE sys_role SET b = $1 WHERE id = $2".to_string(),
+        vec![],
+    )).await
+}
+''',
+}
+
+EXPECT = {
+    "bare_sqlite.rs": 1,
+    "bare_pg.rs": 1,
+    "bare_mysql.rs": 1,
+    "guarded.rs": 0,
+    "comments_only.rs": 0,
+    "integration_tests/in_test.rs": 0,
+    "wildcard_arm.rs": 0,
+    "predicate_arm.rs": 0,
+    "sqlite_upsert.rs": 0,
+    "log_text.rs": 0,
+    "wildcard_wrong.rs": 1,
+    "dialect_enum.rs": 0,
+    "bare_placeholder.rs": 1,
+    "placeholder_adapted.rs": 0,
+    "placeholder_via_var.rs": 0,
+    "placeholder_partial.rs": 1,
+}
+
+
+def selftest() -> int:
+    tmp = tempfile.mkdtemp(prefix="dialect_selftest_")
+    try:
+        for rel, text in SELFTEST_FILES.items():
+            p = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            io.open(p, "w", encoding="utf-8").write(text)
+        total_bad = 0
+        for rel in sorted(SELFTEST_FILES):
+            code = io.open(os.path.join(tmp, rel), encoding="utf-8").read()
+            findings, ok, exempt = audit_file(os.path.join(tmp, rel), rel, code)
+            exp = EXPECT[rel]
+            got = len(findings)
+            tag = "OK " if got == exp else "BAD"
+            if got != exp:
+                total_bad += 1
+            print(f"  [{tag}] {rel}: findings={got} 期望={exp} 合规分支={ok} 豁免={exempt}")
+            for f in findings:
+                print(f"        → {f}")
+        # 豁免通道必须真的在起作用（否则"测试面写死方言"会被误报）
+        code = io.open(os.path.join(tmp, "integration_tests/in_test.rs"), encoding="utf-8").read()
+        _, _, ex = audit_file(os.path.join(tmp, "integration_tests/in_test.rs"), "integration_tests/in_test.rs", code)
+        if ex == 0:
+            print("  [BAD] 测试面豁免计数为 0 ⇒ 豁免通道没生效")
+            total_bad += 1
+        else:
+            print(f"  [OK ] 测试面豁免通道生效：豁免 {ex} 条")
+        if total_bad:
+            print(f"DIALECT_AUDIT SELFTEST FAIL：{total_bad} 项不符")
+            return 1
+        print(f"DIALECT_AUDIT SELFTEST OK：{len(SELFTEST_FILES)} 类样本 + 豁免通道全部符合预期")
+        return 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description="SQL 方言分支审计")
+    ap.add_argument("--root", default=None, help="扫描根（默认脚本所在仓库根）")
+    ap.add_argument("--gate", action="store_true", help="有 FINDING 时退出码 1")
+    ap.add_argument("--selftest", action="store_true", help="跑内置样本回归")
+    args = ap.parse_args()
+
+    if args.selftest:
+        return selftest()
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = args.root or os.path.dirname(here)
+    targets = []
+    for sub in ("stepby-axum/src", "stepby-axum/migration/src", "stepby-axum/governance/src"):
+        d = os.path.join(root, sub)
+        if os.path.isdir(d):
+            targets.extend(walk(d))
+
+    findings: list[str] = []
+    tot_ok = tot_exempt = 0
+    for path in sorted(targets):
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        try:
+            code = io.open(path, encoding="utf-8").read()
+        except Exception as e:  # 读不到就是问题，不能静默跳过（少报比误报更危险）
+            findings.append(f"{rel}:0: 无法读取（{e}）")
+            continue
+        f, ok, ex = audit_file(path, rel, code)
+        findings.extend(f)
+        tot_ok += ok
+        tot_exempt += ex
+
+    print("=" * 78)
+    print(f"SQL 方言分支审计：{len(targets)} 个 .rs 文件")
+    print(f"  按方言分支的合规 token：{tot_ok} 条   测试面豁免：{tot_exempt} 条")
+    if findings:
+        print(f"  FINDING {len(findings)} 条：")
+        for x in findings:
+            print("   ✗ " + x)
+    else:
+        print("  无 FINDING —— 所有方言专属 SQL 都在按 backend 分支的位置")
+    if args.gate and findings:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,83 @@
+# =============================================================================
+# deploy/docker-compose.db.yml — 数据库基础设施单一来源（PostgreSQL 17 + Redis 7）
+# =============================================================================
+#
+# 用途：
+#   `postgres` / `redis` 两个服务只在本文件定义一次，由两套生产编排 `include` 复用：
+#     - deploy/docker-compose.prod.yml          （全栈：后端 + 前端 + 数据库 + 一次性迁移）
+#     - stepby-axum/docker-compose.prod.yml     （后端独立：app + include 本文件）
+#   收敛的目的：镜像版本（PG 17 / Redis 7）与口令口径在两套编排里不可能漂移。
+#   CI 的 `compose-config` job 对全部编排执行 `docker compose config --quiet`，本文件
+#   语法或变量口径出错会在那一步直接红。
+#
+# 用法：
+#   本文件一般不单独 `up`（它是被 include 的片段）；需要单独起库做恢复演练时：
+#     cd deploy && docker compose -f docker-compose.db.yml --env-file .env up -d
+#   停止但保留数据：`docker compose -f docker-compose.db.yml down`
+#   ⚠️ 连数据卷一起删除（`down -v`）会清空生产库，务必先备份（见 deploy/README.md「备份与恢复」）。
+#
+# 必填环境变量（`${VAR:?}` 语法：缺失即 fail-fast，绝不静默回落到弱口令）：
+#   POSTGRES_PASSWORD   PostgreSQL 口令
+#   REDIS_PASSWORD      Redis 访问口令——必须与 REDIS_URL 中的口令一致
+#   可选（有合理缺省）：POSTGRES_USER=stepby / POSTGRES_DB=stepby
+#   凭据只在 deploy/.env 或外部环境中提供，不得写入本文件、不得入库。
+#
+# 网络：
+#   `stepby_prod_net` 在本文件声明，include 后与 app/frontend 服务同网；
+#   默认不把 5432/6379 暴露到宿主机——生产由同网服务访问，运维通道用
+#   `docker compose exec postgres psql` 而非对外开端口。
+#
+# 备份/恢复口径（与本文件配套）：
+#   docker compose -f docker-compose.prod.yml exec -T postgres \
+#     pg_dump -U "${POSTGRES_USER:-stepby}" "${POSTGRES_DB:-stepby}" | gzip > stepby-$(date +%F).sql.gz
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: stepby-postgres-prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stepby}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填（请在 deploy/.env 中设置）}
+      POSTGRES_DB: ${POSTGRES_DB:-stepby}
+      TZ: Asia/Shanghai
+    volumes:
+      - stepby_prod_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stepby} -d ${POSTGRES_DB:-stepby}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - stepby_prod_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: stepby-redis-prod
+    restart: always
+    environment:
+      TZ: Asia/Shanghai
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必填（请在 deploy/.env 中设置，且与 REDIS_URL 口令一致）}
+    # 持久化 AOF + RDB：token 黑名单、登录限流计数、任务状态跨重启不能丢。
+    # requirepass 强制开启（口令不得含空格，否则会被字符串形式的 command 拆断）。
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes --save 900 1 --save 300 10
+    volumes:
+      - stepby_prod_redis_data:/data
+    healthcheck:
+      # 口令在容器运行时由 $$REDIS_PASSWORD 展开，不落进 compose 解析结果
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - stepby_prod_net
+
+volumes:
+  stepby_prod_pg_data:
+  stepby_prod_redis_data:
+
+networks:
+  stepby_prod_net:
+    driver: bridge

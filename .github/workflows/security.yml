@@ -1,0 +1,189 @@
+# Stepby 根仓安全流水线（三仓架构下的汇总扫描）
+#
+# 作用：
+#   1. cargo-audit  —— 后端 Rust 依赖已知 CVE（RustSec advisory-db）
+#   2. cargo-deny   —— advisory / license / ban / source 合规审查（stepby-axum/deny.toml）
+#   3. pnpm-audit   —— 前端依赖漏洞（走 pnpm 锁文件，与本地 `pnpm audit` 同源）
+#   4. gitleaks     —— **全历史**密钥/凭证泄露扫描（硬失败）
+#
+# 触发：push/PR 到 main/master、每周一 03:00 UTC 定时全量。
+# 权限：contents: read（最小权限；本流水线不写任何产物到仓库）。
+#
+# 与其它 workflow 的分工：
+#   - `.github/workflows/ci.yml` 的 security-audit 步骤是"尽力而为"的构建期提示；
+#     本文件才是**每周定时全量**的那一条，两者判据不同、互为补充，改动时别只改一处。
+#   - 子仓各自的 `.github/workflows/security.yml` 在子仓独立推送时跑；本文件在根仓跑，
+#     覆盖的是"三仓当前 main 组合起来"的形态。
+#
+# 失败语义（与 README.md 的"cargo-audit / npm audit 软失败"承诺一致）：
+#   依赖类漏洞扫描**不阻断合并**（新 CVE 每天在出，硬阻断会让流水线失去信号价值），
+#   但会在 job 上标红并要求台账登记；gitleaks 与 cargo-deny 的 ban/sources 是硬失败。
+
+name: Security Scan
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ==================== Rust 依赖 CVE ====================
+  cargo-audit:
+    name: Rust dependency audit (cargo-audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-axum
+    # 软失败：见文件头"失败语义"。红了这个 job 不等于 PR 不能合，但必须进台账。
+    continue-on-error: true
+    steps:
+      - name: Checkout (root for scripts/docs)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Run cargo-audit
+        run: cargo audit
+
+  # ==================== Rust 依赖合规（license / ban / source） ====================
+  cargo-deny:
+    name: Rust dependency compliance (cargo-deny)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-axum
+    steps:
+      - name: Checkout (root for scripts/docs)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # 钉版本：cargo-deny 的判据随版本变（同一份 deny.toml 在新版本可能多报/少报），
+      # 用 `latest` 会让"昨天绿今天红"无法解释。
+      - name: Install cargo-deny (pinned)
+        run: cargo install cargo-deny --locked --version 0.16.4
+
+      - name: Run cargo-deny
+        run: cargo deny check
+
+  # ==================== 前端依赖漏洞 ====================
+  pnpm-audit:
+    name: Frontend dependency audit (pnpm)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-vue
+    # 软失败，同 cargo-audit；moderate 级别长期存在，硬阻断只会让人忽略这条流水线。
+    continue-on-error: true
+    steps:
+      - name: Checkout (root for scripts/docs)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-vue (frontend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        # 版本下限由 stepby-vue/package.json 的 engines.node 决定（pnpm 11 需 node ≥22.13）；
+        # 与 ci.yml 保持一致，否则这里会因为 engine-strict 直接装不上 pnpm。
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: stepby-vue/pnpm-lock.yaml
+
+      - name: Install pnpm
+        working-directory: stepby-vue
+        run: corepack enable && corepack prepare
+
+      # --audit-level=high：只让 high/critical 决定退出码。
+      # ⚠️ 不用 `pnpm audit --production`：本仓 devDependencies（vite/vitest/eslint）的
+      # 告警常年占多数，而构建期依赖同样值得看；把它排除掉只会得到一个虚假的绿。
+      - name: Run pnpm audit
+        run: pnpm audit --audit-level=high
+
+  # ==================== 密钥泄露（全历史，硬失败） ====================
+  gitleaks:
+    name: Secret leak scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (root, full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout stepby-axum (backend source, full history)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+          fetch-depth: 0
+
+      - name: Checkout stepby-vue (frontend source, full history)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+          fetch-depth: 0
+
+      # 直装官方 CLI：gitleaks/gitleaks 不是 action 仓库，gitleaks-action 对 org 仓收费
+      # （子仓 security.yml 同口径，实测 run 38284804232 / 38278563759），版本钉死保证可复现。
+      - name: Install gitleaks (official binary, pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tgz
+          tar -xzf gitleaks.tgz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      # 三个仓各扫一遍自己的全历史：`--source .` 只覆盖当前目录树，
+      # 漏掉子仓历史就等于漏掉最可能藏着 token 的那部分。
+      - name: Run gitleaks (root repo)
+        run: gitleaks detect --source . --redact -v --exit-code 1
+
+      - name: Run gitleaks (stepby-axum)
+        working-directory: stepby-axum
+        run: gitleaks detect --source . --config .gitleaks.toml --redact -v --exit-code 1
+
+      - name: Run gitleaks (stepby-vue)
+        working-directory: stepby-vue
+        run: gitleaks detect --source . --config .gitleaks.toml --redact -v --exit-code 1

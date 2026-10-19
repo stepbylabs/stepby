@@ -1,0 +1,565 @@
+# Stepby CI 流水线
+#
+# 触发条件：push 到 main/master 分支，或针对 main/master 的 Pull Request
+#
+# Jobs:
+# 1. backend       —— Rust 后端：fmt check / clippy / test（SQLite 内存模式）
+# 2. frontend      —— Vue 前端：依赖安装 / 类型检查 / 生产构建
+# 3. migration-matrix —— 多数据库 migration 测试（PostgreSQL 17 / MySQL 8.0 / SQLite）
+#
+# 注意：
+# - 后端工作目录为 stepby-axum（Cargo workspace 根，包含 migration 成员）
+# - 前端构建脚本名为 build:prod（package.json 中未定义 build 别名）
+# - 多数据库测试通过 services 启动 docker 容器，复用 stepby-axum/docker-compose.yml 的连接配置
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  CARGO_TERM_COLOR: always
+
+# concurrency：同一分支/PR 上旧的运行会被取消，只保留最新一次，避免浪费 runner 时间
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ==================== 后端：Rust ====================
+  backend:
+    name: Backend (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-axum
+
+    # 集成测试依赖 Redis（init_redis 默认 127.0.0.1:6379 无密码）。
+    # 启动独立 Redis 容器，保证隔离测试（每个测试独占一个 DB 索引 1..=15）。
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      # 根仓是纯导航仓（gitlink 无 .gitmodules，submodules: recursive 拿不到内容），
+      # 子仓源码必须显式 checkout（与三仓独立仓库架构一致）
+      - name: Checkout (root for scripts/docs)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      # ts-rs 类型漂移检查需要 ../stepby-vue 工作区（TS_RS_EXPORT_DIR 相对解析）
+      - name: Checkout stepby-vue (TS types target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+
+      - name: Fetch dependencies
+        run: cargo fetch
+
+      - name: Format check
+        run: cargo fmt -- --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test (SQLite in-memory)
+        run: cargo test --workspace
+        env:
+          DATABASE_URL: "sqlite::memory:"
+
+      - name: Check generated TS types are up-to-date
+        # ts-rs 在编译期按 .cargo/config.toml 的 TS_RS_EXPORT_DIR 写入 stepby-vue 子模块
+        # 的 src/types/api/generated；若有 diff 说明后端类型改动后未同步前端，阻断合并。
+        run: |
+          git -C ../stepby-vue diff --exit-code -- src/types/api/generated || {
+            echo "::error::Generated TS types are out of sync with backend."
+            echo "Run 'cargo build' in stepby-axum to regenerate, then commit stepby-vue."
+            exit 1
+          }
+
+      - name: TS export manifest audit (cargo ts 覆盖度)
+        # 上一条只保证"跑过 cargo test 的那台机器上类型是新的"；本条保证**文档规定的
+        # 本地命令 `cargo ts` 自己就是全的**（批七十六实测根清单漏了 22 个类型 ⇒ 本地按
+        # 手册刷新的类型是过期的，而 CI 完全看不出来）。自检先于本体（house 纪律）。
+        working-directory: .
+        run: |
+          set -e
+          python3 scripts/ts_export_audit.py --selftest
+          python3 scripts/ts_export_audit.py --build
+
+  # ==================== 前端：Vue + TypeScript ====================
+  frontend:
+    name: Frontend (Vue)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-vue
+
+    steps:
+      # 根仓 gitlink 无 .gitmodules，前端源码显式 checkout（同 backend job 说明）
+      - name: Checkout stepby-vue (frontend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: stepby-vue/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check (vue-tsc)
+        run: npx vue-tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test:run
+
+      - name: Build (production)
+        run: npm run build:prod
+
+      # 性能预算门禁（R102-PERF-011/012）：产物体积超 perf-budget.json 预算即失败；
+      # 报告（dist/perf-budget-report.json）作为 artifact 留存，按时间序列观察体积趋势（BUNDLE-004）。
+      - name: Performance budget gate
+        run: node scripts/check-perf-budget.mjs --dir dist
+
+      - name: Upload perf budget report (trend data)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-budget-report
+          path: stepby-vue/dist/perf-budget-report.json
+
+      # 重复依赖检测（R102-BUNDLE-005）：复用仓内零依赖脚本（npm run deps:check =
+      # scripts/check-duplicate-deps.mjs，可本地实证）。不用 `pnpm dedupe --check`：
+      # 其结果依赖 pnpm store 全局状态（本机/CI 版本差异下行为不一致）。
+      - name: Duplicate dependency check
+        run: npm run deps:check
+
+  # ==================== Docker Compose 配置校验 ====================
+  # 校验所有 compose 编排（含 include 的共享 DB 基础设施）语法正确、变量可解析，
+  # 防止交付阶段配置漂移/格式错误未被发现。
+  compose-config:
+    name: Compose config validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout stepby-axum (compose files)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Checkout (root for deploy/)
+        uses: actions/checkout@v4
+        with:
+          path: root
+
+      - name: Validate docker-compose files
+        env:
+          # prod 编排使用 ${VAR:?} fail-fast 语法，校验时注入占位值
+          DATABASE_URL: postgres://test:test@postgres:5432/stepby
+          REDIS_URL: redis://redis:6379/0
+          JWT_SECRET: ci-only-secret-for-compose-validation-0123456789
+          POSTGRES_PASSWORD: test
+          # redis requirepass 与开发库编排（stepby-axum/docker-compose.yml）的 MySQL 口令均为必填
+          REDIS_PASSWORD: test
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_PASSWORD: test
+        working-directory: root
+        run: |
+          set -e
+          files=(
+            stepby-axum/docker-compose.yml
+            stepby-axum/docker-compose.dev.yml
+            stepby-axum/docker-compose.prod.yml
+            deploy/docker-compose.db.yml
+            deploy/docker-compose.prod.yml
+          )
+          for f in "${files[@]}"; do
+            echo "== docker compose -f $f config --quiet =="
+            docker compose -f "$f" config --quiet
+          done
+
+  # ==================== 多数据库 Migration 测试（可选） ====================
+  # 验证 PostgreSQL 17 / MySQL 8.0 / SQLite 三种数据库均能正常执行 migration
+  # 使用 cargo run -p migration 运行 SeaORM migration
+  migration-matrix:
+    name: Migration (${{ matrix.db }})
+    needs: backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-axum
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: sqlite
+            database_url: "sqlite::memory:"
+          - db: postgres
+            database_url: postgres://stepby:stepby123@127.0.0.1:5432/stepby
+          - db: mysql
+            database_url: mysql://stepby:stepby123@127.0.0.1:3306/stepby
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: stepby
+          POSTGRES_PASSWORD: stepby123
+          POSTGRES_DB: stepby
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stepby -d stepby"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root123
+          MYSQL_DATABASE: stepby
+          MYSQL_USER: stepby
+          MYSQL_PASSWORD: stepby123
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -proot123"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout stepby-axum (migration target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+
+      - name: Skip DB services for SQLite
+        if: matrix.db == 'sqlite'
+        run: echo "SQLite 不需要外部 DB 服务"
+
+      - name: Run migration
+        run: cargo run -p migration
+        env:
+          DATABASE_URL: ${{ matrix.database_url }}
+
+      # R-10：前滚之后再全量回滚一遍。此前 121 条迁移的 down() 在本仓从未被执行过
+      # （既无 CLI 入口也无测试，`grep -rn "Migrator::down" src/ migration/` 零命中），
+      # 加上 `--down` 后第一次实测就抓到 3 个真实缺陷：m20260806_000002 漏写 down()、
+      # m20260924_000006 与 m20260926_000003 用了 MySQL 不认的 `DROP INDEX IF EXISTS`、
+      # m20260925_000001 的 down() 对 24 张没有组合索引的表越界删索引。
+      # 已知未收口：全量回滚后**再**前滚在 PG 上卡在 m20260925_000004（台账 R-11），
+      # 因此这里只跑 up→down 两趟，不放第三趟。
+      - name: Rollback drill (Migrator down, all dialects)
+        run: cargo run -p migration -- --down
+        env:
+          DATABASE_URL: ${{ matrix.database_url }}
+
+  # ==================== 多租户隔离门禁 ====================
+  # 全量确定性扫描 + 与 HEAD 已提交报告（docs/optimization/tenant-audit.json）做差集：
+  # 新增（或同键计数上升）的非 info 级候选即失败。
+  # 说明：不用 `--changed` —— 根仓对 stepby-axum / stepby-vue 仅记录 gitlink，
+  # `git diff --name-only` 只报子模块目录名而非内部文件，增量扫描会漏扫全部代码。
+  # 修复后本地重跑 `node scripts/tenant-audit.mjs --full` 并提交报告即可；
+  # 属"平台级共享/有意为之"的候选须登记 scripts/tenant-audit-allow.json 并写明理由。
+  tenant-guard:
+    name: Tenant isolation gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 根仓 gitlink 无 .gitmodules，子仓源码显式 checkout（同 backend job 说明）
+      - name: Checkout stepby-axum (audit target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Checkout stepby-vue (audit target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+
+      - name: Preflight (subrepos present)
+        run: |
+          set -e
+          test -d stepby-axum/src || { echo "::error::stepby-axum 子仓缺失，无法执行租户审计（检查显式 checkout 配置）"; exit 1; }
+          test -d stepby-vue/src || echo "::warning::stepby-vue 子仓缺失，R6 前端普查将降级"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Tenant isolation audit (baseline gate)
+        run: node scripts/tenant-audit.mjs --full --gate
+
+      # 判据自身也要被门禁：b74 实证 R3/R9 两处判据错到能连产数周误报而无人发现，
+      # 只有双向合成样本能证明"该报的报、不该报的不报"。自检红 = 判据坏，不是代码坏，必须独立可见。
+      - name: Tenant audit selftest (判据双向自检)
+        run: node scripts/tenant-audit.mjs --selftest
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-audit-report
+          path: |
+            docs/optimization/tenant-audit-report.md
+            docs/optimization/tenant-audit.json
+
+  # ==================== 文档与测试面守卫（常驻扫描器的声明载体） ====================
+  # 立此 job 的原因：b73/b74 陆续建了 6 把扫描器（断言棘轮 / 视图可达性 / 库态体检 /
+  # capture-kit 自检 / Markdown 表格守卫 / 页状态判据自检），AGENTS 与 TESTING 把它们写成
+  # "门禁"，但**CI 里一步都没有**（b74 实测 `grep -r scripts/*.py .github/` = 0 命中）——
+  # 按"写了没接线＝没写"的口径，它们此前只是本地纪律，任何一批都能悄悄绕过。
+  # 需要运行库的两把（view_reachability / db_state_audit）挂在发布预检
+  # `deploy/scripts/preflight-check.sh` 上；本 job 跑其余四把（每把的 `--selftest` 先于本体）。
+  #
+  # ⚠️ 生效状态（批七十四核实，勿把"写了 workflow"当成"有人在跑"）：**本根仓尚无远端**
+  # （`git remote -v` 为空）⇒ 本文件的任何 job 都还没在任何平台执行过；当日真正生效的载体是
+  # preflight §7 + 每批次收尾的人工执行与台账凭证。根仓推送到 `stepbylabs/stepby` 后本 job 即自动生效
+  # （checkout 的两子仓 org 路径已按 stepbylabs/ 对齐，见 726a72d）。
+  doc-gates:
+    name: Doc & test-surface gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout root (docs + scripts)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-vue (e2e targets)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+
+      - name: Preflight (targets present)
+        run: |
+          set -e
+          test -f stepby-vue/tests/e2e/main.mjs || { echo "::error::stepby-vue 子仓缺失，断言棘轮与 capture-kit 自检无从扫描"; exit 1; }
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # 判据自检必须**先于**本体跑：本体绿而自检红 = 判据坏了（看不见问题的那种绿）
+      - name: Markdown table guard selftest
+        run: python scripts/md_table_guard.py --selftest
+
+      - name: Markdown table guard (表格列数 / 单元格内字面竖线)
+        run: python scripts/md_table_guard.py
+
+      - name: e2e assertion ratchet selftest
+        run: python scripts/e2e_assertion_scan.py --selftest
+
+      - name: e2e assertion ratchet (恒真断言只许降不许升)
+        run: python scripts/e2e_assertion_scan.py --strict
+
+      - name: capture-kit selftest (断言工具自身的形状判据)
+        working-directory: stepby-vue/tests/e2e
+        run: node capture-kit-selftest.mjs
+
+      - name: page-state selftest (页面落确定态判据的合成用例双向形状)
+        working-directory: stepby-vue/tests/e2e
+        run: node page-state-selftest.mjs
+
+  # ==================== 安全扫描（尽力而为，不阻断主 CI） ====================
+  # 对 Rust 后端运行 cargo-audit（依赖 CVE），对前端运行 pnpm audit --prod（生产依赖）。
+  # 与 security.yml 全量安全流水线（含 gitleaks / cargo-deny / 定时任务）互补：
+  # 本 job 仅做快速安全门禁，continue-on-error 保证安全告警不会阻断合并。
+  # 说明：前端使用 pnpm（无 package-lock.json），故以 `pnpm audit --prod` 等价替代
+  # `npm audit --omit=dev`；两者均只审计生产依赖。
+  security:
+    name: Security audit (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: ${{ matrix.working-directory }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rust (cargo-audit)
+            working-directory: stepby-axum
+            stack: rust
+            path: stepby-axum
+          - name: frontend (pnpm audit)
+            working-directory: stepby-vue
+            stack: node
+            path: stepby-vue
+
+    steps:
+      - name: Checkout root (scripts/docs)
+        uses: actions/checkout@v4
+
+      # 根仓 gitlink 无 .gitmodules，按 matrix 显式 checkout 对应子仓
+      - name: Checkout subrepo (${{ matrix.path }})
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/${{ matrix.path }}
+          ref: main
+          path: ${{ matrix.path }}
+
+      - name: Install Rust toolchain
+        if: matrix.stack == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        if: matrix.stack == 'rust'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+
+      - name: Install cargo-audit
+        if: matrix.stack == 'rust'
+        run: cargo install cargo-audit --locked
+
+      - name: Run cargo-audit
+        if: matrix.stack == 'rust'
+        run: cargo audit
+
+      - name: Install pnpm
+        if: matrix.stack == 'node'
+        run: npm install -g pnpm
+
+      - name: Setup Node.js
+        if: matrix.stack == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: stepby-vue/pnpm-lock.yaml
+
+      - name: Install dependencies
+        if: matrix.stack == 'node'
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend audit (production deps)
+        if: matrix.stack == 'node'
+        run: pnpm audit --prod
+
+  # ==================== 零依赖部署冷启动（ZERO-DEP v5 §6 验收项）====================
+  # 不起 Redis 容器：空运行目录（无 config.toml、无任何环境变量）直接启动后端——
+  # 验证零配置引导承诺：自建 data/、生成 data/secret.key、以 SQLite + local 共享态档
+  # 提供 /captchaImage 与 /login 主链路。这是"空目录双击就能运行"的核心验收。
+  cold-start:
+    name: Cold Start (Zero Dependency)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+
+      - name: Build (debug)
+        working-directory: stepby-axum
+        run: cargo build
+
+      - name: Zero-config cold start smoke
+        run: |
+          RUN_DIR=$(mktemp -d)
+          cd "$RUN_DIR"
+          EXE="$GITHUB_WORKSPACE/stepby-axum/target/debug/stepby-axum"
+          # 零配置后台启动：不注入任何环境变量（无 DATABASE_URL/REDIS_URL/JWT_SECRET）
+          "$EXE" > cold.log 2>&1 &
+          APP_PID=$!
+          # 探活 /captchaImage（公开端点，local 档 S2 承载验证），最多 90s
+          UP=0
+          for _ in $(seq 1 45); do
+            sleep 2
+            if curl -fsS http://127.0.0.1:8080/captchaImage >/dev/null 2>&1; then UP=1; break; fi
+          done
+          if [ "$UP" != "1" ]; then
+            echo "::error::冷启动 90s 内未就绪"
+            tail -40 cold.log
+            exit 1
+          fi
+          echo "--- /captchaImage OK（local 档验证码链路）---"
+          # /login 端点可达（验证码默认开启，错误验证码也应返回带 msg 的 JSON——证明主链路通）
+          CAP=$(curl -fsS http://127.0.0.1:8080/captchaImage)
+          UUID=$(echo "$CAP" | grep -oP '"uuid":"\K[^"]+')
+          curl -s -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"admin123\",\"uuid\":\"$UUID\",\"code\":\"0000\"}" \
+            | grep -q '"msg"'
+          echo "--- /login reachable ---"
+          # 零配置自建断言：data/secret.key 已生成（JWT 密钥引导）
+          test -f "$RUN_DIR/data/secret.key" || { echo "::error::data/secret.key 未生成"; tail -40 cold.log; exit 1; }
+          echo "--- data/secret.key OK（零配置引导）---"
+          kill "$APP_PID" 2>/dev/null || true
+          echo "--- 冷启动冒烟全过 ---"
+          tail -10 cold.log

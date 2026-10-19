@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Helm 渲染矩阵校验：每个 values 形态都必须渲染出可被 YAML 解析的对象，且没有 <no value>。
+
+只跑 `helm lint` 不够——lint 只走默认 values，条件分支（HPA 关闭、无 Ingress、S3 档、
+引用现成 Secret、探针默认）里的模板错误要渲染到那条路径才暴露。
+`<no value>` 是 Helm 拼错变量名的典型产物（渲染成功但值是空），必须显式禁止。
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+
+import yaml
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+CHART_HOST = r'C:/stepby-restore/merged/deploy/helm/stepby'
+HELM = ['docker', 'run', '--rm', '-v', CHART_HOST + ':/chart', 'alpine/helm:3.14.4']
+
+CASES = [
+    ('默认值（引用现成 Secret）',
+     ['--set', 'database.existingSecret=stepby-external', '--set', 'redis.urlSecretKey=REDIS_URL'], True),
+    ('chart 自建 Secret',
+     ['--set', 'database.url=postgres://u:p@h:5432/db', '--set', 'redis.url=redis://:p@h:6379/0',
+      '--set', 'jwt.secret=0123456789abcdef0123456789abcdef',
+      '--set', 'jwt.configEncKey=confkey0123456789abcdef0123456789'], True),
+    ('无 HPA / 无 Ingress / 无卷',
+     ['--set', 'autoscaling.enabled=false', '--set', 'ingress.enabled=false',
+      '--set', 'persistence.uploads.enabled=false', '--set', 'persistence.backups.enabled=false',
+      '--set', 'database.existingSecret=stepby-external'], True),
+    ('S3 存储档',
+     ['--set', 'config.uploadBackend=s3',
+      '--set', 'storageMode.s3.endpoint=http://minio:9000', '--set', 'storageMode.s3.bucket=stepby',
+      '--set', 'storageMode.s3.credentialsExistingSecret=stepby-s3',
+      '--set', 'database.existingSecret=stepby-external'], True),
+    ('TLS + 自定义域名 + SQLite 数据卷',
+     ['--set', 'ingress.tlsSecretName=my-tls', '--set', 'ingress.host=app.example.com',
+      '--set', 'persistence.data.enabled=true', '--set', 'database.existingSecret=stepby-external'], True),
+    ('SSO 开启 + 指标令牌 + 邮件口令',
+     ['--set', 'config.ssoEnabled=true', '--set', 'config.ssoIssuer=https://app.example.com',
+      '--set', 'config.metricsToken=metrics-token', '--set', 'mail.password=smtp-pass',
+      '--set', 'database.existingSecret=stepby-external'], True),
+    ('多可信代理网段',
+     ['--set', 'config.trustedProxies[0]=10.244.0.0/16', '--set', 'config.trustedProxies[1]=172.17.0.0/16',
+      '--set', 'database.existingSecret=stepby-external'], True),
+    # 反向用例：必须**渲染失败**（判据要能红，否则是虚锁）
+    ('反例：S3 档缺凭据 Secret',
+     ['--set', 'config.uploadBackend=s3', '--set', 'storageMode.s3.bucket=b',
+      '--set', 'database.existingSecret=stepby-external'], False),
+    ('反例：既不给了 database.url 也没有 existingSecret',
+     [], False),
+    ('反例：只设 webauthn.rpId 不设 origin',
+     ['--set', 'webauthn.rpId=example.com', '--set', 'database.existingSecret=stepby-external'], False),
+]
+
+
+def render(extra):
+    r = subprocess.run(HELM + ['template', 'stepby', '/chart'] + extra,
+                       capture_output=True, text=True, encoding='utf-8', errors='replace',
+                       env={**os.environ, 'MSYS_NO_PATHCONV': '1'}, timeout=300)
+    return r
+
+
+fail = 0
+for name, extra, should_ok in CASES:
+    r = render(extra)
+    out = r.stdout or ''
+    if should_ok:
+        if r.returncode != 0:
+            print('✘ [%s] 渲染失败：%s' % (name, (r.stderr or '')[:220]))
+            fail += 1
+            continue
+        if '<no value>' in out:
+            print('✘ [%s] 渲染结果含 <no value>（模板里有拼错的变量名）' % name)
+            fail += 1
+            continue
+        try:
+            docs = [d for d in yaml.safe_load_all(out) if d]
+        except Exception as exc:
+            print('✘ [%s] 渲染产物不是合法 YAML：%s' % (name, str(exc)[:150]))
+            fail += 1
+            continue
+        kinds = sorted({d.get('kind', '?') for d in docs})
+        print('✔ [%s] %d 个对象：%s' % (name, len(docs), ', '.join(kinds)))
+    else:
+        if r.returncode == 0:
+            print('✘ [%s] 本应渲染失败却成功了（判据是虚锁）' % name)
+            fail += 1
+        else:
+            msg = (r.stderr or '').strip().splitlines()
+            print('✔ [%s] 如期失败：%s' % (name, (msg[-1] if msg else '')[:150]))
+
+print('-' * 70)
+if fail:
+    print('HELM_MATRIX FAIL：%d/%d 条不符' % (fail, len(CASES)))
+    sys.exit(1)
+print('HELM_MATRIX OK：%d 条形态全部符合预期' % len(CASES))
