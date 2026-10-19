@@ -161,7 +161,7 @@
 | R-2 | L4 的 3 条"工具看不见真实调用方"仍是噪声 | §1 表最后一行，三条均给到行号证据 | 若要摘除，必须给 `extractRequests` 增加 `download('literal', ...)` 与 `el-upload :action` 两种**通用**形态识别并同步 `--selftest` 双向判据；不接受白名单 |
 | R-3 | 本轮新增档位对 e2e 全量的影响尚未验证 | **已定性（§6）**：1255 条断言里 429 零命中，后端日志 3 处 `429` 子串全是 `request_id` 十六进制片段（逐条回看）；未把任何用例改成"容忍 429" | 若后续再加更紧的档位，仍按这条口径复跑并核对 `Retry-After`，而不是放宽用例 |
 | R-4 | `auto_approve` 只有字典与 i18n 词条、无写入点 | 三条独立取证（源码穷举 / `sys_flow_service.rs:852` 显式拒绝自审 / 运行库 0 行） | **已收口（§10.1）**：新迁移摘除字典行 + 兜底种子/实体注释/前端类型/i18n/着色分支四处同源收口，锁改为双向（库侧、兜底侧、类型侧、词条侧），三次变异证伪均按预期转红 |
-| R-5 | 前端产物与二进制的一致性 | 本轮顺序：`build:embedded` → 拷 `frontend-dist` → `build:prod` → `cargo build`（debug）→ 重启后端；**release 档仍是改动前的产物** | 部署（`merged` → `D:\Projects\stepby`）前重跑 `build-all.ps1 -Release` 并核对 `index-*.js` 哈希与 `/prod-api` 注入，避免把旧 release 二进制带进 git/部署 |
+| R-5 | 前端产物与二进制的一致性 | **已收口（§11）**：`scripts/build-all.ps1 -Release -Jobs 4` 全链跑通（exit 0，1901.6s）；两档产物逐字核对——反代档 `dist/static/js/index-eAxfViX0.js` 含 `/prod-api` 18 处、embedded 档 `frontend-dist/static/js/index-Pk3JL6bv.js` 含 0 处，两个入口哈希不同即证明两档确是两次独立构建 | 部署目录未复制 22 GB 的 `stepby-axum/target/`（cargo 缓存跨盘后指纹失效、等于搬一堆死字节），需要二进制时在部署目录重跑同一条命令即可 |
 | R-6 | `cargo ts` 根清单漏 22 个类型，而文档把它当规范命令 | 声明 86 / 实出 64（`_probe/ts_export_inventory.py` 实测），CI 跑 `cargo test` 所以看不见 | **本批已修**（补 22 个根 + 新门禁 `scripts/ts_export_audit.py` + 接进 ci.yml）。下一轮该做的是把 `RUN-RECIPE.md` 里"当前 50 个类型"那句一并校准（现值 86） |
 | R-7 | `collect-warnings` 每页 2-3 条 `POST /monitor/frontendError/report` 被 `ERR_ABORTED` | 56/56 路由唯一信号，其余 11 类全 0（`_b76_collectwarn.log`）；`FLUSH_DEBOUNCE_MS=2000` 撞上自动化切页 | 定性为测试节奏产物、**不改判据也不加白名单**；真人走 SPA 路由不卸载文档，故不构成用户可见缺陷。顺带修掉的是同一条链路上真正会静默丢数据的 keepalive 上限问题（§9.5） |
 | R-8 | 一次性探针脚本堆在 `tests/e2e` | 78 个 `_*.mjs` 全部未被 git 跟踪（跟踪的是 `__baselines__/*.png` 与 `_run_e2e.py`，均已保留） | 本批已移到 `C:\stepby-restore\_quarantine_e2e_scratch\`（带 MANIFEST，可逆）。下一轮该给"探针脚本"定个归宿：要么进 `tests/e2e/probes/` 并在 README 说明，要么写进 `.gitignore` 的显式规则，别再散落在主目录 |
@@ -445,3 +445,77 @@ MySQL 不可能语法列嫌疑（121 条里报 10 条，其中 5 条是已正确
   `.gitignore`（Agent 簿记/一次性取证脚本块，`_probe/ignore_check.py` 实测 21 项全部 IGNORED）、
   `TESTING.md`（1538 基线 + down() 锁 + `--down` 口径）、`stepby-vue/tests/e2e/RUN-RECIPE.md`
   （三库回滚演练步骤与"开跑前查磁盘"）、本台账 §7/§8/§10。
+
+## 11. 部署与 git 收口（本批终点，全部实测）
+
+### 11.1 部署：`C:\stepby-restore\merged` → `D:\Projects\stepby`
+
+拷贝方式 `robocopy /E /MT:16`（**只用 /E，不用 /MIR**——目标目录里任何我没取证过的文件都不该被"同步"掉）：
+
+| 项 | 数 |
+|---|---|
+| 目录 / 文件 | 25,115 / 219,814 |
+| 字节 | 2.447 GB |
+| 失败 | 0 |
+| 排除 | `stepby-axum/target/`（22 GB cargo 缓存；跨盘后 fingerprint 指向旧绝对路径会整体作废，搬过去只是死字节）、`node_modules` 之外的 `.pnpm-store/`、`.pw-browsers/`、`.workbuddy/`、`graphify-out/`、以及 Agent 簿记与一次性取证脚本（`_c*.txt`、`_scratch/`、`.tmp-dbg/`、`backups/`、`audit_*.py`、`push-all.mjs`、`scan_out.txt`、`.git-msg-*.txt`、`*.provenance`、`fix_*.py`）；`merged` 里那两个假的 `.git`（只有 `COMMIT_MSG_P3*.txt`）没有跟着进项目目录 |
+
+对账（不是"拷完了"，是"拷对了"）：
+
+- 非 `node_modules` 文件数：merged 1,926 / deploy 1,885，差 41 项**逐条列过**，全部是刻意不部署的
+  簿记/备份/假 `.git`/`backups/*.db`；deploy 侧只多 `preview.log`/`preview.err.log` 两个运行日志；
+- `diff -rq`（排除产物目录后）只剩三处差异：两个 `.gitignore`（部署侧新加的探针脚本忽略规则，见 §11.3）
+  与 `logs/app.log.2026-10-19`（运行时日志）⇒ 源码零漂移；
+- 两档前端产物按 md5 聚合比对：`dist/` 与 `frontend-dist/` 与 merged **一致**。
+
+### 11.2 git：根仓历史不可恢复，必须如实写成"断裂"而不是"重建"
+
+取证结论（三处独立）：
+
+1. 恢复出来的 `stepby-axum/.git`、`stepby-vue/.git` 是**本地克隆**，HEAD 分别停在
+   `f9e21a1`(b71) / `697de33`(b71)；`git cat-file -t 37ca4a0` / `f0f9d38` 都是
+   `Not a valid object name` ⇒ b72 那几个未推送提交的对象随原 `.git` 一起没了；
+2. 根层从来没有远端（`_git_records/remotes.txt` 里 `== root remotes ==` 下方为空），
+   也没有可用的克隆副本 ⇒ 根仓历史**无法恢复**，只能从本次重新起步；
+3. `git fsck`：根仓 0、axum 0、vue 4 —— 四条都是 **dangling blob**（内容是 logo 相关的
+   HTML/SVG 片段，即 §11.3 那批刻意不提交的在制文件留下的孤儿对象），
+   **没有任何 dangling commit** ⇒ 台账要求的"悬挂提交合并处理"结论是：无提交可并。
+
+落地动作：
+
+- 真实 `.git` 安装到部署目录的两个子仓（`cp -a`，源目录保留作备份）；
+- 按 `_git_records/remotes.txt` 逐字恢复远端布局（4 个：`origin`=gitcode.com/bmate、
+  `github`/`gitee`/`labs`=stepbylabs），并把 `main` 的上游解绑——恢复前的 `git status -sb`
+  就是裸 `## main`（无 upstream），克隆自带的 `origin/main` 跟踪反而会指向错的仓库。
+  **只写配置，不 fetch、不 push**：本次不向任何远端推送，这是纪律而不是疏漏；
+- `git init -b main` 建根仓（根 `.gitignore` 第 16 行 `.env` 已验证覆盖 `deploy/.env`
+  的演练口令，`git check-ignore` 实跑确认；`deploy/helm/stepby/templates/secret.yaml` 只有 `.Values` 占位符）；
+- 三次提交：`stepby-axum d7fb1c4`（247 文件 / +15027 / -1781）、
+  `stepby-vue dd78dda`（147 文件 / +14379 / -7425）、根 `d9b7fa1`（124 条，
+  两个子仓按 pre-wipe 原样以 gitlink 记录，无 `.gitmodules`——恢复前的仓库也没有）。
+
+### 11.3 刻意**不**提交的东西（要留给用户处置，不许悄悄吞进版本库）
+
+- 用户的 logo 在制品：`stepby-vue/logo-c2-canvas.html`、`logo-c2-editor.html`、
+  `logo-c2-preview.html`、`stepby-vue/src/assets/logo/logo-monochrome.svg`
+  （`git status` 在根仓显示为 `stepby-vue (untracked content)`，即预期状态）；
+  顺带核实：`src/assets/logo/logo.svg`、`src/assets/icons/svg/logo.svg`、
+  `Sidebar/Logo.vue` 与 HEAD **没有内容差异**（只是 mtime 脏），因此没有"半套设计改动"
+  被误提交的风险；
+- 历轮一次性改造/探针脚本：为避免 R-8 再现（78 个 `_*.mjs` 差点被 `git add .` 吞掉），
+  这次把判据写成显式规则下沉到两个子仓的 `.gitignore`（`/patch_*.py`、`/verify_*.py`、
+  `/wire_*.py`、`/split_*.py`、`/data_fix_*.py`、`/seed_diff_r*.py`、`/commit_msg*.txt`、
+  `/_m.txt`、`/scripts/_tmp_*.py`，vue 侧另加 `/tests/e2e/_*.{py,cjs}`、`_tmp/`、
+  `diag-*.mjs`、`probe-*.mjs`）——文件仍在原地可复查，只是不再出现在 `git status` 里；
+  加完复核：axum 未跟踪从 38 → 20、vue 从 62 → 28，剩下的**逐条看过全是交付物**
+  （新迁移、新模块、link/guard 测试族、`page-state.mjs` 等）。
+
+### 11.4 遗留给用户的三件事（本轮做不到或不该我代做）
+
+1. 部署目录没有 `target/`，第一次要自己出二进制：
+   `powershell -File scripts/build-all.ps1 -Release -Jobs 4`（同一条命令在 merged 实跑 exit 0，31.7 分钟）；
+2. Playwright 引擎待还原（R-9）：网络可达后 `npx playwright install chromium` 补回
+   `chromium_headless_shell-1234`，再把 `tests/e2e/node_modules/{playwright,playwright-core}__v1621_bak`
+   改回原名——当前 e2e 依赖这对临时目录，还原前不要删；
+3. 凭证泄露仍未闭环：10 个恢复出来的 scratch 文件里硬编码过 gitcode token
+   `f_zy-Z7rDYocHx7gxhyYmEGh`（已隔离到 `C:\stepby-restore\_quarantine_scratch\`），
+   **必须在 gitcode 侧撤销/轮换**，这一步只有账号所有者能做。
