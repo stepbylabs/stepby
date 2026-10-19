@@ -234,7 +234,7 @@ flow_action_dict.rs,migration_registry.rs}`（两把新锁 + 活库 smoke + fmt�
 | R-16 | 回滚形态粗筛器未进门禁 | **本批定性收口**（见 §12.4）：`_probe/down_dialect_scan.py` 已加"作废"头注——它的 `ROOT` 还指向恢复树、假阳性 5/10（看不见方言分支，把 PG 支路里的合法写法报成违规）。同一判据现由两处**真跑**接管：CI `migration-matrix` 的三趟演练（up → `--down` → 重放 up，MySQL/PG 各一轮）与 `ddl_dialect_discipline` 四判据 + `live_db_smoke`。文件仅作 R-10 当时的取证记录留存，不再当"已知工具"引用 |
 | R-17 | b76 遗留：字典 `sys_flow_action` 仍无前端消费方 | **本批收口**：定位明确为"运维/导出侧真值"，UI 时间线仍以 i18n 为单一事实源；关键是第 3 判据原先硬编码三个中文标签、只能自证"抄对了"，现改为读 `../stepby-vue/.../zh-CN/system.ts` 的 `flow.action` 块逐动作比对（种子有标签行 / 前端有键 / 两处标签相等），实测 9 个动作零漂移，两套真值不再有静默分叉的空间 |
 | R-18 | 部署目录原地 release 构建 | **本批收口**（见 §13）：`scripts/build-all.ps1 -Release -Jobs 4` 在 `D:\Projects\stepby` 原地跑通，总用时 1875.9s（其中 `cargo build --release` 30m26s），产物 100 MB；启动 smoke 与四条业务链路全绿，判据见 §13 两张表 |
-| R-19 | e2e 主套件未在"新鲜服务"上全量复跑 | 本批只在 D 盘当前构建的 debug 服务上补测了 `--feature=1,90,135,144`（28/28 ✅，§13.3）。**144 项全量分段（`1-48 / 49-96 / 97-144`）与 `deep-e2e` 86 模块仍是 b72/b76 判据下的存量数**，AGENTS 表里已注明"下批复跑前不得当作已验证引用"——下一轮第一件事就是这两套全量 |
+| R-19 | 浏览器级基线未在"新鲜服务"上复跑 | **主套件部分已收口**（§13.5：144 项六段全量 **1257 断言 / 0 失败 / 9 SKIP / 六段 EXIT=0**，服务与前端产物都是本轮在 D 盘重建的）。**仍欠 `deep-e2e.mjs` 86 模块与 `a11y-full.mjs` 全站**：两处的存量数（1053✅/48 SKIP、560 检查）分别来自 b72/b76 判据，下一轮第一件事就是把它们在新服务上复跑并与 `deep-e2e-skip-baseline.json` 对账 |
 
 ## 12. 恢复战役之后的环境体检（回答"项目文件夹正常了吗"）
 
@@ -350,13 +350,32 @@ timeout_remind / delegate / countersign_add / countersign_del` **9 个值全在*
 `/health` 里**没有**加构建身份信息：该端点未鉴权，暴露构建元数据属 C.9 的反面，且 off 档响应体
 有逐字段契约锁——判据只能落在本地启动器一侧。
 
-### 13.5 D 盘新鲜服务上的浏览器级补测
+### 13.5 D 盘新鲜服务上的全量主套件复跑（R-19 主套件部分收口）
 
-`node main.mjs --headless --feature=1,90,135,144` ⇒ **总计 28 / 通过 28 / 失败 0**，
-`注册表自检 … 144 项，编号 1..144`，`✅ 后端日志本轮窗口内无 ERROR/WARN 异常`。
-4 条 400/404 全部是负路径对照组本身（`/system/aiConfig/test`、`/monitor/job/999999999`、
-`/tool/gen/999999999`、`/oauth2/bind`），1 条"可疑 Toast"是 F135 诊断面板自己的计数文案。
-**这不是全量**：144 项分段与 deep-e2e 86 模块仍未在新鲜服务上复跑，已立案 R-19。
+服务 = `start-backend.mjs` 起的 `target/debug/stepby-axum.exe`（pid 18508，本仓产物），
+前端 = 本轮 16:28 重建的 `frontend-dist`。按 24 项一段、六段前台直跑直等：
+
+| 段 | 断言 | 失败 | SKIP | EXIT |
+|---|---|---|---|---|
+| `--feature=1-24` | 186 | 0 | 1 | 0 |
+| `25-48` | 222 | 0 | 0 | 0 |
+| `49-72` | 337 | 0 | 0 | 0 |
+| `73-96` | 223 | 0 | 1 | 0 |
+| `97-120` | 139 | 0 | 4 | 0 |
+| `121-144` | 150 | 0 | 2 | 0 |
+| **合计** | **1257** | **0** | **9** | 六段全 0 |
+
+注册表自检每段都打 `144 项，编号 1..144`；`capture-hub` 未分类 console error 0（40 条全为已知扩展噪声）；
+后端窗口内 **ERROR 0**，WARN 逐条定性为设计内负路径：权限拒绝（`/system/ipLocation/{config,reload,reloadXdb}`、
+`/monitor/...`、PAT 不得管理令牌）、危险扩展名拒收 `ext=exe`、JSON 体反序列化失败。
+9 条 SKIP 全部是"能力位关 / 无凭据 / 库里没这种数据行"三类（passkeys 关、`SCIM_BEARER_TOKEN` 未注入、
+无 SCIM 组行、原头像为空、掩码无可比对样本），无一条是工具自曝——按 b74 的 `TOOL_BROKEN_RE` 口径必须为 0，实测 0。
+
+日志原件：`C:\stepby-restore\_b77_e2e_{1-24,25-48,49-72,73-96,97-120,121-144}.log`。
+
+**仍未做**：`deep-e2e.mjs` 86 模块（约 40 分钟）与 `a11y-full.mjs` 全站——它们仍是 b72/b76 判据下的存量数，
+留在 R-19。**今天日志里那两条 `SQLITE_FULL` ERROR 与本轮无关**：属 b76 §10.4 已定性的 C 盘写满环境事故
+（当时 476G/476G、可用 0；腾空间后同段重跑 291✅/0❌，库 `PRAGMA integrity_check` ok），本轮 C 盘可用 54.6G。
 
 ## 14. R-14 收口：MySQL 探测语句的表名改为绑定参数
 
@@ -389,4 +408,4 @@ timeout_remind / delegate / countersign_add / countersign_del` **9 个值全在*
 **如实标注的边界**：PG 支未在本机跑——`stepby-postgres-prod` 容器没有发布 5432 端口，
 要跑得另起 throwaway 容器；该支由 CI `migration-matrix` 的同一 smoke 覆盖，
 所以这里说的是"MySQL 本机已验证 + PG 有 CI 载体"，**不是**"三库本机均已验证"。
-scratch 库 `stepby_smoke` 为本次判据所建，测试自身只在库内建表/删表，跑完把库一并删掉复原环境。
+scratch 库 `stepby_smoke` 为本次判据所建，测试自身只在库内建表/删表，跑完已把库 DROP 复原环境。
