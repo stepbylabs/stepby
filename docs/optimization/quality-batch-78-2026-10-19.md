@@ -197,7 +197,19 @@ Chromium 对每个 4xx/5xx 都会打一条 `Failed to load resource: the server 
 | `a69b56cb`（15:31，WIP on `dd78dda`） | `main.mjs` 仍含"142 个功能"手写横幅（HEAD 已删除）；`summarize.mjs` 仍是死路径版；仅 `RUN-RECIPE` 有 12/6 行差异 | 同上 + 关键字比对 |
 
 ⇒ 两个 WIP 都是**格式化/修复之前的中间态**，没有 HEAD 里不存在的内容，**无可合并**。
-已 `git gc --prune=now` 清理（对象不可恢复，但内容已被上表证明为零增量）。
+**订正（本批实测）**：上一版这里写的是"已 `git gc --prune=now` 清理"——**这句是错的**。
+提交后再跑 `git fsck --lost-found`，两个 WIP 又出现了，还多了第三个
+`7fed2a8`（本次提交时 lint-staged 钩子刚生成的 `WIP on main` 备份）。
+原因：`git gc --prune=now` 只清**不可达**对象，而 reflog 仍持有这些提交的引用，
+所以它们一直是"可达"的。正确做法是两步：
+
+```bash
+git reflog expire --expire=now --all   # 先让 reflog 放弃引用
+git gc --prune=now                     # 再清不可达对象
+```
+
+执行后 `git fsck --lost-found` 输出为空，`.git` 体积 8.5 MB。
+三个 WIP 的内容均已证明零增量（两个是格式化/修复前的中间态，第三个是本次提交前的索引快照）。
 `stepby-axum` 的 `origin/main-full` 与 `main` **无共同祖先**（根提交 `bdf67d9` vs `78efd66`，
 `git merge-base` 为空），属另一条被重写的历史线，**不合并**（合并只会把两条无关历史拼在一起）；
 `origin/dependabot/*` 与 `origin/backup/*` 是远端引用，未动。
@@ -258,8 +270,11 @@ at node:internal/main/run_main_module:36:49
 | 11 | `e2e_assertion_scan` | PASS | 23 | `tenant-audit --full --gate` | PASS |
 | 12 | `view_reachability_scan` | PASS | | | |
 
-### 5.4 新增：`scripts/run-gates.py`（门禁跑批入口入库）
+**提交后复跑（最终态）**：`scripts/run-gates.py --log /tmp/gates_final.log` ⇒
+**PASS 23 / FAIL 0 / UNRUN 0，260s**（libtest 158s 占大头）。这一轮是在两个提交
+（stepby-vue 4c6bc0f / 根仓 c5f8fd1）之后跑的，代表仓库当前真实状态。
 
+### 5.4 新增：`scripts/run-gates.py`（门禁跑批入口入库）
 25 把门禁此前只活在每批手写的 `%TEMP%\gates_bXX.sh` 里——换台机器就要重抄一遍命令清单，
 漏一把没人知道，且退出码只有 0/1。本批把它入库：
 
