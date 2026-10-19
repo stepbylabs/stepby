@@ -1,0 +1,10 @@
+# 门禁脚本（scripts/*.py）的第三方依赖。
+#
+# 只装这一份就够跑全部 Python 门禁；标准库覆盖其余所有检查（sqlite3、json、
+# re、subprocess 等），所以这里只有 PyYAML 一条。
+#
+#   python -m pip install -r scripts/requirements.txt
+#
+# 依赖缺失时门禁以**退出码 2**结束（2=判据未执行，0=PASS，1=FAIL），
+# 见 scripts/_deps.py——"没跑"绝不允许伪装成"干净"。
+PyYAML>=6.0

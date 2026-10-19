@@ -364,8 +364,12 @@ def main() -> int:
     bad = bool(total_a or code) or (args.strict_docs and bool(unadjudicated))
     verdict = "不通过" if bad else "通过"
     print("-" * 78)
+    # 措辞口径：--strict-docs 要求的是"**未定性**为 0"，不是"文档级悬挂为 0"。
+    # 原文写成"文档级悬挂 N（未定性 0，--strict-docs 下必须为 0）"会被读成"悬挂必须清零"，
+    # 与实现（32 条已定性 ⇒ 通过）矛盾——判据文字自相矛盾时，人会开始怀疑判据而不是读它。
     print(f"RECOVERY_GAP {verdict}：基线缺失 {total_a} / 代码级悬挂 {len(code)} / "
-          f"文档级悬挂 {len(doc)}（未定性 {len(unadjudicated)}，--strict-docs 下必须为 0）")
+          f"文档级悬挂 {len(doc)}（已定性 {len(doc) - len(unadjudicated)} / "
+          f"未定性 {len(unadjudicated)}；--strict-docs 只要求**未定性**为 0）")
     if args.gate and (total_a or code):
         return 1
     if args.strict_docs and unadjudicated:

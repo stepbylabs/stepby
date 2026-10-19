@@ -29,6 +29,37 @@ from pathlib import Path
 
 # 名称里出现这些片段 ⇒ 判定为"测试产生的数据指纹"（用于清点残留，不代表错误）
 TEST_FINGERPRINT = re.compile(r"(e2e|playwright|auto[-_ ]test|测试|样例|demo)", re.I)
+
+
+def load_seed_names() -> set[str]:
+    """从迁移文件里提取**种子内置**的字符串字面量（含测试字样的名字）。
+
+    为什么需要：`测试部门`(dept 105) / `渠道测试` / `测试推送` / `测试发送` 都是
+    `m20250711_000001_init.rs` 里的种子行——其中 dept 105 还被真实账号 `stepby` 引用。
+    只看"名字里有测试"就报残留，等于每轮都让人去确认 5 条永远不该删的行；
+    更坏的情况是有人照着提示把它们删了，直接打断权限与部门树。
+
+    判据：**名字在迁移种子中出现过 ⇒ 不是测试残留**。运行时产生的
+    `E2E79_*` / `e2e75-*` / `probe-*` 不在迁移里，仍会被正常计入。
+    """
+    mig = Path(__file__).resolve().parent.parent / "stepby-axum" / "migration" / "src" / "migrations"
+    names: set[str] = set()
+    if not mig.is_dir():
+        return names
+    lit = re.compile(r"'([^'\\\n]{1,80})'|\"([^\"\\\n]{1,80})\"")
+    for f in mig.glob("*.rs"):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in lit.finditer(text):
+            s = m.group(1) or m.group(2)
+            if s and TEST_FINGERPRINT.search(s):
+                names.add(s)
+    return names
+
+
+SEED_NAMES = load_seed_names()
 # 文本列里承载"业务名称"的常见列名
 NAME_COLUMNS = (
     "user_name", "nick_name", "dept_name", "post_name", "role_name", "menu_name",
@@ -296,14 +327,24 @@ class Audit:
         name_col = next((c for c in NAME_COLUMNS if c in cols and c != "route_pattern"), None)
         if name_col and t not in LOG_TABLES:
             fp = 0
+            seed_hits = 0
             for (raw,) in self.con.execute(
                 f'SELECT "{name_col}" FROM "{t}" WHERE "{name_col}" IS NOT NULL'
             ):
                 if raw and TEST_FINGERPRINT.search(str(raw)):
+                    if str(raw) in SEED_NAMES:
+                        seed_hits += 1  # 迁移种子内置（如 dept 105「测试部门」），不算残留
+                        continue
                     fp += 1
             rec["test_fingerprint"] = fp
+            rec["seed_named"] = seed_hits
             if fp:
                 self.note("INFO", f"{t}.{name_col}: {fp} 行命中测试命名指纹（需确认是否该清理）")
+            if seed_hits:
+                self.note(
+                    "INFO",
+                    f"{t}.{name_col}: {seed_hits} 行名字含测试字样但**是迁移种子**（不计残留，勿删）",
+                )
 
         # 6) 本轮新增行数（测试是否留下未清理的行）
         if self.since and "create_time" in cols:

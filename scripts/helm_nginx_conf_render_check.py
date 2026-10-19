@@ -16,7 +16,9 @@ import subprocess
 import sys
 import tempfile
 
-import yaml
+from _deps import require_yaml
+
+yaml = require_yaml("helm_nginx_conf_render_check")
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 # 输入一律取**本仓**（恢复树 C:\stepby-restore 已成为过期副本，读它等于给工作树发假绿）；

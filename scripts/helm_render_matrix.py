@@ -12,7 +12,9 @@ import os
 import subprocess
 import sys
 
-import yaml
+from _deps import require_yaml
+
+yaml = require_yaml("helm_render_matrix")
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 # chart 从**本仓**取（此前硬编码 C:/stepby-restore/merged——恢复树变成过期副本后，
