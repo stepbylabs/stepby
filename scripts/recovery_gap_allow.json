@@ -34,6 +34,11 @@
     "reason": "CONTRIBUTING 里的是台账文件名模板（NN/YYYY 是占位符），不是具体路径",
     "refs": "CONTRIBUTING.md:64、scripts/recovery_gap_allow.json:37"
   },
+  "stepby-vue/dist/static/js/index-BAE7_ZfO.js": {
+    "verdict": "构建产物（哈希文件名）",
+    "reason": "批次台账引用的是当轮构建产物的指纹，用于证明「测的是这棵树」；hash 随每次构建变化、dist 本身是 gitignore 的产物目录，不承诺文件长期存在。产物一致性由台账里的 curl/逐字相等证据保证，不由该路径存在性保证。",
+    "refs": "docs/optimization/quality-batch-79-2026-10-20.md:51"
+  },
   "docs/optimization/topic-workflow-approval-2026-09-22.md": {
     "verdict": "历史记录",
     "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",

@@ -94,6 +94,11 @@ ROOT_CHECKLIST = [
 ]
 SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uploads", "data",
                 "__pycache__", ".pw-browsers", "screenshots", ".cargo", "_cargo_target",
+                # scripts/package-release.ps1 的本地打包产物：`.release-build/` 是从 tag 检出的
+                # **整棵副本树**，对它做引用扫描会把副本里的文档路径当成当前树的悬挂
+                # （b81 实测：`.release-build/scripts/config_structure_audit.py` 让
+                # `stepby-axum/src/other_name.rs` 变成"未定性"）。同 .gitignore 132-134 行。
+                ".release-build", ".release-target", "release-assets",
                 # 代理自己的落地点（.gitignore 第 82 行就忽略了 .workbuddy/）不是项目契约，
                 # 它的 memory 笔记里写着的脚本路径是"当时那个会话的临时文件名"，算悬挂只会造噪。
                 ".workbuddy", "_scratch", ".tmp-dbg", "coverage", "playwright-report",

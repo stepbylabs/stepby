@@ -105,7 +105,7 @@ def run_selftest() -> int:
 # 读**运行库**（`stepby-axum/data/stepby.db`）的门禁：浏览器套件会往同一个库提交夹具，
 # 与它们并行跑批时这两把的结论随相位漂移，失败输出里必须把这条口径一并打出来。
 # `testdata`（b79）读运行库判"测试自己造出来的数据终态与清理盲区"，同样必须等浏览器套件停。
-LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov"}
+LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog"}
 
 # (名字, 工作目录, 命令, 需要的外部可执行文件)
 # 命令里的 {py} 会被替换成"能 import yaml 的 python"，{node} 换成 node。
@@ -123,6 +123,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("vuetsc",      VUE,  ["{node}", "node_modules/vue-tsc/bin/vue-tsc.js", "--noEmit"], "node"),
     ("eslint",      VUE,  ["{node}", "node_modules/eslint/bin/eslint.js", "."], "node"),
     ("mdtable",     REPO, ["{py}", "scripts/md_table_guard.py"], "py"),
+    # 文档现行基线对账（§10 N-5）：AGENTS 现行行的数字必须与 current-baselines.json 一致；
+    # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
+    ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
+    ("docnum",      REPO, ["{py}", "scripts/doc_baseline_check.py", "--gate"], "py"),
     ("dialect",     REPO, ["{py}", "scripts/dialect_audit.py", "--gate"], "py"),
     ("recover",     REPO, ["{py}", "scripts/recovery_gap.py", "--strict-docs"], "py"),
     ("assertscan",  REPO, ["{py}", "scripts/e2e_assertion_scan.py"], "py"),
@@ -130,6 +134,17 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 因此可以进常驻门禁——它钉的是"归一消除了假盲区"且"没把没测过的洗成测过"，
     # 一旦有人把 coverageKeys 改宽（例如拆成裸词匹配），这里当场红。
     ("actsynth",    VUE,  ["{node}", "tests/e2e/action-inventory.mjs", "--selftest"], "node"),
+    # 后端日志判据（b81）：WARN/ERROR 从"人工 grep"升级为"逐条登记 + 未登记即红"。
+    # 日志路径由 `STEPBY_BACKEND_LOG` 显式给（与 start-backend.mjs 同源）；未给/文件不存在 ⇒
+    # EXIT=2（UNRUN），不得读一份别的轮次日志冒充本轮。判据本身带 13 条双向自检。
+    ("backendlogsynth", VUE, ["{node}", "tests/e2e/backend-log-audit.mjs", "--selftest"], "node"),
+    ("backendlog",  VUE,  ["{node}", "tests/e2e/backend-log-audit.mjs", "--gate"], "node"),
+    # 失败写操作审计（b81）：读 `sys_oper_log.status='1'`，窗口内每条失败都必须对上
+    # `oper-log-allowlist.json` 里一条带理由的**期望失败**负路径；未登记 ⇒ EXIT=1。
+    # 窗口由 `STEPBY_OPER_SINCE`（UTC，与 oper_time 同口径）显式给，未给 ⇒ EXIT=2（UNRUN）——
+    # 不得退化成"不设限"，否则读到上一轮的失败行。读运行库 ⇒ 归入 LIVE_DB_GATES。
+    ("operlogsynth", VUE, ["{node}", "tests/e2e/oper-log-audit.mjs", "--selftest"], "node"),
+    ("operlog",     VUE,  ["{node}", "tests/e2e/oper-log-audit.mjs", "--gate"], "node"),
     # deep-e2e「判据确定性对账」工具的自证（b79 接线）。本批把"同产物两轮全量的逐条 verdict
     # 差集"从一次性 bash 沉淀成工具：两轮 1210 条里唯一翻转的那条就是骨架屏软断言
     # （判据与竞态耦合，已改成用 route 按住响应**构造**加载态，见 RUN-RECIPE §3.60.7）。
