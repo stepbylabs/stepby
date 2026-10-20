@@ -79,6 +79,15 @@ param(
 
     [int]$Jobs = 4,
 
+    # 只影响 builder 镜像的烘焙（首次一次性成本）：国内网络下 deb.debian.org 实测 8 分钟起步，
+    # 传 mirrors.aliyun.com 可降到分钟级。留空 = 用官方源（境外机器/CI 上的默认）。
+    [string]$AptMirror = '',
+
+    # 只影响容器内的依赖下载。留空 = crates.io 官方源（境外机器/CI 的默认）；
+    # 本机实测需要 https://rsproxy.cn/crates.io-index。registry 内容目录走 named volume，
+    # 烘焙与重跑都只下载一次。
+    [string]$CratesMirror = '',
+
     [string]$OutDir,
 
     [switch]$SkipFrontend,
@@ -254,46 +263,158 @@ if (-not $SkipBuild) {
 # Docker Desktop 对反斜杠挂载串的处理不确定（实测报 invalid reference format）。
 function Convert-MountPath([string]$p) { return ($p -replace '\\', '/') }
 
+# 容器脚本落盘：LF + 无 BOM。BOM 会让 bash 把首行当成未知命令
+# （`\xEF\xBB\xBFset` → command not found），而 LF 是 shell 的前提（CRLF 会连带 `\r` 进参数）。
+function Write-ContainerScript([string]$Name, [string]$Body) {
+    if (-not (Test-Path $LinuxTarget)) { New-Item -ItemType Directory -Path $LinuxTarget | Out-Null }
+    $path = Join-Path $LinuxTarget $Name
+    [System.IO.File]::WriteAllText($path, ($Body -replace "`r`n", "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    return $path
+}
+
 $LinuxDist = Join-Path $LinuxTarget 'dist'
 if ($needDocker -and -not $SkipBuild) {
     foreach ($d in @($LinuxTarget, $LinuxDist)) {
         if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
     }
-    Write-Step "Docker($Image) 构建 Linux 产物 → .release-target（amd64 容器内交叉，非 qemu 仿真）"
+    Write-Step "Docker 构建 Linux 产物 → .release-target（amd64 容器内交叉，非 qemu 仿真）"
 
-    $inner = 'set -euo pipefail; cd /src'
-    $inner += '; apt-get update -qq'
-    # libc6-dev-arm64-cross 提供 aarch64 的 C 头文件与 libc——只装 gcc-aarch64-linux-gnu
-    # 会在链接 ring/sqlite 时报找不到 crt1.o 一类的目标 sysroot 缺失错误
-    $inner += '; apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross pkg-config'
-    $inner += '; rustup target add'
-    $triples = @()
-    if ($Targets -contains 'linux-x86_64') { $triples += 'x86_64-unknown-linux-gnu' }
-    if ($Targets -contains 'linux-aarch64') { $triples += 'aarch64-unknown-linux-gnu' }
-    $inner += (' ' + ($triples -join ' '))
-    # 交叉链接的三件套缺一不可：linker（rustc 调它收尾）、CC（cc crate 编 ring 与 bundled sqlite）、
-    # AR（cc crate 打包 .o）。CC_<triple> 用下划线形式是 cc crate 的约定，不是 cargo 的。
-    $inner += '; export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc'
-    $inner += '; export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc'
-    $inner += '; export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar'
-    $inner += '; export CFLAGS_aarch64_unknown_linux_gnu="-I/usr/aarch64-linux-gnu/include"'
-    # ring / libsqlite3-sys(bundled) 需要目标三元组的 pkg-config，否则退回宿主 .so 路径
-    $inner += '; export PKG_CONFIG_ALLOW_CROSS=1'
-    foreach ($t in $triples) {
-        $inner += "; cargo build --release --workspace -j $Jobs --target $t"
+    # builder 镜像：交叉工具链与目标 std 各要 8 分钟级下载（实测 deb.debian.org 的 apt 与
+    # static.rust-lang.org 的 rustup 在这台机器上都卡在这里）。烘焙成一次性镜像后，后续构建与
+    # 重跑都免费；下面的 build-linux.sh 仍保留"缺什么现场补"的回落分支，
+    # 所以换一台没烘焙过的机器照样跑得通（只是慢）。
+    $BuilderImage = 'stepby-release-builder:1.96'
+    # 判存在用 `docker images -q`，不用 `docker image inspect`：后者在镜像不存在时往 **stderr**
+    # 打 "No such image"，而 $ErrorActionPreference='Stop' 下原生命令的 stderr 会升格成
+    # NativeCommandError 直接把脚本打断（实测：Windows 产物已经编完 17m27s，就在这行整场退出）。
+    $found = ''
+    $ErrorActionPreference = 'SilentlyContinue'
+    $found = (& docker images -q --filter "reference=$BuilderImage" 2>$null | Out-String).Trim()
+    $ErrorActionPreference = 'Stop'
+    if ($found -eq '') {
+        $bdir = Join-Path $LinuxTarget 'builder'
+        if (-not (Test-Path $bdir)) { New-Item -ItemType Directory -Path $bdir | Out-Null }
+        # 构建上下文用只装一个 Dockerfile 的小目录：拿 .release-target 当上下文会把整棵
+        # target 树（几十 GB）打成 tar 发给 daemon
+        $dockerfile = @(
+            "FROM $Image",
+            'ARG APT_MIRROR=',
+            # dash（Docker RUN 的默认 shell）不认 `pipefail` ⇒ 这里只能 set -eu；
+            # build-linux.sh 那侧是 bash 起的，才用得上 -o pipefail
+            'RUN set -eu; \'
+            '  if [ -n "$APT_MIRROR" ]; then \'
+            '    sed -i "s|deb\.debian\.org|$APT_MIRROR|g; s|security\.debian\.org|$APT_MIRROR|g" \'
+            '      /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources || true; \'
+            '  fi; \'
+            '  apt-get update -qq; \'
+            # libc6-dev-arm64-cross 提供 aarch64 的 C 头文件与 libc——只装 gcc-aarch64-linux-gnu
+            # 会在链接 ring/sqlite 时报目标 sysroot 缺失（crt1.o 一类）
+            '  apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross pkg-config; \'
+            '  rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu',
+            ''
+        ) -join "`n"
+        [System.IO.File]::WriteAllText((Join-Path $bdir 'Dockerfile'), ($dockerfile -replace "`r`n", "`n"),
+            (New-Object System.Text.UTF8Encoding($false)))
+        Write-Step "烘焙 builder 镜像 $BuilderImage（apt 镜像源：$(if ($AptMirror) { $AptMirror } else { '官方' })）"
+        Invoke-Native 'docker' @('build', '-q', '-t', $BuilderImage,
+            '--build-arg', ("APT_MIRROR={0}" -f $AptMirror),
+            (Convert-MountPath $bdir)) 'builder 镜像烘焙'
+    } else {
+        Write-Ok "复用已烘焙的 $BuilderImage"
     }
+    # 交给容器的命令**必须走文件而不是 argv**：PowerShell 5.1 传给原生程序时不转义参数里的
+    # 双引号（实测 `echo "[FATAL] …"` 的引号提前终止了整串，bash 只收到第一个词，
+    # 报 "syntax error: unexpected end of file" + 退出码 2），而中文还会再经 ANSI 代码页转码成乱码。
+    # 脚本落进 .release-target/（容器里就是 /src/target/），参数只传纯 ASCII 的路径与数字。
+    $buildLines = @(
+        'set -euo pipefail',
+        # 工具链必须显式钉成镜像里**已安装**的那一份：本仓 rust-toolchain.toml 写 channel="stable"，
+        # 而 rust:1.96-bookworm 装的是 1.96.1（不叫 stable）⇒ 在 /src 里任何 rustup/cargo 调用都会
+        # 先去下载最新 stable（实测拉到 1.99.1），撞上 DNS 抖动就整场失败（release3.log 即此）。
+        # 计算必须站在 /src 之外做，否则解析 rust-toolchain.toml 这一步本身就触发下载。
+        'cd /',
+        'RUSTUP_TOOLCHAIN="$(rustup toolchain list | sed -n "s/ .*//p" | head -1)"',
+        'test -n "$RUSTUP_TOOLCHAIN" || { echo "[FATAL] container has no installed toolchain"; exit 1; }',
+        'export RUSTUP_TOOLCHAIN',
+        'echo "==> pinned toolchain: $RUSTUP_TOOLCHAIN"',
+        'cd /src',
+        'jobs="$1"; shift',
+        # 回落分支：镜像里已有工具链时一行都不跑；缺了才现场补（首次烘焙失败 / 换了基础镜像时仍可用）
+        'if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then',
+        '  apt-get update -qq',
+        '  apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross pkg-config',
+        'fi',
+        'for t in "$@"; do',
+        '  rustup target list --installed | grep -qx "$t" || rustup target add "$t"',
+        'done',
+        # 交叉链接的三件套缺一不可：linker（rustc 调它收尾）、CC（cc crate 编 ring 与 bundled sqlite）、
+        # AR（cc crate 打包 .o）。CC_<triple> 用下划线形式是 cc crate 的约定，不是 cargo 的。
+        'export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc',
+        'export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc',
+        'export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar',
+        'export CFLAGS_aarch64_unknown_linux_gnu=-I/usr/aarch64-linux-gnu/include',
+        # ring / libsqlite3-sys(bundled) 需要目标三元组的 pkg-config，否则退回宿主 .so 路径
+        'export PKG_CONFIG_ALLOW_CROSS=1',
+        'for t in "$@"; do',
+        '  echo "==> cargo build --release --workspace -j $jobs --target $t"',
+        '  cargo build --release --workspace -j "$jobs" --target "$t"',
+        'done'
+    ) -join "`n"
+    $tripleList = @()
+    if ($Targets -contains 'linux-x86_64') { $tripleList += 'x86_64-unknown-linux-gnu' }
+    if ($Targets -contains 'linux-aarch64') { $tripleList += 'aarch64-unknown-linux-gnu' }
+
+    Write-ContainerScript 'build-linux.sh' $buildLines
 
     # --platform 必须显式：本机 Docker Desktop 注册了 arm64 支持，缺省会去拉 arm64 镜像，
     # 于是"交叉编译"变成 qemu 仿真编译（慢一个量级，且交叉工具链装在了错误的架构上）。
+    # registry 内容目录挂 named volume（不是整个 CARGO_HOME——那会盖掉镜像里的 cargo 可执行文件），
+    # 于是换三轮目标也只下载一次。
+    # `--platform linux/amd64` 必须显式：本机 Docker Desktop 注册了 arm64 支持，缺省会去拉 arm64
+    # 镜像，于是"交叉编译"变成 qemu 仿真编译（慢一个量级，且交叉工具链装在了错误的架构上）。
+    # env 必须排在镜像名**之前**（docker 的参数顺序是 run [flags] image [cmd] [args]，
+    # 拼在尾部会被当成命令行的位置参数喂给容器）
+    $LinuxVolume = 'stepby-release-target'
+    $RegVolume = 'stepby-cargo-registry'
+    $envArgs = @('-e', 'CARGO_TERM_COLOR=always', '-e', 'CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse')
+    if ($CratesMirror) {
+        # env → config 的映射由 cargo 自己完成：CRATES_IO → source.crates-io，RSROXY → source.rsproxy
+        $envArgs += @('-e', 'CARGO_SOURCE_CRATES_IO_REPLACE_WITH=rsproxy',
+            '-e', ("CARGO_SOURCE_RSPROXY_REGISTRY={0}" -f $CratesMirror))
+    }
+    # 取产物：named volume 里的文件在 Windows 侧看不见，用一个小容器把两个二进制复制到
+    # .release-target/<triple>/ 下（跨挂载点复制一次的成本可以接受）。
+    # 构建期刻意**不**把 target 直接 bind 到 Windows 目录：cargo 的 target 树是几十万个小文件，
+    # 走 Docker Desktop 的 9p/gRPC-FUSE 会把编译拖成小时级；named volume 在 VM 内是 ext4，原生速度。
+    $extractLines = @(
+        'set -euo pipefail',
+        'triple="$1"; out="/out/$triple"',
+        'rm -rf "$out"',
+        'cp -a "/tgt/$triple/release" "$out"',
+        'ls -l "$out/release/stepby-axum" "$out/release/migration"'
+    ) -join "`n"
+    Write-ContainerScript 'extract-linux.sh' $extractLines
+
     $dockerArgs = @(
         'run', '--rm', '--platform', 'linux/amd64',
         '-v', ("{0}:/src" -f (Convert-MountPath $AxumDir)),
-        '-v', ("{0}:/src/target" -f (Convert-MountPath $LinuxTarget)),
-        '-e', 'CARGO_TERM_COLOR=always',
-        '-w', '/src',
-        $Image, 'bash', '-lc', $inner
-    )
+        '-v', ("{0}:/src/target" -f $LinuxVolume),
+        '-v', ("{0}:/usr/local/cargo/registry" -f $RegVolume),
+        '-v', ("{0}:/host:ro" -f (Convert-MountPath $LinuxTarget)),
+        '-w', '/src'
+    ) + $envArgs + @($BuilderImage, 'bash', '/host/build-linux.sh', "$Jobs") + $tripleList
     Invoke-Native 'docker' $dockerArgs 'Linux 容器构建'
+
+    foreach ($t in $tripleList) {
+        $getArgs = @(
+            'run', '--rm', '--platform', 'linux/amd64',
+            '-v', ("{0}:/tgt" -f $LinuxVolume),
+            '-v', ("{0}:/out" -f (Convert-MountPath $LinuxTarget)),
+            '-v', ("{0}:/host:ro" -f (Convert-MountPath $LinuxTarget)),
+            $BuilderImage, 'bash', '/host/extract-linux.sh', $t
+        )
+        Invoke-Native 'docker' $getArgs "$t 产物取回"
+    }
 }
 
 # ---------- 4. 打包 ----------
@@ -349,15 +470,29 @@ function New-BackendPackage {
 
     if ($ViaContainer) {
         if (-not (Test-Path $LinuxDist)) { New-Item -ItemType Directory -Path $LinuxDist | Out-Null }
+        # 交给容器的命令走文件（同 §3：PS 5.1 不转义 argv 里的双引号，中文还会经 ANSI 代码页转码）
+        $pkgLines = @(
+            'set -euo pipefail',
+            'stage="$1"; out="$2"',
+            'cd "$stage"',
+            # 权限必须在容器里落定：Windows 文件系统不携带可执行位，本机 tar 会打出没有 x 位的
+            # Linux 包（解压后 Permission denied，而 checksums 与 CI 版一致——最难发现的那类
+            # "看起来成功了"）。bind mount 把宿主文件一律呈现为 0777，故 chmod 多半是 no-op：
+            # bin 的 chmod 保持严格（失败必须中断，否则就是在发不可执行的包），README 尽力而为；
+            # 真正的保证由下面"归档里至少两个 -rwx 条目"的断言给出。
+            'chmod 755 bin/*',
+            'chmod 644 README.md || true',
+            'tar -C "$stage" -czf "$out" bin README.md',
+            'xcount=$(tar -tzvf "$out" | grep -c "^-rwx" || true)',
+            'test "$xcount" -ge 2 || { echo "[FATAL] exec-bit entries in archive: $xcount (need >= 2) -- package unusable"; exit 1; }',
+            'tar -tzvf "$out"'
+        ) -join "`n"
+        Write-ContainerScript 'pkg-linux.sh' $pkgLines
         $cstage = "/work/stage-$TargetName"
         $cout = "/work/dist/stepby-backend-$TargetName-$Tag.tar.gz"
-        # 权限在容器里落定：bind mount 把 Windows 文件一律呈现为 0777，
-        # 不 chmod 就把 README 也签成可执行——与 CI 产物逐字段一致的口径是 bin=755 / README=644。
-        $pinner = "set -euo pipefail; cd $cstage; chmod 755 bin/*; chmod 644 README.md; " +
-                  "tar -C $cstage -czf $cout bin README.md; ls -l $cout"
         Invoke-Native 'docker' @('run', '--rm', '--platform', 'linux/amd64',
             '-v', ("{0}:/work" -f (Convert-MountPath $StageRoot)),
-            $Image, 'bash', '-lc', $pinner) "$TargetName 容器内打包"
+            $Image, 'bash', '/work/pkg-linux.sh', $cstage, $cout) "$TargetName 容器内打包"
         $produced = Join-Path $LinuxDist "stepby-backend-$TargetName-$Tag.tar.gz"
         if (-not (Test-Path $produced)) { Fail "容器宣称打包成功但 $produced 不存在" }
         Move-Item -Force $produced $archive
@@ -435,6 +570,16 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
     New-Item -ItemType Directory -Path $workdir | Out-Null
     $exe = Join-Path $smoke 'bin\stepby-axum.exe'
     $log = Join-Path $smoke 'server.log'
+
+    # 「先证明测的是谁」：本机日常跑着一个 :8080 的后端（e2e 的前提就是它），
+    # 不判端口归属的冒烟会对着另一个进程的服务断言版本号——那是另一棵树编出来的产物，
+    # 结论与本包无关（AGENTS.md 测试门禁全景第①条踩过同形的坑）。
+    $pre = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)
+    if ($pre.Count -gt 0) {
+        $owners = ($pre | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) -join ','
+        Fail ":8080 已被占用（PID $owners）——冒烟会测到别的服务，先停掉它再重跑（-SkipBuild 可复用已构建产物）"
+    }
+
     $p = Start-Process -FilePath $exe -WorkingDirectory $workdir -RedirectStandardOutput $log `
         -RedirectStandardError "$log.err" -PassThru -WindowStyle Hidden
 
@@ -449,6 +594,15 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
             } catch { }
         }
         if (-not $up) { Fail "服务 30s 内未就绪，日志：`n$(Get-Content $log -Tail 40 -ErrorAction SilentlyContinue)" }
+
+        # 应答方必须就是刚起的那个进程（端口在等待期间被别人抢走也要抓到，不能只判"有人答了"）
+        $own = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.OwningProcess } | Sort-Object -Unique)
+        if (-not ($own -contains $p.Id)) {
+            Fail ":8080 的监听进程是 PID $($own -join ',')，不是本次冒烟启动的 $($p.Id) —— 判据作废"
+        }
+        Write-Ok "监听者 = 本次启动的进程 PID $($p.Id)"
+
         if ($h.version -ne $SemVer) {
             Fail "/health version = '$($h.version)'，期望 '$SemVer' —— 产物自报的版本与 tag 不符，这份包不能发"
         }
@@ -467,7 +621,11 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
     } finally {
         # 刻意用 Stop-Process 而不走优雅关停：冒烟要验的是"起得来、答得出"，
         # 关停路径本身由集成测试覆盖；这里超时就必须留痕而不是卡住整个打包流程。
+        # taskkill 的 stderr（进程已退出时必有）不能带 2>&1 进管道——Stop 下会抛成
+        # NativeCommandError，把一个"已经停掉了"的事实报成失败。
+        $ErrorActionPreference = 'SilentlyContinue'
         & taskkill /PID $p.Id /T /F 2>&1 | Out-Null
+        $ErrorActionPreference = 'Stop'
         Start-Sleep -Seconds 2
     }
     Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue

@@ -80,13 +80,24 @@ cp deploy/helm/stepby/Chart.yaml .release-build/deploy/helm/stepby/
 
 ```bash
 cd /d/Projects/stepby
-CARGO_TARGET_DIR='D:\Projects\stepby\stepby-axum\target' \
-  powershell -NoProfile -File .release-build/scripts/package-release.ps1 \
-    -Tag v0.3.0 -Jobs 4 -Smoke
+powershell -NoProfile -ExecutionPolicy Bypass -Command "
+  \$env:CARGO_TARGET_DIR='D:\Projects\stepby\stepby-axum\target'
+  & .release-build\scripts\package-release.ps1 -Tag v0.3.0 -Jobs 4 -SkipFrontend `
+    -AptMirror mirrors.aliyun.com -CratesMirror https://rsproxy.cn/crates.io-index `
+    -OutDir release-assets\v0.3.0 -Smoke"
 ```
 
-`-Jobs 4` 是本机铁律：20 核 / 16GB 下缺省并行度在链接阶段 OOM，报出来的是 `E0463/E0786`
-一类的**级联假错误**，不是代码问题。
+- `-Jobs 4` 是本机铁律：20 核 / 16GB 下缺省并行度在链接阶段 OOM，报出来的是 `E0463/E0786`
+  一类的**级联假错误**，不是代码问题。
+- `-SkipFrontend` 仅在 `frontend-dist/` 与 `dist/` 已确认是本轮标签的产物时使用；否则必须让
+  `build-all.ps1` 走完整的两趟 vite（嵌入档 → 镜像复制 → 反代档）。
+- `-AptMirror` / `-CratesMirror` 只影响首次烘焙（默认空 = 官方源，境外机器与 CI 用默认）。
+  本机实测：`deb.debian.org` 的 apt 与 `static.rust-lang.org` 的 rustup 各要 8 分钟以上，
+  换成 `mirrors.aliyun.com` + `rsproxy.cn` 才是分钟级。两者都只在**烘焙**与**首轮下载**付费。
+- Linux 的 target 目录与 crate 缓存都是 **named volume**（`stepby-release-target` /
+  `stepby-cargo-registry`），构建完由 `extract-linux.sh` 把两个二进制复制回 `.release-target/<三元组>/`。
+  刻意不把 target bind 到 Windows 目录：cargo 的 target 树是几十万个小文件，走 Docker Desktop 的
+  9p/gRPC-FUSE 会把编译拖成小时级。
 
 Linux 两档走 `rust:1.96-bookworm` 容器内**交叉编译**（`gcc-aarch64-linux-gnu`），
 不是 qemu 仿真编译——后者在本仓工作区上慢一个数量级。`--platform linux/amd64` 必须显式写：
@@ -165,9 +176,15 @@ rm -rf .release-build
 
 | 坑 | 现象 | 处置 |
 |---|---|---|
-| `.ps1` 存成 UTF-8 无 BOM | Windows PowerShell 5.1 按 GBK 解码，中文字符串字面量被劈断，报一堆 `缺少终止符` | 发布脚本必须带 BOM；编辑后 `head -c 3` 核对 `efbbbf` |
-| 本机 `tar` 打 Linux 包 | 归档里的二进制没有可执行位，解压后 `Permission denied`，但 checksums 正常 | 容器内用 GNU tar 打包并显式 `chmod 755` |
+| `.ps1` 存成 UTF-8 无 BOM | Windows PowerShell 5.1 按 GBK 解码，中文字符串字面量被劈断，报一堆 `缺少终止符` | 发布脚本必须带 BOM；编辑后 `head -c 3` 核对 `efbbbf`（**别重复前置**——双 BOM 会让首行变成未知命令） |
+| Dockerfile 的 `RUN` 里写 `set -euo pipefail` | BuildKit 用 `/bin/sh`（Debian 上是 dash），报 `set: Illegal option -o pipefail` 退出 2；`--progress` 缺省时看不到这行，只剩 `exit code: 2` | Dockerfile 侧只用 `set -eu`；容器脚本自己 `bash` 起才用 `pipefail` |
+| 把 cargo 的 target bind 到 Windows 目录 | 几十万个小文件走 9p/gRPC-FUSE，编译时长直接进小时级 | target 与 crate 缓存用 named volume，产物再复制回来 |
+| `docker image inspect` 判镜像存在 | 镜像不存在时它写 **stderr**，而 `$ErrorActionPreference='Stop'` 下原生命令的 stderr 升格成 `NativeCommandError` 打断脚本（实测：Windows 产物已编完 17m27s，就在这行整场退出） | 用 `docker images -q --filter reference=…` 判空，并在调用处临时降 `$ErrorActionPreference` |
+| 往数组字面量尾元素后面写逗号 | PS 5.1 报 `","后面缺少表达式`（PS 7 却接受），脚本在别人的机器上直接解析失败 | `@(...)` 最后一项不带尾逗号 |
+| 把带双引号的命令串塞进 `docker … bash -lc "<串>"` | PS 5.1 传原生程序参数时**不转义内嵌双引号**：引号提前终止，bash 只收到第一个词，报 `syntax error: unexpected end of file` + 退出码 2；中文还会再按 ANSI 代码页转成乱码 | 容器命令一律**落成 `.release-target/*.sh` 文件**再 `bash /src/target/xxx.sh <纯ASCII参数>` |
+| 本机 `tar` 打 Linux 包 | 归档里的二进制没有可执行位，解压后 `Permission denied`，但 checksums 正常 | 容器内用 GNU tar 打包并显式 `chmod 755`，打包后 `tar -tzvf \| grep -c "^-rwx"` 断言 ≥2（实测正例 755/644、反例判红退出 1） |
 | Docker 缺 `--platform` | 拉到 arm64 镜像，交叉编译退化成 qemu 仿真，慢一个量级 | 显式 `--platform linux/amd64` |
 | 死盯 `stepby-axum/target` | 用 `CARGO_TARGET_DIR` 预热缓存时，构建成功但脚本报"找不到产物"并 FATAL | 按 cargo 实际生效的 target dir 找（`Get-CargoTargetDir`） |
 | 在工作区直接构建 | 在飞批次的 `src/**` 被编进产物，包名与内容不符 | §4.2 的标签构建树 |
+| 冒烟不判端口归属 | 本机常跑着 :8080 的后端（e2e 的前提），冒烟会对着**另一个进程**断言版本号 | 起服前先查 `Get-NetTCPConnection -LocalPort 8080` 占用即 FATAL，应答后再核对监听 PID == 本次启动 PID |
 | `NODE_OPTIONS` 残留 | `vite build` 在受限环境下被 safe-delete 守卫拦下 | 构建前置空（`build-all.ps1` 与 release.yml 同口径） |
