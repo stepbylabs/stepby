@@ -104,8 +104,11 @@ DEPLOYMENT_TEST_REPORT*.md
 # AI 指令文件
 Trae Work*.md
 
-# Agent 内部簿记（记忆/临时提交草稿），不纳入版本库
+# Agent 内部簿记（记忆/临时提交草稿），不纳入版本库。
+# 每个助手工具用的目录名不同（.workbuddy / .workbuddy-ai …），漏一个就让工作区永久显脏，
+# 于是"工作区是否干净"这个判据失效（批七十六踩过 .workbuddy/，批七十九又冒出 .workbuddy-ai/）。
 .workbuddy/
+.workbuddy-ai/
 
 # Playwright 浏览器下载目录（CI / 本地测试运行时生成）
 .pw-browsers/

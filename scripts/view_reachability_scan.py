@@ -115,11 +115,21 @@ def extract_specs(path: str) -> list[str]:
 
 
 def menu_components(db_path: str) -> tuple[set[str], list[str]]:
-    """读 sys_menu 里实际下发的 component 串（C 类菜单，含平台/租户两套种子合并后的真值）。"""
+    """读 sys_menu 里实际下发的 component 串（C 类菜单，含平台/租户两套种子合并后的真值）。
+
+    **分母必须等于"系统真会下发的菜单"**：`getRouters` 在建路由树时跳过 `del_flag='2'` 的行
+    （`src/service/sys_menu_service.rs:324` 与父节点同判的 `:349`），所以软删菜单不构成入口面。
+    把它算进"断链"判据的分母，等于拿一条**已经不存在的面**判红——而且这条红会自己消失：
+    `residue-cleanup.mjs` 把 e2e 夹具软删的行物理清掉之后复跑就全绿，
+    于是"该不该立案"取决于跑批顺序，属 AGENTS《测试门禁全景》里"判据随相位漂移"那一类。
+    """
     uri = "file:" + os.path.abspath(db_path).replace("\\", "/") + "?mode=ro"
     con = sqlite3.connect(uri, uri=True)
     try:
-        rows = con.execute("select component from sys_menu where component is not null and component <> ''").fetchall()
+        rows = con.execute(
+            "select component from sys_menu "
+            "where component is not null and component <> '' and del_flag = '0'"
+        ).fetchall()
     except sqlite3.Error as e:
         raise SystemExit(f"读取 sys_menu 失败（{db_path}）：{e}")
     finally:

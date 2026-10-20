@@ -53,6 +53,9 @@ def main() -> int:
             problems.append("放入无人引用的 .vue 却未报孤儿（判据①失效）")
 
         # ② 断链 component 变异（在库副本上做，绝不碰真库）
+        #    ②b 同一份副本里再插一条**软删**的同型断链行：它不得出现在报告里。
+        #    没有 ②b，把 SQL 的 `del_flag='0'` 过滤删掉也能让本自检全绿——那等于给分母口径
+        #    开了一个无人看守的口子（软删菜单不再下发路由，见 scan 里 menu_components 的注释）。
         shutil.copyfile(DB, tmp_db)
         con = sqlite3.connect(tmp_db)
         con.execute(
@@ -60,11 +63,19 @@ def main() -> int:
             " menu_type, visible, status, is_frame, is_cache, create_by, del_flag)"
             " VALUES (999999, '自测断链', 0, 1, 'scan-selftest', 'tool/ScanSelftestMissing', 'C', '0', '0', '1', '0', 'admin', '0')"
         )
+        con.execute(
+            "INSERT OR REPLACE INTO sys_menu (menu_id, menu_name, parent_id, order_num, path, component,"
+            " menu_type, visible, status, is_frame, is_cache, create_by, del_flag)"
+            " VALUES (999998, '自测软删断链', 0, 1, 'scan-selftest-del', 'tool/ScanSelftestSoftDeleted', 'C',"
+            " '0', '0', '1', '0', 'admin', '2')"
+        )
         con.commit()
         con.close()
         code, out = run(["--db", tmp_db, "--strict"])
         if "tool/ScanSelftestMissing" not in out or code == 0:
             problems.append(f"菜单 component 指向不存在的视图却未报断链（判据②失效，exit={code}）")
+        if "tool/ScanSelftestSoftDeleted" in out:
+            problems.append("软删菜单（del_flag='2'，不再下发路由）被算进断链分母（判据②b 失效）")
     finally:
         if os.path.isfile(orphan):
             os.remove(orphan)

@@ -13,6 +13,8 @@ e2e 断言质量扫描器（b73 轮 12 固化为常驻工具）
   3. `.catch(() => true)` / `catch { record(..., true) }` —— 异常路径直接算通过
   4. `if (!ok) record(M,…,false)` 之外的 `record(M, '…', flag || true)` —— 逻辑恒真
   5. `A || B` 其中一项是"存在性恒真式"（如 `count > 0` 与 `>= 0` 并列）
+  6. `document.querySelector('.x:visible')` —— Playwright 专有伪类写进浏览器原生查询，
+     运行时必抛 `SyntaxError`，又被外层 `.catch(() => 默认值)` 咽成"跑了且结果为空"（b79）
 
 第 3 类最隐蔽：它把"抛异常"洗成"通过"，等价于把断言包在 try/catch 里扔掉。
 
@@ -77,7 +79,66 @@ RE_LABEL_CONST = re.compile(
 RE_BARE_LITERAL = re.compile(r"^(['\"`])(.*)\1$", re.S)
 RE_INT = re.compile(r"^\d+$")
 
+# 7) Playwright 专有伪类写进**浏览器原生** DOM 查询（b79 P3 同轮立案）
+#    `:visible` / `:has-text` / `:text()` / `:nth-match()` / `:contains()` 只有 Playwright 的选择器
+#    引擎认，`document.querySelector` 一律抛 `SyntaxError: ... is not a valid selector`
+#    （Chrome 151 实测）。这类写法几乎总被 `.catch(() => '')` / `.catch(() => [])` 包住 ⇒
+#    表现为"检查跑了，结果为空"，比缺检查更坏：判据与代码彻底脱钩却报绿。
+#    真机代价：b79 M87「观测: 清空慢请求必须先确认」红了一条，而确认框当时确实弹着。
+PW_PSEUDO = r":visible|:has-text|:text\(|:nth-match|:contains"
+RE_PW_PSEUDO_IN_DOM = re.compile(
+    r"(?:document\.)?(?:querySelector|querySelectorAll|closest|matches)\s*\(\s*(['\"`])[^'\"`]*(?:"
+    + PW_PSEUDO
+    + r")"
+)
+
 LINE_START = re.compile(r"^\s*")
+
+# 8) "计数 >= 0 恒真"这条判据的**例外来源**（b79 订正）：
+#    只有"取值不可能是负数"的计数才恒真。e2e 里正确的写法恰恰是**用 -1 当"没读到"哨兵**
+#    （`count().catch(() => -1)`、`findIndex()`、`j?.total ?? -1`、`let hitRow = -1`），
+#    这类 `>= 0` 是可假的判据，报成恒真就是误报——误报的代价从来不是"多一行红"，
+#    而是逼人改用例去消警，判据就此与代码脱钩（同 §3.59.5 / §3.59.16）。
+#    因此先按**同一文件内的赋值来源**收集"可为负"的名字，再决定报不报。
+RE_DECL_START = re.compile(r"^[\t ]*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(.*)$", re.M)
+# 取值可以是负数的赋值右值特征（-1 哨兵 / 找不到时返回 -1 的 API）
+RE_NEG_MARKER = re.compile(
+    r"findIndex\s*\(|indexOf\s*\(|\?\?\s*-1|\|\|\s*-1|catch\s*\(\s*\(\s*\)\s*=>\s*-1|:\s*-1(?![\d.])"
+)
+# 对象字面量里的成员哨兵：`return { status: r.status, total: Number(j?.total ?? -1) }`
+RE_NEG_SOURCE_MEMBER = re.compile(
+    r"\b([A-Za-z_$][\w$]*)\s*:\s*[^,\n}]*"
+    r"(?:findIndex\s*\(|indexOf\s*\(|\?\?\s*-1|\|\|\s*-1|catch\s*\(\s*\(\s*\)\s*=>\s*-1)"
+)
+
+
+def _negative_capable_names(code_text: str) -> set[str]:
+    """本文件里"取值可以是 -1"的变量名 / 对象成员名。
+
+    声明右值必须**串起成员链续行**再看哨兵：prettier 会把
+    `const before = await page.locator(sel).count().catch(() => -1)`
+    折成三行（`.count()` / `.catch(() => -1)` 各自一行），只按单行判会把这类
+    可假判据误报成恒真（b79 实测：格式化一次就多报两处）。
+    """
+    lines = code_text.split("\n")
+    names: set[str] = set()
+    for i, ln in enumerate(lines):
+        m = RE_DECL_START.match(ln)
+        if not m:
+            continue
+        name, rhs = m.group(1), m.group(2)
+        j = i + 1
+        while j < len(lines) and re.match(r"^[\t ]*\.", lines[j]):
+            rhs += " " + lines[j].strip()
+            ended = ";" in lines[j]
+            j += 1
+            if ended:
+                break
+        if rhs.strip().startswith("-1") or RE_NEG_MARKER.search(rhs):
+            names.add(name)
+    for m in RE_NEG_SOURCE_MEMBER.finditer(code_text):
+        names.add(m.group(1))
+    return names
 
 
 def _line_of(text: str, pos: int) -> int:
@@ -266,6 +327,11 @@ def scan_file(path: str) -> dict:
 def scan_text(text: str, path: str = "<synthetic>") -> dict:
     lines = text.split("\n")
     findings: list[dict] = []
+    # 先收集"可为负"的名字（判据的例外来源），注释行不参与（否则注释就能给自己开后门）
+    code_only = "\n".join(
+        ln for ln in lines if not ln.strip().startswith("//") and not ln.strip().startswith("*")
+    )
+    neg_names = _negative_capable_names(code_only)
 
     # 字面量 true：逐处定位 record 调用，再按括号平衡取实参判定第三参（见 _call_args 文档）
     for i, line in enumerate(lines, start=1):
@@ -308,19 +374,27 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                     "note": "",
                 }
             )
-        for m2 in RE_GE_ZERO.finditer(stripped):
-            # 只报出现在 record 判定位置（同行有 record 或属于 `passed` 变量）的恒真比较
-            if "record" in stripped or "ok" in m2.group(1).lower() or "pass" in m2.group(1).lower():
-                findings.append(
-                    {
-                        "kind": "ge-zero",
-                        "file": path.replace(os.sep, "/"),
-                        "line": i,
-                        "text": _snippet(lines, i),
-                        "note": m2.group(1),
-                    }
-                )
-                break
+        # 恒真比较只按**判定实参**判（b79 订正）：detail 参数里 `rowCount >= 0 ? ', rows=' : ''`
+        # 是显示三元（rowCount 用 -1 表示"读取失败"，本身可假），把它报成恒真断言会逼人改用例消警
+        # ⇒ 判据与代码脱钩（同 §3.59.5"断言工具自身的缺陷必须自曝"）。
+        args_ge, ok_ge = _call_args(text, text.index("(", offset))
+        judge_ge = args_ge[2] if ok_ge and len(args_ge) >= 3 else stripped
+        for m2 in RE_GE_ZERO.finditer(judge_ge):
+            # 判定实参里出现"某计数 >= 0 / > -1"即恒真；带 ok/pass 字样的变量名同样拦下
+            name = m2.group(1)
+            leaf = name.rsplit(".", 1)[-1]
+            if name in neg_names or leaf in neg_names:
+                continue
+            findings.append(
+                {
+                    "kind": "ge-zero",
+                    "file": path.replace(os.sep, "/"),
+                    "line": i,
+                    "text": _snippet(lines, i),
+                    "note": m2.group(1),
+                }
+            )
+            break
 
     for m3 in RE_CATCH_TRUE_EXPR.finditer(text):
         ln = _line_of(text, m3.start())
@@ -348,6 +422,21 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                 "line": ln,
                 "text": _snippet(lines, ln),
                 "note": "catch 分支直接记通过",
+            }
+        )
+
+    # Playwright 专有伪类出现在原生 DOM 查询里 ⇒ 运行时必抛 SyntaxError
+    for m5 in RE_PW_PSEUDO_IN_DOM.finditer(text):
+        ln = _line_of(text, m5.start())
+        if _is_comment(lines, ln):
+            continue
+        findings.append(
+            {
+                "kind": "pw-pseudo-in-dom",
+                "file": path.replace(os.sep, "/"),
+                "line": ln,
+                "text": _snippet(lines, ln),
+                "note": "原生 querySelector 不认 Playwright 伪类，必抛 SyntaxError",
             }
         )
 
@@ -398,6 +487,31 @@ def selftest() -> int:
             "readFeatureRecord(7, 'alph')",  # 拼错 ⇒ 必须报 orphan
             "readFeatureRecord(11, 'gamma')",  # 功能号对不上 ⇒ 必须报 orphan（防跨功能串读）
             "readFeatureRecord(10, `x${y}`)",  # 静态判不了 ⇒ 必须报 dynamic 而不是 orphan
+            # —— b79 第 6 类：Playwright 伪类写进原生 DOM 查询 ——
+            "await page.locator('.el-message-box:visible button').count()",  # Playwright 选择器：合法，不得报
+            "const t = document.querySelector('.el-message-box:visible')",  # 必抛 SyntaxError：必须报
+            "const cls = el.closest('.el-dialog:visible')",  # closest 同判据：必须报
+            "// document.querySelector('.x:visible') 只是注释里的反例",  # 注释：不得报
+            "const n = document.querySelectorAll('.el-message-box').length",  # 裸类名（正确写法）：不得报
+            "record(12, 'z', rows.length >= 0, 'x')",  # 判定实参里的恒真比较：必须报
+            "record(13, 'w', listOk, `HTTP ${s}${rowCount >= 0 ? `, rows=${rowCount}` : ''}`)",  # detail 显示三元：不得报
+            "const cnt14 = await page.locator('a').count()",  # 无哨兵：取值不可能为负
+            "record(14, 'q', cnt14 >= 0, 'x')",  # 真恒真：必须报
+            "const idx15 = texts.findIndex((x) => x)",
+            "record(15, 'r', idx15 >= 0, 'x')",  # findIndex 可为 -1 ⇒ 可假，不得报
+            "const c16 = await x.count().catch(() => -1)",
+            "record(16, 's', c16 >= 0, 'x')",  # 读取失败落 -1 ⇒ 可假，不得报
+            "const o17 = { total: Number(j?.total ?? -1) }",
+            "record(17, 't', o17.total >= 0, 'x')",  # 对象成员带哨兵 ⇒ 不得报
+            "let hit18 = -1",
+            "record(18, 'u', hit18 >= 0, 'x')",  # 哨兵初始化 ⇒ 不得报
+            "    const c19 = await y.count().catch(() => -1)",  # **缩进**声明（真实脚本都在函数体里）
+            "  record(19, 'v', c19 >= 0, 'x')",  # 同上：不得因缩进漏判例外
+            "const c20 = await page",  # prettier 折行的成员链……
+            "  .locator('.x')",
+            "  .count()",
+            "  .catch(() => -1)",  # ……哨兵在第四行，仍须认得
+            "record(20, 'w', c20 >= 0, 'x')",  # 不得报（可假判据）
             "",
         ]
     )
@@ -420,13 +534,27 @@ def selftest() -> int:
         problems.append(f"readout-orphan 命中行应为 [23, 24]，实得 {orphan_lines}")
     if dynamic_lines != [25]:
         problems.append(f"readout-dynamic 命中行应为 [25]，实得 {dynamic_lines}")
+    # Playwright 伪类：27（querySelector）、28（closest）必须报；
+    # 26（page.locator 合法用法）、29（注释）、30（裸类名正确写法）都不得报
+    pw_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "pw-pseudo-in-dom")
+    if pw_lines != [27, 28]:
+        problems.append(f"pw-pseudo-in-dom 命中行应为 [27, 28]，实得 {pw_lines}")
+    # 恒真比较按实参粒度判：31（判定实参 `rows.length >= 0`）必须报；
+    # 32（detail 模板里的显示三元）不得报——误报会逼人改用例消警
+    # 恒真比较按实参粒度 + 赋值来源判：31（`rows.length`）、34（`count()` 无哨兵）必须报；
+    # 32（detail 显示三元）、36（findIndex）、38（catch(() => -1)）、40（成员带 ?? -1）、
+    # 42（= -1 初始化）都是**可假**判据，报出去就是误报——误报会逼人改用例消警
+    ge_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "ge-zero")
+    if ge_lines != [31, 34]:
+        problems.append(f"ge-zero 命中行应为 [31, 34]，实得 {ge_lines}")
     if problems:
         for p in problems:
             print(f"❌ 扫描器自检失败：{p}")
         return 1
     print(f"SYNTH_OK：literal-true {len(lt_lines)} 处 / catch-true {len(catch_lines)} 处 / "
-          f"readout-orphan {len(orphan_lines)} 处 / readout-dynamic {len(dynamic_lines)} 处，"
-          f"注释行、失败分支、跨行写入与常量绑定均未误报")
+          f"readout-orphan {len(orphan_lines)} 处 / readout-dynamic {len(dynamic_lines)} 处 / "
+          f"pw-pseudo-in-dom {len(pw_lines)} 处 / ge-zero {len(ge_lines)} 处，"
+          "注释行、失败分支、跨行写入、常量绑定、detail 显示三元与 Playwright 合法用法均未误报")
     return 0
 
 

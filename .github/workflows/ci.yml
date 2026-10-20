@@ -425,9 +425,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'  # b79：22→24，test-data-audit 自检 import node:sqlite（22 里仍带 --experimental-sqlite）
 
       # 判据自检必须**先于**本体跑：本体绿而自检红 = 判据坏了（看不见问题的那种绿）
+      # b79：汇总器自己也得有锁——原来它按 `rc == 1` 计 FAIL，clippy 退出 101 时标签写着
+      # FAIL(101)、计数却把它算进 PASS（实测 `PASS 31 / FAIL 2` 里没有 clippy）。
+      - name: gate runner exit-code classifier selftest (非 0/1/2 一律 fail，不得洗成 PASS)
+        run: python scripts/run-gates.py --selftest
+
       - name: Markdown table guard selftest
         run: python scripts/md_table_guard.py --selftest
 
@@ -447,6 +452,32 @@ jobs:
       - name: page-state selftest (页面落确定态判据的合成用例双向形状)
         working-directory: stepby-vue/tests/e2e
         run: node page-state-selftest.mjs
+
+      # b79 新增的四把判据自检：都只吃合成用例，不需要日志/运行库/凭据
+      - name: deep-e2e verdict diff selftest (两轮逐条 verdict 对账工具自身的解析前提)
+        working-directory: stepby-vue/tests/e2e
+        run: node deep-verdict-diff.mjs --selftest
+
+      - name: SKIP ratchet comparator selftest (收紧基线前必须先比较)
+        working-directory: stepby-vue/tests/e2e
+        run: node skip-ratchet-selftest.mjs
+
+      - name: endpoint coverage selftest (写端点触达判据 + 四类响亮失败 + 基线可比性 + 未触达理由登记表)
+        working-directory: stepby-vue/tests/e2e
+        run: node endpoint-coverage.mjs --selftest
+
+      # b79：reqstats 的 count 维度原先**采了不判**（每轮落盘、无人读）⇒ 补每导航均值棘轮。
+      # 分母 `navs` 由 `capture-kit.mjs` 的 navCount 采集（只数 main frame 的 http(s) 导航），
+      # 因为总次数同时由"本轮访问了几页"和"机器快慢"驱动——判总数就是判环境（§10 N-13）。
+      # 两侧消费者共用同一份纯函数模块 dataset-window.mjs：判据脚本入口 import 即执行 argv，
+      # 共享入口脚本会让被依赖方直接 process.exit 掉调用方的自检（本批实测踩过）。
+      - name: request storm selftest (出站请求每导航均值棘轮 + 五类响亮失败)
+        working-directory: stepby-vue/tests/e2e
+        run: node request-storm.mjs --selftest
+
+      - name: test data audit selftest (清理盲区对账 RESIDUE_STEPS + 数据终态)
+        working-directory: stepby-vue/tests/e2e
+        run: node test-data-audit.mjs --selftest
 
   # ==================== 安全扫描（尽力而为，不阻断主 CI） ====================
   # 对 Rust 后端运行 cargo-audit（依赖 CVE），对前端运行 pnpm audit --prod（生产依赖）。
