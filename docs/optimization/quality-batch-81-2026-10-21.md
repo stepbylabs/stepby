@@ -374,6 +374,13 @@ feature 段，并逐条复核"点击结果不是唯一证据"；一次替换 74 
 标记（HEAD 已在前），合并只会把旧状态带回；处置结论是**不合并、不删除**（unreachable 对象
 由 git 自行回收），并把这份核对留作凭证。
 
+**提交后的新增一对**：本批在 `stepby-vue` 提交时，lint-staged 钩子又留下 1 对备份快照
+（`ff0e5b8` WIP / `0e3e16f` index，2026-10-21 07:27:30，base `809ea13`）。机械核对不是看 stat，
+而是**逐文件去掉全部空白后比对哈希**：与 HEAD `3592eaf` 的 12 个差异文件哈希全部相等
+（`CONTENT-DIFF` 0 条）⇒ 只是 prettier 展开/折行的空白差异，没有独有内容。
+因此 `stepby-vue` 的 unreachable commit 总数由 10 变 12 并不代表有 2 笔新工作；
+结论仍是**不合并、不删除**。
+
 根仓与 `stepby-axum` 侧 `git fsck --unreachable` 无悬挂 commit。
 
 ## 11. 收口轮实测暴露的真实缺陷与执行器缺陷
