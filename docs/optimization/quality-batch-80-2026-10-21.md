@@ -93,6 +93,7 @@
 | `stepby-vue/tests/e2e/deep-e2e.mjs` | M25 横幅 5 条构造式判据；M28 排除形状；M87 87.18b 未读服务端筛选 10 条 |
 | `stepby-vue/tests/e2e/main.mjs` | F7 状态筛选 3 条判据 + 弹窗关闭/下拉定位修正 |
 | `stepby-vue/tests/e2e/residue-cleanup.mjs` | `E2E25%` 公告与已读记录兜底清理 |
+| `stepby-vue/tests/e2e/RUN-RECIPE.md` | 新增 §3.60.8：EP `autoInsertSpace` 文案坑（「取 消」）与 `el-select` 无 input placeholder 的定位法，并给出筛选判据"正反夹具 + 请求参数 + 响应集合"三侧模板 |
 
 ## 5. 实测凭证（本机、当前工作树）
 
