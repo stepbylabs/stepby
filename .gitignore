@@ -124,3 +124,11 @@ Trae Work*.md
 # 知识图谱生成物（graphify update 每轮重扫整仓，24274 节点 / 52948 边的 JSON+HTML+报告）：
 # 机器本地、每次构建都变，入库等于把"某台机器某一刻的图"当源码交付。
 graphify-out/
+
+# 本地发布打包的工作区（scripts/package-release.ps1 产出）：
+#   .release-build/   从 tag 检出的干净构建树（工作区里的批次在飞改动不得进产物）
+#   .release-target/  容器内 Linux 交叉编译的 target 目录 + 容器产出的 tar.gz 中转
+#   release-assets/   最终资产集（上传到 Release 后即失去价值，且体积以百 MB 计）
+/.release-build/
+/.release-target/
+/release-assets/

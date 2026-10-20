@@ -1,0 +1,173 @@
+# Stepby 发布产物打包与投放
+
+> 适用范围：`stepby-axum` / `stepby-vue` 两个公开子仓的版本发布。
+> 根仓（本仓）不公开推送，只保存跨仓工具与台账。
+
+## 1. 资产契约
+
+用户按名字下载、按 `checksums.txt` 校验，所以**文件名与归档内部结构是对外契约**，改动必须同步
+两个子仓的 `release.yml`、两个子仓 README 的「预编译产物」表与本文件。
+
+| 资产 | 挂在 | 归档内容 |
+|---|---|---|
+| `stepby-backend-windows-x86_64-v<tag>.tar.gz` | stepby-axum | `bin/stepby-axum.exe`、`bin/migration.exe`、`README.md` |
+| `stepby-backend-linux-x86_64-v<tag>.tar.gz` | stepby-axum | `bin/stepby-axum`、`bin/migration`、`README.md`（0755） |
+| `stepby-backend-linux-aarch64-v<tag>.tar.gz` | stepby-axum | 同上（ARM64） |
+| `checksums-backend.txt` → 上传时命名 `checksums.txt` | stepby-axum | 上述三个包的 sha256（`sha256sum -c` 兼容格式） |
+| `stepby-frontend-v<tag>.tar.gz` | stepby-vue | `dist/`（`build:prod` 反代档，`VITE_APP_BASE_API=/prod-api`） |
+| `checksums-frontend.txt` → 上传时命名 `checksums.txt` | stepby-vue | 前端包的 sha256 |
+
+后端包是**零配置单文件形态**：前端资源经 rust-embed 编进二进制，解压后直接运行 `bin/stepby-axum`
+即得完整系统（自动建 SQLite 库与 `data/secret.key`，默认 `admin/admin123` 首登强制改密）。
+
+## 2. 两条构建路径
+
+| 路径 | 何时用 | 入口 |
+|---|---|---|
+| A. GitHub Actions | 额度可用时（默认） | 推送 `v*` 标签 → `.github/workflows/release.yml` 构建并自动创建 Release |
+| B. 本机构建 | Actions 额度耗尽、或需要在发布前本地验货 | `scripts/package-release.ps1` 产出同一资产集，再 `gh release upload` |
+
+两条路径产出的资产集**逐字段一致**（第 1 节表）。B 路径不会替你创建 Release，见 §4.5。
+
+> 注意：`release.yml` 的触发器是 `on: push: tags: v*`，`ci.yml` 只在分支 push / PR 上跑。
+> 推标签时若额度仍不可用，Release 流水线会排队后失败——它失败**不影响**手工建的 Release 与已挂资产，
+> 但要在今后的台账里写明"本次产物来自本机 B 路径"，否则下一批会以为 CI 已经验过。
+
+## 3. 版本号必须先行
+
+产物里的版本号取自 `env!("CARGO_PKG_VERSION")`（`/health`、系统信息页、监控页都读它），
+前端取自 `package.json`。**版本号没升就打包，包名是 v0.3.0 而运行时自报 v0.2.0**，用户无法分辨。
+
+`package-release.ps1` 因此把这道检查放在第一位，四处不同值直接 FATAL：
+
+- `stepby-axum/Cargo.toml`、`stepby-axum/migration/Cargo.toml`
+- `stepby-vue/package.json`
+- `deploy/helm/stepby/Chart.yaml` 的 `appVersion`
+
+同批还要动的（脚本看不见、只能靠人核对）：两份 `CHANGELOG.md` 的链接尾注、三个 README 的
+版本行与徽章、`Cargo.lock`（`cargo metadata` 一把刷新）。
+
+## 4. 本机构建全流程
+
+### 4.1 先提交、再打标签
+
+```bash
+cd stepby-axum && git add <发布文件> && git commit -m "chore: stepby v0.3.0 发布" && git tag v0.3.0
+cd ../stepby-vue && git add <发布文件> && git commit -m "chore: stepby-vue v0.3.0 发布" && git tag v0.3.0
+```
+
+### 4.2 从标签拉一棵干净的构建树（关键）
+
+工作区里通常躺着**尚未收口的批次改动**（在飞的 `src/**` 会被编进二进制）。产物必须对应
+标签指向的那个提交，所以不得在工作区直接构建：
+
+```bash
+cd /d/Projects/stepby
+mkdir -p .release-build
+git -C stepby-axum worktree add --detach .release-build/stepby-axum v0.3.0
+git -C stepby-vue  worktree add --detach .release-build/stepby-vue  v0.3.0
+cp -r scripts .release-build/scripts
+mkdir -p .release-build/deploy/helm/stepby
+cp deploy/helm/stepby/Chart.yaml .release-build/deploy/helm/stepby/
+```
+
+`Chart.yaml` 要复制过去是因为版本一致性闸读的是**根仓**那一份，而构建根的相对布局与真根仓一致；
+复制前确认它已提交（`git diff --quiet -- deploy/helm` 返回 0），否则闸校验的是一份未入库的副本。
+
+### 4.3 构建 + 打包 + 冒烟
+
+复用既有依赖缓存（`stepby-axum/target` 约 30GB，冷编一遍要以小时计）：
+
+```bash
+cd /d/Projects/stepby
+CARGO_TARGET_DIR='D:\Projects\stepby\stepby-axum\target' \
+  powershell -NoProfile -File .release-build/scripts/package-release.ps1 \
+    -Tag v0.3.0 -Jobs 4 -Smoke
+```
+
+`-Jobs 4` 是本机铁律：20 核 / 16GB 下缺省并行度在链接阶段 OOM，报出来的是 `E0463/E0786`
+一类的**级联假错误**，不是代码问题。
+
+Linux 两档走 `rust:1.96-bookworm` 容器内**交叉编译**（`gcc-aarch64-linux-gnu`），
+不是 qemu 仿真编译——后者在本仓工作区上慢一个数量级。`--platform linux/amd64` 必须显式写：
+本机 Docker Desktop 注册了 arm64 支持，缺省会去拉 arm64 镜像，交叉工具链就装错了架构。
+
+### 4.4 资产落点
+
+`release-assets/v0.3.0/`：三个后端包 + 前端包 + 两份 checksums。
+每个 Linux 包的 `bin/*` 是 0755、`README.md` 是 644——归档动作在容器里用 GNU tar 完成，
+因为 Windows 文件系统不携带可执行位，本机打包会产出解压后 `Permission denied` 的 Linux 包，
+而 checksums 与 CI 版完全一致，属最难发现的那类"看起来成功了"。
+
+### 4.5 创建 Release 并挂载资产
+
+```bash
+gh release create v0.3.0 -R stepbylabs/stepby-axum --title "Stepby v0.3.0" \
+  --notes-file stepby-axum/CHANGELOG.md --target main
+gh release create v0.3.0 -R stepbylabs/stepby-vue --title "Stepby v0.3.0" \
+  --notes-file stepby-vue/CHANGELOG.md --target main
+
+cd /d/Projects/stepby
+powershell -NoProfile -File .release-build/scripts/package-release.ps1 -Tag v0.3.0 -SkipBuild -Upload
+```
+
+`--notes-file CHANGELOG.md` 与 CI 的 `body_path: CHANGELOG.md` 同口径（整份变更史，不只是本章）。
+上传用 `--clobber`，重复执行安全。改名（`checksums-backend.txt` → `checksums.txt`）在上传时做，
+两个仓各自一份才不会被对方覆盖。
+
+### 4.6 验收
+
+```bash
+gh release view v0.3.0 -R stepbylabs/stepby-axum --json assets --jq '.assets[].name'
+# 逐个下载 → sha256sum -c checksums.txt → 解压 → ./bin/stepby-axum → curl /health 看 version
+```
+
+Release 资产数应为：axum 4（三包 + checksums）、vue 2（一包 + checksums）。
+少一个就是漏挂，不得用"CI 会补"解释——本路径下 CI 不会跑。
+
+### 4.7 推送三个远程
+
+```bash
+for r in stepby-axum stepby-vue; do
+  cd /d/Projects/stepby/$r
+  for remote in github gitee labs; do
+    git push $remote main && git push $remote v0.3.0
+  done
+done
+```
+
+`gitee` / `labs`（GitCode）不跑 GitHub Actions，只收代码与标签；产物一律以 GitHub Release 为准，
+两个站的 Release 页需要人工同步时，从 `release-assets/<tag>/` 直接上传同名文件即可。
+
+### 4.8 清理
+
+```bash
+cd /d/Projects/stepby
+git -C stepby-axum worktree remove --force .release-build/stepby-axum
+git -C stepby-vue  worktree remove --force .release-build/stepby-vue
+rm -rf .release-build
+```
+
+`.release-target/` 与 `release-assets/` 可留作下一轮的增量缓存（两者均已在 `.gitignore` 登记）。
+
+## 5. 发布前核对清单
+
+- [ ] 两个子仓 `git status` 中**发布相关文件**（版本号 / CHANGELOG / README / release.yml）无未提交改动。
+      批次在飞的改动可以留着——它们不会进产物，因为产物从 §4.2 的构建树来。
+- [ ] 四处版本声明同值（脚本自动判，不靠人记）。
+- [ ] CHANGELOG 三份同文，尾注 `[0.3.0]: …/compare/v0.2.0...v0.3.0` 已加。
+- [ ] `deploy/scripts/preflight-check.sh --strict` 跑绿（跨仓扫描器的当下载体，见根 `AGENTS.md` 测试门禁全景）。
+- [ ] 两套件零失败 + 窗口零 ERROR（AGENTS.md 口径）；本批若含 e2e 判据改动，凭证按台账要求落盘。
+- [ ] Release 资产数与 §4.6 对账一致，`checksums.txt` 逐个 `-c` 通过。
+- [ ] 三远程的 `main` 与标签都到位：`git ls-remote --tags <remote> v0.3.0` 各自返回同一 commit。
+
+## 6. 已知坑（都是踩过的）
+
+| 坑 | 现象 | 处置 |
+|---|---|---|
+| `.ps1` 存成 UTF-8 无 BOM | Windows PowerShell 5.1 按 GBK 解码，中文字符串字面量被劈断，报一堆 `缺少终止符` | 发布脚本必须带 BOM；编辑后 `head -c 3` 核对 `efbbbf` |
+| 本机 `tar` 打 Linux 包 | 归档里的二进制没有可执行位，解压后 `Permission denied`，但 checksums 正常 | 容器内用 GNU tar 打包并显式 `chmod 755` |
+| Docker 缺 `--platform` | 拉到 arm64 镜像，交叉编译退化成 qemu 仿真，慢一个量级 | 显式 `--platform linux/amd64` |
+| 死盯 `stepby-axum/target` | 用 `CARGO_TARGET_DIR` 预热缓存时，构建成功但脚本报"找不到产物"并 FATAL | 按 cargo 实际生效的 target dir 找（`Get-CargoTargetDir`） |
+| 在工作区直接构建 | 在飞批次的 `src/**` 被编进产物，包名与内容不符 | §4.2 的标签构建树 |
+| `NODE_OPTIONS` 残留 | `vite build` 在受限环境下被 safe-delete 守卫拦下 | 构建前置空（`build-all.ps1` 与 release.yml 同口径） |

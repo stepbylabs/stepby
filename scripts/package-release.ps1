@@ -1,0 +1,504 @@
+﻿<#
+.SYNOPSIS
+    Stepby 发布产物本地打包（与 .github/workflows/release.yml 同资产集）。
+
+.DESCRIPTION
+    存在理由：release.yml 在推送 v* 标签时构建产物并挂到 GitHub Release，但 Actions
+    免费额度耗尽时该流水线不会执行——发布不能因此退化成"只有源码没有产物"。
+    本脚本在本机产出**与流水线逐字段一致**的资产集，随后用 gh 挂到同一个 Release。
+
+    资产命名与内部结构是对外契约（用户按 README 里的名字下载、按 checksums 校验），
+    改动前必须同步三处：两个子仓的 release.yml、两个子仓 README 的「预编译产物」表、
+    docs/RELEASE-PACKAGING.md。口径如下：
+
+      stepby-backend-windows-x86_64-<tag>.tar.gz   bin/stepby-axum.exe + bin/migration.exe + README.md
+      stepby-backend-linux-x86_64-<tag>.tar.gz     bin/stepby-axum     + bin/migration     + README.md
+      stepby-backend-linux-aarch64-<tag>.tar.gz    同上（ARM64）
+      stepby-frontend-<tag>.tar.gz                 dist/（build:prod 反代档，VITE_APP_BASE_API=/prod-api）
+      checksums.txt                                sha256sum 格式（两个仓各自一份，只列本仓资产）
+
+    四个阶段的顺序不可调换（同 build-all.ps1 的契约）：
+      1. 版本一致性闸：tag 的 semver 必须等于 Cargo.toml / package.json / Chart.yaml appVersion。
+         二进制里的 /health version 来自 env!("CARGO_PKG_VERSION")——版本号没升就打包，
+         产物会在运行时自报上一版，用户无法从包名分辨自己装的是哪个。这一步先失败比事后发现便宜。
+      2. build-all.ps1 -Release：产出嵌入档 frontend-dist、反代档 dist、Windows release 二进制。
+         刻意复用而不重写：那边已有"镜像复制 + 文件数对账 + 按 cargo 实际 target dir 找产物"的判据。
+      3. Docker 出 Linux 两档：**交叉编译** aarch64 而不是 qemu 仿真编译。
+         qemu 下整工作区 release 编译要以小时计（实测本仓 amd64 冷缓存约 30 分钟，仿真再慢一个量级），
+         而 x86_64 容器内用 aarch64-linux-gnu-gcc 直出是原生编译速度。
+      4. 打包 / 校验和 / 冒烟 / 上传。
+
+    target 目录用**并列的宿主机目录**（.release-target）而不是命名卷：命名卷里的产物在
+    Windows 宿主机上拿不到，还得 docker cp 二次搬运；也刻意不与本机 target/ 混用，
+    避免 Linux 产物把 Windows 增量缓存判成脏。
+
+.PARAMETER Tag
+    发布标签，形如 v0.3.0。必填——资产文件名和 Release 都取它。
+
+.PARAMETER Targets
+    要产出哪些资产，默认四档全出。可选值：windows-x86_64 / linux-x86_64 / linux-aarch64 / frontend。
+    只出前端时写 -Targets frontend，不会触碰 Docker。
+
+.PARAMETER Jobs
+    传给 cargo 的 -j，默认 4（本机 20 核 / 16GB，缺省并行度链接阶段 OOM，表现为 E0463/E0786
+    一类的级联假错误）。Docker 内同样用它。
+
+.PARAMETER OutDir
+    资产输出目录，默认 <根仓>/release-assets/<Tag>。
+
+.PARAMETER SkipFrontend
+    跳过前端构建（dist / frontend-dist 已确认是最新时用），省两趟 vite。
+
+.PARAMETER SkipBuild
+    只做打包/校验和，不编译。用于"上次编译已成功、只有打包步骤出错"的重跑。
+
+.PARAMETER Smoke
+    对 Windows 产物做零配置冒烟：起服 → /health（version 必须等于 tag 的 semver）→
+    嵌入 SPA → /captchaImage。对应 release.yml 的 smoke job。
+
+.PARAMETER Upload
+    构建完成后用 gh 把资产挂到对应 Release（--clobber，可重复执行）。
+    Release 本体不存在时会提示先按 docs/RELEASE-PACKAGING.md 创建。
+
+.EXAMPLE
+    powershell -File scripts/package-release.ps1 -Tag v0.3.0 -Smoke
+    powershell -File scripts/package-release.ps1 -Tag v0.3.0 -Targets frontend
+    powershell -File scripts/package-release.ps1 -Tag v0.3.0 -SkipBuild -Upload
+
+.NOTES
+    兼容 Windows PowerShell 5.1（与 build-all.ps1 同口径）：不用 &&、三元运算符、??。
+    Linux 交叉产物在 WSL/Docker 之外无法本机执行，故 -Smoke 只覆盖 Windows 档；
+    Linux 档的等价验证由 release.yml 的 smoke job 负责（额度恢复后补跑即可）。
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Tag,
+
+    [string[]]$Targets = @('windows-x86_64', 'linux-x86_64', 'linux-aarch64', 'frontend'),
+
+    [int]$Jobs = 4,
+
+    [string]$OutDir,
+
+    [switch]$SkipFrontend,
+    [switch]$SkipBuild,
+    [switch]$Smoke,
+    [switch]$Upload
+)
+
+$ErrorActionPreference = 'Stop'
+
+# 同 build-all.ps1：PS 5.1 控制台按 OEM 代码页编码，中文步骤名重定向进日志就成了乱码，
+# 而"看日志找失败原因"是发布期唯一的人类通道。
+try {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+} catch { }
+
+function Write-Step([string]$m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
+function Write-Ok([string]$m)   { Write-Host "    ok  $m" -ForegroundColor Green }
+function Write-Warn2([string]$m){ Write-Host "   warn  $m" -ForegroundColor Yellow }
+function Fail([string]$m) {
+    Write-Host "[FATAL] $m" -ForegroundColor Red
+    exit 1
+}
+
+function Invoke-Native([string]$exe, [string[]]$args_, [string]$what) {
+    & $exe @args_
+    if ($LASTEXITCODE -ne 0) { Fail "$what 失败（$exe 退出码 $LASTEXITCODE）" }
+}
+
+# 从 Cargo.toml / package.json / Chart.yaml 里取版本号。刻意用正则而不是解析库：
+# PS 5.1 无 ConvertFrom-Json 的 -Depth 保证（老版本对深层嵌套会截），而这三处都只要一个标量。
+function Read-VersionRegex([string]$path, [string]$pattern, [string]$what) {
+    if (-not (Test-Path $path)) { Fail "找不到 $path（$what）" }
+    $m = Select-String -Path $path -Pattern $pattern | Select-Object -First 1
+    if (-not $m) { Fail "$what 里没匹配到版本号（模式 $pattern，文件 $path）" }
+    return $m.Matches[0].Groups[1].Value
+}
+
+function Assert-NotDirty([string]$Dir, [string]$What, [string[]]$Paths) {
+    # 产物必须能对应到一个确定的提交，否则"这份二进制里是哪版代码"事后无法回答。
+    # 只检查发布相关文件（工作区的批次在飞改动属正常状态，由 -Tag 落点决定发布内容）。
+    $status = (& git -C $Dir status --porcelain -- $Paths) 2>$null
+    if ($LASTEXITCODE -ne 0) { Fail "git status 执行失败（$What）" }
+    return @($status | Where-Object { $_ -ne '' })
+}
+
+# cargo 实际生效的 target 目录（与 build-all.ps1 同口径）：CARGO_TARGET_DIR 优先，
+# 其次 .cargo/config.toml 的 build.target-dir，最后退回 crate 里的 target/。
+# 死盯 $AxumDir/target 会把**成功的**构建判成失败（实测踩过：预热缓存跑 -Release 时
+# 构建 Finished 了，脚本却报"找不到产物"并 FATAL 退出）。
+function Get-CargoTargetDir([string]$ProfileDir) {
+    $targetDir = $env:CARGO_TARGET_DIR
+    if (-not $targetDir) {
+        $cargoCfg = Join-Path $AxumDir '.cargo\config.toml'
+        if (Test-Path $cargoCfg) {
+            $m = Select-String -Path $cargoCfg -Pattern '^\s*target-dir\s*=\s*"([^"]+)"' | Select-Object -Last 1
+            if ($m) {
+                $td = $m.Matches[0].Groups[1].Value
+                if ([IO.Path]::IsPathRooted($td)) {
+                    $targetDir = $td
+                } else {
+                    $targetDir = (Resolve-Path (Join-Path $AxumDir $td)).Path
+                }
+            }
+        }
+    }
+    if (-not $targetDir) { $targetDir = Join-Path $AxumDir 'target' }
+    return (Join-Path $targetDir $ProfileDir)
+}
+
+
+$Root = Split-Path -Parent $PSScriptRoot
+$VueDir = Join-Path $Root 'stepby-vue'
+$AxumDir = Join-Path $Root 'stepby-axum'
+$ChartYaml = Join-Path $Root 'deploy\helm\stepby\Chart.yaml'
+if (-not $OutDir) { $OutDir = Join-Path $Root "release-assets\$Tag" }
+$LinuxTarget = Join-Path $Root '.release-target'
+$Image = 'rust:1.96-bookworm'
+
+# 与 release.yml 的 Stage release assets 同文（改这里必须同步那边，否则本地包与 CI 包
+# 里的 README 会分版）
+$AssetReadme = @'
+# Stepby backend (__TAG__)
+
+预编译发布产物（预构建二进制）。
+
+## 二进制
+- `bin/stepby-axum`  —— 后端服务（默认 0.0.0.0:8080）
+- `bin/migration`     —— 数据库迁移（仅 up，前向）
+
+## 运行
+零配置：直接运行 `bin/stepby-axum`（自动创建 SQLite 库与 data/secret.key）。
+默认账号 admin / admin123（首次登录强制改密）。
+
+## 生产环境变量（按需注入）
+- `DATABASE_URL`：postgres://... / mysql://... / sqlite://...（缺省 SQLite 零配置）
+- `REDIS_URL`：多实例横向扩展时提供（缺省 local 共享态）
+- `JWT_SECRET`：生产必改（≥ 32 字符）
+- 存储档 `UPLOAD_BACKEND`（local/s3）等见仓库 README 配置说明
+'@
+
+# ---------- 0. 前置 ----------
+Write-Step '前置检查'
+
+if ($Tag -notmatch '^v(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
+    Fail "Tag 形如 v0.3.0（可带 -rc.1 预发布后缀），收到的是『$Tag』"
+}
+$SemVer = $Matches[1] + '.' + $Matches[2] + '.' + $Matches[3]
+if ($Matches[4]) { $SemVer = $SemVer + $Matches[4] }
+Write-Ok "tag $Tag → 版本 $SemVer"
+
+foreach ($d in @($VueDir, $AxumDir)) {
+    if (-not (Test-Path $d)) { Fail "目录不存在：$d（本脚本假设子仓并列在同一根目录下）" }
+}
+foreach ($tool in @('git', 'tar', 'node', 'pnpm', 'cargo')) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Fail "PATH 里找不到 $tool" }
+}
+$needDocker = ($Targets -contains 'linux-x86_64') -or ($Targets -contains 'linux-aarch64')
+if ($needDocker -and -not (Get-Command 'docker' -ErrorAction SilentlyContinue)) {
+    Fail "PATH 里找不到 docker（Linux 档必须经容器编译；只出 Windows/前端档可用 -Targets 绕开）"
+}
+$unknown = $Targets | Where-Object {
+    @('windows-x86_64', 'linux-x86_64', 'linux-aarch64', 'frontend') -notcontains $_
+}
+if ($unknown) { Fail "未知 target：$($unknown -join ', ')（可选 windows-x86_64 / linux-x86_64 / linux-aarch64 / frontend）" }
+
+# ---------- 1. 版本一致性闸 ----------
+Write-Step '版本一致性闸（tag 与三处版本声明必须同值）'
+$axumVer = Read-VersionRegex (Join-Path $AxumDir 'Cargo.toml') '^\s*version\s*=\s*"([^"]+)"' 'stepby-axum/Cargo.toml'
+$migVer  = Read-VersionRegex (Join-Path $AxumDir 'migration\Cargo.toml') '^\s*version\s*=\s*"([^"]+)"' 'migration/Cargo.toml'
+$vueVer  = Read-VersionRegex (Join-Path $VueDir 'package.json') '"version"\s*:\s*"([^"]+)"' 'stepby-vue/package.json'
+$chartVer = Read-VersionRegex $ChartYaml '^\s*appVersion\s*:\s*"?([^"#\r\n]+)"?' 'deploy/helm/stepby/Chart.yaml'
+
+$drift = @()
+if ($axumVer -ne $SemVer) { $drift += "stepby-axum/Cargo.toml = $axumVer" }
+if ($migVer -ne $SemVer)  { $drift += "migration/Cargo.toml = $migVer" }
+if ($vueVer -ne $SemVer)  { $drift += "stepby-vue/package.json = $vueVer" }
+if ($chartVer -ne $SemVer) { $drift += "Chart.yaml appVersion = $chartVer" }
+if ($drift.Count -gt 0) {
+    Fail ("版本号与 tag $Tag 不一致：`n  " + ($drift -join "`n  ") +
+         "`n先改版本号再打包——/health 与页面版本号取自 CARGO_PKG_VERSION，产物会在运行时自报旧版。")
+}
+Write-Ok "四处版本声明均为 $SemVer（Cargo / migration / package.json / Chart appVersion）"
+
+# 发布相关文件的未提交改动必须响亮提示：否则"打出去的包"与"tag 指向的提交"不是同一份内容
+$ReleaseScopedPaths = @('Cargo.toml', 'Cargo.lock', 'migration/Cargo.toml', 'README.md', 'CHANGELOG.md',
+                       '.github/workflows/release.yml')
+$VueScopedPaths = @('package.json', 'pnpm-lock.yaml', 'README.md', 'CHANGELOG.md', '.github/workflows/release.yml')
+$dirtyA = Assert-NotDirty $AxumDir 'stepby-axum' $ReleaseScopedPaths
+$dirtyV = Assert-NotDirty $VueDir 'stepby-vue' $VueScopedPaths
+if ($dirtyA.Count -gt 0 -or $dirtyV.Count -gt 0) {
+    Write-Warn2 ("发布相关文件存在未提交改动（$($dirtyA.Count + $dirtyV.Count) 项）。" +
+                 "打出的产物将不对应任何已提交状态——提交后再打包，或用 -Tag 对准已提交版本。")
+    foreach ($l in ($dirtyA + $dirtyV)) { Write-Host "      $l" -ForegroundColor Yellow }
+}
+
+# ---------- 2. 前端 + Windows 后端（复用 build-all.ps1 的判据） ----------
+if (-not $SkipBuild) {
+    $buildAll = Join-Path $PSScriptRoot 'build-all.ps1'
+    $baArgs = @('-File', $buildAll, '-Release', '-Jobs', "$Jobs")
+    if ($SkipFrontend) { $baArgs += '-SkipFrontend' }
+    $needBackend = ($Targets -contains 'windows-x86_64')
+    if (-not $needBackend) { $baArgs += '-SkipBackend' }
+    Write-Step "build-all.ps1 -Release -Jobs $Jobs$(if ($SkipFrontend) {' -SkipFrontend'} elseif (-not $needBackend) {' -SkipBackend'} else {''})"
+    Invoke-Native 'powershell' $baArgs '一体化构建'
+} else {
+    Write-Step '跳过编译（-SkipBuild），只做打包'
+}
+
+# ---------- 3. Linux 两档（容器内交叉编译） ----------
+# 宿主机路径必须转成正斜杠再交给 docker：PowerShell 传的是 D:\a\b，
+# Docker Desktop 对反斜杠挂载串的处理不确定（实测报 invalid reference format）。
+function Convert-MountPath([string]$p) { return ($p -replace '\\', '/') }
+
+$LinuxDist = Join-Path $LinuxTarget 'dist'
+if ($needDocker -and -not $SkipBuild) {
+    foreach ($d in @($LinuxTarget, $LinuxDist)) {
+        if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
+    }
+    Write-Step "Docker($Image) 构建 Linux 产物 → .release-target（amd64 容器内交叉，非 qemu 仿真）"
+
+    $inner = 'set -euo pipefail; cd /src'
+    $inner += '; apt-get update -qq'
+    # libc6-dev-arm64-cross 提供 aarch64 的 C 头文件与 libc——只装 gcc-aarch64-linux-gnu
+    # 会在链接 ring/sqlite 时报找不到 crt1.o 一类的目标 sysroot 缺失错误
+    $inner += '; apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross pkg-config'
+    $inner += '; rustup target add'
+    $triples = @()
+    if ($Targets -contains 'linux-x86_64') { $triples += 'x86_64-unknown-linux-gnu' }
+    if ($Targets -contains 'linux-aarch64') { $triples += 'aarch64-unknown-linux-gnu' }
+    $inner += (' ' + ($triples -join ' '))
+    # 交叉链接的三件套缺一不可：linker（rustc 调它收尾）、CC（cc crate 编 ring 与 bundled sqlite）、
+    # AR（cc crate 打包 .o）。CC_<triple> 用下划线形式是 cc crate 的约定，不是 cargo 的。
+    $inner += '; export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc'
+    $inner += '; export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc'
+    $inner += '; export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar'
+    $inner += '; export CFLAGS_aarch64_unknown_linux_gnu="-I/usr/aarch64-linux-gnu/include"'
+    # ring / libsqlite3-sys(bundled) 需要目标三元组的 pkg-config，否则退回宿主 .so 路径
+    $inner += '; export PKG_CONFIG_ALLOW_CROSS=1'
+    foreach ($t in $triples) {
+        $inner += "; cargo build --release --workspace -j $Jobs --target $t"
+    }
+
+    # --platform 必须显式：本机 Docker Desktop 注册了 arm64 支持，缺省会去拉 arm64 镜像，
+    # 于是"交叉编译"变成 qemu 仿真编译（慢一个量级，且交叉工具链装在了错误的架构上）。
+    $dockerArgs = @(
+        'run', '--rm', '--platform', 'linux/amd64',
+        '-v', ("{0}:/src" -f (Convert-MountPath $AxumDir)),
+        '-v', ("{0}:/src/target" -f (Convert-MountPath $LinuxTarget)),
+        '-e', 'CARGO_TERM_COLOR=always',
+        '-w', '/src',
+        $Image, 'bash', '-lc', $inner
+    )
+    Invoke-Native 'docker' $dockerArgs 'Linux 容器构建'
+}
+
+# ---------- 4. 打包 ----------
+Write-Step "打包资产 → $OutDir"
+if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+
+# 清理上一轮同名资产：checksums 是按目录内容生成的，留着旧包会把已废弃的文件一起签进去
+Get-ChildItem -Path $OutDir -Filter '*.tar.gz' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+function Write-AssetReadme([string]$Path) {
+    # 刻意用 .NET 而不是 Set-Content -Encoding UTF8：PS 5.1 的 UTF8 带 BOM，
+    # tar 包里的 README.md 头三个字节是 EF BB BF，编辑器打开会多出一个隐形字符。
+    $text = $AssetReadme -replace '__TAG__', $Tag
+    [System.IO.File]::WriteAllText($Path, $text, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function New-BackendPackage {
+    param(
+        [string]$TargetName,
+        [string]$BinDir,
+        [string]$Suffix,
+        # Linux 档的归档必须由容器里的 GNU tar 产出：Windows 文件系统不携带可执行位，
+        # 本机 tar 打出来的包解压后 bin/stepby-axum 是 0644，用户 ./bin/stepby-axum 直接
+        # Permission denied——而 checksums 完全一致，最难发现的那类"看起来成功了"。
+        [switch]$ViaContainer,
+        [string]$StageRoot
+    )
+
+    if (-not (Test-Path $BinDir)) { Fail "找不到 $TargetName 产物目录：$BinDir" }
+    $archive = Join-Path $OutDir "stepby-backend-$TargetName-$Tag.tar.gz"
+
+    if ($ViaContainer) {
+        $stage = Join-Path $StageRoot "stage-$TargetName"
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        New-Item -ItemType Directory -Path (Join-Path $stage 'bin') | Out-Null
+    } else {
+        $stage = Join-Path $OutDir "stage-$TargetName"
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        New-Item -ItemType Directory -Path (Join-Path $stage 'bin') | Out-Null
+    }
+
+    $exeSuffix = ''
+    if ($Suffix) { $exeSuffix = $Suffix }
+    foreach ($bin in @("stepby-axum$exeSuffix", "migration$exeSuffix")) {
+        $src = Join-Path $BinDir $bin
+        if (-not (Test-Path $src)) {
+            Fail "$TargetName 缺二进制 $bin（构建宣称成功但产物不在 $BinDir——检查是否只建了 --lib 或 target 目录错配）"
+        }
+        Copy-Item $src (Join-Path $stage 'bin') -Force
+    }
+    Write-AssetReadme (Join-Path $stage 'README.md')
+
+    if ($ViaContainer) {
+        if (-not (Test-Path $LinuxDist)) { New-Item -ItemType Directory -Path $LinuxDist | Out-Null }
+        $cstage = "/work/stage-$TargetName"
+        $cout = "/work/dist/stepby-backend-$TargetName-$Tag.tar.gz"
+        # 权限在容器里落定：bind mount 把 Windows 文件一律呈现为 0777，
+        # 不 chmod 就把 README 也签成可执行——与 CI 产物逐字段一致的口径是 bin=755 / README=644。
+        $pinner = "set -euo pipefail; cd $cstage; chmod 755 bin/*; chmod 644 README.md; " +
+                  "tar -C $cstage -czf $cout bin README.md; ls -l $cout"
+        Invoke-Native 'docker' @('run', '--rm', '--platform', 'linux/amd64',
+            '-v', ("{0}:/work" -f (Convert-MountPath $StageRoot)),
+            $Image, 'bash', '-lc', $pinner) "$TargetName 容器内打包"
+        $produced = Join-Path $LinuxDist "stepby-backend-$TargetName-$Tag.tar.gz"
+        if (-not (Test-Path $produced)) { Fail "容器宣称打包成功但 $produced 不存在" }
+        Move-Item -Force $produced $archive
+        Remove-Item -Recurse -Force $stage
+    } else {
+        # -C 到 stage 目录再列 bin README.md：与 CI 的 `tar -C release -czf ... bin README.md` 同结构，
+        # 归档根里不出现多余层级（用户解压后应当直接看到 bin/ 与 README.md）
+        Invoke-Native 'tar' @('-C', $stage, '-czf', $archive, 'bin', 'README.md') "$TargetName 打包"
+        Remove-Item -Recurse -Force $stage
+    }
+    $sizeMB = [math]::Round((Get-Item $archive).Length / 1MB, 1)
+
+    Write-Ok "stepby-backend-$TargetName-$Tag.tar.gz（$sizeMB MB）"
+    return $archive
+}
+
+$made = @()
+
+if ($Targets -contains 'windows-x86_64') {
+    $relDir = Get-CargoTargetDir -ProfileDir 'release'
+    $made += New-BackendPackage -TargetName 'windows-x86_64' -BinDir $relDir -Suffix '.exe'
+}
+if ($Targets -contains 'linux-x86_64') {
+    $made += New-BackendPackage -TargetName 'linux-x86_64' -Suffix '' -ViaContainer `
+        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'x86_64-unknown-linux-gnu\release')
+}
+if ($Targets -contains 'linux-aarch64') {
+    $made += New-BackendPackage -TargetName 'linux-aarch64' -Suffix '' -ViaContainer `
+        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'aarch64-unknown-linux-gnu\release')
+}
+if ($Targets -contains 'frontend') {
+    $distDir = Join-Path $VueDir 'dist'
+    if (-not (Test-Path (Join-Path $distDir 'index.html'))) {
+        Fail "stepby-vue/dist/index.html 不存在——反代档没产出（build:prod 被跳过或失败）"
+    }
+    $archive = Join-Path $OutDir "stepby-frontend-$Tag.tar.gz"
+    # 归档根为 dist/，与 CI 的 `tar -czf stepby-frontend-$TAG.tar.gz dist/`（cwd=stepby-vue）一致
+    Invoke-Native 'tar' @('-C', $VueDir, '-czf', $archive, 'dist') '前端打包'
+    $sizeMB = [math]::Round((Get-Item $archive).Length / 1MB, 1)
+    Write-Ok "stepby-frontend-$Tag.tar.gz（$sizeMB MB）"
+    $made += $archive
+}
+
+# ---------- 5. checksums ----------
+Write-Step '生成 checksums.txt（sha256sum 兼容格式）'
+# 两个仓各自一份：CI 里 axum 的 checksums 只签 stepby-backend-*，vue 没有该文件。
+# 这里给 vue 也补一份（只签前端包）——用户按 README 校验时不该遇到"没有校验和可对"。
+foreach ($group in @(
+        @{ Key = 'backend'; Repo = 'stepbylabs/stepby-axum'; Filter = 'stepby-backend-*.tar.gz' },
+        @{ Key = 'frontend'; Repo = 'stepbylabs/stepby-vue'; Filter = 'stepby-frontend-*.tar.gz' })) {
+    $files = @(Get-ChildItem -Path $OutDir -Filter $group.Filter -File -ErrorAction SilentlyContinue |
+        Sort-Object Name)
+    if ($files.Count -eq 0) { continue }
+    $lines = @()
+    foreach ($f in $files) {
+        $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $lines += "$hash  $($f.Name)"
+    }
+    $cs = Join-Path $OutDir "checksums-$($group.Key).txt"
+    # sha256sum 的行格式是「hash + 两个空格 + 文件名」，且 -c 在**文件所在目录**执行；
+    # 上传后用户会 cd 进下载目录跑 `sha256sum -c checksums.txt`，所以只写基名不写路径。
+    $lines -join "`n" | Set-Content -Path $cs -Encoding ASCII
+    Write-Ok "checksums-$($group.Key).txt（$($files.Count) 条）"
+}
+
+# ---------- 6. 冒烟（Windows 产物） ----------
+if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
+    Write-Step '冒烟：零配置起服 → /health（version 必须为本版本）→ 嵌入 SPA → /captchaImage'
+    $smoke = Join-Path $OutDir 'smoke'
+    if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke }
+    New-Item -ItemType Directory -Path $smoke | Out-Null
+    Invoke-Native 'tar' @('-xzf', (Join-Path $OutDir "stepby-backend-windows-x86_64-$Tag.tar.gz"), '-C', $smoke) '解包'
+
+    $workdir = Join-Path $smoke 'run'
+    New-Item -ItemType Directory -Path $workdir | Out-Null
+    $exe = Join-Path $smoke 'bin\stepby-axum.exe'
+    $log = Join-Path $smoke 'server.log'
+    $p = Start-Process -FilePath $exe -WorkingDirectory $workdir -RedirectStandardOutput $log `
+        -RedirectStandardError "$log.err" -PassThru -WindowStyle Hidden
+
+    try {
+        $up = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+                $h = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 3
+                $up = $true
+                break
+            } catch { }
+        }
+        if (-not $up) { Fail "服务 30s 内未就绪，日志：`n$(Get-Content $log -Tail 40 -ErrorAction SilentlyContinue)" }
+        if ($h.version -ne $SemVer) {
+            Fail "/health version = '$($h.version)'，期望 '$SemVer' —— 产物自报的版本与 tag 不符，这份包不能发"
+        }
+        if ($h.status -ne 'UP') { Fail "/health status = '$($h.status)'，期望 UP" }
+        Write-Ok "/health：status=UP version=$($h.version) db=$($h.db)"
+
+        $spa = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 10
+        if ($spa.StatusCode -ne 200 -or $spa.Headers['Content-Type'] -notmatch 'text/html') {
+            Fail "GET / 不是 200 text/html（实际 $($spa.StatusCode) $($spa.Headers['Content-Type'])）—— 嵌入前端不可用"
+        }
+        Write-Ok 'GET /：200 text/html（嵌入 SPA 可用）'
+
+        $cap = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/captchaImage' -TimeoutSec 10
+        if ($cap.captchaEnabled -ne $true) { Fail '/captchaImage 的 captchaEnabled 不为 true（产物默认安全态被改动）' }
+        Write-Ok '/captchaImage：captchaEnabled=true'
+    } finally {
+        # 刻意用 Stop-Process 而不走优雅关停：冒烟要验的是"起得来、答得出"，
+        # 关停路径本身由集成测试覆盖；这里超时就必须留痕而不是卡住整个打包流程。
+        & taskkill /PID $p.Id /T /F 2>&1 | Out-Null
+        Start-Sleep -Seconds 2
+    }
+    Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
+}
+
+$sw.Stop()
+
+# ---------- 7. 汇总 / 可选上传 ----------
+Write-Step "完成，用时 $([math]::Round($sw.Elapsed.TotalSeconds, 1))s，资产：$($made.Count) 个包"
+Get-ChildItem -Path $OutDir -File | ForEach-Object {
+    Write-Host ("      {0}  ({1} MB)" -f $_.Name, [math]::Round($_.Length / 1MB, 1))
+}
+
+if ($Upload) {
+    foreach ($pair in @(
+            @{ Repo = 'stepbylabs/stepby-axum'; Filter = 'stepby-backend-*.tar.gz', 'checksums-backend.txt' },
+            @{ Repo = 'stepbylabs/stepby-vue'; Filter = 'stepby-frontend-*.tar.gz', 'checksums-frontend.txt' })) {
+        $files = @()
+        foreach ($f in $pair.Filter) {
+            $files += @(Get-ChildItem -Path $OutDir -Filter $f -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        }
+        if ($files.Count -eq 0) { Write-Warn2 "$($pair.Repo) 无可上传资产，跳过"; continue }
+        Write-Step "gh release upload $Tag → $($pair.Repo)（--clobber）"
+        Invoke-Native 'gh' (@('release', 'upload', $Tag) + $files + @('-R', $pair.Repo, '--clobber')) '资产上传'
+        Write-Ok "$($pair.Repo) 已挂 $($files.Count) 个资产"
+    }
+    Write-Host "`n上传完成。校验：gh release view $Tag -R stepbylabs/stepby-axum --json assets" -ForegroundColor Green
+} else {
+    Write-Host @'
+资产已就绪（未上传）。发布步骤见 docs/RELEASE-PACKAGING.md：
+  gh release create <tag> --repo stepbylabs/stepby-axum --title "Stepby <tag>" --notes-file CHANGELOG.md
+  powershell -File scripts/package-release.ps1 -Tag <tag> -SkipBuild -Upload
+'@ -ForegroundColor Green
+}

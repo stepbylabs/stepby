@@ -336,8 +336,17 @@ docker run -d \
 
 ## 版本
 
-当前版本 **v0.2.0**（2026-10-12）。变更历史见 [CHANGELOG.md](CHANGELOG.md)
+当前版本 **v0.3.0**（2026-10-20）。变更历史见 [CHANGELOG.md](CHANGELOG.md)
 （后端与前端仓库各自维护同源副本）。
+
+### 发布产物
+
+预编译包挂在两个子仓的 GitHub Release 上（后端三平台 tar.gz + 前端 dist tar.gz + `checksums.txt`）。
+构建口径与资产命名见 [docs/RELEASE-PACKAGING.md](docs/RELEASE-PACKAGING.md)；
+当 GitHub Actions 额度不可用时，用 [`scripts/package-release.ps1`](scripts/package-release.ps1)
+在本机产出同一资产集（含 Linux x86_64 / aarch64 的 Docker 交叉构建），再用 `gh release upload` 挂载。
+
+发布前必须跑 `deploy/scripts/preflight-check.sh --strict` 并按 [deploy/README.md](deploy/README.md) §7 核对清单。
 
 ## License
 

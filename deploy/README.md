@@ -12,6 +12,11 @@
 
 仓库根目录另有 `scripts/backup-db.sh`、`scripts/rollback.sh` 等运维脚本。
 
+> **不想自己构建？** 每个版本在两个子仓的 GitHub Release 上提供预编译产物（后端三平台单文件包 +
+> 前端 `dist/` 包 + sha256 校验和）。零配置形态解压即可运行，资产命名与本地打包口径见
+> [`docs/RELEASE-PACKAGING.md`](../docs/RELEASE-PACKAGING.md)。本目录的 Compose / Helm 两条路径
+> 面向**从源码构建镜像**的部署形态，与预编译产物互补，不是替代关系。
+
 > **数据库收敛说明**：`postgres` / `redis` 服务只定义一次于 `docker-compose.db.yml`，
 > 全栈编排（本目录 `docker-compose.prod.yml`）与后端独立编排（`stepby-axum/docker-compose.prod.yml`）
 > 均通过 `include` 引用，保证两套编排使用的镜像版本（PG 17 / Redis 7）与配置始终一致，
