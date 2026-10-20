@@ -113,9 +113,41 @@ function Fail([string]$m) {
     exit 1
 }
 
-function Invoke-Native([string]$exe, [string[]]$args_, [string]$what) {
-    & $exe @args_
-    if ($LASTEXITCODE -ne 0) { Fail "$what 失败（$exe 退出码 $LASTEXITCODE）" }
+# -SkipArchive：把归档操作数（Windows 绝对路径）改写成"仅基名"。
+# 只对归档这一路生效——目录类参数（-C / stage / out）保持原样，位置语义不变。
+function Invoke-Native([string]$exe, [string[]]$args_, [string]$what, [string]$SkipArchive) {
+    $argv = @($args_)
+    $dir = $null
+    if ($SkipArchive) {
+        # 把归档操作数改写成"仅基名"，并把 cwd 切到它所在目录（tar 的归档按 cwd 解析、不受 -C 影响）。
+        # 只对归档这一路生效：目录类参数（-C / stage / out）保持原样，位置语义不变。
+        $argv = @($args_ | ForEach-Object {
+                if ($_ -eq $SkipArchive) { Split-Path -Leaf $SkipArchive } else { $_ }
+            })
+        $dir = Split-Path -Parent $SkipArchive
+    }
+    if ($dir) { Push-Location $dir }
+    try {
+        & $exe @argv
+        if ($LASTEXITCODE -ne 0) { Fail "$what 失败（$exe 退出码 $LASTEXITCODE）" }
+    } finally { if ($dir) { Pop-Location } }
+}
+
+# tar 专用封装：归档操作数**必须**不带盘符冒号，成员目录**必须**正斜杠。
+# 实测（本机 PATH 上第一个 tar 是 Git for Windows 的 GNU tar，C:\Windows\System32\tar.exe 是 bsdtar）：
+#   - `-czf D:\a\b.tar.gz` / `-czf D:/a/b.tar.gz` ⇒ GNU tar 把 `D:` 当远程主机，
+#     `tar (child): Cannot connect to D: resolve failed` 退出 2（round 5 实测：Linux 产物已取回，就卡在这行）。
+#   - `--force-local` 能治 GNU 那一半，但 bsdtar **没有这个选项**（`Option --force-local is not supported` 退出 1），
+#     换一台 PATH 顺序不同的机器就当场失败——不能靠某个实现的扩展。
+#   - `-C` 反斜杠绝对路径：建包能用、解包报 `Cannot open: No such file or directory`（msys2 对 argv 的
+#     路径转换按"选项 + 顺序"而异，不可依赖）；改成正斜杠绝对路径后建包与解包两种 tar 全绿。
+# 所以：归档只传基名 + cwd 切到资产目录（tar 的归档操作数按 cwd 解析、不受 -C 影响），目录一律正斜杠。
+function Invoke-Tar([string[]]$args_, [string]$Archive, [string]$what) {
+    $rewritten = @($args_ | ForEach-Object {
+            if ($_ -eq $Archive) { Split-Path -Leaf $Archive } else { $_ -replace '\\', '/' }
+        })
+    Invoke-Native 'tar' $rewritten $what $Archive
+    if (-not (Test-Path -LiteralPath $Archive)) { Fail "$what 宣称成功但 $Archive 不存在" }
 }
 
 # 从 Cargo.toml / package.json / Chart.yaml 里取版本号。刻意用正则而不是解析库：
@@ -167,6 +199,8 @@ $ChartYaml = Join-Path $Root 'deploy\helm\stepby\Chart.yaml'
 if (-not $OutDir) { $OutDir = Join-Path $Root "release-assets\$Tag" }
 $LinuxTarget = Join-Path $Root '.release-target'
 $Image = 'rust:1.96-bookworm'
+# 脚本作用域定义：`-SkipBuild` 时不走 §3 的烘焙分支，但 Linux 冒烟仍要用这份镜像起容器
+$BuilderImage = 'stepby-release-builder:1.96'
 
 # 与 release.yml 的 Stage release assets 同文（改这里必须同步那边，否则本地包与 CI 包
 # 里的 README 会分版）
@@ -189,6 +223,71 @@ $AssetReadme = @'
 - `JWT_SECRET`：生产必改（≥ 32 字符）
 - 存储档 `UPLOAD_BACKEND`（local/s3）等见仓库 README 配置说明
 '@
+
+# Linux 档冒烟：把交叉编译出来的二进制放进容器**真跑一遍**。
+# 本机替代 release.yml 时，这条是 CI `smoke` job 的等价物——缺了它，"三平台产物"里有两个
+# 平台从编译成功到上架之间没有任何一次执行证明（链接器/符号表/GLIBC 版本这类错误只会在这里现形，
+# 而它们在 Windows 宿主机上永远测不到）。
+# 零依赖：HTTP 走 bash 的 /dev/tcp，不依赖容器里有 curl/wget/python。
+function Invoke-LinuxSmoke {
+    param(
+        [string]$Platform,
+        [string]$Image,
+        [string]$Triple,
+        [string]$TargetName
+    )
+    $BinDir = Join-Path $LinuxTarget (Join-Path $Triple 'bin')
+    if (-not (Test-Path (Join-Path $BinDir 'stepby-axum'))) {
+        Write-Warn2 "$TargetName 冒烟跳过：$BinDir\stepby-axum 不存在（未取回产物？）"
+        return
+    }
+    Write-Step "$TargetName 冒烟：容器内零配置起服（$Platform）→ /health（version 必须为本版本）→ 嵌入 SPA → /captchaImage"
+    $smokeLines = @(
+        'set -euo pipefail',
+        'ver="$1"',
+        'work=$(mktemp -d)',
+        'cp /w/stepby-axum "$work/stepby-axum"',
+        'chmod 755 "$work/stepby-axum"',
+        'cd "$work"',
+        '# 刻意在 mktemp 里跑：SQLite 库与 data/secret.key 都落在容器本地，不污染宿主机取回的产物目录',
+        '"$work/stepby-axum" > server.log 2>&1 &',
+        'pid=$!',
+        'http_get() {',
+        '  local path="$1" out',
+        '  out=$( (exec 3<>/dev/tcp/127.0.0.1/8080;',
+        '        printf "GET %s HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n" "$path" >&3;',
+        '        cat <&3) 2>/dev/null ) || return 1',
+        '  printf "%s" "$out"',
+        '}',
+        'ok=""',
+        'for i in $(seq 1 40); do',
+        '  if body=$(http_get /health); then ok=1; break; fi',
+        '  kill -0 "$pid" 2>/dev/null || { echo "[FATAL] 进程提前退出，日志："; tail -40 server.log; exit 1; }',
+        '  sleep 1',
+        'done',
+        'test -n "$ok" || { echo "[FATAL] 40s 内 /health 无应答"; tail -40 server.log; exit 1; }',
+        'echo "$body" | grep -q "\"status\":\"UP\"" || { echo "[FATAL] /health 非 UP: $body"; exit 1; }',
+        'echo "$body" | grep -q "\"version\":\"$ver\"" || { echo "[FATAL] /health version 不是 $ver: $body"; exit 1; }',
+        'echo "    ok  /health UP version=$ver"',
+        'root=$(http_get /)',
+        'echo "$root" | head -1 | grep -q "200" || { echo "[FATAL] GET / 不是 200"; exit 1; }',
+        'echo "$root" | grep -qi "content-type: text/html" || { echo "[FATAL] GET / 不是 text/html（嵌入前端缺失）"; exit 1; }',
+        'echo "    ok  GET / 200 text/html（嵌入 SPA）"',
+        'cap=$(http_get /captchaImage)',
+        'echo "$cap" | grep -q "\"captchaEnabled\":true" || { echo "[FATAL] /captchaImage 的 captchaEnabled 不为 true"; exit 1; }',
+        'echo "    ok  /captchaImage captchaEnabled=true"',
+        'kill "$pid" 2>/dev/null || true',
+        'echo "LINUX_SMOKE_OK"'
+    ) -join "`n"
+    Write-ContainerScript 'smoke-linux.sh' $smokeLines
+    $dockerArgs = @(
+        'run', '--rm', '--platform', $Platform,
+        '-v', ("{0}:/w" -f (Convert-MountPath $BinDir)),
+        '-v', ("{0}:/host:ro" -f (Convert-MountPath $LinuxTarget)),
+        $Image, 'bash', '/host/smoke-linux.sh', $SemVer
+    )
+    Invoke-Native 'docker' $dockerArgs "$TargetName 冒烟"
+}
 
 # ---------- 0. 前置 ----------
 Write-Step '前置检查'
@@ -254,6 +353,21 @@ if (-not $SkipBuild) {
     if (-not $needBackend) { $baArgs += '-SkipBackend' }
     Write-Step "build-all.ps1 -Release -Jobs $Jobs$(if ($SkipFrontend) {' -SkipFrontend'} elseif (-not $needBackend) {' -SkipBackend'} else {''})"
     Invoke-Native 'powershell' $baArgs '一体化构建'
+
+    # build-all.ps1 走的是 `cargo build --release`（root package，迭代快），而 CI 是
+    # `cargo build --release --workspace`。差别在 `migration` 的**二进制**：它是 workspace 成员，
+    # 作为 stepby-axum 的依赖只被编成 lib，所以 target/release 里没有 migration.exe——
+    # 而发布资产契约里 Windows 包必须含它（release.yml 的 Stage release assets 明确 cp 两个 bin）。
+    # 实测：不加这一步，打包阶段才报「缺二进制 migration.exe」，白付一次构建。
+    if ($needBackend) {
+        Write-Step 'cargo build --release --workspace（补齐 migration 二进制，与 CI 同参数）'
+        Push-Location $AxumDir
+        try {
+            $cargoArgs = @('build', '--release', '--workspace')
+            if ($Jobs -gt 0) { $cargoArgs += @('-j', "$Jobs") }
+            Invoke-Native 'cargo' $cargoArgs 'workspace 二进制补齐'
+        } finally { Pop-Location }
+    }
 } else {
     Write-Step '跳过编译（-SkipBuild），只做打包'
 }
@@ -273,6 +387,12 @@ function Write-ContainerScript([string]$Name, [string]$Body) {
 }
 
 $LinuxDist = Join-Path $LinuxTarget 'dist'
+$LinuxVolume = 'stepby-release-target'
+$RegVolume = 'stepby-cargo-registry'
+$tripleList = @()
+if ($Targets -contains 'linux-x86_64') { $tripleList += 'x86_64-unknown-linux-gnu' }
+if ($Targets -contains 'linux-aarch64') { $tripleList += 'aarch64-unknown-linux-gnu' }
+
 if ($needDocker -and -not $SkipBuild) {
     foreach ($d in @($LinuxTarget, $LinuxDist)) {
         if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
@@ -283,7 +403,6 @@ if ($needDocker -and -not $SkipBuild) {
     # static.rust-lang.org 的 rustup 在这台机器上都卡在这里）。烘焙成一次性镜像后，后续构建与
     # 重跑都免费；下面的 build-linux.sh 仍保留"缺什么现场补"的回落分支，
     # 所以换一台没烘焙过的机器照样跑得通（只是慢）。
-    $BuilderImage = 'stepby-release-builder:1.96'
     # 判存在用 `docker images -q`，不用 `docker image inspect`：后者在镜像不存在时往 **stderr**
     # 打 "No such image"，而 $ErrorActionPreference='Stop' 下原生命令的 stderr 会升格成
     # NativeCommandError 直接把脚本打断（实测：Windows 产物已经编完 17m27s，就在这行整场退出）。
@@ -360,10 +479,6 @@ if ($needDocker -and -not $SkipBuild) {
         '  cargo build --release --workspace -j "$jobs" --target "$t"',
         'done'
     ) -join "`n"
-    $tripleList = @()
-    if ($Targets -contains 'linux-x86_64') { $tripleList += 'x86_64-unknown-linux-gnu' }
-    if ($Targets -contains 'linux-aarch64') { $tripleList += 'aarch64-unknown-linux-gnu' }
-
     Write-ContainerScript 'build-linux.sh' $buildLines
 
     # --platform 必须显式：本机 Docker Desktop 注册了 arm64 支持，缺省会去拉 arm64 镜像，
@@ -374,27 +489,12 @@ if ($needDocker -and -not $SkipBuild) {
     # 镜像，于是"交叉编译"变成 qemu 仿真编译（慢一个量级，且交叉工具链装在了错误的架构上）。
     # env 必须排在镜像名**之前**（docker 的参数顺序是 run [flags] image [cmd] [args]，
     # 拼在尾部会被当成命令行的位置参数喂给容器）
-    $LinuxVolume = 'stepby-release-target'
-    $RegVolume = 'stepby-cargo-registry'
     $envArgs = @('-e', 'CARGO_TERM_COLOR=always', '-e', 'CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse')
     if ($CratesMirror) {
         # env → config 的映射由 cargo 自己完成：CRATES_IO → source.crates-io，RSROXY → source.rsproxy
         $envArgs += @('-e', 'CARGO_SOURCE_CRATES_IO_REPLACE_WITH=rsproxy',
             '-e', ("CARGO_SOURCE_RSPROXY_REGISTRY={0}" -f $CratesMirror))
     }
-    # 取产物：named volume 里的文件在 Windows 侧看不见，用一个小容器把两个二进制复制到
-    # .release-target/<triple>/ 下（跨挂载点复制一次的成本可以接受）。
-    # 构建期刻意**不**把 target 直接 bind 到 Windows 目录：cargo 的 target 树是几十万个小文件，
-    # 走 Docker Desktop 的 9p/gRPC-FUSE 会把编译拖成小时级；named volume 在 VM 内是 ext4，原生速度。
-    $extractLines = @(
-        'set -euo pipefail',
-        'triple="$1"; out="/out/$triple"',
-        'rm -rf "$out"',
-        'cp -a "/tgt/$triple/release" "$out"',
-        'ls -l "$out/release/stepby-axum" "$out/release/migration"'
-    ) -join "`n"
-    Write-ContainerScript 'extract-linux.sh' $extractLines
-
     $dockerArgs = @(
         'run', '--rm', '--platform', 'linux/amd64',
         '-v', ("{0}:/src" -f (Convert-MountPath $AxumDir)),
@@ -404,7 +504,31 @@ if ($needDocker -and -not $SkipBuild) {
         '-w', '/src'
     ) + $envArgs + @($BuilderImage, 'bash', '/host/build-linux.sh', "$Jobs") + $tripleList
     Invoke-Native 'docker' $dockerArgs 'Linux 容器构建'
+}
 
+# 取回产物：与编译**解耦**成同级分支，因为一次 Linux 交叉编译实测 x86_64 34m46s + aarch64 45m23s，
+# 而打包/校验/冒烟这几步都可能因一个小错需要重跑——重跑不能被迫再付一小时重编的学费
+# （`-SkipBuild` 走的就是这条路）。
+# named volume 里的文件在 Windows 侧看不见，故用一个小容器把两个二进制复制到 .release-target 下。
+# 构建期刻意**不**把 target 直接 bind 到 Windows 目录：cargo 的 target 树是几十万个小文件，
+# 走 Docker Desktop 的 9p/gRPC-FUSE 会把编译拖成小时级；named volume 在 VM 内是 ext4，原生速度。
+$extractLines = @(
+    'set -euo pipefail',
+    'triple="$1"; bin="/out/$triple/bin"',
+    'rm -rf "/out/$triple"',
+    'mkdir -p "$bin"',
+    # 只取两个二进制。上一版这里写的是 `cp -a /tgt/$triple/release "$out"`，
+    # 而 cp -a 在目标不存在时是"把源目录本身改名成目标"——于是 release/ 整棵树（含 build/ 与
+    # deps/，几百 MB～GB 的小文件）被倒进 Windows bind mount，且落点少一层目录，
+    # 下一步的 ls 直接判找不到产物（实测：两轮编译都 Finished 了，却卡在这里）
+    'cp "/tgt/$triple/release/stepby-axum" "$bin/stepby-axum"',
+    'cp "/tgt/$triple/release/migration" "$bin/migration"',
+    'chmod 755 "$bin"/*',
+    'ls -l "$bin"'
+) -join "`n"
+
+if ($needDocker) {
+    Write-ContainerScript 'extract-linux.sh' $extractLines
     foreach ($t in $tripleList) {
         $getArgs = @(
             'run', '--rm', '--platform', 'linux/amd64',
@@ -500,7 +624,7 @@ function New-BackendPackage {
     } else {
         # -C 到 stage 目录再列 bin README.md：与 CI 的 `tar -C release -czf ... bin README.md` 同结构，
         # 归档根里不出现多余层级（用户解压后应当直接看到 bin/ 与 README.md）
-        Invoke-Native 'tar' @('-C', $stage, '-czf', $archive, 'bin', 'README.md') "$TargetName 打包"
+        Invoke-Tar @('-C', $stage, '-czf', $archive, 'bin', 'README.md') $archive "$TargetName 打包"
         Remove-Item -Recurse -Force $stage
     }
     $sizeMB = [math]::Round((Get-Item $archive).Length / 1MB, 1)
@@ -517,11 +641,11 @@ if ($Targets -contains 'windows-x86_64') {
 }
 if ($Targets -contains 'linux-x86_64') {
     $made += New-BackendPackage -TargetName 'linux-x86_64' -Suffix '' -ViaContainer `
-        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'x86_64-unknown-linux-gnu\release')
+        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'x86_64-unknown-linux-gnu\bin')
 }
 if ($Targets -contains 'linux-aarch64') {
     $made += New-BackendPackage -TargetName 'linux-aarch64' -Suffix '' -ViaContainer `
-        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'aarch64-unknown-linux-gnu\release')
+        -StageRoot $LinuxTarget -BinDir (Join-Path $LinuxTarget 'aarch64-unknown-linux-gnu\bin')
 }
 if ($Targets -contains 'frontend') {
     $distDir = Join-Path $VueDir 'dist'
@@ -530,7 +654,7 @@ if ($Targets -contains 'frontend') {
     }
     $archive = Join-Path $OutDir "stepby-frontend-$Tag.tar.gz"
     # 归档根为 dist/，与 CI 的 `tar -czf stepby-frontend-$TAG.tar.gz dist/`（cwd=stepby-vue）一致
-    Invoke-Native 'tar' @('-C', $VueDir, '-czf', $archive, 'dist') '前端打包'
+    Invoke-Tar @('-C', $VueDir, '-czf', $archive, 'dist') $archive '前端打包'
     $sizeMB = [math]::Round((Get-Item $archive).Length / 1MB, 1)
     Write-Ok "stepby-frontend-$Tag.tar.gz（$sizeMB MB）"
     $made += $archive
@@ -561,24 +685,39 @@ foreach ($group in @(
 # ---------- 6. 冒烟（Windows 产物） ----------
 if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
     Write-Step '冒烟：零配置起服 → /health（version 必须为本版本）→ 嵌入 SPA → /captchaImage'
-    $smoke = Join-Path $OutDir 'smoke'
-    if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke }
-    New-Item -ItemType Directory -Path $smoke | Out-Null
-    Invoke-Native 'tar' @('-xzf', (Join-Path $OutDir "stepby-backend-windows-x86_64-$Tag.tar.gz"), '-C', $smoke) '解包'
+    # 变量名必须区别于脚本参数 $Smoke：PowerShell 变量名**大小写不敏感**，$smoke 就是 $Smoke，
+    # 而 $Smoke 首次绑定时已被钉成 [switch]——给它赋字符串当场抛
+    # 「无法将 System.String 类型的 …\smoke 值转换为 SwitchParameter」（round 6 实测：四个包与
+    # checksums 都已产出，就死在这一行）。这类冲突只在 -Smoke 真正传进来时才现形，编译期与解析期都不报。
+    $smokeDir = Join-Path $OutDir 'smoke'
+    if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+    New-Item -ItemType Directory -Path $smokeDir | Out-Null
+    $winPkg = Join-Path $OutDir "stepby-backend-windows-x86_64-$Tag.tar.gz"
+    Invoke-Tar @('-xzf', $winPkg, '-C', $smokeDir) $winPkg '解包'
 
-    $workdir = Join-Path $smoke 'run'
+    $workdir = Join-Path $smokeDir 'run'
     New-Item -ItemType Directory -Path $workdir | Out-Null
-    $exe = Join-Path $smoke 'bin\stepby-axum.exe'
-    $log = Join-Path $smoke 'server.log'
+    $exe = Join-Path $smokeDir 'bin\stepby-axum.exe'
+    $log = Join-Path $smokeDir 'server.log'
 
-    # 「先证明测的是谁」：本机日常跑着一个 :8080 的后端（e2e 的前提就是它），
-    # 不判端口归属的冒烟会对着另一个进程的服务断言版本号——那是另一棵树编出来的产物，
-    # 结论与本包无关（AGENTS.md 测试门禁全景第①条踩过同形的坑）。
-    $pre = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)
-    if ($pre.Count -gt 0) {
-        $owners = ($pre | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) -join ','
-        Fail ":8080 已被占用（PID $owners）——冒烟会测到别的服务，先停掉它再重跑（-SkipBuild 可复用已构建产物）"
+    # 「先证明测的是谁」有两层，缺一不可：
+    # ① 端口**不钉死 8080**。本机长期跑着一个 :8080 的后端（e2e 的前提就是它；本轮实测占用者是
+    #    target\debug\stepby-axum.exe——另一棵树编出来的产物）。钉死端口等于把判据和环境耦合：
+    #    要么假失败，要么更糟——对着别人的服务断言版本号还报绿。所以挑一个当前空闲的高端口，
+    #    显式经 SERVER_PORT 交给被测进程（该 env 优先级高于 config.toml，见 settings.rs:2873）。
+    # ② 起服后仍断言"监听者就是本次进程"——空闲端口在等待期间被别人抢走，也要抓到而不是洗成通过。
+    # （AGENTS.md 测试门禁全景第①条与第④条同形之坑）
+    $smokePort = 0
+    foreach ($cand in 18080..18099) {
+        if (@(Get-NetTCPConnection -LocalPort $cand -State Listen -ErrorAction SilentlyContinue).Count -eq 0) {
+            $smokePort = $cand
+            break
+        }
     }
+    if ($smokePort -eq 0) { Fail '18080..18099 全部被监听——冒烟需要一个空闲端口，请停掉占用者后重跑' }
+    Write-Ok "冒烟端口 $smokePort 当前空闲（不依赖 :8080 是否被别的构建占用）"
+    $base = "http://127.0.0.1:$smokePort"
+    $env:SERVER_PORT = "$smokePort"
 
     $p = Start-Process -FilePath $exe -WorkingDirectory $workdir -RedirectStandardOutput $log `
         -RedirectStandardError "$log.err" -PassThru -WindowStyle Hidden
@@ -588,7 +727,7 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
         for ($i = 0; $i -lt 30; $i++) {
             Start-Sleep -Seconds 1
             try {
-                $h = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 3
+                $h = Invoke-RestMethod -Uri "$base/health" -TimeoutSec 3
                 $up = $true
                 break
             } catch { }
@@ -596,29 +735,41 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
         if (-not $up) { Fail "服务 30s 内未就绪，日志：`n$(Get-Content $log -Tail 40 -ErrorAction SilentlyContinue)" }
 
         # 应答方必须就是刚起的那个进程（端口在等待期间被别人抢走也要抓到，不能只判"有人答了"）
-        $own = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+        $own = @(Get-NetTCPConnection -LocalPort $smokePort -State Listen -ErrorAction SilentlyContinue |
             ForEach-Object { $_.OwningProcess } | Sort-Object -Unique)
         if (-not ($own -contains $p.Id)) {
-            Fail ":8080 的监听进程是 PID $($own -join ',')，不是本次冒烟启动的 $($p.Id) —— 判据作废"
+            Fail ":$smokePort 的监听进程是 PID $($own -join ',')，不是本次冒烟启动的 $($p.Id) —— 判据作废"
         }
-        Write-Ok "监听者 = 本次启动的进程 PID $($p.Id)"
+        Write-Ok "监听者 = 本次启动的进程 PID $($p.Id)（:$smokePort）"
 
-        if ($h.version -ne $SemVer) {
-            Fail "/health version = '$($h.version)'，期望 '$SemVer' —— 产物自报的版本与 tag 不符，这份包不能发"
+        # /health 的响应是 `AjaxResult<HealthStatus>` ⇒ status/version/db 在 **data 之下**
+        # （handler/health.rs:72 返回 AjaxResult::success(core_status)）。顶层取会静默拿到 $null，
+        # 于是判据变成"空串 != 0.3.0"——round 7 实测：服务真的起来了、监听者也对，却报
+        # `version = ''`。这类"取错嵌套层"的判据比缺检查更糟，因为它把一次正常交付读成缺陷。
+        # 对照：/captchaImage 的 CaptchaResult 字段**刻意在顶层**（auth_handler.rs:31 注释写明
+        # "对齐前端 CaptchaInfoResult extends AjaxResult"），所以下面 $cap.captchaEnabled 不嵌套。
+        $ver = $h.data.version
+        $st = $h.data.status
+        if ($ver -ne $SemVer) {
+            Fail "/health data.version = '$ver'，期望 '$SemVer' —— 产物自报的版本与 tag 不符，这份包不能发（原始响应：$($h | ConvertTo-Json -Compress -Depth 5)）"
         }
-        if ($h.status -ne 'UP') { Fail "/health status = '$($h.status)'，期望 UP" }
-        Write-Ok "/health：status=UP version=$($h.version) db=$($h.db)"
+        if ($st -ne 'UP') { Fail "/health data.status = '$st'，期望 UP" }
+        Write-Ok "/health：status=$st version=$ver db=$($h.data.db) redis=$($h.data.redis)"
 
-        $spa = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 10
+        $spa = Invoke-WebRequest -Uri "$base/" -UseBasicParsing -TimeoutSec 10
         if ($spa.StatusCode -ne 200 -or $spa.Headers['Content-Type'] -notmatch 'text/html') {
             Fail "GET / 不是 200 text/html（实际 $($spa.StatusCode) $($spa.Headers['Content-Type'])）—— 嵌入前端不可用"
         }
         Write-Ok 'GET /：200 text/html（嵌入 SPA 可用）'
 
-        $cap = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/captchaImage' -TimeoutSec 10
+        $cap = Invoke-RestMethod -Uri "$base/captchaImage" -TimeoutSec 10
         if ($cap.captchaEnabled -ne $true) { Fail '/captchaImage 的 captchaEnabled 不为 true（产物默认安全态被改动）' }
         Write-Ok '/captchaImage：captchaEnabled=true'
     } finally {
+        # SERVER_PORT 必须**删除**而不是置空：置成空串后 std::env::var 仍返回 Ok("")，
+        # 而纯 env 构造路径（settings.rs:3078）对解析失败是 map_err(...)? 直接让服务起不来，
+        # 泄漏给后面的 Linux 冒烟或任何一次 cargo/服务调用都是一个"看起来与本次改动无关"的怪失败。
+        Remove-Item Env:SERVER_PORT -ErrorAction SilentlyContinue
         # 刻意用 Stop-Process 而不走优雅关停：冒烟要验的是"起得来、答得出"，
         # 关停路径本身由集成测试覆盖；这里超时就必须留痕而不是卡住整个打包流程。
         # taskkill 的 stderr（进程已退出时必有）不能带 2>&1 进管道——Stop 下会抛成
@@ -628,7 +779,21 @@ if ($Smoke -and ($Targets -contains 'windows-x86_64')) {
         $ErrorActionPreference = 'Stop'
         Start-Sleep -Seconds 2
     }
-    Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $smokeDir -ErrorAction SilentlyContinue
+}
+
+# Linux 两档各自跑一遍容器内冒烟（与 CI 的 smoke job 同判据）。
+# aarch64 档走 --platform linux/arm64 的仿真执行：本机唯一能拿到"这份交叉产物真的起得来"的途径，
+# 缺 binfmt 时 docker 直接报错退出（响亮失败，不会被读成"测过了"）。
+if ($Smoke) {
+    if ($Targets -contains 'linux-x86_64') {
+        Invoke-LinuxSmoke -Platform 'linux/amd64' -Image $BuilderImage -Triple 'x86_64-unknown-linux-gnu' -TargetName 'linux-x86_64'
+    }
+    if ($Targets -contains 'linux-aarch64') {
+        # 仿真档换成带 glibc 的 arm64 基础镜像：builder 镜像只有 amd64 一份，
+        # 而这里要验的是"目标机的 libc 能不能装载这份二进制"，用一个干净的 arm64 Debian 更贴近用户环境
+        Invoke-LinuxSmoke -Platform 'linux/arm64' -Image 'debian:bookworm-slim' -Triple 'aarch64-unknown-linux-gnu' -TargetName 'linux-aarch64'
+    }
 }
 
 $sw.Stop()
@@ -640,17 +805,45 @@ Get-ChildItem -Path $OutDir -File | ForEach-Object {
 }
 
 if ($Upload) {
+    # `gh release upload` 没有改名能力，而 `checksums.txt` 这个资产名是对外契约（README 让用户
+    # cd 进下载目录跑 `sha256sum -c checksums.txt`）。所以先按仓建暂存目录，把该仓资产与
+    # 改名后的校验和放进去，再整目录上传。本地 OutDir 仍保留按组命名的两份——两个仓的
+    # checksums.txt 各签各的包，内容不同，不能同放一个目录。
     foreach ($pair in @(
-            @{ Repo = 'stepbylabs/stepby-axum'; Filter = 'stepby-backend-*.tar.gz', 'checksums-backend.txt' },
-            @{ Repo = 'stepbylabs/stepby-vue'; Filter = 'stepby-frontend-*.tar.gz', 'checksums-frontend.txt' })) {
-        $files = @()
-        foreach ($f in $pair.Filter) {
-            $files += @(Get-ChildItem -Path $OutDir -Filter $f -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            @{ Key = 'backend'; Repo = 'stepbylabs/stepby-axum'; Filter = 'stepby-backend-*.tar.gz' },
+            @{ Key = 'frontend'; Repo = 'stepbylabs/stepby-vue'; Filter = 'stepby-frontend-*.tar.gz' })) {
+        $csLocal = Join-Path $OutDir "checksums-$($pair.Key).txt"
+        if (-not (Test-Path $csLocal)) { Fail "$($pair.Repo)：缺少 $csLocal——校验和是资产契约的一部分，不能无校验和上传" }
+
+        # 校验和清单与目录内容必须双向对账：漏签的包传出去用户无从校验，而清单里指向不存在的
+        # 文件会让 `sha256sum -c` 在用户侧报 NO FILE——两者都是"上传成功了"但契约已破。
+        $listed = @()
+        foreach ($line in @(Get-Content $csLocal | Where-Object { $_ -match '\S' })) {
+            if ($line -notmatch '^([0-9a-f]{64})  (\S+)$') {
+                Fail "$($pair.Repo)：checksums 行格式不合 sha256sum 契约（期望「64 位小写 hash + 两个空格 + 基名」）：`n    $line"
+            }
+            $listed += $Matches[2]
+            if (-not (Test-Path -LiteralPath (Join-Path $OutDir $Matches[2]))) {
+                Fail "$($pair.Repo)：checksums 里的 $($Matches[2]) 在资产目录中不存在"
+            }
         }
-        if ($files.Count -eq 0) { Write-Warn2 "$($pair.Repo) 无可上传资产，跳过"; continue }
-        Write-Step "gh release upload $Tag → $($pair.Repo)（--clobber）"
+        $onDisk = @(Get-ChildItem -Path $OutDir -Filter $pair.Filter -File -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Name })
+        $unsigned = @($onDisk | Where-Object { $listed -notcontains $_ })
+        if ($unsigned.Count -gt 0) {
+            Fail "$($pair.Repo)：资产目录里有未签入校验和的包：$($unsigned -join ', ')——上一轮残留（-Tag 变更后同名旧包不会被覆盖），先清理再上传"
+        }
+
+        $stage = Join-Path $OutDir "upload-$($pair.Key)"
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        foreach ($name in $listed) { Copy-Item -LiteralPath (Join-Path $OutDir $name) -Destination $stage }
+        Copy-Item -LiteralPath $csLocal -Destination (Join-Path $stage 'checksums.txt')
+
+        $files = @(Get-ChildItem -Path $stage -File | ForEach-Object { $_.FullName })
+        Write-Step "gh release upload $Tag → $($pair.Repo)（--clobber，$($files.Count) 个资产）"
         Invoke-Native 'gh' (@('release', 'upload', $Tag) + $files + @('-R', $pair.Repo, '--clobber')) '资产上传'
-        Write-Ok "$($pair.Repo) 已挂 $($files.Count) 个资产"
+        Write-Ok "$($pair.Repo) 已挂 $($files.Count) 个资产（校验和以契约名 checksums.txt 上传）"
     }
     Write-Host "`n上传完成。校验：gh release view $Tag -R stepbylabs/stepby-axum --json assets" -ForegroundColor Green
 } else {

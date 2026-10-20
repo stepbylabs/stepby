@@ -24,14 +24,36 @@
 
 | 路径 | 何时用 | 入口 |
 |---|---|---|
-| A. GitHub Actions | 额度可用时（默认） | 推送 `v*` 标签 → `.github/workflows/release.yml` 构建并自动创建 Release |
-| B. 本机构建 | Actions 额度耗尽、或需要在发布前本地验货 | `scripts/package-release.ps1` 产出同一资产集，再 `gh release upload` |
+| A. GitHub Actions | **默认先试这条** | 推送 `v*` 标签 → `.github/workflows/release.yml` 构建并自动创建 Release |
+| B. 本机构建 | A 不可用（额度/runner/自托管），或发布前需要本机验货 | `scripts/package-release.ps1` 产出同一资产集，再 `gh release upload` |
 
 两条路径产出的资产集**逐字段一致**（第 1 节表）。B 路径不会替你创建 Release，见 §4.5。
 
-> 注意：`release.yml` 的触发器是 `on: push: tags: v*`，`ci.yml` 只在分支 push / PR 上跑。
-> 推标签时若额度仍不可用，Release 流水线会排队后失败——它失败**不影响**手工建的 Release 与已挂资产，
+### 2.1 "Actions 额度用完了"这个判断要先证再信
+
+v0.3.0 那一轮是本机打包的，事后机械核查发现前提并不成立：
+
+- 两个子仓都是 **public**（`gh api repos/stepbylabs/stepby-axum --jq .visibility` → `public`），
+  公开仓用 GitHub 托管 runner 不计费；
+- `gh api repos/.../actions/permissions` → `enabled=true / allowed_actions=all`；
+- 本机时间 2026-10-20T05:26 前后，stepby-vue 的 CI 在 dependabot PR 上**成功跑完**（`gh run list`）；
+- 真正卡住本机构建的是**本地容器**在 `rust-toolchain.toml` 的 `channel = "stable"` 下去下载新工具链
+  （见 §6「rust-toolchain.toml 的 stable」一行），与 GitHub 额度无关。
+
+所以顺序是：**先 `gh run list` / `gh api .../actions/permissions` 取证**，确认 A 真的不可用再走 B。
+否则会因为一个本地环境问题，把发布长期绑到一条更慢、更易错、且没有 docker 构建与 Linux 冒烟的路径上。
+
+> 触发器口径：`release.yml` 是 `on: push: tags: v*`，`ci.yml` 只在分支 push / PR 上跑。
+> 推标签时若 A 不可用，Release 流水线会排队后失败——它失败**不影响**手工建的 Release 与已挂资产，
 > 但要在今后的台账里写明"本次产物来自本机 B 路径"，否则下一批会以为 CI 已经验过。
+
+### 2.2 两仓标签的推送顺序（A 路径的硬前提）
+
+`release.yml` 的 backend / docker-images 两个 job 会把 **stepby-vue 的同名标签**编进后端二进制
+（rust-embed），因此：**先推 stepby-vue 的标签，再推 stepby-axum 的标签**。顺序反了会 checkout 不到
+ref 而整条流水线红——这是有意的（发布本就是两仓的原子动作，配不成对就该红，
+而不是悄悄发"新后端 + 旧界面"）。历史上这里取的是 `main`，会产出错配组合，v0.3.0 之后已改。
+
 
 ## 3. 版本号必须先行
 
@@ -123,8 +145,12 @@ powershell -NoProfile -File .release-build/scripts/package-release.ps1 -Tag v0.3
 ```
 
 `--notes-file CHANGELOG.md` 与 CI 的 `body_path: CHANGELOG.md` 同口径（整份变更史，不只是本章）。
-上传用 `--clobber`，重复执行安全。改名（`checksums-backend.txt` → `checksums.txt`）在上传时做，
-两个仓各自一份才不会被对方覆盖。
+上传用 `--clobber`，重复执行安全。`gh release upload` **没有改名能力**，所以脚本按仓建
+`upload-backend/`、`upload-frontend/` 暂存目录，把该仓资产与 `checksums-<组>.txt` 的副本
+（改名 `checksums.txt`）放进去再整目录上传；两个仓各自一份才不会被对方覆盖。
+上传前做**双向对账**：清单里每行必须能在资产目录找到文件，目录里匹配该组 `Filter` 的包必须
+全部已签入清单——上一轮 `-Tag` 变更留下的旧包若被漏签，传出去用户就无从校验，因此直接 `Fail`
+而不是"照常上传"。
 
 ### 4.6 验收
 
@@ -136,19 +162,40 @@ gh release view v0.3.0 -R stepbylabs/stepby-axum --json assets --jq '.assets[].n
 Release 资产数应为：axum 4（三包 + checksums）、vue 2（一包 + checksums）。
 少一个就是漏挂，不得用"CI 会补"解释——本路径下 CI 不会跑。
 
-### 4.7 推送三个远程
+`-Smoke` 除了本机 Windows 产物的零配置起服，还会把**两份 Linux 产物各放进容器真跑一遍**
+（x86_64 原生、aarch64 走 arm64 仿真，判据与 CI 的 `smoke` job 同三条：`/health` UP 且
+`version` 等于本次标签、`GET /` 是 200 text/html 的嵌入 SPA、`/captchaImage` 的
+`captchaEnabled=true`）。HTTP 用 bash 的 `/dev/tcp`，不依赖容器里有 curl。
+这一条是"本机替代 CI"最容易被省掉的闸门：链接器、符号表、目标 libc 版本这类错误
+只在真跑时现形，而在 Windows 宿主机上永远测不到。
+
+### 4.7 推送
+
+**标签是发布，`main` 不是。** 两者分开决定：
 
 ```bash
-for r in stepby-axum stepby-vue; do
-  cd /d/Projects/stepby/$r
-  for remote in github gitee labs; do
-    git push $remote main && git push $remote v0.3.0
-  done
-done
+# 1) 先推前端仓的标签（后端 release.yml 要按同名标签取内嵌资产，见 §2.2）
+git -C stepby-vue  push github v0.3.0 && git -C stepby-vue  push gitee v0.3.0 && git -C stepby-vue  push labs v0.3.0
+# 2) 再推后端仓的标签
+git -C stepby-axum push github v0.3.0 && git -C stepby-axum push gitee v0.3.0 && git -C stepby-axum push labs v0.3.0
 ```
+
+`main` 什么时候推是另一件事：本仓纪律是"两套件零失败 + 窗口零 ERROR 方可 git/推"，
+而发布期间 main 上往往躺着下一批的在飞提交（v0.3.0 这轮就是这样：两仓 main 各自已含
+批八十的提交）。把标签推出去只发布"那一一对提交"，不牵连在飞工作。
+确认要同步 main 时再逐仓 `git push <remote> main`（六个 dry-run 先跑一遍看是否 fast-forward）。
 
 `gitee` / `labs`（GitCode）不跑 GitHub Actions，只收代码与标签；产物一律以 GitHub Release 为准，
 两个站的 Release 页需要人工同步时，从 `release-assets/<tag>/` 直接上传同名文件即可。
+
+三个远程到位后逐条对账，不写"应该推上去了"：
+
+```bash
+for r in stepby-axum stepby-vue; do for rem in github gitee labs; do
+  printf "%-12s %-7s " "$r" "$rem"
+  git -C $r ls-remote $rem refs/tags/v0.3.0 refs/heads/main
+done; done
+```
 
 ### 4.8 清理
 
@@ -170,12 +217,14 @@ rm -rf .release-build
 - [ ] `deploy/scripts/preflight-check.sh --strict` 跑绿（跨仓扫描器的当下载体，见根 `AGENTS.md` 测试门禁全景）。
 - [ ] 两套件零失败 + 窗口零 ERROR（AGENTS.md 口径）；本批若含 e2e 判据改动，凭证按台账要求落盘。
 - [ ] Release 资产数与 §4.6 对账一致，`checksums.txt` 逐个 `-c` 通过。
-- [ ] 三远程的 `main` 与标签都到位：`git ls-remote --tags <remote> v0.3.0` 各自返回同一 commit。
+- [ ] 三远程的**标签**都到位且指向同一个 commit：逐仓逐远程 `git ls-remote <remote> refs/tags/v<版本>`；
+      `main` 是否同步是独立决定（见 §4.7——发布期间 main 上常有下一批的在飞提交）。
 
 ## 6. 已知坑（都是踩过的）
 
 | 坑 | 现象 | 处置 |
 |---|---|---|
+| `rust-toolchain.toml` 的 `channel = "stable"` | 基础镜像 `rust:1.96-bookworm` 装的工具链叫 `1.96.1-x86_64-unknown-linux-gnu`，不叫 stable ⇒ 在项目目录里任何 rustup/cargo 调用都会先去下载最新 stable。实测 `--network none` 双向：不加覆盖 ⇒ `could not download .../channel-rust-stable.toml.sha256` 直接红；加覆盖 ⇒ 离线可编。它同时让"镜像钉 1.96"形同虚设 | 容器侧 `rustup override set "$T"`（`T` 从镜像现取，不写死 patch）；`package-release.ps1` 里则显式 `export RUSTUP_TOOLCHAIN`。目录 override 优先级高于该文件，所以不必改文件本身 |
 | `.ps1` 存成 UTF-8 无 BOM | Windows PowerShell 5.1 按 GBK 解码，中文字符串字面量被劈断，报一堆 `缺少终止符` | 发布脚本必须带 BOM；编辑后 `head -c 3` 核对 `efbbbf`（**别重复前置**——双 BOM 会让首行变成未知命令） |
 | Dockerfile 的 `RUN` 里写 `set -euo pipefail` | BuildKit 用 `/bin/sh`（Debian 上是 dash），报 `set: Illegal option -o pipefail` 退出 2；`--progress` 缺省时看不到这行，只剩 `exit code: 2` | Dockerfile 侧只用 `set -eu`；容器脚本自己 `bash` 起才用 `pipefail` |
 | 把 cargo 的 target bind 到 Windows 目录 | 几十万个小文件走 9p/gRPC-FUSE，编译时长直接进小时级 | target 与 crate 缓存用 named volume，产物再复制回来 |
@@ -185,6 +234,11 @@ rm -rf .release-build
 | 本机 `tar` 打 Linux 包 | 归档里的二进制没有可执行位，解压后 `Permission denied`，但 checksums 正常 | 容器内用 GNU tar 打包并显式 `chmod 755`，打包后 `tar -tzvf \| grep -c "^-rwx"` 断言 ≥2（实测正例 755/644、反例判红退出 1） |
 | Docker 缺 `--platform` | 拉到 arm64 镜像，交叉编译退化成 qemu 仿真，慢一个量级 | 显式 `--platform linux/amd64` |
 | 死盯 `stepby-axum/target` | 用 `CARGO_TARGET_DIR` 预热缓存时，构建成功但脚本报"找不到产物"并 FATAL | 按 cargo 实际生效的 target dir 找（`Get-CargoTargetDir`） |
+| `build-all.ps1` 的 `cargo build --release` 当成 workspace 构建 | 它只建 root package，`migration` 作为成员仅被编成依赖 lib，`target/release` 里**没有 migration.exe**；而 CI 是 `--workspace`，Windows 包契约含两个 bin ⇒ 打包阶段才 FATAL，白付一次构建 | 打包脚本在 build-all 之后补一次 `cargo build --release --workspace -j $Jobs`（与 CI 同参数，依赖已缓存故只付链接成本） |
+| `cp -a /tgt/<triple>/release /out/<triple>` 取产物 | `cp -a` 在目标不存在时是"把源目录本身改名成目标"，落点少一层且几百 MB 的 `build/`+`deps/` 小文件树被倒进 Windows bind mount；实测两轮交叉编译都 Finished，却卡在这一步报找不到二进制 | 只复制两个二进制到 `/out/<triple>/bin` 并 `chmod 755`；取回与编译**解耦成同级分支**，`-SkipBuild` 可单独重跑取回+打包+冒烟（一次 Linux 交叉编译实测 x86_64 34m46s + aarch64 45m23s，重跑不能被迫再付学费） |
+| `gh release upload` 想"上传时改名" | 该命令**没有改名能力**，而 `checksums.txt` 是对外契约名；直接传 `checksums-backend.txt` 会让 README 里 `sha256sum -c checksums.txt` 无从执行 | 按仓建 `upload-backend/`、`upload-frontend/` 暂存目录（资产 + 改名副本）再整目录上传；上传前把清单与目录内容**双向对账**，未签入的旧包直接 FATAL |
 | 在工作区直接构建 | 在飞批次的 `src/**` 被编进产物，包名与内容不符 | §4.2 的标签构建树 |
-| 冒烟不判端口归属 | 本机常跑着 :8080 的后端（e2e 的前提），冒烟会对着**另一个进程**断言版本号 | 起服前先查 `Get-NetTCPConnection -LocalPort 8080` 占用即 FATAL，应答后再核对监听 PID == 本次启动 PID |
+| 冒烟钉死 :8080 | 本机常跑着 :8080 的后端（e2e 的前提，实测占用者是 `target\debug\stepby-axum.exe`），冒烟会对着**另一棵树编出来的进程**断言版本号——判据与环境耦合，比缺检查更坏 | 从 18080..18099 挑**当前空闲**的端口经 `SERVER_PORT` 交给被测进程（该 env 优先级高于 config.toml），应答后再核对监听 PID == 本次启动 PID；`finally` 里 `Remove-Item Env:SERVER_PORT`（置空串会让纯 env 路径解析失败直接起不来，泄漏给后续冒烟） |
+| 局部变量取名 `$smoke` | PS 变量名**大小写不敏感**，它与脚本参数 `[switch]$Smoke` 是同一个变量；`$Smoke` 首次绑定已被钉成 switch，赋字符串当场抛「无法将 System.String 转换为 SwitchParameter」。只在 `-Smoke` 真的传入时才现形，`Parser::ParseFile` 不报（实测 round 6：四个包 + checksums 全部产出后死在这行） | 冒烟目录一律用 `$smokeDir`；新增局部变量前先对照脚本参数名（`$Tag/$Targets/$Jobs/$OutDir/$Skip*/$Smoke/$Upload/$AptMirror/$CratesMirror`） |
+| 把归档操作数写成 `D:\...` 绝对路径 | 本机 PATH 首个 tar 是 Git for Windows 的 GNU tar，它把 `D:` 当**远程主机**：`tar (child): Cannot connect to D: resolve failed` 退出 2（实测 round 5：Linux 产物已取回，卡在这行）。`--force-local` 能治 GNU 那一半，但 `C:\Windows\System32\tar.exe`（bsdtar 3.8.9）**没有这个选项**（实测 `Option --force-local is not supported` 退出 1），换台机器就当场失败 | 统一走 `Invoke-Tar`：归档只传基名 + cwd 切到资产目录（tar 的归档操作数按 cwd 解析、不受 `-C` 影响）；目录参数一律**正斜杠**。实测 6 格矩阵（GNU/bsdtar × {相对、正斜杠绝对、反斜杠绝对} × {建、解}）：前两组 4 格全绿，**GNU + 反斜杠绝对 + 解包 = exit 2**（msys2 把 `\release` 里的 `\r` 当转义吞成 CR，报错串里可见 `\\Projects\release-assets`），bsdtar 三种形态都能解但不可依赖这种实现差异 |
 | `NODE_OPTIONS` 残留 | `vite build` 在受限环境下被 safe-delete 守卫拦下 | 构建前置空（`build-all.ps1` 与 release.yml 同口径） |
