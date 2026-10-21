@@ -128,7 +128,12 @@ function Invoke-Native([string]$exe, [string[]]$args_, [string]$what, [string]$S
     }
     if ($dir) { Push-Location $dir }
     try {
-        & $exe @argv
+        # stdout 必须**落到宿主控制台**而不是留在管道里：PowerShell 把 `& exe` 的标准输出并进
+        # 函数的返回值，于是 `$made += New-BackendPackage …` 收到的是"包路径 + docker/tar 的
+        # 十几行输出"，汇总行报成「资产：14 个包」（实测 round 9，真实 4 个）。数字大了看着无害，
+        # 但它正是"两种相反状态满足同一句结论"的那类判据——真少挂一个包时照样打出一个更大的数。
+        # 只重定向 stdout：stderr 仍按原路径走（需要静音的地方各自带临时 SilentlyContinue）。
+        & $exe @argv | ForEach-Object { Write-Host "$_" }
         if ($LASTEXITCODE -ne 0) { Fail "$what 失败（$exe 退出码 $LASTEXITCODE）" }
     } finally { if ($dir) { Pop-Location } }
 }
@@ -234,7 +239,10 @@ function Invoke-LinuxSmoke {
         [string]$Platform,
         [string]$Image,
         [string]$Triple,
-        [string]$TargetName
+        [string]$TargetName,
+        # system = 镜像自带系统信任库（走主路径）；bundled = 镜像刻意没有（debian:*-slim），
+        # 必须看到"回落到内嵌根证书"那条 WARN 才算测到东西。
+        [string]$ExpectRoots = 'system'
     )
     $BinDir = Join-Path $LinuxTarget (Join-Path $Triple 'bin')
     if (-not (Test-Path (Join-Path $BinDir 'stepby-axum'))) {
@@ -242,9 +250,13 @@ function Invoke-LinuxSmoke {
         return
     }
     Write-Step "$TargetName 冒烟：容器内零配置起服（$Platform）→ /health（version 必须为本版本）→ 嵌入 SPA → /captchaImage"
+    if ($ExpectRoots -eq 'bundled') {
+        Write-Step "    （$Image 无 ca-certificates：本轮同时验回落链路必须真实生效）"
+    }
     $smokeLines = @(
         'set -euo pipefail',
         'ver="$1"',
+        'roots="${2:-system}"',
         'work=$(mktemp -d)',
         'cp /w/stepby-axum "$work/stepby-axum"',
         'chmod 755 "$work/stepby-axum"',
@@ -277,6 +289,12 @@ function Invoke-LinuxSmoke {
         'echo "$cap" | grep -q "\"captchaEnabled\":true" || { echo "[FATAL] /captchaImage 的 captchaEnabled 不为 true"; exit 1; }',
         'echo "    ok  /captchaImage captchaEnabled=true"',
         'kill "$pid" 2>/dev/null || true',
+        'if [ "$roots" = "bundled" ]; then',
+        # 回落留痕必须是**真发生过**，不是"能起来就算过"：起得来也可能只是镜像里其实有根证书，
+        # 那种情况下这条冒烟对本批修复什么都没检验（虚绿）。
+        '  grep -q "已回落到内嵌根证书出站" server.log || { echo "[FATAL] 期望走内嵌根证书回落，但日志里没有那条 WARN（说明镜像其实有系统信任库，或回落没生效）"; tail -20 server.log; exit 1; }',
+        '  echo "    ok  宿主无系统信任库时按内嵌根证书回落并留下 WARN"',
+        'fi',
         'echo "LINUX_SMOKE_OK"'
     ) -join "`n"
     Write-ContainerScript 'smoke-linux.sh' $smokeLines
@@ -284,7 +302,7 @@ function Invoke-LinuxSmoke {
         'run', '--rm', '--platform', $Platform,
         '-v', ("{0}:/w" -f (Convert-MountPath $BinDir)),
         '-v', ("{0}:/host:ro" -f (Convert-MountPath $LinuxTarget)),
-        $Image, 'bash', '/host/smoke-linux.sh', $SemVer
+        $Image, 'bash', '/host/smoke-linux.sh', $SemVer, $ExpectRoots
     )
     Invoke-Native 'docker' $dockerArgs "$TargetName 冒烟"
 }
@@ -383,7 +401,11 @@ function Write-ContainerScript([string]$Name, [string]$Body) {
     if (-not (Test-Path $LinuxTarget)) { New-Item -ItemType Directory -Path $LinuxTarget | Out-Null }
     $path = Join-Path $LinuxTarget $Name
     [System.IO.File]::WriteAllText($path, ($Body -replace "`r`n", "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
-    return $path
+    # 落点用 Write-Host 播报，**不进返回值**：这个函数在 New-BackendPackage 里被当语句调用，
+    # 而函数里任何未被消费的表达式输出都会顺着 `$made += New-BackendPackage …` 混进资产清单
+    # （实测 round 10：两个容器档各贡献一条 .sh 路径，汇总变成"6 个包"，被新增的
+    #  资产数对账当场拦下）。返回值要么显式消费，要么就地播报——不能既当值又当噪音。
+    Write-Host "      容器脚本 → $path" -ForegroundColor DarkGray
 }
 
 $LinuxDist = Join-Path $LinuxTarget 'dist'
@@ -678,7 +700,23 @@ foreach ($group in @(
     $cs = Join-Path $OutDir "checksums-$($group.Key).txt"
     # sha256sum 的行格式是「hash + 两个空格 + 文件名」，且 -c 在**文件所在目录**执行；
     # 上传后用户会 cd 进下载目录跑 `sha256sum -c checksums.txt`，所以只写基名不写路径。
-    $lines -join "`n" | Set-Content -Path $cs -Encoding ASCII
+    # 行尾必须是 LF：PS 5.1 的 Set-Content 写 CRLF，而 sha256sum 把行尾的 \r 算进**文件名**，
+    # 于是用户侧报 `…tar.gz': No such file or directory` —— 内容、哈希、两个空格全对，
+    # 只有行尾不对，属"校验和看起来正常却校验不了"那一类最难发现的缺陷
+    # （round 9 收口验收时实测照出，正是发布前该由脚本自己判住的东西）。CI 侧
+    # `sha256sum > checksums.txt` 天然 LF，所以这里对齐它。
+    [System.IO.File]::WriteAllText($cs, (($lines -join "`n") + "`n"), (New-Object System.Text.ASCIIEncoding))
+    if (@([System.IO.File]::ReadAllBytes($cs)) -contains 13) {
+        Fail "checksums-$($group.Key).txt 里出现 CR 字节——sha256sum -c 会把 \\r 当作文件名的一部分"
+    }
+    # 自我验证：本机有 sha256sum（Git for Windows）就真跑一遍 -c，把"格式对"升级成"验得过"
+    if (Get-Command 'sha256sum' -ErrorAction SilentlyContinue) {
+        Push-Location $OutDir
+        try { Invoke-Native 'sha256sum' @('-c', (Split-Path -Leaf $cs)) "checksums-$($group.Key) 自我验证" }
+        finally { Pop-Location }
+    } else {
+        Write-Warn2 '本机没有 sha256sum，跳过校验和自我验证（发布前请在 Linux/macOS 上跑一次 sha256sum -c）'
+    }
     Write-Ok "checksums-$($group.Key).txt（$($files.Count) 条）"
 }
 
@@ -791,15 +829,27 @@ if ($Smoke) {
     }
     if ($Targets -contains 'linux-aarch64') {
         # 仿真档换成带 glibc 的 arm64 基础镜像：builder 镜像只有 amd64 一份，
-        # 而这里要验的是"目标机的 libc 能不能装载这份二进制"，用一个干净的 arm64 Debian 更贴近用户环境
-        Invoke-LinuxSmoke -Platform 'linux/arm64' -Image 'debian:bookworm-slim' -Triple 'aarch64-unknown-linux-gnu' -TargetName 'linux-aarch64'
+        # 而这里要验的是"目标机的 libc 能不能装载这份二进制"，用一个干净的 arm64 Debian 更贴近用户环境。
+        # 顺带它就是本批修复的天然试验台：debian:bookworm-slim 实测 `dpkg -l ca-certificates` 为 un、
+        # /etc/ssl/certs 不存在 ⇒ v0.3.0 之前的产物在这上面启动即 panic（冒烟日志原样取证）。
+        Invoke-LinuxSmoke -Platform 'linux/arm64' -Image 'debian:bookworm-slim' `
+            -Triple 'aarch64-unknown-linux-gnu' -TargetName 'linux-aarch64' -ExpectRoots 'bundled'
     }
 }
 
 $sw.Stop()
 
 # ---------- 7. 汇总 / 可选上传 ----------
-Write-Step "完成，用时 $([math]::Round($sw.Elapsed.TotalSeconds, 1))s，资产：$($made.Count) 个包"
+Write-Step "完成，用时 $([math]::Round($sw.Elapsed.TotalSeconds, 1))s"
+# 汇总数由目录内容**导出**并与构建返回值对账，而不是各自打印：两个数不等说明
+# 要么有包没落进资产目录，要么目录里混进了上一轮的旧包（打包开头会清 *.tar.gz，
+# 但 -Targets 收窄时不会清掉未参与本轮的档），那时必须响亮失败而不是照发不误。
+$assetCount = @(Get-ChildItem -Path $OutDir -Filter '*.tar.gz' -File).Count
+if ($made.Count -ne $assetCount) {
+    Fail "资产数对账不一致：本轮产出 $($made.Count) 个，目录里实际 $assetCount 个 —— 逐条核对 $OutDir 后再发布"
+}
+Write-Host "    资产：$assetCount 个包" -ForegroundColor Green
+
 Get-ChildItem -Path $OutDir -File | ForEach-Object {
     Write-Host ("      {0}  ({1} MB)" -f $_.Name, [math]::Round($_.Length / 1MB, 1))
 }

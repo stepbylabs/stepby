@@ -1,9 +1,25 @@
 {
-  "generatedAt": "2026-10-21T06:55:00+08:00",
-  "source": "b81 收口实测：main 六段全量（189+222+340+223+139+150=1263/0/8）、deep r3 分段全量（89 模块/1282/0/32）、a11y 复跑 56 路由/560/0、后端 lib 1570 passed/1 ignored、vitest 101 文件/1257 例",
-  "main": { "features": 144, "checks": 1263 },
-  "deep": { "modules": 89, "pass": 1282, "skip": 32 },
-  "a11y": { "checks": 560, "fail": 0 },
-  "backend": { "libPassed": 1570, "ignored": 1 },
-  "frontend": { "files": 101, "cases": 1257 }
+  "generatedAt": "2026-10-21T09:55:00+08:00",
+  "source": "b81 收口实测：main 六段全量（189+222+340+223+139+150=1263/0/8）、deep r3 分段全量（89 模块/1282/0/32）、a11y 复跑 56 路由/560/0、后端 lib 1580 passed/1 ignored（b81 发布收口 +10：common::outbound_client）、vitest 101 文件/1257 例",
+  "main": {
+    "features": 144,
+    "checks": 1263
+  },
+  "deep": {
+    "modules": 89,
+    "pass": 1282,
+    "skip": 32
+  },
+  "a11y": {
+    "checks": 560,
+    "fail": 0
+  },
+  "backend": {
+    "libPassed": 1580,
+    "ignored": 1
+  },
+  "frontend": {
+    "files": 101,
+    "cases": 1257
+  }
 }

@@ -163,11 +163,19 @@ Release 资产数应为：axum 4（三包 + checksums）、vue 2（一包 + chec
 少一个就是漏挂，不得用"CI 会补"解释——本路径下 CI 不会跑。
 
 `-Smoke` 除了本机 Windows 产物的零配置起服，还会把**两份 Linux 产物各放进容器真跑一遍**
-（x86_64 原生、aarch64 走 arm64 仿真，判据与 CI 的 `smoke` job 同三条：`/health` UP 且
+（x86_64 原生、aarch64 走 arm64 仿真，判据与 CI 的 `smoke` job 同四条：`/health` UP、
 `version` 等于本次标签、`GET /` 是 200 text/html 的嵌入 SPA、`/captchaImage` 的
 `captchaEnabled=true`）。HTTP 用 bash 的 `/dev/tcp`，不依赖容器里有 curl。
 这一条是"本机替代 CI"最容易被省掉的闸门：链接器、符号表、目标 libc 版本这类错误
 只在真跑时现形，而在 Windows 宿主机上永远测不到。
+
+aarch64 档刻意用 `debian:bookworm-slim`（实测 `dpkg -l ca-certificates` 为 un、
+`/etc/ssl/certs` 不存在）并以 `-ExpectRoots bundled` 跑：除了上面四条，还必须看到
+**"已回落到内嵌根证书出站"那条 WARN**。理由与"判据不得与环境耦合"同源——
+"这份产物在最小镜像里起得来"可以是两种相反状态的共同结论（宿主有信任库走主路径 /
+宿主没有而走回落），只断"起得来"就分不开。v0.3.0 第一轮冒烟正是这一条把
+`thread 'main' panicked at src/service/sys_oauth_service.rs:385`（No CA certificates were
+loaded from the system）照出来的，见 `docs/optimization/release-v0.3.0-2026-10-21.md`。
 
 ### 4.7 推送
 
@@ -239,6 +247,7 @@ rm -rf .release-build
 | `gh release upload` 想"上传时改名" | 该命令**没有改名能力**，而 `checksums.txt` 是对外契约名；直接传 `checksums-backend.txt` 会让 README 里 `sha256sum -c checksums.txt` 无从执行 | 按仓建 `upload-backend/`、`upload-frontend/` 暂存目录（资产 + 改名副本）再整目录上传；上传前把清单与目录内容**双向对账**，未签入的旧包直接 FATAL |
 | 在工作区直接构建 | 在飞批次的 `src/**` 被编进产物，包名与内容不符 | §4.2 的标签构建树 |
 | 冒烟钉死 :8080 | 本机常跑着 :8080 的后端（e2e 的前提，实测占用者是 `target\debug\stepby-axum.exe`），冒烟会对着**另一棵树编出来的进程**断言版本号——判据与环境耦合，比缺检查更坏 | 从 18080..18099 挑**当前空闲**的端口经 `SERVER_PORT` 交给被测进程（该 env 优先级高于 config.toml），应答后再核对监听 PID == 本次启动 PID；`finally` 里 `Remove-Item Env:SERVER_PORT`（置空串会让纯 env 路径解析失败直接起不来，泄漏给后续冒烟） |
+| 可选依赖在构造期 `.expect("不会失败")` | 出站 `reqwest::Client` 挂在 AppState 构造里，宿主没有系统信任库（`debian:*-slim` 实测无 `ca-certificates`）时构建返回 Err ⇒ **启动即 panic**，"零配置单文件"变砖。Windows/x86_64 冒烟全绿也看不见（那两台都有信任库） | 构造收进 `common::outbound_client`（主路径系统信任库 → 回落内嵌 webpki 根证书 → Err，全程不 panic），取不到客户端按各自既有终态降级；形状锁 `production_code_has_no_panic_on_client_construction` 沿链判到 `.build()` 尾巴（只匹配紧凑形态的第一版对真实现场 0 命中＝虚锁）；冒烟侧用 `-ExpectRoots bundled` 强制"两条路径必走其一且留痕" |
 | 局部变量取名 `$smoke` | PS 变量名**大小写不敏感**，它与脚本参数 `[switch]$Smoke` 是同一个变量；`$Smoke` 首次绑定已被钉成 switch，赋字符串当场抛「无法将 System.String 转换为 SwitchParameter」。只在 `-Smoke` 真的传入时才现形，`Parser::ParseFile` 不报（实测 round 6：四个包 + checksums 全部产出后死在这行） | 冒烟目录一律用 `$smokeDir`；新增局部变量前先对照脚本参数名（`$Tag/$Targets/$Jobs/$OutDir/$Skip*/$Smoke/$Upload/$AptMirror/$CratesMirror`） |
 | 把归档操作数写成 `D:\...` 绝对路径 | 本机 PATH 首个 tar 是 Git for Windows 的 GNU tar，它把 `D:` 当**远程主机**：`tar (child): Cannot connect to D: resolve failed` 退出 2（实测 round 5：Linux 产物已取回，卡在这行）。`--force-local` 能治 GNU 那一半，但 `C:\Windows\System32\tar.exe`（bsdtar 3.8.9）**没有这个选项**（实测 `Option --force-local is not supported` 退出 1），换台机器就当场失败 | 统一走 `Invoke-Tar`：归档只传基名 + cwd 切到资产目录（tar 的归档操作数按 cwd 解析、不受 `-C` 影响）；目录参数一律**正斜杠**。实测 6 格矩阵（GNU/bsdtar × {相对、正斜杠绝对、反斜杠绝对} × {建、解}）：前两组 4 格全绿，**GNU + 反斜杠绝对 + 解包 = exit 2**（msys2 把 `\release` 里的 `\r` 当转义吞成 CR，报错串里可见 `\\Projects\release-assets`），bsdtar 三种形态都能解但不可依赖这种实现差异 |
 | `NODE_OPTIONS` 残留 | `vite build` 在受限环境下被 safe-delete 守卫拦下 | 构建前置空（`build-all.ps1` 与 release.yml 同口径） |
