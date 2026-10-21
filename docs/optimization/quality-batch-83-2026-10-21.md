@@ -590,6 +590,9 @@ PASS 54 / FAIL 1 / UNRUN 0  （共 55，175s）
 （`_run_e2e.py` / `update_docs.py`）**尚未进入 HEAD 基线**——这正是 ⑧ 之外新立的一条收口顺序：
 "未提交的删除会被判红，是这条闸的本意"（写进 `run-gates.py:136-139` 的注释），
 提交后复跑即归零，**不得**为了让汇总好看而先把删除留到下一批。
+**三仓提交后复跑同一条命令 ⇒ `PASS 55 / FAIL 0 / UNRUN 0`（176s，`_tmp_gates_b83_final.txt`）**，
+`recover` 那一行随之转绿且**没有改过它任何判据**——这条红/绿的差别只由"删除是否已成提交"决定，
+正是 §17 那句"核对必须排在提交之后"的同一件事。
 
 分段跑法（前台阻塞，两段各自不超过工具 10 分钟上限）：
 先 `--only fmt --only clippy --only libtest --only migtest --only vitest --only vuetsc --only eslint`
