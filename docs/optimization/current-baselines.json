@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-21T09:55:00+08:00",
-  "source": "b81 收口实测：main 六段全量（189+222+340+223+139+150=1263/0/8）、deep r3 分段全量（89 模块/1282/0/32）、a11y 复跑 56 路由/560/0、后端 lib 1580 passed/1 ignored（b81 发布收口 +10：common::outbound_client）、vitest 101 文件/1257 例",
+  "generatedAt": "2026-10-21T16:55:00+08:00",
+  "source": "b82 收口实测：deep-e2e 全量单轮 _deep_b82_full4.log（90 模块/1311✅/❌0/32 SKIP/EXIT=0/2910.4s，退出码由修好的 run-detached 落 .exit）、main 六段全量 _main_b82_all2.log（189+222+340+223+139+150=1263/0/8，六条 SEG EXIT=0 凭证逐段落盘）、a11y 在新产物上复跑 56 路由/560/0、后端 lib 1586 passed/1 ignored（--list 1587，integration_tests 子集 310）、vitest 102 文件/1260 例。主套件与深测的 a11y/action-inventory 数字均在**重建后的 frontend-dist** 上重测（b81 那批数字跑在改动之前的包上，见台账 b82 §10）。",
   "main": {
     "features": 144,
     "checks": 1263
   },
   "deep": {
-    "modules": 89,
-    "pass": 1282,
+    "modules": 90,
+    "pass": 1311,
     "skip": 32
   },
   "a11y": {
@@ -15,11 +15,11 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1580,
+    "libPassed": 1586,
     "ignored": 1
   },
   "frontend": {
-    "files": 101,
-    "cases": 1257
+    "files": 102,
+    "cases": 1260
   }
 }

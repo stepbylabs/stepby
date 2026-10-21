@@ -190,6 +190,30 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 把比较式从 `cur.density` 改回 `cur.total` ⇒ ⑥⑧ 同时红；
     # 把 `filterAccepted` 写死成"永远返回空集" ⇒ ⑬ 三条同时红（含两条正控，故不是只测拒绝面）。
     ("stormsynth",   VUE, ["{node}", "tests/e2e/request-storm.mjs", "--selftest"], "node"),
+    # 前端**产物新鲜度**闸的自检（b82）：立项原因是实测踩到 `:8080` 内嵌服务的 `frontend-dist/`
+    # 是 06:37 的构建，而 `src/views/monitor/job/index.vue`、`src/views/system/user/index.vue`
+    # 在 **07:27** 才提交——一整套 UI 用例跑在上一轮产物上，台账却记成"本批改动已验证"。
+    # 后端早有同族判据（`start-backend.mjs` 比对 :8080 镜像路径，AGENTS《测试门禁全景》①），
+    # 前端这一侧此前**没有任何判据**把"src 改了"与"产物重建了"连起来。
+    # 8 组双向：干净树正控（不得一律报）/ 陈旧文件点名 / 单测与生成类型**不计入**（否则每次
+    # 跑 vitest 都被迫重构建，判据会沦为噪声）/ 产物缺失响亮失败 / 采集面下限（只扫到 3 个
+    # 文件=遍历坏了，不得当成"没有改动"）/ 入口 chunk 解析 / **服务即产物**字节对账双向 /
+    # 总闸拦陈旧。本体接线在 deep-e2e.mjs、main.mjs、a11y-full.mjs、action-inventory.mjs 的
+    # 启动预检里（任何浏览器级验证之前），失败 EXIT=2。
+    # 变异证伪实测：把 `job/index.vue` 的 mtime 推到产物之后 ⇒ `[FATAL] 产物陈旧…首推 src\views\monitor\job\index.vue`
+    # 且 EXIT=2；还原 ⇒ EXIT=0（两向都由人工核过，不是只测拒绝面）。
+    ("freshsynth",   VUE, ["{node}", "tests/e2e/build-freshness.mjs", "--selftest"], "node"),
+    # 脱离启动器自身的自检（b82）：这条锁的是**证据通道**，不是业务判据——立项原因是它自己的采集面坏了
+    # 而无人知晓：`supervise` 把 `fs.openSync` 的文件句柄直接当子进程 stdio，MSYS sh 写这种句柄
+    # **不报错也写不进去**，于是六段主套件的 `SEG … EXIT=` 凭证一条没落盘，`.exit` 还因为
+    # 载荷最后一条 `echo` 写失败而记成 **1**（1263 断言 / ❌0 明明全在）。
+    # 12 条双向：pipe 采集（shell 单独 / shell+node 混合 / stderr 同池）、退出码忠实（7 原样、
+    # 命令不存在=127）、三条 fail-closed 输入（日志已存在 / 缺 `--` / PID 坏），
+    # 外加 `.exit` 非数字 ⇒ 3（"取不到分类"不得读成 0）与一条 `--wait` 正控。
+    # 变异证伪实测（还原后 `SYNTH_OK run-detached 12 条双向`）：摘 stdout 落盘 ⇒ ①② 红；
+    # 摘 stderr 落盘 ⇒ ④ 红；退出码恒 0 ⇒ ③ 红；换回旧的 fd 直传形态 ⇒ ①①b②③④ 五条同时红，
+    # 红出来的形态与 b82 那一轮完全一致（正文空 + `.exit` 没落盘 ⇒ --wait 给 3）。
+    ("rdsynth",      VUE, ["{node}", "tests/e2e/run-detached.mjs", "--selftest"], "node"),
     # 测试数据态审计的自检（b79）：全部在临时 SQLite 夹具上跑（零外部依赖、不碰运行库），条数由脚本打印。
     # 它钉的形状：清理谓词表与"库里真实存在的命名族"必须双向对账（b78 实测过失效形状——
     # 清理写 `'e2e75-%'`、用例产出 `'e2e75b-doc-…'`，两边手抄各自看着对，残留每轮 +1 却没人报）；

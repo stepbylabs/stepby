@@ -48,13 +48,33 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 # 默认扫描目标：e2e 脚本（不含 node_modules / 快照目录）
-DEFAULT_TARGETS = [
+DEFAULT_ENTRY_TARGETS = [
     "stepby-vue/tests/e2e/main.mjs",
     "stepby-vue/tests/e2e/deep-e2e.mjs",
     "stepby-vue/tests/e2e/a11y-full.mjs",
     "stepby-vue/tests/e2e/capture-kit.mjs",
     "stepby-vue/tests/e2e/collect-warnings.mjs",
 ]
+# 模块目录（第三阶段迁移：deep-e2e 把用例拆到 modules/*.mjs，入口只 import）。
+# 判据面若只列入口，迁出去的模块就**整体不受恒真断言扫描**——b82 实测 M89/M90 共 32 个
+# 记录点不在扫描面内，与 action-inventory「只读两个入口会把已补测的动作报成盲区」同一类缺陷。
+MODULES_REL_DIR = "stepby-vue/tests/e2e/modules"
+
+
+def default_targets(root: str) -> list:
+    """入口 + 模块目录全量；模块目录不存在时**响亮失败**而不是静默只扫入口。"""
+    mods_dir = os.path.join(root, MODULES_REL_DIR)
+    if not os.path.isdir(mods_dir):
+        raise SystemExit(
+            f"[FATAL] 模块目录缺失：{MODULES_REL_DIR}——扫描面不完整（入口 import 的模块没人扫），"
+            "判据不作数；目录改名/迁移必须同步改本扫描器的目标面"
+        )
+    mods = sorted(
+        os.path.join(MODULES_REL_DIR, n)
+        for n in os.listdir(mods_dir)
+        if n.endswith(".mjs") and not n.endswith(".test.mjs")
+    )
+    return DEFAULT_ENTRY_TARGETS + mods
 
 # 1) record(..., true, ...) / recordSoft(..., true) —— 字面量真
 RE_LITERAL_TRUE = re.compile(
@@ -576,7 +596,11 @@ def main() -> int:
     if args.selftest:
         return selftest()
 
-    targets = args.targets or DEFAULT_TARGETS
+    targets = args.targets or default_targets(args.root)
+    # 文件数由脚本自己打印，文档不抄数（抄一次就漂移一次）——扫描面不完整时，
+    # "合计 0 处 ✅"读起来和"扫了 8 个文件 0 处"一模一样。
+    print(f"扫描面：{len(targets)} 个文件（入口 {len(DEFAULT_ENTRY_TARGETS)} + "
+          f"{MODULES_REL_DIR} 下 {len(targets) - len(DEFAULT_ENTRY_TARGETS) if not args.targets else 0} 个模块）")
     reports = []
     missing = []
     for t in targets:

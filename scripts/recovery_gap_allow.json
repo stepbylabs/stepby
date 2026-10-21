@@ -163,5 +163,10 @@
     "verdict": "历史记录",
     "reason": "引用方是批次台账/规划文档，记录的是当时的路径形态或未采纳建议；改写等于篡改历史结论",
     "refs": "docs/optimization/OPTIMIZATION_PLAN_ROUNDS5-7.md:967、scripts/recovery_gap_allow.json:157"
+  },
+  "stepby-axum/frontend-dist/static/js/index-OLD123.js": {
+    "verdict": "自检夹具（临时目录，非仓内文件）",
+    "reason": "build-freshness.mjs 的 ⑦「服务即产物」用例在自己的 mkdtemp 目录里造一份入口 chunk，文件名必须是 `frontend-dist/static/js/index-*.js` 形状才走得通解析分支；该路径由 `path.join(tmpDir, …)` 落盘，随自检结束删除。仓内真实产物是 `index-<hash>.js`（hash 每次构建都变），本来就不入版本库，所以这里没有任何「恢复时缺文件」的含义。",
+    "refs": "stepby-vue/tests/e2e/build-freshness.mjs:227"
   }
 }

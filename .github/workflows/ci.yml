@@ -439,6 +439,14 @@ jobs:
       - name: Markdown table guard (表格列数 / 单元格内字面竖线)
         run: python scripts/md_table_guard.py
 
+      # 文档现行基线对账（b81 立、b82 接进 CI——此前只挂在 `run-gates.py`，AGENTS 里写的"已接线"
+      # 对 CI 而言是不成立的，属"写了没载体"）。纯静态：AGENTS 门禁表现行行 ↔ current-baselines.json。
+      - name: doc baseline consistency selftest (逐项 +1 变异、缺行响亮失败)
+        run: python scripts/doc_baseline_check.py --selftest
+
+      - name: doc baseline consistency (AGENTS 现行行必须等于本轮实测 JSON)
+        run: python scripts/doc_baseline_check.py --gate
+
       - name: e2e assertion ratchet selftest
         run: python scripts/e2e_assertion_scan.py --selftest
 
@@ -471,9 +479,25 @@ jobs:
       # 因为总次数同时由"本轮访问了几页"和"机器快慢"驱动——判总数就是判环境（§10 N-13）。
       # 两侧消费者共用同一份纯函数模块 dataset-window.mjs：判据脚本入口 import 即执行 argv，
       # 共享入口脚本会让被依赖方直接 process.exit 掉调用方的自检（本批实测踩过）。
-      - name: request storm selftest (出站请求每导航均值棘轮 + 五类响亮失败)
+      - name: request storm selftest (出站请求每导航均值棘轮 + 六类响亮失败)
         working-directory: stepby-vue/tests/e2e
         run: node request-storm.mjs --selftest
+
+      # b82 立项原因（实测）：`:8080` 内嵌的 `stepby-axum/frontend-dist/` 是 06:37 的构建，
+      # 而 job/user 两个视图 07:27 才提交 ⇒ 整套 UI 用例跑在上一轮产物上，台账却记成"本批改动已验证"。
+      # 后端早有同族判据（start-backend.mjs 比对 :8080 镜像路径），前端这一侧此前是空的。
+      # 本条只跑合成夹具（不碰网络）；本体预检在 deep-e2e / main / a11y-full / action-inventory 的启动路径里。
+      - name: frontend build freshness selftest (产物必须由当前源码构建，且服务即产物)
+        working-directory: stepby-vue/tests/e2e
+        run: node build-freshness.mjs --selftest
+
+      # 脱离启动器的采集面自检（b82）：stdio 只能走 pipe。把 `fs.openSync` 的文件句柄直接交给子进程时，
+      # MSYS sh 写那个句柄会**静默丢内容**、且纯 shell 载荷的退出码变成 1——b82 六段主套件就是这么
+      # 丢了全部 `SEG … EXIT=` 凭证并留下一个无法归因的 EXIT=1（1263 断言 / ❌0 全在）。
+      # 这条自检同时钉"退出码忠实"与"包装层自己打的行也在日志里"，两组各含正控。
+      - name: detached runner selftest (脱离启动的采集面与退出码忠实)
+        working-directory: stepby-vue/tests/e2e
+        run: node run-detached.mjs --selftest
 
       - name: test data audit selftest (清理盲区对账 RESIDUE_STEPS + 数据终态)
         working-directory: stepby-vue/tests/e2e
