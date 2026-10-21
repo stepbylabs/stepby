@@ -272,7 +272,20 @@ M90 首跑实证新谓词生效：跑批收尾把 `doc_id=222/223` 两条物理�
 | N-22（`kind=todo` 18 条欠账） | **结案**（§4 真补 5 条 + §5 定性 17 条不是欠账 + §13.1 把退役通道接通：按同一轮数据重跑，`--operlog` 实测 **`kind=todo` 0 条**、退役登记 28 条，见 §14.2） |
 | N-10（分母逐页明细） | 基线已带 `perRoute` 明细（b79 立案要求的形状），本批新列 `backlog/stateLocked` 两栏 |
 | N-2 / N-12（"跑过一次就把库变成全已读"的副作用、软断言抖动） | 部分收口：§6.1 把"已读复原"从自报 `true` 改成独立回查 `remaining === 0`，复原是否真的发生从此自证 |
-| N-1 / N-9 / N-11 / N-14 / N-16 / N-17 / N-20 / N-21 | 未开工，理由与形状仍按 b79 §10 那一条（本批预算花在 N-8 与 §5 那条断面缺陷上） |
+| N-1 / N-9 / N-11 / N-14 / N-16 / N-17 / N-20 / N-21 | **本行原文有误，b83 按代码证据逐条订正**：八条在本批之前就已收口 **六条**，把它们记成"未开工"会让下一批去已落地的码上重复造判据（正是 §5/§10 立案的那一族——判据读自己的旧断面而不是事实）。逐条归宿见下表；b83 另把剩下的两条补完（N-11 的 stdio 守卫扫描、N-17 回码复核后确认**锁其实早已存在**，见下表该行的第二次订正） |
+
+**b83 订正（逐条回码核对，不是回台账核对）**：
+
+| 项 | 真实状态 | 代码证据（现存、可跳转） |
+|---|---|---|
+| N-1 服务端"只看未读"筛选 | **b80 已收口** | `stepby-axum/src/service/sys_notice_service.rs:93`（`?isRead=` 谓词：缺省不过滤 / `"1"` 仅已读 / `"0"` 仅未读 / 其余 400）+ 同文件 `:330` 的 b80 说明；M87 的"未读服务端筛选"7 条判据即在判它 |
+| N-9 通知已读半连接索引 | **b81 已收口** | `stepby-axum/migration/src/migrations/m20261021_000001_notice_read_user_index.rs:32`（`idx_sys_notice_read_user_tenant_notice`），该文件头注释还记着改造前的 `EXPLAIN QUERY PLAN` |
+| N-11 判据脚本 stdio 码页 | **b83 收口**（此前只修了已入库的那把） | 缺的不是纪律而是**载体**：b83 补 `scripts/py_console_discipline.py`（自检 11 条双向，含"两种合规写法都认""纯 ASCII 不要求""采集面为空必须 FATAL"三组反脆弱），并给当时还没有守卫的四把补上（`iflet_ok_scan` / `rust_hygiene_scan` / `b71_scan` / `_deps.require_yaml`）；另删两份无人引用的一次性补丁脚本 |
+| N-14 时序前置由工具自证 | **b79 已收口**（本批 §10 就在同一张表里写过"收口"） | `stepby-vue/tests/e2e/test-data-audit.mjs` 的 `ACTIVE_WRITE_MINUTES` + `activeWriteVerdict()`（距最近写入 <2min ⇒ 报告照打、EXIT=2 拒收结论） |
+| N-16 时间戳时区口径 | **b81 已收口** | `scripts/tz_column_audit.py` + `test-data-audit.mjs:262` 的 `NOW_EXPR = "datetime('now','+1 hour')"`（**不含** `localtime`，并有自检钉住这一点） |
+| N-17 清理族必须成对删已读 | **b81 已收口**（b83 第一次订正误写成"锁没有"，回码复核后确认锁存在——**这句错话本身就是本判据要抓的那一类**，只是"落地在代码里而不在台账标题里"的这一型机械查不出来，只能回码核对） | `test-data-audit.mjs:314` 的 `findUnpairedNoticeCleanup`：凡 `DELETE FROM sys_notice` 必须有一条**排在它之前**、标题前缀集合 ⊇ 本条的 `DELETE FROM sys_notice_read`；`:464` 对真实 `RESIDUE_STEPS` 现场执行，`:920` 钉"现存清单必须零未配对"，另有 6 组合成双向 |
+| N-20 覆盖判据自己取窗口 | **b79 已收口** | `e2e/run/runner.mjs` 落 `windowStart/windowEnd`，`endpoint-coverage.mjs --gate` 自取；`run-gates.py` 常驻 `endpcov`/`storm` |
+| N-21 已声明轮询清单 | **b81 已收口** | `stepby-vue/tests/e2e/polling-declarations.json` + `request-storm.mjs:55` 的 `DECLARATIONS`（含"清单缺失必须响亮失败"的自检） |
 
 ## 8. 悬挂提交分析
 
@@ -669,6 +682,12 @@ EXIT=1；而 `--plan` 与 `--update-skip-baseline-from=` 两条 EXIT=0。
   且"该分支能到达它自己的前提变量赋值"。本批只做记录，不新增这种半可靠扫描（宁可有一条台账，不要一条会漏报的锁）。
 - b81 遗留 N-1 / N-9 / N-11 / N-14 / N-16 / N-17 / N-20 / N-21 仍按 b79 §10 那条的形状挂着，本批预算
   花在 §5 的断面缺陷与 §12 的采集面缺陷上。
+  > **b83 订正**：这一句与 §7.4 那一行是同一个错的第二次出现，**且与本文件 §10 自相矛盾**——
+  > N-14 / N-20 在 b79 §10 的表里就写着"收口（本批第三轮，见 §7.24 / §7.22）"。
+  > 逐条实测归宿见 §7.4 的订正表（六条早已落地、两条真欠着）。这正是本批立
+  > `scripts/n_claim_check.py` 的原因：**"某项未开工"是一句需要代码证据的断言，
+  > 而台账自己就能证伪它**——同一份台账里既写着"收口"又写着"未开工"，人工通读会漏，
+  > 机械对账不会。
 
 ## 16. `prod_scan`：注释里的 `#[cfg(test)]` 曾经删掉一整份生产码（真实缺陷 F）
 

@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-21T16:55:00+08:00",
-  "source": "b82 收口实测：deep-e2e 全量单轮 _deep_b82_full4.log（90 模块/1311✅/❌0/32 SKIP/EXIT=0/2910.4s，退出码由修好的 run-detached 落 .exit）、main 六段全量 _main_b82_all2.log（189+222+340+223+139+150=1263/0/8，六条 SEG EXIT=0 凭证逐段落盘）、a11y 在新产物上复跑 56 路由/560/0、后端 lib 1586 passed/1 ignored（--list 1587，integration_tests 子集 310）、vitest 102 文件/1260 例。主套件与深测的 a11y/action-inventory 数字均在**重建后的 frontend-dist** 上重测（b81 那批数字跑在改动之前的包上，见台账 b82 §10）。",
+  "generatedAt": "2026-10-22T03:55:00+08:00",
+  "source": "b83 收口实测：deep-e2e 全量单轮 _deep_b83_auth.log（90 模块/1331✅/❌0/32 SKIP/EXIT=0/2894.3s，窗口 16:12:35–17:00:55 UTC，.exit=0，判定行 1363=1331+32+0 轮内自洽）、main 全量单轮 _main_b83_full2.log（1263 断言/❌0/8 SKIP/EXIT=0，窗口 18:27:40–18:57:53 UTC；与 b82 的 1263 数值相同而成因不同——F0 每段各跑一次使六段求和多算 5 条，本批 F3 +1、F52 +4，台账 b83 §16.1 逐功能对账）、a11y 复跑 56 路由/560/0、后端 lib 1600 passed/1 ignored（--list 1601，integration_tests 子集 311；+14 条按两份运行日志的名字集合差集逐条点名、消失 0 条）、vitest 107 文件/1299 例。全部跑在**重建后的 exe 与重建后的 frontend-dist** 上，四个浏览器入口段段预检\"产物新鲜且服务即产物\"（台账 b83 §10 补齐的后端陈旧腿）。",
   "main": {
     "features": 144,
     "checks": 1263
   },
   "deep": {
     "modules": 90,
-    "pass": 1311,
+    "pass": 1331,
     "skip": 32
   },
   "a11y": {
@@ -15,11 +15,11 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1586,
+    "libPassed": 1600,
     "ignored": 1
   },
   "frontend": {
-    "files": 102,
-    "cases": 1260
+    "files": 107,
+    "cases": 1299
   }
 }

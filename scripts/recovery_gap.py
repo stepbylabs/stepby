@@ -101,7 +101,10 @@ SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uplo
                 ".release-build", ".release-target", "release-assets",
                 # 代理自己的落地点（.gitignore 第 82 行就忽略了 .workbuddy/）不是项目契约，
                 # 它的 memory 笔记里写着的脚本路径是"当时那个会话的临时文件名"，算悬挂只会造噪。
-                ".workbuddy", "_scratch", ".tmp-dbg", "coverage", "playwright-report",
+                # `_tmp` 是 e2e 侧的临时探针目录（.gitignore 第 93 行），与上面 _scratch 同一类：
+                # 里面的 `readFileSync('tests/e2e/deep-e2e.mjs')` 按 cwd 解析，静态扫按仓根解析，
+                # 于是每轮都造两条假"代码级悬挂"（b83 实测）。e2eSuiteScanKit 的 EXCLUDED_DIRS 同口径。
+                ".workbuddy", "_scratch", "_tmp", ".tmp-dbg", "coverage", "playwright-report",
                 "graphify-out"}
 TEXT_EXT = {".md", ".mjs", ".cjs", ".js", ".ts", ".vue", ".rs", ".py", ".sh", ".yml", ".yaml",
             ".toml", ".json", ".tera", ".html", ".css", ".ps1", ".bat"}
@@ -114,6 +117,12 @@ SELF_SOURCE_SKIP = {
     "scripts/helm_render_matrix.py",
     "scripts/e2e_assertion_scan.py",
     "scripts/db_state_audit.py",
+    # b83 新增的两把：源码里成片写着合成夹具路径与假 import（自检要用），扫到自己就稳定造出假悬挂。
+    # 实测 `py_console_discipline.py` 的 `scripts/a.py` 两条"未定性"、
+    # `e2eBrowserBoundary.guard.test.ts` 的 `./capture-kit.mjs` 等五条"代码级悬挂"——全是夹具字符串，
+    # 不是运行时依赖（同一理由见上面五把）。测试文件里真断掉的 import 由 vitest 当场失败，不靠这一路。
+    "scripts/py_console_discipline.py",
+    "stepby-vue/src/utils/e2eBrowserBoundary.guard.test.ts",
 }
 
 TOP_DIRS = ("stepby-axum", "stepby-vue", "scripts", "docs", "deploy", ".github", ".vscode",
@@ -366,20 +375,33 @@ def main() -> int:
             mark = "缺(曾存在 %sB, %s)" % (size, "常驻可直读" if runs == "resident" else "簇 %s" % runs)
         print(f"     [{mark:<24}] {name}")
 
-    bad = bool(total_a or code) or (args.strict_docs and bool(unadjudicated))
-    verdict = "不通过" if bad else "通过"
+    # **标签与退出码必须同源**（AGENTS《测试门禁全景》⑧：同一轮里"写着不通过、退出码 0"
+    # 与"写着 FAIL(101)、汇总算进 PASS"是同一件事的两副面孔）。旧写法用
+    # `bad = total_a or code or (strict_docs and unadjudicated)` 决定打印，却用两条**带旗标条件**的
+    # return 决定退出码 ⇒ 只给 `--strict-docs` 的本地载体在"基线缺失 2 / 代码级悬挂 7"时
+    # 打印"不通过"却返回 0（b83 实测），读起来像判据在撒谎。
+    # 现在：阻断项只由**当前旗标真的会判**的条件构成，未纳入判定的发现另记为观察项。
+    blockers = []
+    if args.gate and (total_a or code):
+        blockers.append(f"基线缺失 {total_a} / 代码级悬挂 {len(code)}（--gate）")
+    if args.strict_docs and unadjudicated:
+        blockers.append(f"文档级悬挂未定性 {len(unadjudicated)} 条（--strict-docs）")
+    observations = []
+    if not args.gate and (total_a or code):
+        observations.append("A/B 两类本次未判（未加 --gate）")
+    if args.gate and stale:
+        observations.append(f"定性表里 {len(stale)} 条本轮没出现（可退役）")
     print("-" * 78)
     # 措辞口径：--strict-docs 要求的是"**未定性**为 0"，不是"文档级悬挂为 0"。
     # 原文写成"文档级悬挂 N（未定性 0，--strict-docs 下必须为 0）"会被读成"悬挂必须清零"，
     # 与实现（32 条已定性 ⇒ 通过）矛盾——判据文字自相矛盾时，人会开始怀疑判据而不是读它。
-    print(f"RECOVERY_GAP {verdict}：基线缺失 {total_a} / 代码级悬挂 {len(code)} / "
+    print(f"RECOVERY_GAP {'不通过' if blockers else '通过'}"
+          f"（阻断 {len(blockers)} 项{'：' + '；'.join(blockers) if blockers else ''}）"
+          f"｜基线缺失 {total_a} / 代码级悬挂 {len(code)} / "
           f"文档级悬挂 {len(doc)}（已定性 {len(doc) - len(unadjudicated)} / "
-          f"未定性 {len(unadjudicated)}；--strict-docs 只要求**未定性**为 0）")
-    if args.gate and (total_a or code):
-        return 1
-    if args.strict_docs and unadjudicated:
-        return 1
-    return 0
+          f"未定性 {len(unadjudicated)}；--strict-docs 只要求**未定性**为 0）"
+          f"{'' if not observations else '｜观察：' + '；'.join(observations)}")
+    return 1 if blockers else 0
 
 
 if __name__ == "__main__":

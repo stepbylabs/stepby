@@ -35,6 +35,12 @@ def require_yaml(gate_name: str):
     try:
         import yaml  # noqa: F401  (延迟导入：只有用到 YAML 的门禁才付这个代价)
     except ImportError:
+        # 这条分支是**最容易在 GBK 控制台上炸掉**的一条：它整屏打印中文，而它炸掉的后果是把
+        # "依赖缺失、判据没跑"这条关键提示变成 `UnicodeEncodeError`——读者再也看不到该装什么
+        # （N-11 立案的正是这一族"脚本自己炸冒充判据红/绿"）。先切 UTF-8 再打印。
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
         print("=" * 70)
         print(f"{gate_name}：❌ 依赖缺失，判据未执行（这不是 FAIL，是没跑）")
         print(f"    当前解释器：{sys.executable}")

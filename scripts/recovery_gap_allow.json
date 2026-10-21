@@ -168,5 +168,10 @@
     "verdict": "自检夹具（临时目录，非仓内文件）",
     "reason": "build-freshness.mjs 的 ⑦「服务即产物」用例在自己的 mkdtemp 目录里造一份入口 chunk，文件名必须是 `frontend-dist/static/js/index-*.js` 形状才走得通解析分支；该路径由 `path.join(tmpDir, …)` 落盘，随自检结束删除。仓内真实产物是 `index-<hash>.js`（hash 每次构建都变），本来就不入版本库，所以这里没有任何「恢复时缺文件」的含义。",
     "refs": "stepby-vue/tests/e2e/build-freshness.mjs:227"
+  },
+  "stepby-vue/tests/e2e/_run_e2e.py": {
+    "verdict": "历史记录",
+    "reason": "本批 §11 收口动作把它与 `update_docs.py` 一起 `git rm`（历史批次的一次性改码脚本，留在树里会被下一批读成常驻判据）。§16.5 与 §11 引用它**正是在描述这次删除**，不是有人在用它。删除本身已提交，A 类（HEAD 有、工作树无）在提交后归零；此处登记只处理「文档里出现了不存在的路径」这一类。",
+    "refs": "docs/optimization/quality-batch-83-2026-10-21.md:575"
   }
 }

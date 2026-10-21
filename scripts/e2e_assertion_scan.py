@@ -39,42 +39,71 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace", newline="\n")
+# `newline="\n"` 是刻意的：本仓 `.gitattributes` 写的是 `* text=auto eol=lf`（检出即 LF），
+# 而 `--json` 快照靠 stdout 重定向落盘——Windows 上默认换行翻译会把整份快照写成 CRLF，
+# 于是"刷新一次基线"顺带改了整个文件的换行口径（b83 实测）。
 # stderr 同口径：本扫描器的两条**硬失败**提示（零目标 / 基线读失败）走 stderr，
 # 若仍按 GBK 编码，轻则 mojibake、重则整条信息抛 UnicodeEncodeError——
 # 那时"门禁发现问题"会退化成"门禁自己崩了"，读者拿不到判据。
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
-# 默认扫描目标：e2e 脚本（不含 node_modules / 快照目录）
-DEFAULT_ENTRY_TARGETS = [
-    "stepby-vue/tests/e2e/main.mjs",
-    "stepby-vue/tests/e2e/deep-e2e.mjs",
-    "stepby-vue/tests/e2e/a11y-full.mjs",
-    "stepby-vue/tests/e2e/capture-kit.mjs",
-    "stepby-vue/tests/e2e/collect-warnings.mjs",
-]
-# 模块目录（第三阶段迁移：deep-e2e 把用例拆到 modules/*.mjs，入口只 import）。
-# 判据面若只列入口，迁出去的模块就**整体不受恒真断言扫描**——b82 实测 M89/M90 共 32 个
-# 记录点不在扫描面内，与 action-inventory「只读两个入口会把已补测的动作报成盲区」同一类缺陷。
-MODULES_REL_DIR = "stepby-vue/tests/e2e/modules"
+# 默认扫描目标：**由事实派生**，不再列文件名清单（b83 订正）。
+#
+# 原形状是"5 个入口 + modules/ 目录全量"。b82 踩的是"用例往 modules/ 迁、扫描面不迁"，
+# 当时的修法是**再补一个目录**——那等于把下一次迁移留给下一个人踩：本批实测
+# `e2e/run/runner.mjs`、`fieldperm-smoke.mjs`、`mlevel-verify.mjs`、`page-state.mjs`、
+# `deep-verdict-diff.mjs` 五个文件里共 28 个记录点仍然不在视野内（把它们补进 --targets
+# 复扫是 0 处违规，所以这次不是漏了缺陷，而是**面仍然不完整**）。
+# 判据改成问事实："这个文件里有没有记录族调用点？"——有就扫。用例此后迁到任何目录、
+# 改名、拆模块都不需要再动本扫描器（面跟着事实走，而不是跟着名字走）。
+E2E_REL_DIR = "stepby-vue/tests/e2e"
+# 产物/临时/依赖目录不进采集面（`_tmp` 里是探针与备份，`screenshots` 是产物）
+SKIP_DIRS = {"node_modules", "_tmp", "screenshots", "playwright-report", "test-results"}
+RE_RECORD_SITE = re.compile(r"\b(?:record|recordSoft|recordSkip)\s*\(")
+# 采集面下限：低于此数说明遍历或判据坏了。**"一个都没扫到"与"扫了且干净"必须可区分**
+MIN_TARGET_FILES = 6
+# 入口必须在册（面掉了通常是遍历/正则坏，而不是真的没人写断言）
+MUST_INCLUDE = ("main.mjs", "deep-e2e.mjs", "modules/actionBreadth.mjs", "modules/writeEndpointBreadth.mjs")
 
 
 def default_targets(root: str) -> list:
-    """入口 + 模块目录全量；模块目录不存在时**响亮失败**而不是静默只扫入口。"""
-    mods_dir = os.path.join(root, MODULES_REL_DIR)
-    if not os.path.isdir(mods_dir):
+    """递归收集 E2E_REL_DIR 下**含记录族调用点**的 .mjs（相对 root 的正斜杠路径）。"""
+    base = os.path.join(root, E2E_REL_DIR)
+    if not os.path.isdir(base):
         raise SystemExit(
-            f"[FATAL] 模块目录缺失：{MODULES_REL_DIR}——扫描面不完整（入口 import 的模块没人扫），"
-            "判据不作数；目录改名/迁移必须同步改本扫描器的目标面"
+            f"[FATAL] e2e 目录缺失：{E2E_REL_DIR}——扫描面无法建立，判据不作数（先核对 --root 与本仓布局）"
         )
-    mods = sorted(
-        os.path.join(MODULES_REL_DIR, n)
-        for n in os.listdir(mods_dir)
-        if n.endswith(".mjs") and not n.endswith(".test.mjs")
-    )
-    return DEFAULT_ENTRY_TARGETS + mods
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in sorted(filenames):
+            if not name.endswith(".mjs") or name.endswith(".test.mjs"):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    text = fh.read()
+            except (OSError, UnicodeDecodeError) as err:
+                # 读不了就是采集面不完整，不得跳过后照常出"合计 0 处 ✅"
+                raise SystemExit(f"[FATAL] 读不到 {path}：{err}——采集面不完整，判据不作数")
+            if RE_RECORD_SITE.search(text):
+                found.append(os.path.relpath(path, root).replace("\\", "/"))
+    if len(found) < MIN_TARGET_FILES:
+        raise SystemExit(
+            f"[FATAL] 只扫到 {len(found)} 个含记录点的文件（<{MIN_TARGET_FILES}）——"
+            "遍历或判据已坏，拒绝出报告（空集合不得读成“干净”）"
+        )
+    lost = [m for m in MUST_INCLUDE if not any(f.endswith(m) for f in found)]
+    if lost:
+        raise SystemExit(
+            f"[FATAL] 采集面丢了已知记录点所在文件：{lost}——"
+            "要么是遍历坏了，要么这些文件已不含记录点（用例被删空）；两种都必须先查清再谈通过"
+        )
+    return sorted(found)
 
 # 1) record(..., true, ...) / recordSoft(..., true) —— 字面量真
 RE_LITERAL_TRUE = re.compile(
@@ -472,6 +501,79 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
     return {"path": path.replace(os.sep, "/"), "total": len(findings), "by_kind": by_kind, "findings": findings}
 
 
+def surface_selftest() -> list:
+    """`default_targets()` 的采集面双向自检（合成临时树，不碰真实仓）。
+
+    为什么必须有这一组：`default_targets` 现在是"递归 + 按事实过滤"，它坏掉的形态
+    不是报错而是**少收文件**（遍历条件写错、正则漏一种调用名、目录名进了 SKIP_DIRS），
+    少收之后的报告照样打"合计 0 处 ✅"。同 §测试门禁 ⑥"反脆弱用例必须配正控"、
+    ②"判据源缺失必须响亮失败"。
+    """
+    out: list[str] = []
+    rec = "record(1, 'x', ok)\n"
+    noRec = "const helper = 1\n"  # 无记录点的工具文件：不得进面
+    with tempfile.TemporaryDirectory(prefix="assertscan-") as tmp:
+        base = os.path.join(tmp, *E2E_REL_DIR.split("/"))
+        files = {
+            "main.mjs": rec,
+            "deep-e2e.mjs": rec,
+            "modules/actionBreadth.mjs": rec,
+            "modules/writeEndpointBreadth.mjs": rec,
+            "e2e/run/runner.mjs": rec,  # 嵌套 harness（真实树里确实有这一层）
+            # 关键一条：用例迁到**任何没在清单里出现过的目录**也必须照样进面
+            "nested/newHome.mjs": rec,
+            "tool.mjs": noRec,
+            "_tmp/probe.mjs": rec,  # 临时/探针目录：不进面
+            "unit.test.mjs": rec,  # 单测：不进面
+            "screenshots/shot.mjs": rec,  # 产物目录：不进面
+        }
+        for rel, body in files.items():
+            p = os.path.join(base, *rel.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(body)
+        got = default_targets(tmp)
+        want = sorted(
+            f"{E2E_REL_DIR}/{r}" for r, b in files.items() if b == rec and not r.startswith(("_tmp/", "screenshots/")) and not r.endswith(".test.mjs")
+        )
+        if got != want:
+            out.append(f"采集面双向：期望 {want}，实得 {got}")
+
+    # 三条"必须响亮失败"的反脆弱面（每条都只期望抛 SystemExit，另配一条正控证明不是"一律抛"）
+    def expect_fatal(build, needle, label):
+        with tempfile.TemporaryDirectory(prefix="assertscan-") as t2:
+            build(os.path.join(t2, *E2E_REL_DIR.split("/")), t2)
+            try:
+                default_targets(t2)
+                out.append(f"采集面 {label}：应当拒绝却照常出报告")
+            except SystemExit as err:
+                if needle not in str(err):
+                    out.append(f"采集面 {label}：拒绝理由没指向根因，实得 {err}")
+
+    def build_thin(base, _root):
+        os.makedirs(base, exist_ok=True)
+        for n in ("main.mjs", "deep-e2e.mjs"):
+            with open(os.path.join(base, n), "w", encoding="utf-8") as fh:
+                fh.write(rec)
+
+    def build_missing_e2e(_base, root):
+        os.makedirs(os.path.join(root, "elsewhere"), exist_ok=True)
+
+    def build_lost_entry(base, _root):
+        os.makedirs(os.path.join(base, "d1"), exist_ok=True)
+        for n in ("main.mjs", "deep-e2e.mjs"):
+            with open(os.path.join(base, n), "w", encoding="utf-8") as fh:
+                fh.write(rec)
+        for n in ("a.mjs", "b.mjs", "c.mjs", "d.mjs"):
+            with open(os.path.join(base, "d1", n), "w", encoding="utf-8") as fh:
+                fh.write(rec)
+
+    expect_fatal(build_thin, "只扫到", "下限（遍历坏不得读成“没有恒真断言”）")
+    expect_fatal(build_missing_e2e, "e2e 目录缺失", "目录缺失")
+    expect_fatal(build_lost_entry, "采集面丢了", "已知记录点文件消失")
+    return out
+
+
 def selftest() -> int:
     """扫描器自检：判据必须**既能抓真缺陷、又不误报**。
 
@@ -567,6 +669,11 @@ def selftest() -> int:
     ge_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "ge-zero")
     if ge_lines != [31, 34]:
         problems.append(f"ge-zero 命中行应为 [31, 34]，实得 {ge_lines}")
+
+    # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
+    # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
+    problems += surface_selftest()
+
     if problems:
         for p in problems:
             print(f"❌ 扫描器自检失败：{p}")
@@ -599,8 +706,14 @@ def main() -> int:
     targets = args.targets or default_targets(args.root)
     # 文件数由脚本自己打印，文档不抄数（抄一次就漂移一次）——扫描面不完整时，
     # "合计 0 处 ✅"读起来和"扫了 8 个文件 0 处"一模一样。
-    print(f"扫描面：{len(targets)} 个文件（入口 {len(DEFAULT_ENTRY_TARGETS)} + "
-          f"{MODULES_REL_DIR} 下 {len(targets) - len(DEFAULT_ENTRY_TARGETS) if not args.targets else 0} 个模块）")
+    # `--json` 时横幅改走 stderr：基线快照是 `… --json > scripts/e2e-assertion-baseline.json`
+    # 重定向出来的，stdout 里多一行正文就等于把快照写成坏 JSON（棘轮的下一次刷新会当场红）。
+    banner = sys.stderr if args.json else sys.stdout
+    if args.targets:
+        print(f"扫描面：{len(targets)} 个文件（--targets 显式指定，绕过“由事实派生”的采集面）", file=banner)
+    else:
+        print(f"扫描面：{len(targets)} 个含记录点的 .mjs（递归 {E2E_REL_DIR}，"
+              f"跳过 {sorted(SKIP_DIRS)} / *.test.mjs）", file=banner)
     reports = []
     missing = []
     for t in targets:

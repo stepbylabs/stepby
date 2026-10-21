@@ -439,6 +439,14 @@ jobs:
       - name: Markdown table guard (表格列数 / 单元格内字面竖线)
         run: python scripts/md_table_guard.py
 
+      # 章节编号唯一性（b83）：同一文档内重号 ⇒ `§3.68` 这类引用无法确定指向；
+      # 上线第一跑抓回 6 处（RUN-RECIPE 的 3.6/3.7×2/3.8/3.50/3.68 与 deploy/README 的 3.4）。
+      - name: doc heading uniqueness selftest (合成夹具双向：重号必点名、围栏内不误报)
+        run: python scripts/doc_heading_guard.py --selftest
+
+      - name: doc heading uniqueness (现行文档内编号不得重复)
+        run: python scripts/doc_heading_guard.py
+
       # 文档现行基线对账（b81 立、b82 接进 CI——此前只挂在 `run-gates.py`，AGENTS 里写的"已接线"
       # 对 CI 而言是不成立的，属"写了没载体"）。纯静态：AGENTS 门禁表现行行 ↔ current-baselines.json。
       - name: doc baseline consistency selftest (逐项 +1 变异、缺行响亮失败)
@@ -451,7 +459,33 @@ jobs:
         run: python scripts/e2e_assertion_scan.py --selftest
 
       - name: e2e assertion ratchet (恒真断言只许降不许升)
-        run: python scripts/e2e_assertion_scan.py --strict
+        run: python scripts/e2e_assertion_scan.py --strict --baseline scripts/e2e-assertion-baseline.json
+
+      # 旗标纪律扫描（b83）：脚本承诺过的旗标必须有读点、CONFIG 写点必须有读处、同一文件至多
+      # 一条 `--selftest` 派发。这一族全是"照常绿"的假通道，任何跑批都看不出来——上线即抓回四处：
+      # `deep-e2e --domain=` 从未实现、`main.mjs CONFIG.mergeOnly` 是死字段、两份审计脚本
+      # "文档写了 `--gate` 但代码从不读"、`backend-log-audit` 里第二条不可达派发。
+      - name: e2e flag discipline selftest (合成夹具双向：假通道必报、跨模块真读点不误报)
+        run: python scripts/e2e_flag_discipline.py --selftest
+
+      - name: e2e flag discipline (承诺的旗标必须真的被读)
+        run: python scripts/e2e_flag_discipline.py
+
+      # 台账 N 项状态对账（b83 / 取证族 E）：声明"某项未开工"必须不被更早（或同份）台账里
+      # 的落地章节/收口行证伪。上线即抓回 b82 的两处"六条已落地却记成未开工"。
+      - name: ledger N-item claim consistency selftest (合成夹具双向)
+        run: python scripts/n_claim_check.py --selftest
+
+      - name: ledger N-item claim consistency (未开工声明不得与落地章节矛盾)
+        run: python scripts/n_claim_check.py
+
+      # 判据脚本控制台码页守卫（b83 / N-11）：GBK 控制台上忘切 UTF-8 的脚本会在第一条中文
+      # print 上抛，"门禁发现问题"退化成"门禁自己崩了"。
+      - name: python console stdio discipline selftest (合成夹具双向)
+        run: python scripts/py_console_discipline.py --selftest
+
+      - name: python console stdio discipline (打印非 ASCII 的脚本必须设 stdio 编码)
+        run: python scripts/py_console_discipline.py
 
       - name: capture-kit selftest (断言工具自身的形状判据)
         working-directory: stepby-vue/tests/e2e
@@ -502,6 +536,31 @@ jobs:
       - name: test data audit selftest (清理盲区对账 RESIDUE_STEPS + 数据终态)
         working-directory: stepby-vue/tests/e2e
         run: node test-data-audit.mjs --selftest
+
+      # 点击落地取证判据的自检（b83 / N-8 机制级）。两套件约 200 处 `click().catch(()=>{})`
+      # 吞掉的正是"这次点击落没落地"；补丁打在 `_Frame.prototype`（实测 Locator 点击族全部经它
+      # 落地，且只此一处——两处同打每条记两遍）与 `_ElementHandle.prototype`（handle.click 不
+      # 经 Frame），记录后原样 rethrow。用例条数由脚本自打——三条"通道自己坏了必须判 UNRUN
+      # 而非零失败"与一条"允许表只差 method 不得匹配"的对照组是这条锁不是虚锁的地方
+      # （本体读数据集 ⇒ 只在每批收尾的 `run-gates.py`（`clickfail`）跑）。
+      - name: click failure audit selftest (点击落地取证通道 + 零容忍允许表)
+        working-directory: stepby-vue/tests/e2e
+        run: node click-failure-audit.mjs --selftest
+
+      # 方言占位符锁（b83）：`?` 在 PostgreSQL 是语法错误，而 sea-orm 2.0.4 **不**翻译
+      # （`inject_parameters` 只在 `Display` 里；执行路径 `sqlx::query_with(stmt.sql)`）。
+      # 本仓一处注释曾宣称"sea-orm 负责 PG 端转译"，那是 41 条裸 SQL 的写法来源。
+      # 自检 7 组双向 + 本体扫描（违规 ⇒ 非零）。
+      - name: pg placeholder scan selftest (裸 SQL 必须声明方言安全)
+        run: python scripts/pg_placeholder_scan.py --selftest
+
+      - name: pg placeholder scan (本体：未声明的 ? 站点必须为 0)
+        run: python scripts/pg_placeholder_scan.py
+
+      # 时间戳时区口径逐列实测的自检（b83 / N-16）：合成夹具跑在临时 SQLite 上，零外部依赖。
+      # 本体需要运行库 ⇒ 只在每批收尾的 `run-gates.py`（LIVE_DB_GATES，排在浏览器套件之后）跑。
+      - name: timezone column audit selftest (落库时间口径逐列分类的双向判据)
+        run: python scripts/tz_column_audit.py --selftest
 
   # ==================== 安全扫描（尽力而为，不阻断主 CI） ====================
   # 对 Rust 后端运行 cargo-audit（依赖 CVE），对前端运行 pnpm audit --prod（生产依赖）。

@@ -158,7 +158,7 @@ SSO_ACCESS_TOKEN_TTL_SECS=3600       # 可选：SSO 访问令牌（不透明）�
 - **RP-initiated logout**：`GET|POST /sso/logout`（`id_token_hint` + `post_logout_redirect_uri`），
   hint 验签通过才产生登出副作用与回跳；同源无 hint 的 Cookie 登出受 Sec-Fetch-Site 校验（防登出 CSRF）。
 
-### 3.4 升级 / 停止
+### 3.5 升级 / 停止
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build backend frontend   # 滚动升级

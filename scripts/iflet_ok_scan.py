@@ -13,6 +13,13 @@ import re
 import sys
 from pathlib import Path
 
+# Windows 控制台默认 GBK：本扫描器的输出全是中文 ⇒ 不先切 UTF-8 就会在第一条 print 上抛
+# `UnicodeEncodeError`，"门禁发现问题"退化成"门禁自己崩了"（N-11 立案的那一族，
+# 现由 `scripts/py_console_discipline.py` 常驻判；两种合规写法：`reconfigure` 或 `TextIOWrapper`）。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 HEAD = re.compile(r"^\s*if\s+let\s+Ok\(")
 ALLOW = ("src/service/", "src/handler/", "src/common/", "src/repository/", "src/middleware/",

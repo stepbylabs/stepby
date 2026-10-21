@@ -105,7 +105,7 @@ def run_selftest() -> int:
 # 读**运行库**（`stepby-axum/data/stepby.db`）的门禁：浏览器套件会往同一个库提交夹具，
 # 与它们并行跑批时这两把的结论随相位漂移，失败输出里必须把这条口径一并打出来。
 # `testdata`（b79）读运行库判"测试自己造出来的数据终态与清理盲区"，同样必须等浏览器套件停。
-LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog"}
+LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog", "tzaudit"}
 
 # (名字, 工作目录, 命令, 需要的外部可执行文件)
 # 命令里的 {py} 会被替换成"能 import yaml 的 python"，{node} 换成 node。
@@ -123,13 +123,55 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("vuetsc",      VUE,  ["{node}", "node_modules/vue-tsc/bin/vue-tsc.js", "--noEmit"], "node"),
     ("eslint",      VUE,  ["{node}", "node_modules/eslint/bin/eslint.js", "."], "node"),
     ("mdtable",     REPO, ["{py}", "scripts/md_table_guard.py"], "py"),
+    # 章节编号唯一性（b83 新增）：同一份现行文档里 `§3.68` 出现两次，引用就无法确定指向——
+    # 上线第一跑就抓回 6 处（RUN-RECIPE 的 3.6/3.7×2/3.8/3.50/3.68 与 deploy/README 的 3.4），
+    # 其中 `main.mjs` 那句"分片跑法见 §3.7"指的其实是第二个 3.7（已重编号并按引用改掉）。
+    ("headingsynth", REPO, ["{py}", "scripts/doc_heading_guard.py", "--selftest"], "py"),
+    ("heading",      REPO, ["{py}", "scripts/doc_heading_guard.py"], "py"),
     # 文档现行基线对账（§10 N-5）：AGENTS 现行行的数字必须与 current-baselines.json 一致；
     # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
     ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
     ("docnum",      REPO, ["{py}", "scripts/doc_baseline_check.py", "--gate"], "py"),
     ("dialect",     REPO, ["{py}", "scripts/dialect_audit.py", "--gate"], "py"),
-    ("recover",     REPO, ["{py}", "scripts/recovery_gap.py", "--strict-docs"], "py"),
-    ("assertscan",  REPO, ["{py}", "scripts/e2e_assertion_scan.py"], "py"),
+    # b83 补 `--gate`：此前只给 `--strict-docs`，于是 A 类（git HEAD 有、工作树无 = 纯损失面）
+    # 与 B 类（代码级 import/readFile 悬挂）**在本地从不判**——实测有一轮"代码级悬挂 7 条"
+    # 照样退出 0，标签还打印"不通过"（同一轮里标签与退出码分家，正是 ⑧ 那条）。
+    # 加 --gate 后 A/B 都判；收口顺序因此是"先提交再跑全门禁"，未提交的删除会被判红，这是本意。
+    ("recover",     REPO, ["{py}", "scripts/recovery_gap.py", "--gate", "--strict-docs"], "py"),
+    # b83 补判定旗标：`assertscan` 原先**不带任何旗标**，而本脚本的 plain 模式即使扫到
+    # 恒真断言也返回 0（只打印）——于是"断言棘轮 0、只许降"这条只在文档里成立，
+    # 本地载体是个纯打印（同 b75 给 `mdtable` 补 --gate、b79 ⑨"只打提示没有动作通道=没判"）。
+    # `--strict` 判"有不可证伪断言即红"，`--baseline` 判"比上一轮快照涨了即红"（ kinds 全口径）。
+    ("assertscan",  REPO, ["{py}", "scripts/e2e_assertion_scan.py", "--strict",
+                           "--baseline", "scripts/e2e-assertion-baseline.json"], "py"),
+    # 旗标纪律扫描（b83）：判据脚本的"承诺"必须落到代码上——脚本头注释/文档里写了的旗标，
+    # 代码里没有读点就是**假通道**；CONFIG 里写了却没人读就是**死字段**；
+    # 同一文件两条 `--selftest` 派发则第二条永远走不到，改的人以为改了派发逻辑。
+    # 这一族全部是"照常绿"的形态：跑批的人以为自己在用 `--domain=` 筛业务域，实际那条分支不存在。
+    # 本批上线即抓回四处：`deep-e2e --domain=`（注册表只有 id→函数，从未实现）、
+    # `main.mjs CONFIG.mergeOnly`（`--merge` 在文件顶部就 return 了，字段是死的）、
+    # 两份审计脚本"文档写了 `--gate` 但代码从不读它"、`backend-log-audit` 里第二条不可达派发。
+    # 判据口径（扫错方向等于误报一堆）：R1 只看**同一行同时含 `node` 与本文件 basename** 的调用
+    # （否则 `runner.mjs` 里引用入口旗标的说明行会被算成它自己承诺了 6 条），
+    # R1/R2 的读点集合一律**全树**反查（帮助模块 `includes('--range')` 是真读点）。
+    # 自检 9 组双向含 S8（帮助模块引用入口旗标**不得**报）与 S7（[FATAL] 正控）；
+    # 采集面下限 `MIN_FILES=20`——只扫到 3 个文件是遍历坏了，不得读成"没有漂移"。
+    ("flagsynth",   REPO, ["{py}", "scripts/e2e_flag_discipline.py", "--selftest"], "py"),
+    ("flagdisc",    REPO, ["{py}", "scripts/e2e_flag_discipline.py"], "py"),
+    # 台账"N 项状态"对账（b83 / §10 取证族 E）：一句"某项未开工"是**可证伪的断言**，
+    # 证伪材料就在更早（或同一份）台账里——`## … N-x：` 落地章节或 `| N-x | 收口 |` 行。
+    # 上线即抓回 b82 §7.4/§15 的两处：八条里六条早已落地却被记成"未开工"，
+    # 其中 N-14/N-20 的"收口"字样就在 b79 §10 同一张表里（同文件自相矛盾）。
+    # 判据方向只朝一个：声明未开工 + 更早批次有证据 ⇒ 红；晚于本批的落地不算矛盾（那是排期）。
+    ("nclaimsynth", REPO, ["{py}", "scripts/n_claim_check.py", "--selftest"], "py"),
+    ("nclaim",      REPO, ["{py}", "scripts/n_claim_check.py"], "py"),
+    # 判据脚本的控制台码页守卫（b83 / N-11 收口）：Windows 默认 GBK，忘切 UTF-8 的脚本会在
+    # **第一条中文 print 上抛** ⇒ "门禁发现问题"退化成"门禁自己崩了"。
+    # 这条锁自己第一轮就暴露了刀口太窄：仓里常见写法是 `for stream in (stdout, stderr):
+    # stream.reconfigure(...)`，按 `sys.stdout.reconfigure(` 字面匹配会把七把已合规的判成违规。
+    # 现在两种写法都认，并保留"一份含非 ASCII 的脚本都扫不到 ⇒ FATAL"这条反脆弱（S8）。
+    ("pcdsynth",    REPO, ["{py}", "scripts/py_console_discipline.py", "--selftest"], "py"),
+    ("pcdisc",      REPO, ["{py}", "scripts/py_console_discipline.py"], "py"),
     # 动作清单的覆盖判据自检（批七十九 R-30a）：纯函数、不启浏览器，
     # 因此可以进常驻门禁——它钉的是"归一消除了假盲区"且"没把没测过的洗成测过"，
     # 一旦有人把 coverageKeys 改宽（例如拆成裸词匹配），这里当场红。
@@ -214,6 +256,24 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 摘 stderr 落盘 ⇒ ④ 红；退出码恒 0 ⇒ ③ 红；换回旧的 fd 直传形态 ⇒ ①①b②③④ 五条同时红，
     # 红出来的形态与 b82 那一轮完全一致（正文空 + `.exit` 没落盘 ⇒ --wait 给 3）。
     ("rdsynth",      VUE, ["{node}", "tests/e2e/run-detached.mjs", "--selftest"], "node"),
+    # 方言占位符锁（b83）。根因是一条**写在注释里的库行为**："sea-orm 负责 PG 端 `$n` 转译"
+    # ——实测 sea-orm 2.0.4 只在 `Display`（调试打印）里 `inject_parameters`，执行路径把 SQL
+    # 原样交给 sqlx；PG 侧 `PREPARE … = ?` 直接 syntax error（本机 postgres:17-alpine 取证，
+    # 与 deploy 交付同镜像）。那条注释是 LocalStore 31 条 + 生产码 10 条裸 SQL 的写法来源，
+    # 后果是 cache.mode=local + PostgreSQL 部署下整块读写不可用（不是"报错难看"）。
+    # 修法：`common::sql_dialect::stmt` 单一事实源 + 三档实测（live_db_smoke 现同时钉
+    # "`?` 在 PG 必失败"这条对照，防止判据建立的前提哪天自己变了还全绿）。
+    # 自检 7 组双向：S1/S2/S3 三种声明各一条、无占位符与 Rust `?` 误报控制组、
+    # cfg(test) 截断与"注释里的 #[cfg(test)] 不得当刀"两条刀口控制组。
+    ("pgsynth",      REPO, ["{py}", "scripts/pg_placeholder_scan.py", "--selftest"], "py"),
+    ("pgscan",       REPO, ["{py}", "scripts/pg_placeholder_scan.py"], "py"),
+    # 时间戳时区口径逐列实测（b83 / N-16 结案）。根因是裸 SQL 把时间交给数据库时钟：
+    # SQLite 落 UTC、MySQL/PG 落会话时区（compose 给 PG 设 TZ=Asia/Shanghai，实测差 8 小时）。
+    # 代码侧已统一走 `now_naive()`，这把锁回答"库里到底哪一列是什么口径"并钉住退步方向：
+    # 基线里 utc/unknown 的列变成 local ⇒ 红。本机分离度不足 3h 时 EXIT=2（UNRUN），
+    # 因为"看不出差别"与"确实全是 UTC"是两回事。读运行库 ⇒ 归入 LIVE_DB_GATES。
+    ("tzsynth",      REPO, ["{py}", "scripts/tz_column_audit.py", "--selftest"], "py"),
+    ("tzaudit",      REPO, ["{py}", "scripts/tz_column_audit.py", "--gate"], "py"),
     # 测试数据态审计的自检（b79）：全部在临时 SQLite 夹具上跑（零外部依赖、不碰运行库），条数由脚本打印。
     # 它钉的形状：清理谓词表与"库里真实存在的命名族"必须双向对账（b78 实测过失效形状——
     # 清理写 `'e2e75-%'`、用例产出 `'e2e75b-doc-…'`，两边手抄各自看着对，残留每轮 +1 却没人报）；
@@ -221,6 +281,20 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 扫描失败 / 扫描截断 / 缺表 / 候选面过小 一律算发现，不得静默当 0。
     # 真正的运行库审计是下面那条 `testdata`（要读运行库 ⇒ 必须排在浏览器套件停止之后）。
     ("testdatasynth", VUE, ["{node}", "tests/e2e/test-data-audit.mjs", "--selftest"], "node"),
+    # 点击落地取证判据的自检（b83 · N-8 机制级）。这条锁的是**又一处证据通道**：
+    # 两套件里约 200 处 `click(...).catch(() => {})`，每一次吞掉的正是"这次点击落没落地"，
+    # 而后续断言常读请求条数/状态未变 ⇒ "按钮失灵"与"闸门生效"两种相反状态能同时判绿
+    # （AGENTS 前端归一规范 §3.③ 立的正是这一族）。此前只有禁 `force: true` 的**写法**约束。
+    # 现在补丁打在 `_Frame.prototype`（实测 Locator 的点击族全部经它落地，且只此一处——
+    # 两处同打会每条记两遍，`check()` 嵌 `click()` 再翻一倍）+ `_ElementHandle.prototype`
+    # （实测 handle.click 不经过 Frame，必须单独补），记录后原样 rethrow，现有站点一行不动。
+    # 双向用例里最要紧的是三条反脆弱：探针没过/instrumented=false/采集截断
+    # 三种"通道自己坏了"的形状必须判 **UNRUN** 而不是"零失败"（数据集里这两种形状逐字节同形）；
+    # 另有一条"允许表只差 method 不得匹配"的对照组，防把条目写成一条通配把所有形状吃掉。
+    # 条数由脚本自打（含 2 条"登记通道真的收得进条目"的活性对账），文档不抄数。
+    # 变异证伪实测（三次各自转红，还原后 `diff -q` 逐字节一致）：
+    # 摘探针闸 ⇒ ⑤ 红；摘 method 精确匹配 ⇒ ⑭ 红；把"被救回"也算未救回 ⇒ ④ 红。
+    ("clicksynth",   VUE, ["{node}", "tests/e2e/click-failure-audit.mjs", "--selftest"], "node"),
     ("viewreach",   REPO, ["{py}", "scripts/view_reachability_scan.py"], "py"),
     # 视图可达性**自证**（b79 接线）：这条此前只存在于 AGENTS 的文字里、没有任何载体执行，
     # 属"写了没接线=没写"。它钉的是两条判据真的会红（孤儿视图 / 活菜单断链 component）
@@ -253,6 +327,16 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 端点与墙钟时长成正比）"驱动，任何绝对阈值或总数相对增幅都是**与环境耦合**的判据；
     # 换成 `次数 / max(1, 导航数)` 后页数那一半被除掉，容差 25% 只兜住轮询那一半的抖动。
     ("storm",       VUE, ["{node}", "tests/e2e/request-storm.mjs", "--gate"], "node"),
+    # 点击落地失败判据本体（b83；自检见上面的 `clicksynth`）。输入是两套件各自落盘的
+    # `deep-e2e-clickfails.json` + `main-clickfails.json`（**两路并集**，同 §测试门禁 ⑦ 那条纪律：
+    # 主套件天天点的入口 deep-e2e 不点，反之亦然，只并一路就会把另一路的正常点击记成缺口）。
+    # 零容忍只判"**未被后续同键成功救回**"那一桶：`realClick()` 的既定流程就是"普通点击失败 →
+    # 收引导遮罩 → 再点一次"，第一次失败是设计内且交互最终发生了，把它判红会造出每轮必红
+    # 于是被当噪声的判据（同 b79 对软删残留的定性）。没被救回的那一桶才是"点了但没落地、
+    # 而断言照样绿"，每条形状必须逐条带 why 登记。
+    # 前置=刚跑过两套件的全量轮：数据集缺失/分段轮/通道探针没过，一律 EXIT=2 判 UNRUN，
+    # 不得读成"没有失败"。
+    ("clickfail",    VUE, ["{node}", "tests/e2e/click-failure-audit.mjs", "--gate"], "node"),
     ("sensit",      REPO, ["{py}", "scripts/sensitive_route_audit.py"], "py"),
     ("rusthyg",     REPO, ["{py}", "scripts/rust_hygiene_scan.py"], "py"),
     ("iflet",       REPO, ["{py}", "scripts/iflet_ok_scan.py"], "py"),
