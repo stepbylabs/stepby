@@ -252,6 +252,13 @@ stepby-axum 同口径）并纳入 `upload-artifact` / `files`。
 - `rust-toolchain.toml` 的 `channel = "stable"` 让镜像里已装的 1.96.1 不生效，rustup 每次
   联网拉最新 stable，容器内 DNS 不可用时直接红 ⇒ `rustup override set` +
   `export RUSTUP_TOOLCHAIN`（`--network none` 双向取证）。
+- `graphify update .` 报 3 个 vue 测试文件"有语法错误、只部分提取"（`Breadcrumb/index.test.ts`、
+  `HeaderSearch/index.test.ts`、`utils/phone.error.test.ts`）。现跑 `npx vitest run <这 3 个文件>`
+  ⇒ **3 文件 / 25 例全绿**：语法合法，是 tree-sitter 的 TS 文法吃不下
+  `importOriginal<typeof import('libphonenumber-js')>()` 这种"泛型实参里套 `import()` 类型查询"。
+  属**工具观察非缺陷**——为哄解析器去改写能跑的测试代码是降级，不动。
+  同批另两类告警同样不处置：18 个 `*.json` 基线文件产出 0 节点（本就是数据不是码）、
+  `tree_sitter_sql` 未装导致 2 个 `.sql` 未提取（装不装都不影响发布产物）。
 
 ## 5. 教训（可以复用的那几条）
 
