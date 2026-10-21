@@ -273,8 +273,26 @@ stepby-axum 同口径）并纳入 `upload-artifact` / `files`。
 - [ ] `AGENTS.md` 全局铁律一节仍写 `SENSITIVE_LIMIT_TIERS`「19 条」，HEAD 实测是 **56** 条
       （55 个多行元组 + 1 个单行）；`deploy/README.md` 与限流台账处已按 56 记账。
       属文档订正项，因 b80/b81 会话正在同文件上作业，本批**只报告不动手**。
-- [ ] `.release-build/`（两个构建工作树 + 11 份日志）与 `_release_run.ps1` 是本轮脚手架，
+- [ ] `.release-build/`（两个构建工作树 + 11 份日志，实测 899 MB）与 `_release_run.ps1` 是本轮脚手架，
       已在 `.gitignore` 内；`release-assets/v0.3.0/` 保留作本机备份产物。
+      Docker 侧两个命名卷 `stepby-release-target` / `stepby-cargo-registry` **刻意保留**——
+      下次发布付的是链接成本而非依赖重编（§3.2 的两个 20+ 分钟即这个热缓存下的实测值）。
+      要清：`git -C stepby-axum worktree remove .release-build/stepby-axum`（vue 同理）后 `rm -rf .release-build`。
+- [x] **悬挂提交审计**（收口时逐条查，不是"应该没有"）：根仓 `git fsck --dangling` **0** 条、
+      `stepby-axum` **0** 条；`stepby-vue` 有 **8** 条，全部形如 `WIP on main: <sha>` = 
+      `git stash pop` 之后失去引用的 stash 快照对象（`git stash list` 为空 ⇒ 没有任何 ref 指着它们）。
+      逐条取"该 stash 相对其基线改了哪些文件"再回查落点：唯一一条单文件的（`1e15bdc`，改
+      `tests/e2e/RUN-RECIPE.md`）新增的 §3.60.8 两支 EP 定位坑**已在 HEAD**（`git show HEAD:… | grep -n '### 3.60'`
+      打到 2638 行同标题），它 vs HEAD 的 +98 行差是**之后**的批次又追加了 3.60.9+；另两条 2026-10-21 的
+      b81/b82 快照里 5 个文件有 3 个与当前工作树逐字节相同、2 个是工作树随后又改过
+      ⇒ **没有一处内容只活在悬挂对象里**。
+      处置：**不 apply、不 merge**——这些 stash 的宿主工作树正被在飞批次 dirty 使用（`tests/e2e/*` 六个
+      未提交改动 + 三个未跟踪新文件），把陈旧快照盖回别人的在飞改动属于破坏性动作，且收益为零。
+      它们会随 `git gc` 的过期窗口自行回收。
+      顺带一条结构事实：`v0.3.0` 的标签链与 `main` 是**两条链**（`git cherry` 判 3 支 tag-only），
+      但 `git diff v0.3.0 main -- .github/workflows/release.yml` 为空 ⇒ 发布修复在两侧**内容一致**，
+      差异全是 b80/b81 的业务改动（`Dockerfile`、`cron_compat`、公告/租户导航等 23 个文件），
+      这正是"从干净 HEAD 发、批次留在工作区"想要的形状，不需要合并处理。
 - [x] axum CI run `39528764207` 收口验收**已完成**：success（39m05s），4 个资产（三包 + checksums），
       三包 + 前端包逐个 `sha256sum -c` 通过，`asset.digest` 与 `checksums.txt` 逐行对上（§3.1）。
       因此**没有走本机 `-Upload` 路径**——它跑通了但只在本地留档，这正是"备份路径"该有的状态。
