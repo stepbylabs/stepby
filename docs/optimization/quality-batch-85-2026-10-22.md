@@ -595,3 +595,16 @@ gap 之后 2 秒以外才出现的超时行必须照常判、孤零零一条超�
 | 后端 lib tests | **1665 passed / 0 failed / 1 ignored**（`--list` 1666；两轮连跑同数；`integration_tests::` 子集 **331**） |
 | `run-gates.py` 全量 | 修复前一次 **PASS 64/FAIL 0/UNRUN 0（447s）** ⇒ 提交后复跑 **FAIL 1（libtest 101）** ⇒ 项 L/M 关闭后 **PASS 65/FAIL 0/UNRUN 0（共 65，423s）**，65 条 `--- name EXIT=rc ---` 凭证逐条回数、非零 0（门禁数 64 ⇒ 65 = 新增 `docgate`） |
 | 中间那次复跑的两条非绿凭证（都记下来，不事后抹平） | **`mdtable FAIL`** = §10 表里我插入的那句以一个竖线字符收尾，与原有第三列之间多出一个空单元格（该行 4 列 ≠ 表头 3 列）——守卫当场点名到行号；**`actgate UNRUN(EXIT=2)`** = 产物预检抓到"`exe` 编译于 06:17，而 `src/shared_store/gc.rs` 比它新 304 分钟"⇒ **这条判据按设计生效了**：我改了 `gc.rs` 的文档注释却没重建。处置不是放宽预检，而是 `cargo build -j 4` 重建 → 重启后端（新日志 `logs/b85_r3.log`，`/health` 自报 `version=0.3.0`、db/redis UP）→ 复跑：`action-inventory --gate` EXIT=0（406 动作 / 覆盖 100% / 逐页明细与基线完全一致），随后全量 65 把全绿 |
+
+### 11.1 提交**之后**的悬挂核对（b83 §17 那条订正的再一次执行）
+
+核对必须排在提交之后——排在之前核对的是"我打算提交什么"，不是"仓库里现在有什么"。
+
+| 检查 | 实测 |
+|---|---|
+| 三仓工作树 | `git status --short` 行数：根 **0** / axum **0** / vue **0**（两份 `tenant-audit.*` 的重写已单独随批提交 `4c1c5bd`，属 b83 N-32 登记的常态，不是遗漏） |
+| 根仓记录的指针 vs 子仓 HEAD | `stepby-axum=bf87fb8`、`stepby-vue=68715ee`，两个子仓 HEAD 正是这两个值 ⇒ 无"文档写了但子仓没提"、也无"子仓提了但根指针没跟" |
+| 本批提交序列 | 根：`80d6896`（§1–§18 主体）→ `3490b67`（§19 订正 + 指针）→ `4c1c5bd`（审计产物）；axum：`03f850b` → `bf87fb8`；vue：`ec590dc` → `68715ee`。⇒ 本批每个子仓提交都被某个根提交引用，无孤儿 |
+| 历次根提交的指针可达性 | 最近 6 个根提交记录的 12 个子仓 SHA 全部 `git cat-file -e <sha>^{commit}` 可达（含 `14afe02`/`9e4950f`/`c1c7c87`/`1c1d5a7`/`56c5409`/`19e2139`） |
+| 提交后复跑（字节变了就要重跑） | vue 的 `lint-staged` 在提交时重排了 `RUN-RECIPE.md` ⇒ 对**已提交**字节复跑 16 把文档/扫描器门禁（`mdtable`/`heading`/`docnum`/`flagdisc`/`nclaim`/`pcdisc`/`assertscan`/`linkaudit`/`tenant`/`placeholder`/`cfgparity` 等）= **PASS 16 / FAIL 0 / UNRUN 0**，逐条 `EXIT=` 无非零 |
+| 推送 | **不在本批范围**：根仓 `git remote -v` 为空 ⇒ 根 `ci.yml` 从未执行；两个子仓 `main` 未配 upstream，历史抓取的远程引用落后 16–18 个提交（历次批次累积、非本批引入）。推送需用户明确指示 |
