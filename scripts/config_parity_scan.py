@@ -1,0 +1,861 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""配置面双向对账（批八十四 项 C）：`config.toml.example` ↔ `src/config/settings.rs`。
+
+为什么需要它（取证在先）：
+- 模板与结构体此前**没有任何对账判据**，只有若干"逐键 spot check"单测
+  （`test_pat_template_matches_default` / `test_tenant_template_matches_default` 等）。
+  那种判据只能证明"被点名的几个键"对得上，看不见**整段缺席**——
+  实测 `struct ScimConfig` 存在且被 `Settings.scim` 消费，而模板里一个 `[scim]` 都没有
+  ⇒ 能力存在但无人能发现（AGENTS 项目定位①"能力齐备 + 使用者自己配置"直接落空）。
+- 上一版原型把每个段都报成"未找到对应 struct"（14 个结构体路径 vs 129 个模板键，
+  差集 115），根因是它只做**顶层名字匹配**、不展开嵌套结构体。本文件把映射做成
+  真正递归的形状：`Settings` 字段 → 段名，段名字段 → 子键，`Option<T>`/`Vec<T>`/
+  `BTreeMap` 一律按叶子处理。判据读不到输入时必须 FATAL，不得返回空集让 gate 打 OK。
+
+三条判据（C1 分两腿，实测各抓一类，缺一腿就有一类静默通过）：
+- **C1 结构体有 / 模板无** = 能力不可发现 ⇒ 违规（要么补模板，要么显式登记豁免+理由）。
+  - 段级腿：代码里有 `a.b.k` ⇒ 模板必须有生效的 `[a.b]` 段。整段缺席时键级口径会把它洗掉
+    （`scim.enabled` 的 `enabled` 在别的段被注释提过就算"可发现"）——本仓实测模板里
+    一个 `[scim]` 都没有，而 SCIM 2.0 同步是真实能力（v5-D12）。
+  - 键级腿：段存在时，键没有生效行但**在注释里被说明过**（`# key = 值` 的本仓惯例、反引号
+    标识符，或**环境变量名**——`Settings::from_file` 里 `env::var` 覆盖配置文件，
+    密钥类一律只走该通道）⇒ 不报；完全不提的才报。
+- **C2 模板有 / 结构体无** = 死键或拼错 ⇒ 违规（配了不生效是最难查的一类"没配成功"）。
+- **C3 值对账（尽力而为）**：serde default fn 的函数体是字面量**或纯整数算式**
+  （`30 * 24 * 3600` ⇒ 2592000）时，模板里写的值必须等于它；解析不出来的记 `ℹ 不可判定`，
+  不判红也不冒充通过（"取不到数"读成"没有退步"是本仓反复立案的形态，这里显式区分三态）。
+
+豁免表 `config-parity.allow.json`：每条必须带 `path` + `direction` + `why`，
+方向 ∈ `code-only / template-only / missing-section`；坏形态一律 FATAL，
+本轮未命中的条目必须撤销（豁免逐轮对账，不得沉淀成常白名单）。
+
+输出：默认 plain 打印；`--gate` 时违规即 EXIT=1，采集面异常 EXIT=2。
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import sys
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SETTINGS = os.path.join(ROOT, "stepby-axum", "src", "config", "settings.rs")
+TEMPLATE = os.path.join(ROOT, "stepby-axum", "config", "config.toml.example")
+ALLOW_PATH = os.path.join(HERE, "config-parity.allow.json")
+
+# 采集面下限（扫到这个量以下说明解析坏了，不是"配置面变小了"）
+MIN_STRUCTS = 20
+MIN_TEMPLATE_KEYS = 100
+MIN_TEMPLATE_SECTIONS = 20
+
+ALLOW_DIRECTIONS = ("code-only", "template-only", "missing-section", "value-diff")
+
+
+def fatal(msg: str) -> None:
+    """采集面/输入坏了 ⇒ **EXIT=2**（不是 1）。
+
+    三态必须与 `run-gates.py` 的汇总口径同源：0=通过、1=判据判红、2=没跑成/读不到输入。
+    写成 `raise SystemExit(str)` 会退 1，"扫不到文件"就被读成"发现有漂移"，
+    而漂移与"判据自己坏了"的处置动作完全相反（前者改代码，后者修判据）。
+    """
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def load_allow() -> list[dict]:
+    """豁免表：缺文件 = 没有豁免；坏 JSON / 缺字段 / 方向拼错 / why 空白 ⇒ FATAL。
+
+    "没登记"与"表坏了"必须可区分（同 endpoint-coverage 那条纪律）：静默吞掉坏条目等于
+    把判据关掉还打绿灯。
+    """
+    if not os.path.exists(ALLOW_PATH):
+        return []
+    try:
+        entries = json.loads(read(ALLOW_PATH)).get("entries", [])
+    except ValueError as e:
+        fatal(f"[FATAL] 豁免表 JSON 坏了：{e}")
+    for i, e in enumerate(entries):
+        for f in ("path", "direction", "why"):
+            if not isinstance(e.get(f), str) or not e[f].strip():
+                fatal(f"[FATAL] 豁免条目 #{i} 缺 {f}（或为空白）：{e}")
+        if e["direction"] not in ALLOW_DIRECTIONS:
+            fatal(f"[FATAL] 豁免条目 #{i} 方向非法：{e['direction']}（可用 {ALLOW_DIRECTIONS}）")
+    return entries
+
+MAP_LEAVES = ("BTreeMap", "HashMap", "HashSet", "IndexMap", "BTreeSet")
+NL = chr(10)
+
+# 注释行里的"键位"：行首或分隔符之后的标识符（可带 `段.` 前缀）紧跟 `=`。
+# 只认这种形状，是为了不把手写散文里的 `x=` 之类算成"这个旋钮被说明过了"。
+KEY_ASSIGN_RE = re.compile(
+    r"(?:^|[\s\[(（，。：:;,])([A-Za-z_][A-Za-z0-9_]{1,}(?:\.[A-Za-z_][A-Za-z0-9_]{1,})*)\s*="
+)
+# 反引号里的标识符（含 `[server].key` / `a.b` 点号形式）一律取末段
+BACKTICK_ID_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]{1,}(?:\.[A-Za-z_][A-Za-z0-9_]{1,})*)`")
+# 注释里的环境变量名：大写蛇形且**至少含一个下划线**（`S3_BUCKET`、`UPLOAD__S3__ACCESS_KEY`）。
+# 含下划线这一条是判别器：散文里的 `AES`/`S3`/`P0-67` 都不会被算成"这个旋钮有环境变量通道"。
+ENV_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}[A-Z0-9])(?![A-Z0-9_])")
+
+
+def read(path: str) -> str:
+    if not os.path.isfile(path):
+        fatal(f"[FATAL] 判据源缺失：{path}")
+    return io.open(path, encoding="utf-8", errors="replace").read()
+
+
+def split_structs(text: str) -> dict[str, str]:
+    """`pub struct Name { ... }` → 花括号配对的体（只取顶层结构体，函数体内嵌套不收）。"""
+    out: dict[str, str] = {}
+    for m in re.finditer(r"pub struct ([A-Za-z0-9_]+)\s*\{", text):
+        name = m.group(1)
+        i = text.index("{", m.start())
+        depth = 0
+        for j in range(i, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    out[name] = text[i + 1 : j]
+                    break
+    return out
+
+
+DEFAULT_WRAPPERS = (
+    re.compile(r"^Some\((?P<v>.*)\)$"),
+    re.compile(r"^(?P<v>.*)\.to_string\(\)$"),
+    re.compile(r"^(?P<v>.*)\.to_owned\(\)$"),
+    re.compile(r"^String::from\((?P<v>.*)\)$"),
+    re.compile(r"^PathBuf::from\((?P<v>.*)\)$"),
+    re.compile(r"^(?P<v>.*)\.into\(\)$"),
+)
+
+
+def unwrap_default_body(body: str) -> str:
+    """剥掉 Rust 默认值的常见包装：`Some(x)` / `"x".to_string()` / `String::from("x")`。
+
+    不剥这一层的后果是实测出来的：`default_log_file_path() -> String { "logs".to_string() }`
+    取不到默认值 ⇒ C3 直接跳过该键，"模板把 logs 写成 var/log/stepby"这种真漂移**判不红**
+    （变异证伪第 ④ 刀第一次就是这么漏的）。"取不到数"必须显式记不可判定，
+    但更必须先尽力把数取出来。
+    """
+    v = body.strip()
+    for _ in range(4):
+        prev = v
+        for rx in DEFAULT_WRAPPERS:
+            m = rx.match(v)
+            if m:
+                v = m.group("v").strip()
+        if v == prev:
+            break
+    return v
+
+
+def parse_default_fns(text: str) -> dict[str, str]:
+    """`fn default_x() -> T { 字面量 }` → {fn 名: 字面量}。
+
+    收三种函数体：**裸字面量**（`8080` / `"stepby"` / `true`）、**纯数字算式**
+    （`30 * 24 * 3600` ⇒ 2592000）与**上面两种再套一层常见包装**（`Some(30)`、
+    `"logs".to_string()`）。后两支不是可选装饰：本仓 TTL 类默认值普遍写成算式、
+    String 类普遍写 `.to_string()`，取不出来就只能记"不可判定"，
+    C3 值对账会漏掉整族时长与路径旋钮。
+    算式求值走 **ast 白名单解释器**（只允许整数字面量 / 一元负号 / `+ - * / % //` / 括号），
+    不用 `eval`：判据脚本读的是仓库文本，任何"把读到的字符串当代码执行"的通道都不该存在。
+    """
+    out: dict[str, str] = {}
+    for m in re.finditer(r"fn\s+(default_\w+)\s*\([^)]*\)\s*(?:->[^{]+)?\{(.*?)\}", text, re.S):
+        body = unwrap_default_body(m.group(2))
+        if re.fullmatch(r'"[^"]*"|[0-9_]+|true|false|(\d+\.\d+)', body.replace("_", "")):
+            out[m.group(1)] = body
+            continue
+        v = eval_int_expr(body.replace("_", ""))
+        if v is not None:
+            out[m.group(1)] = str(v)
+    return out
+
+
+def eval_int_expr(expr: str) -> int | None:
+    """纯整数算式 → int；不是"只有数字与四则运算"的形状一律返回 None（记不可判定）。"""
+    import ast
+
+    if not expr or not re.fullmatch(r"[\d\s+\-*/%().]+", expr):
+        return None
+    try:
+        node = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return None
+
+    def ev(n: ast.AST) -> int:
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, int):
+            return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            v = ev(n.operand)
+            return v if isinstance(n.op, ast.UAdd) else -v
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Add):
+                return a + b
+            if isinstance(n.op, ast.Sub):
+                return a - b
+            if isinstance(n.op, ast.Mult):
+                return a * b
+            if isinstance(n.op, (ast.Div, ast.FloorDiv)):
+                return a // b if b else 0
+            if isinstance(n.op, ast.Mod):
+                return a % b if b else 0
+        raise SyntaxError("not an integer arithmetic node")
+
+    try:
+        return ev(node)
+    except Exception:
+        return None
+
+
+def split_items(body: str) -> list[str]:
+    """结构体体 → 顶层条目列表（按**深度 0 的逗号**切分，`<>`/`()`/`{}`/字符串内部不切）。
+
+    为什么不按行切：真实 settings.rs 里既有 `pub x: Option<u32>,` 一行到底，
+    也有 `pub y: BTreeMap<
+    String,
+    String,
+>,` 与带 `#[serde(...)]` 多行属性。
+    按行切会把类型截断成"永远不结算"，上一版就是这么把 30 个结构体解析成 0 个键的
+    （判据读不到输入时必须响亮失败，本函数由自检 ② 与⑲ 双向钉住）。
+    """
+    items: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    in_str: str | None = None
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if in_str:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < len(body):
+                buf.append(body[i + 1])
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_str = ch
+            buf.append(ch)
+        elif ch in "<([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ">)]}":
+            depth -= 1
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            items.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    if "".join(buf).strip():
+        items.append("".join(buf))
+    return items
+
+
+def struct_fields(body: str) -> list[tuple[str, str, list[str]]]:
+    """结构体体 → [(字段名, 类型, serde 属性列表)]，按声明顺序。
+
+    条目内先剥注释（`//`、`///`、`/* */`），再取 `#[...]` 属性与 `pub 名: 类型`。
+    """
+    # 先整体剥注释（保留换行以维持行序）
+    cleaned = re.sub(r"/\*\*?[\s\S]*?\*/", "", body)
+    cleaned = "\n".join(
+        ln for ln in cleaned.split("\n") if not ln.strip().startswith("//")
+    )
+    fields: list[tuple[str, str, list[str]]] = []
+    for item in split_items(cleaned):
+        attrs = re.findall(r"#\[[^\]]*\]", item)
+        decl = re.sub(r"#\[[^\]]*\]", "", item).strip()
+        m = re.match(r"(?:pub\s+)?([A-Za-z0-9_]+)\s*:\s*(.+)$", decl, re.S)
+        if not m:
+            continue
+        fields.append((m.group(1), " ".join(m.group(2).split()), [a.strip() for a in attrs]))
+    return fields
+
+
+def strip_option(ty: str) -> str:
+    ty = ty.strip()
+    m = re.match(r"^Option<\s*(.+?)\s*>$", ty)
+    return m.group(1) if m else ty
+
+
+def toml_template(text: str) -> dict[str, str]:
+    """模板 → {"段.键": 原始字面量}；顶层 `key = value` 的段名为 ""。
+
+    只认**未注释**的行：`# key = x` 是"说明该键可选"，不是配置面的一部分
+    （把它算进来会让 C2 永远扫不出真的死键，把真的注释建议算成键也是误报源）。
+    """
+    out: dict[str, str] = {}
+    section = ""
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[\[?([A-Za-z0-9_.\"-]+)\]?\]?$", line)
+        if m:
+            section = m.group(1).strip('"')
+            continue
+        m = re.match(r"^([A-Za-z0-9_\"-]+)\s*=\s*(.+)$", line)
+        if m:
+            key = m.group(1).strip('"')
+            path = f"{section}.{key}" if section else key
+            out[path] = m.group(2).split("#")[0].strip()
+    return out
+
+
+def is_map_type(ty: str) -> bool:
+    """类型是不是 map/set 形——**含全路径写法**（`std::collections::BTreeMap<…>`）。
+
+    判据取"尖括号前的最后一段标识符"，不取字符串前缀：`settings.rs` 里两种写法都真实存在
+    （裸 `HashMap<String, X>` 与 `std::collections::BTreeMap<String, toml::Value>`），
+    按 `startswith("BTreeMap<")` 匹配时后者不算 map ⇒ 收集/透传字段被当成一个具名配置键点名
+    （b84 实测由 `unknown_keys` 暴露——判据把自己的输入形状想窄了，不是代码有漂移）。
+    """
+    head = ty.strip().split("<", 1)[0].strip()
+    return head.rsplit("::", 1)[-1].strip() in MAP_LEAVES
+
+
+def serde_items(attrs: list[str]) -> set[str]:
+    """`#[serde(default, flatten)]` → `{"default", "flatten"}`（小写、`=` 右侧丢弃）。
+
+    必须**解析参数表**再判成员，不得写 `"serde(flatten)" in attr_text` 这类连续字面匹配：
+    同一语义有多种合法写法（`serde(flatten)` / `serde(default, flatten)` /
+    `serde(flatten, skip_serializing)`），字面匹配对带逗号的写法**恒不成立**，
+    于是"跳过对账"的收集器字段被报成"能力不可发现的键"（b84 实测同一条缺陷的第二半）。
+    """
+    items: set[str] = set()
+    for a in attrs:
+        m = re.match(r"#\[serde\(([\s\S]*)\)\]$", a.strip())
+        if not m:
+            continue
+        for part in split_items(m.group(1)):
+            p = part.strip().lower()
+            if p:
+                items.add(p.split("=", 1)[0].strip())
+    return items
+
+
+def expand(structs: dict[str, str], defaults: dict[str, str], tuple_names: set[str], root: str = "Settings") -> dict[str, str]:
+    """结构体 → 配置路径全集 {"段.键": 默认值表达式或 ""}。"""
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+
+    def walk(struct: str, prefix: str) -> None:
+        if struct in seen or struct not in structs:
+            return
+        seen.add(struct)
+        for name, ty, attrs in struct_fields(structs[struct]):
+            joined = f"{prefix}.{name}" if prefix else name
+            attr_text = " ".join(attrs)
+            items = serde_items(attrs)
+            if "skip" in items or "flatten" in items:
+                continue
+            rm = re.search(r'serde\(rename\s*=\s*"([^"]+)"', attr_text)
+            path = f"{prefix}.{rm.group(1)}" if (rm and prefix) else (rm.group(1) if rm else joined)
+            inner = strip_option(ty)
+            if inner in structs:
+                # 类型是另一个已知结构体 ⇒ 它是一个段（或段里的子段）
+                walk(inner, path)
+                continue
+            if is_map_type(inner):
+                continue  # map 形（含 `#[serde(transparent)]` 新类型）：键集由各自的注册表锁管
+            if inner in tuple_names:
+                continue  # 新类型元组结构体（如 FeaturesConfig）：同上，不是一段具名字段
+            dv = ""
+            dm = re.search(r'serde\(default\s*=\s*"([^"]+)"\)', attr_text)
+            if dm and dm.group(1) in defaults:
+                dv = defaults[dm.group(1)]
+            out[path] = dv
+    walk(root, "")
+    return out
+
+
+def norm_val(v: str) -> str:
+    v = v.strip()
+    if v.startswith('"') and v.endswith('"'):
+        return v[1:-1]
+    return v.replace("_", "")
+
+
+def tuple_structs(text: str) -> set[str]:
+    """`pub struct X(...)` 元组/新类型结构体（不是花括号体，expand 里必须单独识别）。"""
+    return set(re.findall(r"pub struct ([A-Za-z0-9_]+)\s*\(", text))
+
+
+def doc_tokens(text: str) -> set[str]:
+    """模板**注释行**里被说明过的标识符集合（小写键名 + 大写环境变量名混装，按原样收）。
+
+    本仓模板的既有惯例是用注释行表达"这是个可选旋钮、默认值如此"
+    （`# mode = "auto"（**默认**）`、`#   retention_mode = "delete"`、
+    `#   frontend_vital_retention_days = 7   前端异常……`）。
+    这类键**不是**生效配置行（toml_template 已排除），但能力**是可发现的** ⇒ C1 不该点名。
+    环境变量是本项目的一等配置通道（`settings.rs::load` 里 `std::env::var` 覆盖配置文件），
+    所以注释里的 `CONFIG_ENC_KEY` / `SCIM_BEARER_TOKEN` 同样算"这个旋钮对外可发现"。
+    判据口径：只认注释行里的"键位 `=`"、反引号标识符、大写蛇形环境变量名三种形状，
+    不做全文子串匹配——否则 `mode` 会被 `response_mode` 之类的正文洗掉，
+    那等于把判据关掉（自检 ⑧/⑨/⑯a-⑯c 双向钉住各支）。
+
+    已知限制（改口径属另立批次）：只看键名末段、不看它属于哪个段的注释块，
+    因此"同名键出现在别的段的说明里"会被算成已文档化。由自检 ⑰ 钉住这一行为——
+    想收紧它，先让那条用例红。
+    """
+    out: set[str] = set()
+    for raw in text.split(NL):
+        line = raw.strip()
+        if not line.startswith("#"):
+            continue
+        body = line.lstrip("#").strip()
+        for m in KEY_ASSIGN_RE.finditer(body):
+            out.add(m.group(1).split(".")[-1])
+        for m in BACKTICK_ID_RE.finditer(body):
+            out.add(m.group(1).split(".")[-1])
+        for m in ENV_TOKEN_RE.finditer(body):
+            if "_" in m.group(1):
+                out.add(m.group(1))
+    return out
+
+
+def env_names(path: str) -> set[str]:
+    """配置路径 → 该键可能对应的环境变量名集合。
+
+    本仓环境变量命名并不统一（`SCIM_BEARER_TOKEN` 单下划线、`UPLOAD__S3__ACCESS_KEY`
+    双下划线分段、`S3_ACCESS_KEY` 只带最近一段），所以按"该键在模板里以任一既有写法被提过"
+    来判可发现，而不是挑一种写法。
+    ⚠️ 候选**必须以键名结尾**：只由段名拼出来的名字（`UPLOAD__S3`）不算——否则模板里一句
+    `--env UPLOAD__S3__*` 的散文就会把该段所有密钥类旋钮一并"洗成已文档化"（自检 ⑯d 钉住）。
+    """
+    parts = path.split(".")
+    ups = [p.upper() for p in parts]
+    leaf = ups[-1]
+    out = {leaf}
+    for i in range(len(ups) - 1):
+        seg = ups[i:]
+        out.add("_".join(seg))
+        out.add("__".join(seg))
+    return out
+
+
+def is_documented(path: str, tokens: set[str]) -> bool:
+    return path.split(".")[-1] in tokens or bool(env_names(path) & tokens)
+
+
+def value_diffs(code: dict[str, str], tmpl: dict[str, str]) -> tuple[list[str], int]:
+    """C3 值对账（纯函数，scan 与自检共用同一份口径）：返回[(键, 代码默认, 模板值)…] 与不可判定条数。
+
+    只在两侧都有该键、且代码侧默认值取成了字面量/算式时判；取不出来的记"不可判定"，
+    **既不判红也不冒充通过**（"取不到数"被读成"没有失败"是本仓反复立案的形态）。
+    """
+    out: list[str] = []
+    undecidable = 0
+    for p, dv in sorted(code.items()):
+        if p not in tmpl:
+            continue
+        if dv == "":
+            undecidable += 1
+            continue
+        if norm_val(dv) != norm_val(tmpl[p]):
+            out.append((p, dv, tmpl[p]))
+    return out, undecidable
+
+
+def toml_sections(text: str) -> set[str]:
+    """模板里**生效的** `[段]` / `[a.b]` 段名集合（注释里的 `# [x]` 不算）。"""
+    out: set[str] = set()
+    for raw in text.split(NL):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[([A-Za-z0-9_.\"-]+)\]$", line)
+        if m:
+            out.add(m.group(1).strip('"'))
+    return out
+
+
+def reconcile(code: dict[str, str], tmpl: dict[str, str], doc: set[str],
+              sections: set[str], allow: list[dict]) -> dict:
+    """差集 + 值对账 + 豁免对账（纯函数，scan 与自检共用同一份口径）。
+
+    返回 {"missing", "dead", "dead_sections", "value_diff", "undecidable", "unused"}。
+    豁免必须打在**筛选前**的原始集合上：命中项会被剔走，若再拿剔完的集合判
+    "这条豁免本轮是否命中"，则每条豁免都恒不命中 ⇒ 全部报"必须撤销"
+    （豁免表反而变成常红源；自检 ⑱a 钉住这一支）。
+
+    C1 两层口径（缺一不可，本仓实测两者各抓一类）：
+    - **段级**：代码里 `a.b.k` 存在 ⇒ 模板必须有生效的 `[a.b]` 段。整段缺席时，
+      键级"注释即文档"会把它洗掉——`scim.enabled` 的 `enabled` 在别的段被注释提过
+      就算"可发现"，于是**整个 `[scim]` 段没进模板却一条不报**（自检 ⑲a/⑲b 钉住）。
+      这正是当初立本判据的理由：spot-check 单测看得见被点名的键，看不见整段缺席。
+    - **键级**：段存在时，`段.键` 没有生效行、但键名/环境变量名在注释里被说明过 ⇒ 不报
+      （本仓模板惯例用 `# key = 值` 表达可选项；密钥类只走环境变量注入）。
+
+    C3 值漂移同样可豁免（direction=`value-diff`），但那只用于**有意的模板起步值**
+    （如 `[cache].mode`：代码缺省 auto、模板刻意取 local 并已写明理由），
+    不得用来消化"模板抄错了一个字符串"。
+    """
+    implied = {p.rsplit(".", 1)[0] for p in code if "." in p}
+    raw_sections = sorted(implied - sections)
+    raw_missing = sorted(
+        p for p in code
+        if p not in tmpl and not is_documented(p, doc)
+        and (p.rsplit(".", 1)[0] if "." in p else "") not in set(raw_sections)
+    )
+    raw_dead = sorted(p for p in tmpl if p not in code)
+    raw_diff, undecidable = value_diffs(code, tmpl)
+
+    def exempted(path: str, direction: str) -> bool:
+        return any(e["path"] == path and e["direction"] == direction for e in allow)
+
+    hit = {
+        e["path"] + "|" + e["direction"]
+        for e in allow
+        if (e["direction"] == "code-only" and e["path"] in raw_missing)
+        or (e["direction"] == "template-only" and e["path"] in raw_dead)
+        or (e["direction"] == "missing-section" and e["path"] in raw_sections)
+        or (e["direction"] == "value-diff" and e["path"] in {t[0] for t in raw_diff})
+    }
+    return {
+        "missing": [p for p in raw_missing if not exempted(p, "code-only")],
+        "dead": [p for p in raw_dead if not exempted(p, "template-only")],
+        "dead_sections": [s for s in raw_sections if not exempted(s, "missing-section")],
+        "value_diff": [t for t in raw_diff if not exempted(t[0], "value-diff")],
+        "undecidable": undecidable,
+        "unused": [e for e in allow if (e["path"] + "|" + e["direction"]) not in hit],
+    }
+
+
+def scan() -> dict:
+    stext = read(SETTINGS)
+    ttext = read(TEMPLATE)
+    structs = split_structs(stext)
+    defaults = parse_default_fns(stext)
+    code = expand(structs, defaults, tuple_structs(stext))
+    tmpl = toml_template(ttext)
+    sections = toml_sections(ttext)
+    doc = doc_tokens(ttext)
+    if len(structs) < MIN_STRUCTS:
+        fatal(f"[FATAL] 只解析到 {len(structs)} 个结构体（下限 {MIN_STRUCTS}）——解析坏了，结论不作数")
+    if len(tmpl) < MIN_TEMPLATE_KEYS:
+        fatal(f"[FATAL] 模板只解析到 {len(tmpl)} 个键（下限 {MIN_TEMPLATE_KEYS}）——读错文件？")
+    if len(sections) < MIN_TEMPLATE_SECTIONS:
+        fatal(f"[FATAL] 模板只解析到 {len(sections)} 个段（下限 {MIN_TEMPLATE_SECTIONS}）——段级判据不作数")
+
+    allow = load_allow()
+    out = reconcile(code, tmpl, doc, sections, allow)
+    out.update({
+        "structs": len(structs),
+        "code_keys": len(code),
+        "template_keys": len(tmpl),
+        "template_sections": len(sections),
+    })
+    return out
+
+
+# ==================== 自检：合成双向 + 真实文件正控 ====================
+
+SYNTH_SETTINGS = '''
+pub struct Settings {
+    #[serde(default)]
+    pub alpha: AlphaConfig,
+    #[serde(default = "default_version")]
+    pub config_version: u32,
+    #[serde(default)]
+    pub beta: BetaConfig,
+}
+fn default_version() -> u32 { 3 }
+pub struct AlphaConfig {
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u32,
+    #[serde(default = "default_ttl")]
+    pub ttl_secs: u64,
+    #[serde(default = "default_note")]
+    pub note: String,
+    #[serde(default = "default_maybe")]
+    pub maybe: Option<u32>,
+    #[serde(skip)]
+    pub internal_only: u32,
+    #[serde(rename = "retry_count")]
+    pub retries: u32,
+    pub list: Vec<String>,
+    #[serde(default, flatten)]
+    pub collector: String,
+    pub qualified: std::collections::BTreeMap<String, u32>,
+    #[serde(skip_serializing)]
+    pub still_a_key: String,
+}
+fn default_port() -> u32 { 8080 }
+fn default_ttl() -> u64 { 30 * 24 * 3600 }
+fn default_note() -> String { "hi".to_string() }
+fn default_maybe() -> Option<u32> { Some(7) }
+pub struct BetaConfig {
+    pub enabled: bool,
+}
+'''
+SYNTH_TEMPLATE = '''
+config_version = 3
+
+[alpha]
+host = "0.0.0.0"
+port = 7070
+ttl_secs = 2592000
+note = "hi"
+maybe = 7
+list = ["a"]
+still_a_key = "yes"
+# retry_count = 3   ← 本仓模板惯例：注释行表达"这是个可选旋钮，默认值如此"
+#   （按"注释即文档"口径不得报；自检 ⑨ 另判模板里彻底没提的键）
+
+[beta]
+enabled = true
+
+[gamma]
+stray = 1
+'''
+
+
+def selftest() -> int:
+    bad = 0
+    n_synth = 0
+    n_real = 0
+
+    def check(name: str, ok: bool, detail: str = "", real: bool = False) -> None:
+        # 条数由脚本自打（b83 纪律）：写死数字的那一行在自检里加一条用例时不会报错，
+        # 只会让打印出来的"31 条双向"和实际跑掉的用例数悄悄脱钩——文档漂移搬进了工具内部。
+        nonlocal bad, n_synth, n_real
+        if not ok:
+            bad += 1
+        if real:
+            n_real += 1
+        else:
+            n_synth += 1
+        print(f"  {'✅ [OK]' if ok else '❌ [BAD]'} {name}{'—— ' + detail if detail else ''}")
+
+    structs = split_structs(SYNTH_SETTINGS)
+    defaults = parse_default_fns(SYNTH_SETTINGS)
+    check("① 结构体解析：三个都要认出来", len(structs) == 3, f"实得 {sorted(structs)}")
+    code = expand(structs, defaults, tuple_structs(SYNTH_SETTINGS))
+    tmpl = toml_template(SYNTH_TEMPLATE)
+    doc = doc_tokens(SYNTH_TEMPLATE)
+    # 键形状：段.键；rename 用模板名；skip 不进面；Vec 是**真键**必须进面
+    check("② 嵌套展开：段.键 路径必须存在（上一版原型的致命伤就是这里）",
+          "alpha.host" in code and "beta.enabled" in code and "config_version" in code,
+          f"实得 {sorted(code)}")
+    check("③ serde(rename) 必须按模板名对账", "alpha.retry_count" in code and "alpha.retries" not in code)
+    check("④ skip 不进面，但 Vec 是真配置键必须进面（漏了它 = C2 假阳性 7 条的来源）",
+          "alpha.internal_only" not in code and "alpha.list" in code)
+    # b84 实测：真实 `--gate` 把 `unknown_keys` 报成"能力不可发现的键"，坏的不是代码而是这把判据
+    # 自己的两处形状假设——① serde 成员用连续字面匹配（`serde(default, flatten)` 的逗号写法恒不成立）
+    # ② map 形用 startswith("BTreeMap<")（`std::collections::BTreeMap<…>` 全路径写法认不出）。
+    # 对照组 `still_a_key` 防的是"把规则放宽成含 skip 字样就跳过"——那等于把 skip 规则关掉。
+    check("㉒a serde 成员必须解析参数表：`#[serde(default, flatten)]` 的收集器不得进面",
+          "alpha.collector" not in code, f"实得 {sorted(code)}")
+    check("㉒b map 形必须认全路径写法：`std::collections::BTreeMap<…>` 不是具名配置键",
+          "alpha.qualified" not in code, f"实得 {sorted(code)}")
+    check("㉒c 反脆弱（对照组真受约束）：`skip_serializing` 不是 `skip`，该键必须照常进面",
+          "alpha.still_a_key" in code, f"实得 {sorted(code)}")
+    check("⑤ 默认值解析：函数体是字面量的要取到", code.get("alpha.port") == "8080", f"实得 {code.get('alpha.port')!r}")
+    check("⑤b 常见包装必须剥掉（`\"x\".to_string()` / `Some(7)`）：取不出值 = C3 整族静默跳过",
+          code.get("alpha.note") == '"hi"' and code.get("alpha.maybe") == "7",
+          f"实得 note={code.get('alpha.note')!r} maybe={code.get('alpha.maybe')!r}")
+    bad_note = dict(tmpl)
+    bad_note["alpha.note"] = '"bye"'
+    check("⑤c 剥完包装 C3 才真判得动：模板 note 写 bye 而默认 hi ⇒ 必须点名",
+          sorted(x[0] for x in value_diffs(code, bad_note)[0]) == ["alpha.note", "alpha.port"],
+          f"实得 {sorted(x[0] for x in value_diffs(code, bad_note)[0])}")
+    vd_allow = [{"path": "alpha.port", "direction": "value-diff", "why": "合成：有意的模板起步值"}]
+    vd_hit = reconcile(code, bad_note, doc, toml_sections(SYNTH_TEMPLATE), vd_allow)
+    check("⑤d value-diff 豁免只挡已登记的键、且命中时不得报'撤销'；未命中的条目必须报撤销",
+          sorted(x[0] for x in vd_hit["value_diff"]) == ["alpha.note"]
+          and vd_hit["unused"] == [], f"实得 {vd_hit['value_diff']} unused={vd_hit['unused']}")
+    check("⑥ 默认值是算式时必须算出来（本仓 TTL 类普遍写 30 * 24 * 3600，算不出=C3 漏判整族）",
+          code.get("alpha.ttl_secs") == "2592000", f"实得 {code.get('alpha.ttl_secs')!r}")
+    check("⑥b 反脆弱：算式求值只吃数字与四则运算，含名字/下标/调用一律 None（判据读仓库文本，不得有执行通道）",
+          eval_int_expr("1 + 2*3") == 7 and eval_int_expr("__import__('os')") is None
+          and eval_int_expr("(1 + 2") is None and eval_int_expr('format!("x")') is None)
+    check("⑦ 模板注释行不得算成生效键", "alpha.retry_count" not in tmpl and "beta.enabled" in tmpl)
+    check("⑧ 注释里的键名进'已文档化'集合（本仓模板惯例：# key = 值 表达可选项）",
+          "retry_count" in doc and "stray" not in doc, f"实得 {sorted(doc)}")
+    # C1 的正控：把某个键从模板里**彻底删掉**（连注释都不留）时必须点名
+    #   （走 reconcile 本体而不是自检里重写一遍口径——两处实现必漂，同 dataset-window 那条纪律）
+    cut = SYNTH_TEMPLATE.replace('host = "0.0.0.0"' + NL, "")
+    c1b = reconcile(code, toml_template(cut), doc_tokens(cut), toml_sections(cut), [])["missing"]
+    check("⑨ C1 正控：模板里彻底没有的键必须点名（能力不可发现）",
+          c1b == ["alpha.host"], f"实得 {c1b}")
+    rec = reconcile(code, tmpl, doc, toml_sections(SYNTH_TEMPLATE), [])
+    missing, dead = rec["missing"], rec["dead"]
+    check("⑩ C1 方向：结构体有、模板既无生效行也无注释说明 ⇒ 点名",
+          missing == [], f"实得 {missing}")
+    check("⑪ C2 方向：模板有结构体无 ⇒ 点名（死键/拼错）",
+          dead == ["gamma.stray"], f"实得 {dead}")
+    diff = [x[0] for x in value_diffs(code, tmpl)[0]]
+    check("⑫ C3 值对账：模板写 7070 而默认 8080 ⇒ 必须报这一条", diff == ["alpha.port"], f"实得 {diff}")
+    bad_tmpl = dict(tmpl)
+    bad_tmpl["alpha.ttl_secs"] = "1"
+    check("⑫b 算式默认值真进了 C3：模板把 2592000 写成 1 ⇒ 两条一起报",
+          sorted(x[0] for x in value_diffs(code, bad_tmpl)[0]) == ["alpha.port", "alpha.ttl_secs"],
+          f"实得 {sorted(x[0] for x in value_diffs(code, bad_tmpl)[0])}")
+    ud = value_diffs(code, tmpl)[1]
+    check("⑬ 反脆弱：默认值取不出来时不得判红、也不得冒充通过（单独记'不可判定'）",
+          code.get("beta.enabled", "?") == "" and ud >= 2,
+          f"beta.enabled 默认值 = {code.get('beta.enabled')!r}，不可判定 {ud} 条")
+    check("⑭ 采集面下限必须拦错树（读不到结构体 = 一切结论作废）",
+          len(split_structs("// 空文件\n")) == 0)
+    # 元组/新类型结构体不得被当成"段"展开（features 那一型）
+    ts = tuple_structs("pub struct FeaturesConfig(pub BTreeMap<String, Bool>);\npub struct X { a: u32 }")
+    check("⑮ 元组结构体单独识别：它是 map 新类型，不是一段具名字段",
+          ts == {"FeaturesConfig"}, f"实得 {sorted(ts)}")
+    # 环境变量是本项目的一等配置通道（settings.rs::load 里 env::var 覆盖文件）⇒ 注释里
+    # 出现过 `SCIM_BEARER_TOKEN` 就等于该旋钮可发现；但**散文里提到同名小写词不算**。
+    env_doc = doc_tokens("# 生产环境通过环境变量 SCIM_BEARER_TOKEN 注入，不要写入配置文件\n")
+    check("⑯a 环境变量写法被提过 ⇒ 该密钥类旋钮算'可发现'（故只补注释、不进模板生效行）",
+          is_documented("scim.bearer_token", env_doc) and not is_documented("scim.enabled", env_doc))
+    check("⑯b 反脆弱：散文里出现同名小写词不得算成文档（否则 C1 恒绿）",
+          not is_documented("alpha.mode", doc_tokens("# 本段控制 response_mode 的取值范围")))
+    check("⑯c 嵌套路径的环境变量两种写法都要认（本仓命名不统一：单/双下划线）",
+          is_documented("upload.s3.access_key", doc_tokens("# UPLOAD__S3__ACCESS_KEY 注入"))
+          and is_documented("upload.s3.access_key", doc_tokens("# S3_ACCESS_KEY 注入")))
+    check("⑯d 反脆弱：只由**段名**拼出来的写法不得给整段旋钮发文档合格证"
+          "（否则一句 `UPLOAD__S3__*` 就洗掉该段所有密钥）",
+          not is_documented("upload.s3.secret_key", doc_tokens("# 亦可用 UPLOAD__S3__* 形式注入")))
+    # 已知限制必须"改它必先红"（同 b82 ⑬ first_attribute_wins 那条纪律）：
+    # 键名只按末段比对，所以别的段的注释里出现过同名末段 ⇒ 本判据算它"已文档化"。
+    lim_doc = doc_tokens("# [gamma]\n# chunk_ttl = 600（别的段的说明）\n")
+    lim = reconcile({"alpha.chunk_ttl": "", "alpha.brand_new_knob": "", "alpha.mode": ""},
+                    {}, lim_doc, {"alpha"}, [])["missing"]
+    check("⑰ 末段同名跨段豁免是本判据的**已知限制**（收紧它必须让这条先红）",
+          lim == ["alpha.brand_new_knob", "alpha.mode"], f"实得 {lim}")
+    # 豁免对账必须打在筛选前的集合上（写成打在筛选后 ⇒ 每条豁免恒"未命中"、常红）
+    r_code = {"alpha.k1": "", "alpha.k2": ""}
+    r_allow = [
+        {"path": "alpha.k1", "direction": "code-only", "why": "合成：真命中"},
+        {"path": "alpha.zz", "direction": "code-only", "why": "合成：本轮已不存在，必须撤销"},
+    ]
+    rec = reconcile(r_code, {}, set(), {"alpha"}, r_allow)
+    m, d, ds, u = rec["missing"], rec["dead"], rec["dead_sections"], rec["unused"]
+    check("⑱a 命中的豁免被剔走且不算'未命中'；过期豁免必须点名撤销",
+          m == ["alpha.k2"] and d == [] and ds == [] and [e["path"] for e in u] == ["alpha.zz"],
+          f"实得 missing={m} dead={d} sections={ds} unused={[e['path'] for e in u]}")
+    check("⑱b 反脆弱：豁免方向写错（template-only 用来挡 code-only 缺口）不得生效",
+          reconcile(r_code, {}, set(), {"alpha"},
+                    [{"path": "alpha.k1", "direction": "template-only", "why": "x"}])["missing"]
+          == ["alpha.k1", "alpha.k2"])
+    # ⑲ 段级这一腿必须独立生效：真实树上 `[scim]` 整段没进模板，而 `enabled` 这种通用键名
+    #    在别的段的注释里出现过 ⇒ 只看键级会**一条不报**（同一形状在 b84 实测里差点上线）。
+    sec_text = '[database]' + NL + 'url = "sqlite://x"' + NL
+    sec_code = {"database.url": "", "scim.enabled": "", "scim.bearer_token": ""}
+    sec_doc = doc_tokens("# enabled = false（这条说明写在别的段里）" + NL)
+    rec3 = reconcile(sec_code, toml_template(sec_text), sec_doc, toml_sections(sec_text), [])
+    check("⑲a 整段缺席必须由段级点名（本仓实测：模板里一个 [scim] 都没有）",
+          rec3["dead_sections"] == ["scim"], f"实得 段={rec3['dead_sections']} 键={rec3['missing']}")
+    m4 = reconcile(sec_code, toml_template(sec_text), sec_doc, {"database", "scim"}, [])["missing"]
+    check("⑲b 键级口径确实看不见整段：段存在时它只报 bearer_token，enabled 被别处注释洗掉"
+          "⇒ 两腿各判各的，谁也不冗余",
+          m4 == ["scim.bearer_token"] and "scim.enabled" not in m4, f"实得 {m4}")
+    # ⑳ 豁免表坏形态一律 FATAL（"没登记"与"表坏了"必须可区分）
+    def allow_fails(payload: str) -> bool:
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(suffix=".json", prefix="cfgparity-allow-probe-")
+        os.close(fd)
+        with io.open(tmp, "w", encoding="utf-8") as f:
+            f.write(payload)
+        old = globals()["ALLOW_PATH"]
+        try:
+            globals()["ALLOW_PATH"] = tmp
+            try:
+                load_allow()
+            except SystemExit:
+                return True
+            return False
+        finally:
+            globals()["ALLOW_PATH"] = old
+            os.remove(tmp)
+
+    broken = [
+        allow_fails('{"entries": [{"path": "a.b", "direction": "code-only"}]}'),             # 缺 why
+        allow_fails('{"entries": [{"path": "a.b", "why": "x"}]}'),                            # 缺 direction
+        allow_fails('{"entries": [{"path": "a.b", "direction": "nope", "why": "x"}]}'),       # 方向非法
+        allow_fails('{"entries": [{"path": "a.b", "direction": "code-only", "why": "  "}]}'),  # why 空白
+        allow_fails("{ not json"),                                                            # JSON 坏
+    ]
+    check("⑳ 豁免表五种坏形态必须 FATAL，合规条目必须放行",
+          all(broken) and not allow_fails('{"entries": [{"path": "a.b", "direction": "code-only", "why": "x"}]}'),
+          f"实得 {broken}")
+
+    # 真实文件正控：判据必须真能吃下本仓配置面（上面全绿也可能是解析器什么都没解析出来）
+    r = scan()
+    ok = (
+        r["structs"] >= MIN_STRUCTS
+        and r["code_keys"] >= 60
+        and r["template_keys"] >= MIN_TEMPLATE_KEYS
+        and r["template_sections"] >= MIN_TEMPLATE_SECTIONS
+    )
+    check("㉑ 真实 settings.rs ↔ config.toml.example 解析量自证",
+          ok,
+          f"结构体 {r['structs']} / 代码键 {r['code_keys']} / 模板键 {r['template_keys']}"
+          f" / 模板段 {r['template_sections']}",
+          real=True)
+    if n_real == 0:
+        # "一条真实文件正控都没有"必须与"全绿"可区分：只测合成夹具的自检等于没测真实解析路径
+        print("❌ SYNTH_FAIL：真实文件正控为 0 条（合成夹具证不了判据读得到真树）")
+        return 1
+    if bad:
+        print(f"❌ SYNTH_FAIL：配置面对账 {bad} 条不符")
+        return 1
+    print(f"SYNTH_OK 配置面对账 {n_synth + n_real} 条双向（合成 {n_synth} + 真实正控 {n_real}）")
+    return 0
+
+
+def gate() -> int:
+    r = scan()
+    print(
+        f"配置面：结构体 {r['structs']} 个 / 代码侧键 {r['code_keys']} / 模板键 {r['template_keys']}"
+        f"（模板段 {r['template_sections']} 个，值不可判定 {r['undecidable']} 条）"
+    )
+    for s in r["dead_sections"]:
+        print(f"   ✗ [C1 整段缺席] 模板里没有 [{s}] 段：该段下所有旋钮都不可发现")
+    for p in r["missing"]:
+        print(f"   ✗ [C1 能力不可发现] 结构体有、模板既无生效行也无注释/环境变量说明：{p}")
+    for p in r["dead"]:
+        print(f"   ✗ [C2 死键/拼错] 模板有、结构体无：{p}")
+    for p, dv, tv in r["value_diff"]:
+        print(f"   ✗ [C3 值漂移] {p}：代码默认 {dv}，模板写 {tv}")
+    for e in r["unused"]:
+        print(f"   ✗ 豁免条目本轮未命中（必须撤销）：[{e['direction']}] {e['path']} —— {e['why']}")
+    n = (len(r["dead_sections"]) + len(r["missing"]) + len(r["dead"])
+         + len(r["value_diff"]) + len(r["unused"]))
+    if n:
+        print(f"❌ 配置面漂移 {n} 处待处理")
+        return 1
+    print("✅ 配置面双向对账零漂移")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if "--selftest" in argv:
+        return selftest()
+    if "--gate" in argv:
+        return gate()
+    print(__doc__)
+    print("用法：python scripts/config_parity_scan.py --selftest | --gate")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

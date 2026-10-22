@@ -46,6 +46,7 @@
  *      已复核接受的调用点登记在 allowlist 的 `callSites`。
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -1144,13 +1145,58 @@ function gateAgainstBaseline(rows, baseline) {
 
 // ---------------------------------------------------------------- 报告
 
-function writeReports(rows, { fullRun }) {
-  const byRule = {}
-  for (const r of rows) (byRule[r.rule] ||= []).push(r)
+/**
+ * 「跑过一次」与「结论变了」必须是两件事（b84 收口 N-32）。
+ *
+ * 旧行为：`--full` 每次都把 `docs/optimization/tenant-audit.{json,md}` 重写一遍，
+ * 连 `generatedAt` 一起刷新 ⇒ 跑完门禁**工作树必然变脏**，而 `scannedFiles` 等实质字段
+ * 完全相同（b83 实测 `git status` 2 项、`--stat` 各 1 行）。收口时只能二选一：
+ * 提交一个零信息量的时间戳，或 `git checkout --` 还原——两者都把"留痕"写成了噪声，
+ * 而噪声判据的结局是被绕过。
+ *
+ * 修法是让**留痕字段只在事实变化时更新**：剥掉时间戳后内容逐字节相同 ⇒ 不落盘。
+ * 于是 diff 非空就等价于"结论真的变了"，`generatedAt` 也从"上次谁跑过"变成
+ * "上次结论变化发生在何时"（信息量更高）。`--gate` 的基线读的是 HEAD，本函数不影响对账口径。
+ *
+ * @returns {boolean} true = 已写入（结论有变或首次生成）；false = 内容等价，保持原样
+ */
+function writeIfFindingsChanged(path, content, stripVolatile) {
+  let prev = null
+  try {
+    prev = fs.readFileSync(path, 'utf8')
+  } catch {
+    /* 文件不存在 / 读不到 ⇒ 按"有变"处理，首次生成必须落盘 */
+  }
+  if (prev !== null) {
+    let same = false
+    try {
+      same = stripVolatile(prev) === stripVolatile(content)
+    } catch {
+      same = false // 旧文件内容解析不了（历史 schema）⇒ 覆盖它，不得静默保留坏产物
+    }
+    if (same) return false
+  }
+  fs.writeFileSync(path, content)
+  return true
+}
 
-  const json = {
-    generatedAt: new Date().toISOString(),
-    root: ROOT,
+const stripJsonStamp = (s) => {
+  const { generatedAt, ...rest } = JSON.parse(s)
+  return JSON.stringify(rest, null, 2)
+}
+const stripMdStamp = (s) => s.replace(/^- 生成时间：.*$/m, '- 生成时间：<stripped>')
+
+/**
+ * 基线 JSON 的**唯一构造点**（自检 ⑬/⑭ 直接驱动它，不在自检里抄第二份字段表——
+ * 两处实现必漂，同 `dataset-window.mjs` 那条纪律）。
+ *
+ * 易变字段只允许 `generatedAt` 一个：其余字段要么是真事实（findings/scannedFiles），
+ * 要么是合法性标记（full）。写进本机绝对路径（旧版里的 `root: ROOT`）会让
+ * "换一台机器跑同一次扫描"也变成"结论变了"，所以这里刻意不放。
+ */
+function buildBaselineJson(rows, byRule, { fullRun, now }) {
+  return {
+    generatedAt: now,
     // `full` 是**基线合法性标记**：增量跑只扫 mtime/size 变动的文件，R1/R2/R9 大概率一条不产，
     // 若允许这种局部产物覆盖 CI 基线，下一轮 `--gate` 就是拿"局部"对"局部"，永久假绿（b74 实证）。
     full: fullRun,
@@ -1158,7 +1204,15 @@ function writeReports(rows, { fullRun }) {
     totals: Object.fromEntries(Object.entries(byRule).map(([k, v]) => [k, v.length])),
     findings: rows,
   }
-  fs.writeFileSync(fullRun ? REPORT_JSON : INCREMENTAL_JSON, JSON.stringify(json, null, 2))
+}
+
+function writeReports(rows, { fullRun }) {
+  const byRule = {}
+  for (const r of rows) (byRule[r.rule] ||= []).push(r)
+
+  const json = buildBaselineJson(rows, byRule, { fullRun, now: new Date().toISOString() })
+  const jsonPath = fullRun ? REPORT_JSON : INCREMENTAL_JSON
+  const jsonWritten = writeIfFindingsChanged(jsonPath, JSON.stringify(json, null, 2), stripJsonStamp)
 
   const RULE_TITLE = {
     R1: 'R1 查询过滤可达性（读路径无租户过滤）',
@@ -1195,8 +1249,14 @@ function writeReports(rows, { fullRun }) {
     }
     lines.push('')
   }
-  fs.writeFileSync(fullRun ? REPORT_MD : INCREMENTAL_MD, lines.join('\n'))
-  console.log(`候选 ${rows.length} 条 → ${rel(fullRun ? REPORT_MD : INCREMENTAL_MD)}`)
+  const mdPath = fullRun ? REPORT_MD : INCREMENTAL_MD
+  const mdWritten = writeIfFindingsChanged(mdPath, lines.join('\n'), stripMdStamp)
+  console.log(`候选 ${rows.length} 条 → ${rel(mdPath)}${mdWritten ? '' : '（结论未变，报告保持原样）'}`)
+  if (jsonWritten !== mdWritten) {
+    // 两份产物的"变/没变"必须同向：只有一份变说明剥离口径漏了某个易变字段
+    // （那会让工作树半脏，正是本函数要消灭的形态），当场自曝。
+    console.log('[warn] JSON 与 MD 的变更判定不一致 ⇒ 检查 stripVolatile 是否漏剥易变字段')
+  }
   if (!fullRun) {
     console.log('[warn] 增量跑**不覆盖**权威基线（tenant-audit-report.md / tenant-audit.json）；'
       + '门禁必须 `--full --gate`，局部产物只落 tenant-audit.incremental.*')
@@ -1270,8 +1330,40 @@ function selftest() {
       'fn up() {}\n#[cfg(test)]\nmod tests {\n    const S: &str = "CREATE UNIQUE INDEX uk_d ON sys_config (config_key)";\n}\n',
     ), tt).length, 0)
 
+  // --- 报告落盘形态（b84 收口 N-32）："跑过一次"与"结论变了"必须是两件事 ---
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tenant-audit-write-'))
+    const f = path.join(dir, 'x.json')
+    const rows = [{ rule: 'R3', file: 'a.rs', symbol: 'k', severity: 'low' }]
+    const byRule = { R3: rows }
+    const at = (stamp) => JSON.stringify(buildBaselineJson(rows, byRule, { fullRun: true, now: stamp }), null, 2)
+    expect('落盘：首次生成必须写',
+      writeIfFindingsChanged(f, at('2026-01-01T00:00:00.000Z'), stripJsonStamp), true)
+    expect('落盘：只换时间戳不得写（否则每跑一次门禁就把工作树弄脏一次）',
+      writeIfFindingsChanged(f, at('2026-09-09T00:00:00.000Z'), stripJsonStamp), false)
+    expect('落盘：磁盘上的内容确实还是第一次那份（时间戳没被刷新）',
+      fs.readFileSync(f, 'utf8').includes('2026-01-01T00:00:00.000Z'), true)
+    const changed = JSON.stringify(
+      buildBaselineJson([...rows, { rule: 'R1', file: 'b.rs', symbol: 'f', severity: 'high' }],
+        { R3: rows, R1: [{ rule: 'R1' }] }, { fullRun: true, now: '2026-09-09T00:00:00.000Z' }), null, 2)
+    expect('落盘：结论真的变了必须写',
+      writeIfFindingsChanged(f, changed, stripJsonStamp), true)
+    expect('落盘：旧产物是坏 JSON 时必须覆盖而不是保留',
+      writeIfFindingsChanged(f, '{ 坏产物', stripJsonStamp), true)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  // 易变字段只许一个，且产物里不得出现本机绝对路径（换机器就"变了"的那种脏）
+  {
+    const a = JSON.stringify(buildBaselineJson([], {}, { fullRun: true, now: '2026-01-01T00:00:00.000Z' }), null, 2)
+    const b = JSON.stringify(buildBaselineJson([], {}, { fullRun: true, now: '2026-09-09T00:00:00.000Z' }), null, 2)
+    expect('基线：除 generatedAt 外不得有任何字段随时间变化', stripJsonStamp(a) === stripJsonStamp(b), true)
+    expect('基线：不得写入本机绝对路径（旧版 root: ROOT 让换机器即"结论变了"）',
+      a.includes(ROOT) || /^[A-Za-z]:\\\\/m.test(a), false)
+  }
+
   console.log(`自检 ${checks.length} 条双向判据全部符合`
-    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条 / R5 唯一域 4 条）')
+    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条 / R5 唯一域 4 条 /'
+    + ' 报告落盘形态 5 条 + 易变字段 2 条）')
   console.log('SYNTH_OK')
 }
 

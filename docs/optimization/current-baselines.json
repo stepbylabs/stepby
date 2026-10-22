@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-22T03:55:00+08:00",
-  "source": "b83 收口实测：deep-e2e 全量单轮 _deep_b83_auth.log（90 模块/1331✅/❌0/32 SKIP/EXIT=0/2894.3s，窗口 16:12:35–17:00:55 UTC，.exit=0，判定行 1363=1331+32+0 轮内自洽）、main 全量单轮 _main_b83_full2.log（1263 断言/❌0/8 SKIP/EXIT=0，窗口 18:27:40–18:57:53 UTC；与 b82 的 1263 数值相同而成因不同——F0 每段各跑一次使六段求和多算 5 条，本批 F3 +1、F52 +4，台账 b83 §16.1 逐功能对账）、a11y 复跑 56 路由/560/0、后端 lib 1600 passed/1 ignored（--list 1601，integration_tests 子集 311；+14 条按两份运行日志的名字集合差集逐条点名、消失 0 条）、vitest 107 文件/1299 例。全部跑在**重建后的 exe 与重建后的 frontend-dist** 上，四个浏览器入口段段预检\"产物新鲜且服务即产物\"（台账 b83 §10 补齐的后端陈旧腿）。",
+  "generatedAt": "2026-10-22T08:59:56+08:00",
+  "source": "b84 收口实测：deep-e2e 全量单轮 _logs/_deep_b84_full2.log（91 模块/1345✅/❌0/32 SKIP/EXIT=0/2873.1s，窗口 23:15:29–00:03:28 UTC 由 deep-e2e-reqstats.json 自证 full=true / modulesPlanned=modulesAttempted=91 / totalVerdictRows=1377，判定行 1377=1345+32+0 轮内自洽，对 b83 _deep_b83_auth.log 的 deep-verdict-diff 差集恰为 14 条新增（M91 全部）、翻转 0、消失 0）、main 六段 _logs/_main_b84_all.log（190+222+344+223+139+150 = 1268 断言/❌0/8 SKIP，六条 SEG EXIT=0 凭证逐段落盘；⚠ 这 +5 相对 b83 全量单轮 1263 **不是新增判据**——与 _main_b83_full2.log 做逐功能差集，翻转的只有 功能 0（1→6），即 F0 注册表自检被六段各跑一次多算 5 条，除 F0 外 144 个功能逐条同数 ⇒ 本批 main 零新增，b84 全量单轮等价值 1263）、a11y 复跑 56 路由/560/0（逐路由求和 56 行=560=汇总行，求和前剔除总计同形行）、后端 lib 1628 passed/1 ignored（--list 1629，integration_tests 子集 318；+28 逐条点名=项 A 判定链 18（pwd_policy 8 + pwd_gate 3 + integration_tests::pwd_expiry 7）+ 已跟踪文件新增 10，消失 0）、vitest 107 文件/1299 例（与 b83 同数）。run-gates 全量 PASS 61/FAIL 0/UNRUN 0（334s）；seed_diff 漂移 0/豁免 89/PENDING 0；tenant-audit --full --gate PASS（598 文件/候选 8）且两次 --full 报告 md5 相同。全部跑在重构建后的 exe 与重建后的 frontend-dist 上（入口 chunk /static/js/index-CmkmamSR.js 磁盘 5800715 字节 = 服务端 content-length），四个浏览器入口段段预检产物新鲜。台账 docs/optimization/quality-batch-84-2026-10-22.md 第 10 节。",
   "main": {
     "features": 144,
-    "checks": 1263
+    "checks": 1268
   },
   "deep": {
-    "modules": 90,
-    "pass": 1331,
+    "modules": 91,
+    "pass": 1345,
     "skip": 32
   },
   "a11y": {
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1600,
+    "libPassed": 1628,
     "ignored": 1
   },
   "frontend": {

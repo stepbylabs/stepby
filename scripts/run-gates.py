@@ -144,6 +144,20 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # `--strict` 判"有不可证伪断言即红"，`--baseline` 判"比上一轮快照涨了即红"（ kinds 全口径）。
     ("assertscan",  REPO, ["{py}", "scripts/e2e_assertion_scan.py", "--strict",
                            "--baseline", "scripts/e2e-assertion-baseline.json"], "py"),
+    # 占位能力位扫描（b84 项 B）：生产码里"名字自称能力位、值却是字面量"的假功能。
+    # 立案原形是 `let is_password_expired = false;` + 注释"当前无密码过期策略"——
+    # 接口字段在、文档声称已交付、前端备好分支，而**没有任何判据报红**（三重静默）。
+    # 与 `assertscan` 同族但对象相反：那把判 e2e 的恒真断言，这把判生产码的恒假能力位。
+    ("placeholder",   REPO, ["{py}", "scripts/placeholder_flag_scan.py", "--selftest"], "py"),
+    ("placeholderbg", REPO, ["{py}", "scripts/placeholder_flag_scan.py", "--gate"], "py"),
+    # 配置面双向对账（b84 项 C）：`src/config/settings.rs` 的结构体全集 ↔ `config/config.toml.example`。
+    # 立案原形：`struct ScimConfig` 真实存在且被 `Settings.scim` 消费，而模板里**一个 `[scim]` 都没有**
+    # ⇒ 能力在、文档不写、部署方无从发现（AGENTS 项目定位①"能力齐备 + 使用者自己配置"落空）；
+    # 反向的"模板有、结构体无"是配了不生效的死键，最难查。既有判据只有若干逐键 spot-check 单测，
+    # 那种判据看不见整段缺席也看不见拼错的键。
+    # 三条判据 + 一段豁免表（`config-parity.allow.json`，逐轮对账、未命中即报撤销）。
+    ("cfgparity",     REPO, ["{py}", "scripts/config_parity_scan.py", "--selftest"], "py"),
+    ("cfgparitygate", REPO, ["{py}", "scripts/config_parity_scan.py", "--gate"], "py"),
     # 旗标纪律扫描（b83）：判据脚本的"承诺"必须落到代码上——脚本头注释/文档里写了的旗标，
     # 代码里没有读点就是**假通道**；CONFIG 里写了却没人读就是**死字段**；
     # 同一文件两条 `--selftest` 派发则第二条永远走不到，改的人以为改了派发逻辑。
@@ -295,6 +309,14 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 变异证伪实测（三次各自转红，还原后 `diff -q` 逐字节一致）：
     # 摘探针闸 ⇒ ⑤ 红；摘 method 精确匹配 ⇒ ⑭ 红；把"被救回"也算未救回 ⇒ ④ 红。
     ("clicksynth",   VUE, ["{node}", "tests/e2e/click-failure-audit.mjs", "--selftest"], "node"),
+    # 主套件分片口径派生（b84）。立案实证是 b83 自己：六段跑批把第 5 段手抄成
+    # `--feature=97-116,118-120`，而 F117 早在 b73 就真实注册 ⇒ 该族 9 条判据**一轮没跑**、
+    # 每段照样报绿。配方 §3.57.3 为它立过案，但补救是一段 `node -e` 手工命令——手工命令等于没判据。
+    # `plansynth` 跑合成双向（空洞/重复/条数不吻合/采集面下限/找不到注册表头/数组区外同形状文本
+    # 不得进集合）+ 一条真实文件正控；`plan` 跑主套件自己的 `--plan` 入口（免凭据、不启浏览器），
+    # 这条本体存在的意义是"入口旗标真的接在线路上"——写了没接线=没写。
+    ("plansynth",   VUE, ["{node}", "tests/e2e/e2e/run/plan.mjs", "--selftest"], "node"),
+    ("plan",        VUE, ["{node}", "tests/e2e/main.mjs", "--plan"], "node"),
     ("viewreach",   REPO, ["{py}", "scripts/view_reachability_scan.py"], "py"),
     # 视图可达性**自证**（b79 接线）：这条此前只存在于 AGENTS 的文字里、没有任何载体执行，
     # 属"写了没接线=没写"。它钉的是两条判据真的会红（孤儿视图 / 活菜单断链 component）

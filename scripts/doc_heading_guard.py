@@ -20,9 +20,14 @@
 
 R1：同一文件内，`^#{1,4} <编号>` 形式的编号必须只出现一次；围栏代码块（``` 之间）里的
 伪标题**不参与**（那可能是一段示例 markdown，把它算进来就是误报）。
-R2（**本批刻意不做**）："引用了不存在的编号"——一条 `§3.4` 可能指本文档、也可能指
-`AGENTS.md` / `deploy/README.md` / 某份台账的同名小节，判它必须先解析引用归属；
-误报一片的判据会让人去删引用而不是补编号，所以登记为台账 N-31 另立。
+R2（批八十四收口 N-31）："引用了不存在的编号"——**只判引用自己写明目标的**那些：
+`RUN-RECIPE.md §3.7` / `见 sub/B.md 的 §9.9`（文件名或路径 + `§`，按 md 索引解析归属）、
+`本文档 §4.4` / `本台账 §12`（同文档线索词 + `§`，按本文件编号寻址）。
+裸 `§3.4` **不判**：一条裸编号可能指本文档、也可能指 `AGENTS.md` / `deploy/README.md` /
+某份台账的同名小节，归属不明就判红必然误报一片，结局是逼人删引用而不是补编号
+（"判据做窄不做宽"）。目标文件名有歧义（多份同名）同样不判。
+输出必须同时给"已按归属核对 N 处 / 归属不明未判 M 处"——只报"0 处悬空"分辨不出
+"都合法"与"一条都没解析出来"（AGENTS《测试门禁全景》②：没跑 ≠ 干净）。
 
 ## fail-closed
 
@@ -42,6 +47,17 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="repla
 
 HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)+)\s")
 FENCE_RE = re.compile(r"^\s*```")
+# R2 寻址用的**宽**口径：`## 7.`、`### 7.29`、`#### 3.60.4` 都是可被引用的编号
+ANY_HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)*)[.\s]")
+REF_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")
+# 紧邻 `§` 之前的"最后一个 ASCII 词"（可带路径/扩展名，可后跟 的/里/中/内 一个助词）。
+# 不在正则里硬列文档名清单——那是一份会漂移的第二事实源；能不能解析交给 md 索引，
+# 解析不到就是"归属不明"，一律不判（N-31 的窄口径正是为此）。
+TRAILING_TOKEN_RE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_./\-]{1,})(?:\s+(?:的|里|中|内))?\s*$")
+#: 同文档线索词：只有引用自己写明"指本文"时才按本文件寻址
+SAME_DOC_CUES = ("本台账", "本文档", "本文", "本节", "本小节", "本配方", "本手册", "本文件",
+                 "上文", "下文", "如上", "如下", "前述")
+MIN_MD_INDEX = 20
 
 #: 现行配方/手册类文档（编号在这里被跨文档引用）。
 #: **不含** `docs/optimization/quality-batch-*.md`：历史台账的 `§N-x` / `§3.x` 是批次内部坐标，
@@ -106,42 +122,213 @@ def scan_file(path: str, rel: str) -> list[str]:
     return msgs
 
 
+def any_headings(text: str) -> set[str]:
+    """文档里**被引用可寻址**的编号集合：`^#{1,4} <编号>`（含 `## 7.` / `## 7.29` 两种写法）。
+
+    与 R1 的 `HEADING_RE`（必须带小数点）**刻意不同口径**：R1 只判"跨批次取号"用的多级编号，
+    而引用方常写单级号（`deploy/README.md §7`、`§7.29`）。用 R1 的窄口径去寻址会把
+    "文档里确实有第 7 节"读成"引用悬空"⇒ 误报一片，正是 N-31 登记时担心的结局。
+    围栏代码块内的伪标题同样不参与。
+    """
+    out: set[str] = set()
+    fence = False
+    for line in text.split("\n"):
+        if FENCE_RE.match(line):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        m = ANY_HEADING_RE.match(line)
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def md_index(root: str, floor: int = MIN_MD_INDEX) -> dict[str, list[str]]:
+    """{文件名或相对路径 → 实际相对路径列表}：引用只写文件名时按 basename 反查。
+
+    采集面为空 ⇒ FATAL（"索引里一个 md 都没有"不得读成"所有引用都合法"）。
+    ⚠️ 凡**点开头的目录**（`.release-build/`、`.qoder/`…）一律不进索引：那是发布/工具自己
+    拷出来的镜像树，同名文件会在索引里变成"两份"⇒ `resolve_target` 按"归属不明"处理，
+    于是 `RUN-RECIPE §3.60.4` 这类**本来能核对**的引用静默退出核对面
+    （本批实测：155 条 § 引用里只有 7 条被真正核对过，根因就是 `.release-build` 的副本）。
+    """
+    skip = {"node_modules", "target", ".git", "frontend-dist", "dist", "graphify-out"}
+    out: dict[str, list[str]] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")]
+        for name in filenames:
+            if not name.endswith(".md"):
+                continue
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            # 三种写法都能查到：相对路径 / 裸文件名 / 去 .md 的名字。
+            # ⚠️ **必须去重**：根目录下的文档 `rel == name`，不去重就把同一个路径塞两遍
+            # ⇒ `resolve_target` 按"同名多份、归属不明"退出 ⇒ 全仓引用 `AGENTS.md §…`
+            # 这一类**结构性不可核对**（自检 ⑰ 钉住；本批实测就是这样漏掉了根文档）。
+            for key in (rel, name, name[:-3]):
+                bucket = out.setdefault(key, [])
+                if rel not in bucket:
+                    bucket.append(rel)
+    if len(out) < floor:
+        raise SystemExit(f"[FATAL] md 索引只有 {len(out)} 项（<{floor}）——遍历坏了，引用归属判不了")
+    return out
+
+
+def resolve_target(token: str, index: dict[str, list[str]]) -> str | None:
+    """引用里的文件名 token ⇒ 真实相对路径；解析不到 ⇒ None（**归属不明一律不判**）。
+
+    这是 N-31 的核心取舍：只判"引用自己说清了目标"的那些（`RUN-RECIPE §3.7`、
+    `deploy/README.md §3.4`、`本台账 §12`），裸 `§3.4` 不判。窄判据的代价是漏，
+    宽判据的代价是误报一片 ⇒ 逼人删引用（同"判据做窄不做宽"）。
+    """
+    t = token.strip("`").strip()
+    hits = index.get(t) or index.get(t.lstrip("./"))
+    if not hits:
+        return None
+    return hits[0] if len(hits) == 1 else None  # 同名多份 ⇒ 归属又不确定，不判
+
+
+def broken_refs(text: str, current_rel: str, index: dict[str, list[str]],
+                headings: dict[str, set[str]]) -> tuple[list[tuple[int, str]], int, int]:
+    """R2：编号引用必须能寻址。返回 ([(行号, 说明)], 已按归属核对的引用数, 归属不明未判的引用数)。
+
+    计数与结论**同源**：只报"0 处悬空"而不说"本轮实际核对了多少条"，就分辨不出
+    "引用都合法"与"一条都没解析出来"（AGENTS《测试门禁全景》②/⑧：没跑 ≠ 干净）。
+    围栏内与归属不明的引用不参与。
+    """
+    msgs: list[tuple[int, str]] = []
+    judged = 0
+    skipped = 0
+    fence = False
+    for i, line in enumerate(text.split("\n"), 1):
+        if FENCE_RE.match(line):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        for m in REF_RE.finditer(line):
+            num = m.group(1)
+            before = line[max(0, m.start() - 80):m.start()]
+            tm = TRAILING_TOKEN_RE.search(before)
+            if tm:
+                target = resolve_target(tm.group(1), index)
+                if target is None:
+                    skipped += 1
+                    continue
+                judged += 1
+                if num not in headings.get(target, set()):
+                    msgs.append((i, f"§{num} 指向 {target}，但该文档里没有这个编号"
+                                    f"（引用写作「{tm.group(1)} §{num}」）"))
+                continue
+            if any(cue in before for cue in SAME_DOC_CUES):
+                judged += 1
+                if num not in headings.get(current_rel, set()):
+                    msgs.append((i, f"§{num} 按同文档线索引用，但本文档（{current_rel}）里没有这个编号"))
+                continue
+            skipped += 1
+    return msgs, judged, skipped
+
+
 def selftest() -> int:
     """双向：重复必须点名（含两处行号），唯一/围栏内的伪标题必须不报。"""
     problems = []
+    # 组数由脚本自打（b84 收口）：原先那句 "SYNTH_OK … 18 组双向" 是手写常量，
+    # 而它自己枚举出来的只有 6 + 11 = 17 条 ⇒ 增删用例时数字不动，标签与计数必然脱钩
+    # （同 b83 "自检条数由脚本自打" 与 run-gates "标签与计数同源" 两条纪律）。
+    legs = {"R1": 0, "R2": 0}
+
+    def expect(leg: str, failed: bool, msg: str) -> None:
+        legs[leg] += 1
+        if failed:
+            problems.append(msg)
+
     ok_text = "### 3.1 甲\n正文\n### 3.2 乙\n"
-    if find_duplicates(ok_text):
-        problems.append("① 唯一编号被误报")
+    expect("R1", bool(find_duplicates(ok_text)), "① 唯一编号被误报")
     dup_text = "### 3.6 轮7\n## 3.6 SCIM\n### 3.7 甲\n"
     d = find_duplicates(dup_text)
-    if list(d.keys()) != ["3.6"] or d["3.6"] != [1, 2]:
-        problems.append(f"② 重复没点名或行号不对：{d}")
+    expect("R1", list(d.keys()) != ["3.6"] or d["3.6"] != [1, 2], f"② 重复没点名或行号不对：{d}")
     fenced = "### 3.9 真标题\n```md\n### 3.9 示例里的伪标题\n```\n"
-    if find_duplicates(fenced):
-        problems.append("③ 围栏代码块里的伪标题被误报")
+    expect("R1", bool(find_duplicates(fenced)), "③ 围栏代码块里的伪标题被误报")
     # ④ 对照组：围栏**之外**再加一个同号标题，必须报（③不得顺手把判据关掉）
     fenced2 = fenced + "### 3.9 又一个\n"
-    if not find_duplicates(fenced2):
-        problems.append("④ 围栏外的真重复没被抓到")
+    expect("R1", not find_duplicates(fenced2), "④ 围栏外的真重复没被抓到")
     # ⑤ 层级不同也算重号（`### 3.6` 与 `## 3.6` 撞在一起正是 RUN-RECIPE 的实测形状）
-    if len(find_duplicates("## 3.6 甲\n### 3.6 乙\n")) != 1:
-        problems.append("⑤ 不同层级但同编号必须算重复")
+    expect("R1", len(find_duplicates("## 3.6 甲\n### 3.6 乙\n")) != 1, "⑤ 不同层级但同编号必须算重复")
     # ⑥ 采集面：清单里的文件缺失必须 FATAL（不得静默少扫）
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="heading-") as tmp:
         try:
             living_targets(tmp)
-            problems.append("⑥ 缺失现行文档被放行了")
+            missing_rejected = False
+            reason_ok = True
         except SystemExit as err:
-            if "现行文档缺失" not in str(err):
-                problems.append(f"⑥ 拒绝理由没指向缺失：{err}")
+            missing_rejected = True
+            reason_ok = "现行文档缺失" in str(err)
+    expect("R1", not missing_rejected or not reason_ok, "⑥ 缺失现行文档被放行了（或拒绝理由没指向缺失）")
+    # ⑦–⑰ R2 引用归属（N-31 收口）：只判"引用自己写明目标"的那些。
+    #   双向：合法引用必须放行（⑦⑨⑩⑬），悬空引用必须点名（⑧⑪），归属不明一律不判（⑩⑫）。
+    with tempfile.TemporaryDirectory(prefix="refs-") as tmp:
+        os.makedirs(os.path.join(tmp, "sub"))
+        os.makedirs(os.path.join(tmp, "x"))
+        os.makedirs(os.path.join(tmp, "y"))
+        files = {
+            "A.md": "## 1 甲\n\n### 3.7 丙\n\n正文\n",
+            os.path.join("sub", "B.md"): "## 3.7 丁\n",
+            os.path.join("x", "C.md"): "## 2.1 戊\n",
+            os.path.join("y", "C.md"): "## 2.1 己\n",
+        }
+        for rel, body in files.items():
+            with io.open(os.path.join(tmp, rel), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        idx = md_index(tmp, floor=1)
+        heads = {rel: any_headings(body) for rel, body in files.items()}
+        heads.update({rel.replace(os.sep, "/"): any_headings(body) for rel, body in files.items()})
+
+        def hits(text: str) -> list[str]:
+            return broken_refs(text, "A.md", idx, heads)[0]
+
+        expect("R2", bool(hits("见 sub/B.md §3.7 的写法\n")), "⑦ 指向真实存在编号的跨文档引用被误报")
+        expect("R2", not hits("见 sub/B.md §9.9\n"), "⑧ 指向不存在编号的跨文档引用没点名")
+        expect("R2", bool(hits("见 Nope.md §1.1\n")), "⑨ 目标文档解析不到时应当**不判**（归属不明不得判红）")
+        expect("R2", bool(hits("本文档 §3.7 已说明\n")), "⑩ 同文档线索 + 编号存在 ⇒ 必须放行")
+        expect("R2", not hits("如本文档 §4.4 所示\n"), "⑪ 同文档线索但编号不存在 ⇒ 必须点名")
+        expect("R2", bool(hits("见 C.md §2.1\n")),
+               "⑫ 同名文档有两份（sub/ 与 x/、y/）⇒ 归属再次不明，不得判红")
+        expect("R2", bool(hits("```\n见 sub/B.md §9.9\n```\n")), "⑬ 围栏代码块里的示例引用不得参与")
+        # ⑭ 助词形状（`B.md 的 §9.9`）也要认——否则同一句换个写法就漏，判据形状敏感
+        expect("R2", not hits("详见 B.md 的 §9.9\n"), "⑭ 「文件 + 的 + §编号」形状未被解析")
+        # ⑮ 计数与结论同源：`0 处悬空`必须能区分"都合法"与"一条都没解析出来"
+        _msg, judged, skipped = broken_refs(
+            "见 sub/B.md §3.7\n见 Nope.md §1.1\n裸引用 §3.7\n本文档 §1 开局\n", "A.md", idx, heads)
+        expect("R2", (judged, skipped) != (2, 2),
+               f"⑮ 计数不对（已核对应为 2、归属不明 2）：实得 judged={judged} skipped={skipped}")
+        # ⑯ 点开头的镜像目录（`.release-build/` 这类发布拷贝）**不得**进索引：
+        # 否则同名文件变两份 ⇒ resolve_target 按"归属不明"退出 ⇒ 本可核对的引用静默失守
+        # （本批实测 155 条引用只有 7 条被核对，根因正是这个）。
+        os.makedirs(os.path.join(tmp, ".mirror"))
+        with io.open(os.path.join(tmp, ".mirror", "A.md"), "w", encoding="utf-8") as fh:
+            fh.write("## 9 镜像里的同名文档\n")
+        idx2 = md_index(tmp, floor=1)
+        heads2 = dict(heads)
+        heads2[".mirror/A.md"] = {"9"}
+        _m2, j2, _s2 = broken_refs("见 A.md §3.7\n", "A.md", idx2, heads2)
+        expect("R2", j2 != 1, f"⑯ 镜像目录副本让 `A.md` 变成归属不明（judged 应为 1）：实得 {j2}")
+        # ⑰ 根目录文档按**裸文件名**必须解析得到（`rel == name`，索引若不去重就当"多份同名"退出
+        # ⇒ 全仓 `AGENTS.md §…` 这类引用会结构性不可核对，而报告看上去只是"没问题"）
+        expect("R2", resolve_target("A.md", idx2) != "A.md",
+               f"⑰ 根目录文档裸文件名解析失败：实得 {resolve_target('A.md', idx2)!r}"
+               f" 索引={idx2.get('A.md')!r}")
     if problems:
         for p in problems:
             print(f"❌ 章节编号守卫自检失败：{p}")
         return 1
-    print("SYNTH_OK 章节编号守卫 6 组双向（唯一正控 / 重号点名带行号 / 围栏内不报 / "
-          "围栏外仍报 / 跨层级同编号算重号 / 采集面缺失 FATAL）")
+    print(f"SYNTH_OK 章节编号守卫 {legs['R1'] + legs['R2']} 组双向"
+          f"（R1 {legs['R1']} 条：唯一正控 / 重号点名带行号 / 围栏内不报 / "
+          "围栏外仍报 / 跨层级同编号算重号 / 采集面缺失 FATAL；"
+          f"R2 {legs['R2']} 条：合法跨文档引用放行 / 悬空点名 / 目标解析不到不判 / 同文档正控 / "
+          "同文档悬空点名 / 同名多份不判 / 围栏内不判 / 助词形状仍抓 / 核对计数与结论同源 / 镜像目录不得进索引 / 根文档裸文件名可解析）")
     return 0
 
 
@@ -153,17 +340,45 @@ def main() -> int:
     if args.selftest:
         return selftest()
     targets = living_targets(args.root)
-    print(f"采集面：{len(targets)} 份现行文档（历史台账按口径不参与，见文件头 R2/范围说明）")
+    index = md_index(args.root)
+    texts: dict[str, str] = {}
+    for rel in sorted({r for hits in index.values() for r in hits}):
+        p = os.path.join(args.root, rel.replace("/", os.sep))
+        try:
+            with open(p, encoding="utf-8") as fh:
+                texts[rel] = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue  # 读不到的目标 ⇒ 该引用归属判不了，不判红（只在采集面整体坏时 FATAL）
+    headings = {rel: any_headings(t) for rel, t in texts.items()}
+    print(f"采集面：{len(targets)} 份现行文档（历史台账按口径不参与，见文件头 R2/范围说明）"
+          f"；可解析的引用目标 {len(texts)} 份")
     msgs: list[str] = []
+    broken: list[str] = []
+    judged = skipped = 0
     for rel in targets:
-        msgs.extend(scan_file(os.path.join(args.root, rel.replace("/", os.sep)), rel))
+        path = os.path.join(args.root, rel.replace("/", os.sep))
+        msgs.extend(scan_file(path, rel))
+        hits, j, s = broken_refs(texts.get(rel, ""), rel, index, headings)
+        judged += j
+        skipped += s
+        for ln, why in hits:
+            broken.append(f"{rel} 第 {ln} 行：{why}")
+    print(f"R2 引用核对：已按归属核对 {judged} 处；归属不明未判 {skipped} 处"
+          f"（窄口径，见文件头 R2 取舍）")
     if msgs:
         for m in msgs:
             print(f"  ❌ {m}")
-        print(f"⇒ {len(msgs)} 处编号重复；修法是**取当前最大号 +1 重编号并同步改引用**，"
-              "不是给旧号加字母后缀（那让 `§3.6` 与 `§3.6b` 看起来像同一节）")
+    for b in broken:
+        print(f"  ❌ [R2 引用悬空] {b}")
+    if msgs or broken:
+        if msgs:
+            print(f"⇒ {len(msgs)} 处编号重复；修法是**取当前最大号 +1 重编号并同步改引用**，"
+                  "不是给旧号加字母后缀（那让 `§3.6` 与 `§3.6b` 看起来像同一节）")
+        if broken:
+            print(f"⇒ {len(broken)} 处引用悬空；修法是**把引用改成真实存在的编号**"
+                  "（或在目标文档补该小节），不得删引用")
         return 1
-    print("  ✅ 无重号")
+    print("  ✅ 无重号、无悬空引用")
     return 0
 
 

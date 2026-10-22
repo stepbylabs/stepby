@@ -1,0 +1,12 @@
+{
+  "_comment": "占位能力位扫描器（scripts/placeholder_flag_scan.py）的豁免登记表：每条必须带 why，且必须能在本轮命中——扫不到就判红（豁免是逐轮对账，不是永久白名单）。",
+  "entries": [
+    {
+      "file": "stepby-axum/src/utils/password.rs",
+      "rule": "R2",
+      "line": null,
+      "pattern": "is_valid: false,",
+      "why": "verify_inner 的两条早退分支（存储侧哈希为空 / 以 $argon2 开头却解析不了）。这两支里 is_valid=false 就是该分支的事实结论（凭据本身不可用），不是占位——同一函数的其余分支由 argon2_inst().verify_password(...).is_ok() 真实计算（password.rs:289），且 outcome 字段刻意区分 mismatch 与 malformed_hash，正是为了让『数据污染』不被混进『密码错』"
+    }
+  ]
+}

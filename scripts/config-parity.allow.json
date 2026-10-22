@@ -1,0 +1,10 @@
+{
+  "_why": "配置面双向对账（scripts/config_parity_scan.py）的豁免表。每条必须逐轮命中：判据会把'本轮未命中'的条目报成必须撤销，豁免不得沉淀成常白名单。",
+  "entries": [
+    {
+      "path": "cache.mode",
+      "direction": "value-diff",
+      "why": "模板起步值有意不等于代码缺省：代码缺省 auto（按 [redis].url 是否有效裁决），模板取 local 表达'本部署零外部依赖、单机即开即用'（[收尾十三] 决策，config.toml.example 的 [cache] 段注释已写明理由与切换口径）。二者对'复制模板但未配 REDIS_URL'的部署行为等价——auto 在 url 无效时回落 local；改这一条要么同时改代码缺省，要么先在模板注释里改掉理由，不得只删本豁免。"
+    }
+  ]
+}

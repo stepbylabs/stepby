@@ -6,11 +6,11 @@
 
 | 类别 | 数量 | 联动完整度 |
 |---|---|---|
-| 进程级配置开关（config.toml） | 23 项（批次十九 +1 `[sys_log].retention_mode`；批七十二 +1 `[health].external_probes`；批七十三 +1 `[sys_log].retention_catchup_on_start`） | 守卫/模板一致性极好；⑦测试覆盖为主要缺口（已补 2 项关键两态） |
+| 进程级配置开关（config.toml） | 24 项（批次十九 +1 `[sys_log].retention_mode`；批七十二 +1 `[health].external_probes`；批七十三 +1 `[sys_log].retention_catchup_on_start`；**批八十四 +1 `[scim].enabled`**） | 守卫/模板一致性极好；⑦测试覆盖为主要缺口（已补 2 项关键两态）；**批八十四起一致性由 `scripts/config_parity_scan.py --gate` 每轮对账（结构体 ↔ 模板双向三条腿），不再靠人工核对** |
 | 能力位（[features]，三层收敛） | 9 项 | 8 项**全部完整**（七项闭环）；`report.designer` 为 M1 登记态（端点消费 M2 接入，见批次七） |
 | sys_config 运行时键（Locked/Free） | 15 项 | 发现 1 项假功能死键（已修复）+ 1 项治理漂移（已修复）+ 2 项死键（登记） |
 
-## 二、进程级配置开关（23 项）
+## 二、进程级配置开关（24 项）
 
 | 开关（默认值） | 单机/服务器/多租户 | 生效点与语义 | 七项联动 | 评估 |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@
 | `[risk_control].login_geo_alert`（off） | 正交 | 仅告警不拦截 | 同上 | 基本完整 |
 | `[upload_scan].mode`（off）+fail_closed（true） | 正交 | 三处上传闸门；Unavailable ⇒ 503/放行 | ⑦单测锁定 ✓ | 完整 |
 | `[rate_limit].mode`（local） | 正交 | redis 档失败 fail-closed **503**；多副本未切 redis（`replicas>1` + local）⇒ 启动 **WARN**（b64 自检，M-8） | ⑦两态集成 ✓ + 四象限守卫单测 ✓（b64） | 完整（b64 补多实例自检） |
-| `[cache].mode`（auto） | 正交（单机零依赖=auto+无redis⇒local） | initialize:382 启动裁决；显式 local+配 redis ⇒ WARN 忽略；显式 redis 无效 ⇒ 拒启动 | ⑦原零测试 → **已补**（resolve_mode 矩阵单测） | 已修复 |
+| `[cache].mode`（auto） | 正交（单机零依赖=auto+无redis⇒local） | initialize:382 启动裁决；显式 local+配 redis ⇒ WARN 忽略；显式 redis 无效 ⇒ 拒启动 | ⑦原零测试 → **已补**（resolve_mode 矩阵单测）；⑥**代码缺省 `auto` 而模板取 `local`，是全仓唯一登记在 `scripts/config-parity.allow.json` 里的值差异**（方向 `value-diff`，理由：`auto` 在 url 无效时已回落 `local`，模板写 `local` 只为让零配置起步一眼可读；改这行必须连带改豁免表，否则 `cfgparitygate` 报"未命中的豁免"） | 已修复 |
 | `[scheduler].cluster_mode`（auto） | 正交 | 非法回落 auto+WARN；replicas>1+auto WARN；防重入锁不随开关关闭；**治理全部 5 个内置任务**（flow/mmdb/msg_retry/report_sub/chunk_cleanup） | ⑦三档运行时无集成（登记，多实例难测）；Drop 兜底两用例 ✓（批三十） | 完整（批三十补完三任务） |
 | `[upload].backend`（local） | 正交 | initialize:549 按档构建存储后端 | ⑦s3 档零测试（需 MinIO，登记） | 登记 |
 | `[server].docs_enabled`（false） | 正交 | router:234 false ⇒ Swagger 路由不注册（404） | ⑦两态未锁（登记轻） | 基本完整 |
@@ -44,6 +44,7 @@
 | `[health].external_probes`（off） | 三模式一致（运维档位） | `handler/health_probes.rs::BASIC_PROBES` 分派；off ⇒ `/health` 响应体与改造前**逐字段等价**（`skip_serializing_if`），basic ⇒ 追加外部依赖 detail；超时 clamp 200..=10000ms + 轮次互斥 + 零副作用（SMTP 只 handshake / AI 只 `GET /models` / webhook 只数库不投递）；可选依赖未配置 ⇒ `SKIPPED` 中性，聚合仅 `DOWN > DEGRADED > UP` | ①无鉴权语义变化 ②无菜单面 ③无布场 ⑤无缓存面 ⑥config.toml.example 已注兼容口径 ⑦off 档契约锁 + basic 档形状与脱敏锁（integration_tests） | 完整（批七十二）；⚠️ detail 必须过 `sanitize_detail()`——`/health` 挂在 `router/public.rs` 是**免鉴权**端点 |
 | `[sys_log].retention_catchup_on_start`（true） | 三模式一致（运维容量配置） | scheduler `catch_up_retention_if_stale`：标记 `retention:last_success_at` 缺失/不可解析/距今 ≥20h ⇒ 启动后补跑一轮保留期清理（错过 03:00 窗口的唯一补偿路径）；多副本共库经 `set_nx_ex` 抢占键收敛到单实例；整体走 `spawn_tracked`（600s 超时 + 结局留痕 + `bg:` 指标）；删除口径仍完全由 `retention_mode` 与各 `*_retention_days` 决定（`keep` 档下补跑空转跳过）⇒ 默认 true 不构成新增删除风险 | ①无 API 面（启动期自愈） ②无菜单 ③无布场 ⑤标记本身即 SharedStore 键（双档通用） ⑥config.toml.example 已注释归类（**启动只读**，改后需重启） ⑦纯函数矩阵单测（缺失/不可解析/20h 边界）+ 集成 `it_ret_cleanup_writes_last_success_marker` + ⑧基线钳制已在 `integration_tests/mod.rs` 登记为 false（防每个 TestContext 启动都跑一轮清理）；阈值不变式用**编译期 assert** 钳住（<24h、TTL>阈值） | 完整（批七十三） |
 | `[webauthn]`（rp_id/origin 空=推导） | 正交 | 双守卫：能力位 off ⇒ 404；RP 未就绪 ⇒ 503 | ③双布场（登录页+个人中心）⑦全链路 ✓ | 完整 |
+| `[scim].enabled`（false） | 正交（IdP 服务器对服务器供给） | 路由**常注册**（挂在 `router/public.rs`，免用户鉴权面），关闭态由 `handler/scim_handler.rs::check_access` 在**校验凭据之前**短路 ⇒ `404 + 空 JSON 体`（不暴露"这里有个供给面"，也不给"带对凭据就换一个响应"的探测 oracle）；开启时 `validate_secrets` **fail-closed**：`SCIM_BEARER_TOKEN` 缺失或 <32 字符 ⇒ 拒绝启动（而不是"开了但任何人都能调"）；凭据比对走 `token_hash` + `constant_time_eq`；凭据与租户归属只走 `SCIM_BEARER_TOKEN` / `SCIM_TENANT_ID` 环境变量，**模板里刻意不写生效行**（写进配置文件等于把凭据放进版本库） | ①无菜单面（S2S 通道）②无用户入口 ③无布场 ⑤凭据变更需重启（启动只读） ⑥`config.toml.example` 已补 `[scim]` 段与环境变量说明 ⑦`scripts/config_parity_scan.py` 的段级腿（C1 整段缺席即红，本轮实测模板原先一个 `[scim]` 都没有）+ `integration_tests::scim_*` 既有面；⑧b84 登记：`build_isolated_state_with` 先把整个 `[scim]` 钳回 `ScimConfig::default()`（关，防部署态 `SCIM_ENABLED` 污染测试结果），随后由既有测试基线统一开启（`scim.enabled = true` + 固定测试 Bearer，v5-D12 口径，`scim` / `scim_groups` 用例依赖它） | 完整（批八十四补模板段与对账） |
 
 ## 三、能力位（9 项，8 完整 + 1 M1 登记态）
 
@@ -69,8 +70,10 @@
 | `sys.account.captchaEnabled`（'true'，Locked） | 一致 | ①登录/注册 ③/captchaImage 下发 ④login/register v-if（后端空图不静默关闭防绕过）⑦多处集成 | 完整 |
 | `sys.account.registerUser`（'false'，Locked） | 一致 | ①注册 403 ③register_enabled ④注册链接 v-if | 完整 |
 | `sys.fieldPerm.enabled`（'false'，Locked） | 一致 | ①矩阵 403+裁剪恒空 ③show_field_perm 同源 ⑦基线 | 完整 |
-| `sys.user.forceFirstLoginChangePwd`（'false'，Locked） | 一致 | ①getInfo mustChangePassword ④路由拦截 ⑦无专项——**原未登记 governance CONFIGS（治理漂移）→ 已补登记** | 已修复 |
-| `sys.user.initPassword`（'123456'，Locked） | 一致 | ①导入默认密码+must_change_pwd 标记；**单建路径不标记**（登记：弱默认依赖 B4 部分补救） | 登记轻 |
+| `sys.user.forceFirstLoginChangePwd`（'false'，Locked） | 一致 | ①getInfo mustChangePassword ④路由拦截 ⑦无专项——**原未登记 governance CONFIGS（治理漂移）→ 已补登记**；**批八十四补 ⑤服务端闸门**（此前只有前端弹框=可绕过的建议，违反开关规范③）：`sys.user.pwdChangeGate` 非 off 时，处于该状态的账号访问业务接口一律 403+i18n+审计 | 已修复（b84 补闸门） |
+| `sys.user.pwdExpireDays`（'0'，Locked，**b84 新增**） | 一致 | ①`isPasswordExpired` 真实计算（原为写死的 `false`）②`/getInfo` 单点下发 ③闸门联动 ⑦`integration_tests/pwd_expiry.rs` 7 条 + `deep-e2e` M91。**命名踩坑登记**：原名 `passwordExpireDays` 命中 `sys_config` 脱敏启发式（键名含 password 即掩 `***`），平台管理员在参数面看不到自己设的值 ⇒ 改名 `pwdExpireDays`，并带**就地改名迁移**（`INSERT OR IGNORE` + 共用 config_id 会静默跳过新键） | 完整 |
+| `sys.user.pwdChangeGate`（'off'，Locked，**b84 新增**） | 一致 | 档位按开放度单调 `deny_all < deny_write < off`；①服务端拒绝 ③`is_login_only_path` 白名单**复用不抄第二份** ⑦三条中间件纯函数判据 + 集成闭环（被拦→改密→重登→放行）。读档失败/非法值一律回落 off（不明确的姿态不得拦人）；口令姿态查库失败 fail-closed | 完整 |
+| `sys.user.initPassword`（'123456'，Locked） | 一致 | ①导入与单建**两条路径都**置 `must_change_pwd='1'` 并记 `pwd_update_time`（b84 前该行的"单建路径不标记"已过时；b84 实测反向缺口在导入侧：注释声称同口径却没标记 ⇒ 强改对导入账号静默失效，已补） | 完整（b84 对齐） |
 | `sys.login.blackIPList`（''，Locked） | 一致 | **原为零消费死键（登记+seed 但功能未实现）→ 已补真实消费**：登录链路最前段精确 IP 匹配，命中 403+失败日志（fail-open：键缺失/读取失败放行——密码/限流/锁定仍生效） | **已修复** |
 | `sys.login.background`（Free） | 一致 | **死键**：前后端均无消费（demo seed 遗产，危害近零） | 登记低 |
 | `sys.index.sideTheme/skinName`（Free） | 一致 | **死键**：前端主题走 localStorage，参数页修改不生效 | 登记低 |
@@ -125,3 +128,32 @@
 - **背景**：本机 Docker Desktop 端口代理在 e2e 负载尖峰下偶发 >3s 停顿（每轮全量窗口 2-16 条
   「Redis 黑名单/pwd_ver 查询超时 fail-closed 503」，00:54/01:33/05:28/05:53 四个窗口实证），
   非应用缺陷。本机部署档调 5；默认档维持 3（正常命令 10ms 量级）。
+
+## 批八十四新增：配置面双向对账（`scripts/config_parity_scan.py`）与"顶层未知键"启动 WARN
+
+开关规范⑥（"配置模板与注释同步"）此前只有散文约定，靠人工核对，于是两类缺口可以长期共存：
+**代码有旋钮、模板没写**（能力不可发现）与**模板写了、结构体没有**（死键/段名拼错⇒整段静默按默认值运行）。
+本批把它变成每轮机器对账，口径与三条腿写在 AGENTS 门禁表 ㉒，此处只记**运维可见的结论**：
+
+| 事实 | 值（b84 实测） |
+|---|---|
+| 对账范围 | `stepby-axum/src/config/settings.rs`（30 个结构体 / 147 个代码侧键）↔ `config/config.toml.example`（130 个键 / 29 个段） |
+| 值不可判定 | 64 条（取不出默认值表达式时**不判红也不冒充通过**，单独计数） |
+| 登记的唯一值差异 | `cache.mode`：代码缺省 `auto`、模板取 `local`（有意起步值，见上表该行） |
+| 载体 | `run-gates.py` 的 `cfgparity` / `cfgparitygate`；`ci.yml` 的 `doc-gates` |
+| 本轮结论 | `✅ 配置面双向对账零漂移`（EXIT=0） |
+
+运行侧新增（属"启动只读"，改后需重启）：`Settings` 顶层多一个 `unknown_keys` 收集器
+（serde `flatten`），启动序第 2.0 步 `init_unknown_config_keys` 对**没有被任何已知字段消费的顶层条目**
+打一条 WARN，只列键名不打值（值可能是误填进去的口令）。
+
+- **它是诊断信息，不是配置项**：未知键一律忽略，行为与改造前逐字节等价（fail-safe）；
+- **事实源是 serde 自己的字段集**，没有第二份"已知段名"清单可漂移；
+- **已知边界**：只覆盖顶层条目，已知段里拼错的**子键**仍被 serde 静默忽略
+  （要覆盖子键需给 30 个结构体各加 flatten 兜底，属另立批次的改造面；这一支由单测
+  `unknown_config_keys_capture_typos_but_not_subkeys` 的 ③ 正面钉住"没覆盖"，改口径必先红）。
+
+模板侧本轮补齐的存量缺口（都是"代码有旋钮、运维看不到"）：`[database].max_lifetime_secs` /
+`acquire_timeout_secs`、`[jwt].audience`、`[log].file_path`、`[ip_location].xdb_path` /
+`xdb_enabled` / `auto_update_cron`、`[sso].refresh_token_ttl_secs`、`[mail].from_name`、
+新段 `[scim]`，以及头部的环境变量清单（密钥类一律只走环境变量、不进生效行）。

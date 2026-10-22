@@ -547,6 +547,34 @@ jobs:
         working-directory: stepby-vue/tests/e2e
         run: node click-failure-audit.mjs --selftest
 
+      # 主套件分片口径派生（b84）：b83 六段跑批手抄的 `97-116,118-120` 把在册的 F117 整族
+      # （9 条判据）静默剔出跑批面，而每段照样报绿——配方立过案，补救却是一段手工 `node -e`。
+      # 自检钉五条失败形态（空洞 / 重复 / 条数≠最大编号 / 采集面下限 / 数组区外同形状文本不得进面）
+      # 外加一条真实 main.mjs 正控；本体 `--plan` 免凭据、不启浏览器，证明入口旗标真在路上。
+      - name: e2e main-suite plan derivation (分片边界由注册表派生)
+        working-directory: stepby-vue/tests/e2e
+        run: |
+          node e2e/run/plan.mjs --selftest
+          node main.mjs --plan
+
+      # 占位能力位扫描（b84 项 B）：生产码里"名字自称能力位、值却是字面量"的假功能。
+      # 立案原形：`let is_password_expired = false;` + 注释"当前无密码过期策略"，
+      # 而文档已把该能力写成已交付——三重静默（字段在 / 文档不说谎 / 无人报红）。
+      - name: placeholder capability-flag scan (恒假能力位占位扫描)
+        run: |
+          python scripts/placeholder_flag_scan.py --selftest
+          python scripts/placeholder_flag_scan.py --gate
+
+      # 配置面双向对账（b84 项 C）：settings.rs 结构体全集 ↔ config.toml.example。
+      # 立案原形：`struct ScimConfig` 存在且被 `Settings.scim` 消费，而模板里一个 `[scim]` 都没有
+      # ⇒ 能力在但不可发现；反向的"模板有、结构体无"是配了不生效的死键。
+      # 既有判据只有逐键 spot-check 单测，看不见整段缺席也看不见拼错的键。
+      # 采集面坏了走 EXIT=2（"没扫到"不得读成"发现漂移"），与本 job 其它步骤同口径。
+      - name: config parity scan (配置模板 ↔ 结构体双向对账)
+        run: |
+          python scripts/config_parity_scan.py --selftest
+          python scripts/config_parity_scan.py --gate
+
       # 方言占位符锁（b83）：`?` 在 PostgreSQL 是语法错误，而 sea-orm 2.0.4 **不**翻译
       # （`inject_parameters` 只在 `Display` 里；执行路径 `sqlx::query_with(stmt.sql)`）。
       # 本仓一处注释曾宣称"sea-orm 负责 PG 端转译"，那是 41 条裸 SQL 的写法来源。
