@@ -239,10 +239,10 @@ local 档的 `sys_shared_kv` / `sys_shared_lock` 过期行只被读侧惰性判�
 | 出站风暴 | 230 端点键 / 总 6746 次 / 分母 1678 导航 / **无退步**；5 条已声明轮询本轮全部命中；基线口径升 `density-per-nav-endpoint-v2` 并与本轮同批重建 | 见 §15 |
 | 写端点触达 | 写路由 197 条 / 触达 105 种 / 未触达 **107 条全签名（kind=todo 欠账 0）** / 基线 107→107、消 0 新增 0 | todo 欠账从 b84 的 18 清零是 b85 §8 的结果 |
 | 点击落地 | deep 9 条 / 1 条未救回 / 3 类形状（已登记 1、未登记 0）；main 0 条；两路断面相差 1.4h（< 8h 闸） | 见 §16 |
-| 后端 lib tests | **1662 passed / 0 failed / 1 ignored**（`running 1663`，ignored = 活库方言 smoke），138.07s；`integration_tests::` 子集 **328**（按 `^test integration_tests::` 行数数出，与 `--list` 同集合） | 逐条对账本轮与 `_tmp_b84_libtest.log` 的 `… ok` 名字集合：**新增 44、消失 0**（config_paths 11 + shared_store/gc 6 + pwd_expire_policy_backfill 6 + ai_history_http 4 + sys_config_service 3 + crypto 2 + sso_service 2 + integration_tests::shared_store_gc 2 + oauth_unbind_http 2 + api_contract_guard 2 + settings 2 + sso 1 + i18n_keys 1）。⚠ 那份旧日志解析出的名字数是 **1618**，与 b84 台账记的 1628 不同源（差 10 属该次运行的日志截断/解析口径），⇒ **总数一律以本轮实测 `--list 1663 / passed 1662` 为准**，44 这个差只用于证"消失 0" |
+| 后端 lib tests | **1662 passed / 0 failed / 1 ignored**（`running 1663`，ignored = 活库方言 smoke），138.07s；`integration_tests::` 子集 **328**（按 `^test integration_tests::` 行数数出，与 `--list` 同集合）。⚠ **本行随后被 §19 推翻一半**：`libtest` 在提交后复跑里红了 5 条（并发假失败），修完后终值是 **1665 passed / --list 1666 / 子集 331**（+3 = `env_discipline` 新锁），并且那一轮记的"cargo doc EXIT=0"**当时并无实测支撑**（见 §19.2） | 逐条对账本轮与 `_tmp_b84_libtest.log` 的 `… ok` 名字集合：**新增 44、消失 0**（config_paths 11 + shared_store/gc 6 + pwd_expire_policy_backfill 6 + ai_history_http 4 + sys_config_service 3 + crypto 2 + sso_service 2 + integration_tests::shared_store_gc 2 + oauth_unbind_http 2 + api_contract_guard 2 + settings 2 + sso 1 + i18n_keys 1）。⚠ 那份旧日志解析出的名字数是 **1618**，与 b84 台账记的 1628 不同源（差 10 属该次运行的日志截断/解析口径），⇒ **总数一律以本轮实测 `--list 1663 / passed 1662` 为准**，44 这个差只用于证"消失 0" |
 | 其它 crate | migration **12 passed**、governance **16**（独立零依赖） | 同 |
 | 前端 | vitest **107 文件 / 1299 例** 全绿、`vue-tsc` 与 eslint 无错 | 与 b84 同数（本批未动 `src/**`） |
-| `run-gates.py` 全量 | **PASS 64 / FAIL 0 / UNRUN 0**（共 64，447s；这是 §18 判据修完后的**收口复跑**，凭证行数 64、`EXIT=` 非零 0 条由 `grep "^--- .* EXIT=" \| awk` 逐条回数，不采信汇总行）——含 `fmt`/`clippy`/`libtest`/`migtest`/`vitest`/`vuetsc`/`eslint`。**同一次复跑把"窗口内 2840"这条钉死了**：日志文件此刻已长到 3287 行（窗口外 447 条），窗口内计数与更早那次跑出 2852 全文件计数的时刻**仍然是 2840**，与 `awk` 独立统计逐字相等 | 上一轮曾 5 FAIL + 1 UNRUN，全部关闭（§14–§18） |
+| `run-gates.py` 全量 | **PASS 64 / FAIL 0 / UNRUN 0**（共 64，447s；这是 §18 判据修完后的**收口复跑**，凭证行数 64、`EXIT=` 非零 0 条由 `grep "^--- .* EXIT=" \| awk` 逐条回数，不采信汇总行）——含 `fmt`/`clippy`/`libtest`/`migtest`/`vitest`/`vuetsc`/`eslint`。**同一次复跑把"窗口内 2840"这条钉死了**：日志文件此刻已长到 3153 行（窗口外 313 条），窗口内计数与更早那次跑出 2852 全文件计数的时刻**仍然是 2840**，与 `awk` 独立统计逐字相等。⚠ **本行的"全绿"随后被 §19 推翻**：提交后再复跑一次就红了 `libtest`（并发假失败），终值见 §19.3（65 把 / 423s） | 上一轮曾 5 FAIL + 1 UNRUN，全部关闭（§14–§18） |
 | 深度轮信息捕获 | 失败请求 18 条逐条为负路径（401 未带 token、403 越权、400 重复编码/伪图/已发布版本、404 不存在 ID、429 TOTP 锁定…）；部分失败响应 0；被吞异常 0；工具自曝 0 | 同口径 |
 
 ### 10.1 为什么必须重跑一轮（而不是"把 r1 的 2 条失败解释掉"就收口）
@@ -510,3 +510,88 @@ gap 之后 2 秒以外才出现的超时行必须照常判、孤零零一条超�
 
 §10 表里那行随之订正为**窗口内 2840 条**（原来记的 2852 是当时全文件计数，
 它当时就比窗口内的真值多 12 条）。
+
+## 19. 项 L／项 M：提交后复跑抓到的两件事（一件是真缺陷，一件是"门禁没有本地载体"）
+
+§18 之后按纪律又跑了一次全量门禁做收口终值。这一次 `libtest` **红了**（`EXIT=101`，5 条集成用例失败），
+而同一份代码在几十分钟前的那次全量里是 64 把全绿。两件事由此挖出来，都不是"重跑一次就过了"的问题。
+
+### 19.1 项 L：`.env` 是逐行写进进程环境的，读到半份就把并行用例洗红
+
+**取证链**（顺序不能倒，否则结论站不住）：
+
+1. 5 条失败里 3 条是 `login 业务码应为 200 … {"code":401,"msg":"用户名或密码错误"}`，2 条是行数对账
+   （`租户 A 只能看到本租户 1 条：left 2`、`应登记 1 条锚点：left 4`）。
+2. 单线程复跑那 3 条 ⇒ 全绿。换一组同模块用例、`--test-threads=20` 连跑 3 轮 ⇒ 第 2 轮红一条
+   **不同的**用例。⇒ 结论不是"这 3 条用例坏了"，而是**绿红由并行度决定**（AGENTS ④ 禁止的形态）。
+3. 抓失败用例自己的输出块（`cargo test` 的 `---- <test> stdout ----` 是按用例归属的，
+   而夹在 `test … ok` 之间的裸 WARN 行**不是**——并发 20 线程时按时间邻近去归因会把别人的日志
+   算到这条用例头上，这一步差点把人支使去查"租户闸门为什么拒绝 tenant 9001"）。
+   块内第一行就是硬证据：
+
+   ```
+   panicked at src\integration_tests\mod.rs:305:10
+   加载 config/config.toml 失败…: SSO_ENABLED=true 时必须显式配置 SSO_ISSUER（https URL）
+   ```
+
+**根因**：harness 把 `dotenvy::dotenv()` 排在 `Settings::from_file()` **之后**。`dotenvy` 逐行写
+环境变量，`from_file` 在同一条语句里读环境并做 fail-closed 校验。本机 `.env` 里
+`SSO_ENABLED`（第 36 行）先进环境、`SSO_ISSUER`（第 38 行）后进，于是并发中有用例正好读到
+"`enabled=true` 而 `issuer` 还是空默认值"的中间态 ⇒ 装载在 `from_file` 里就抛 ⇒ 该用例连应用都建不起来，
+表现为后续登录断言失败。本进程**第一个**用例看不到 `.env`（恒绿），后面的用例看到的是"全"或"半"——
+这一条还顺带解释了为什么"同一份代码两次全量，一次全绿一次红"。
+
+**修法**（`src/integration_tests/mod.rs`）：`JWT_SECRET` / `CONFIG_ENC_KEY` 的注入与 `dotenv()`
+全部收进一个 `static TEST_ENV: Once` 的 `call_once` 块，并排在 `from_file` **之前**。
+`Once` 的语义是后到的线程**阻塞等装载完成** ⇒ 读侧只会看到"全有"或"全无"，不存在中间态。
+
+**顺带抓到的同一族两处**（`cargo test` 不红，因为它们的值恰好也能工作）：
+`scim.rs` / `scim_groups.rs` 在 `scim_ctx()` 里 `set_var("SCIM_ENABLED"/"SCIM_BEARER_TOKEN")`——
+而 harness 早就统一给了（`mod.rs` 里 `settings.scim.enabled = true` + 同一个 token），这两处是
+**纯冗余**，代价是把档位写进进程环境给所有并行用例；`totp.rs` 更直接：它写的
+`CONFIG_ENC_KEY` 与 harness 写的是**两个不同的值**，注释还声称"全部测试写入同一常量，无实际竞争"
+（事实与注释相反）。谁后写谁生效 ⇒ 一个用例用 A 密钥加密的 TOTP secret，下一个用例起的应用实例
+可能拿着 B 密钥去解。⇒ 三处全部删掉，档位一律走 harness 的 `configure`/钳制通道（AGENTS 开关规范⑧）。
+
+**新锁**（`src/integration_tests/env_discipline.rs`，3 条）：进程环境改动站点必须全部落在
+`TEST_ENV.call_once` 块内（`dotenvy::dotenv` / `env::set_var` / `env::remove_var` 三个模式，
+用 `concat!` 拼装免得判据抓到自己源码），且 `Settings::from_file` 必须排在块**之后**；
+采集面用 `prod_files` 同一份掩码管道（注释置空、行号不错位）+ `require_volume` 体量下限；
+被禁形态的合成双向各一条（含"没有块时不许放行任何改动"的反证）。
+**变异证伪**：把 `dotenv()` 挪回块外（复现修复前的顺序）⇒ `mod.rs:316 在装载块之外改动进程环境` 点名并
+`FAILED`；还原后 `diff -q` 逐字节一致、3 条全绿。
+
+**修完的实测**：同一组用例 `--test-threads=20` 连跑 **8 轮 0 红**（修复前 3 轮里红 1 轮、6 轮里红 1 轮）；
+全量 `cargo test -j 4 --lib` **两轮连跑** `1665 passed / 0 failed / 1 ignored`（`--list` 1666，150.1s / 136.4s）。
+`integration_tests::` 子集 328 ⇒ **331**（+3 = 本锁），消失 0。
+
+### 19.2 项 M：`cargo doc` 写在 AGENTS 里，但本地没有任何载体
+
+复跑时顺手把 AGENTS 那行"RUSTDOCFLAGS=-D warnings cargo doc 全部 EXIT=0"当成既有事实，**真跑一次**才知道
+它红了：`src/shared_store/gc.rs:69` 用 `[`gc_sql_predicates_match_reader_side`]` 指向本模块
+`#[cfg(test)]` 里的用例名，rustdoc 解析不到私有测试项 ⇒ `unresolved link` + `EXIT=101`。
+这条断链是本批 项 C 写 GC 时引入的，已经跟着 `03f850b` 进了历史。
+
+为什么一直没被抓到：b70 把这条门禁写成**根仓 CI 步骤**，而本根仓 `git remote -v` 为空 ⇒ 那个 job
+从未在任何平台执行过；`run-gates.py` 里也没有它。于是 AGENTS 的"0 警告"是**没有生效路径的承诺**
+（本批 §7、AGENTS ⑩/⑮ 立过的同族第四面：写在文档里 ≠ 判据里）。两处一起修：
+
+- 断链改为代码 Span（`` `gc_sql_predicates_match_reader_side` `` + 补一句"本模块 `#[cfg(test)]` 用例"，
+  读文档的人仍能找到它）；
+- `run-gates.py` 新增 `docgate`（`cargo doc --no-deps --document-private-items`，
+  `RUSTDOCFLAGS=-D warnings` 经新增的 `GATE_ENV` 通道单独给，不污染其它 cargo 门禁，且把 env 写进日志留痕）。
+
+**cargo 缓存不会把这条洗成恒绿**：实测先跑一次不带 `RUSTDOCFLAGS` 的 `cargo doc`（24.6s 重跑），
+再跑 `--only docgate` ⇒ 仍然真跑 24.6s（`RUSTDOCFLAGS` 参与 fingerprint）——这条不是"恰好没警告"。
+**变异证伪**：把断链改回去 ⇒ `docgate FAIL(101)` 并打 `unresolved link to gc_sql_predicates_match_reader_side`；
+还原后 `diff -q` 逐字节一致、`docgate PASS`。
+
+### 19.3 收口终值（提交后复跑，含 §18 与 §19 的改动）
+
+| 判据 | 终值 |
+|---|---|
+| `cargo fmt --check` / `clippy -j 4 --all-targets -- -D warnings` | EXIT=0 / EXIT=0 |
+| `cargo doc --no-deps --document-private-items`（RUSTDOCFLAGS=-D warnings） | **EXIT=0，rustdoc 0 警告**（新增本地载体 `docgate`） |
+| 后端 lib tests | **1665 passed / 0 failed / 1 ignored**（`--list` 1666；两轮连跑同数；`integration_tests::` 子集 **331**） |
+| `run-gates.py` 全量 | 修复前一次 **PASS 64/FAIL 0/UNRUN 0（447s）** ⇒ 提交后复跑 **FAIL 1（libtest 101）** ⇒ 项 L/M 关闭后 **PASS 65/FAIL 0/UNRUN 0（共 65，423s）**，65 条 `--- name EXIT=rc ---` 凭证逐条回数、非零 0（门禁数 64 ⇒ 65 = 新增 `docgate`） |
+| 中间那次复跑的两条非绿凭证（都记下来，不事后抹平） | **`mdtable FAIL`** = §10 表里我插入的那句以一个竖线字符收尾，与原有第三列之间多出一个空单元格（该行 4 列 ≠ 表头 3 列）——守卫当场点名到行号；**`actgate UNRUN(EXIT=2)`** = 产物预检抓到"`exe` 编译于 06:17，而 `src/shared_store/gc.rs` 比它新 304 分钟"⇒ **这条判据按设计生效了**：我改了 `gc.rs` 的文档注释却没重建。处置不是放宽预检，而是 `cargo build -j 4` 重建 → 重启后端（新日志 `logs/b85_r3.log`，`/health` 自报 `version=0.3.0`、db/redis UP）→ 复跑：`action-inventory --gate` EXIT=0（406 动作 / 覆盖 100% / 逐页明细与基线完全一致），随后全量 65 把全绿 |

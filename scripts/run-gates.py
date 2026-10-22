@@ -122,6 +122,13 @@ BROWSER_GATES = {"actgate", "perfthrottle"}
 GATES: list[tuple[str, str, list[str], str | None]] = [
     ("fmt",         AXUM, ["cargo", "fmt", "--check"], "cargo"),
     ("clippy",      AXUM, ["cargo", "clippy", "-j", "4", "--all-targets", "--", "-D", "warnings"], "cargo"),
+    # 后端文档门禁的**本地载体**（AGENTS《门禁全景》里那行"cargo doc 0 警告"）。
+    # b70 把它写成 CI 步骤，可本根仓 `git remote -v` 为空 ⇒ 那条 CI 从未执行，于是这条门禁
+    # 长期"写在文档里、没有任何生效路径"：b85 提交后复跑才发现 `shared_store/gc.rs` 里
+    # 一个指向 `#[cfg(test)]` 用例的 intra-doc 链接（rustdoc 解析不到私有测试项）恒红，
+    # 而台账与 AGENTS 还记着"cargo doc EXIT=0"（见 b85 台账 §19）。
+    # RUSTDOCFLAGS 由 GATE_ENV 单独给，不污染其余 cargo 门禁。
+    ("docgate",     AXUM, ["cargo", "doc", "--no-deps", "--document-private-items"], "cargo"),
     ("libtest",     AXUM, ["cargo", "test", "-j", "4", "--lib"], "cargo"),
     ("migtest",     AXUM, ["cargo", "test", "-j", "4", "-p", "migration"], "cargo"),
     ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot"], "node"),
@@ -393,6 +400,12 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("tenant",      REPO, ["{node}", "scripts/tenant-audit.mjs", "--full", "--gate"], "node"),
 ]
 
+# 个别门禁需要自己的环境变量（不写进全局，免得把别的门禁带跑）。
+# `docgate`：rustdoc 的 `-D warnings` 只能靠 RUSTDOCFLAGS 传（cargo 没有对应的命令行旗标）。
+GATE_ENV: dict[str, dict[str, str]] = {
+    "docgate": {"RUSTDOCFLAGS": "-D warnings"},
+}
+
 
 def pick_python() -> str | None:
     """挑一个能 import yaml 的解释器（helm 三把门禁的硬依赖）。"""
@@ -457,12 +470,18 @@ def main() -> int:
             results.append((name, EXIT_UNRUN, 0.0))
             continue
         cmd = [a.replace("{py}", py).replace("{node}", node or "") for a in argv]
+        extra_env = GATE_ENV.get(name)
+        env = {**os.environ, **extra_env} if extra_env else None
         log.write(f"\n=== {name} ===\n$ {' '.join(cmd)}  (cwd={cwd})\n")
+        if extra_env:
+            # 门禁自己的环境变量必须留痕：红了之后要能看出"这是带 -D warnings 跑的"，
+            # 而不是"cargo doc 恰好没警告"
+            log.write(f"  env={extra_env}\n")
         log.flush()
         t0 = time.time()
         try:
             proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace")
+                                  encoding="utf-8", errors="replace", env=env)
             rc, out = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
         except FileNotFoundError as exc:
             rc, out = EXIT_UNRUN, f"可执行文件缺失：{exc}"
