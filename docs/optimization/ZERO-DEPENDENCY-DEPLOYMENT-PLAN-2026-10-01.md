@@ -163,7 +163,7 @@ v4 的 LocalStore 混合了 moka（S3）+ `Mutex<HashMap>`（S2 原子）+ glob 
 | 级别 | 载体 | 说明 |
 |---|---|---|
 | S1 安全态 | `sys_user.password_version` 列（新增，AppInitializer 兜底）+ 新表 `sys_token_revocation(token_hash PK, exp_at, source)`（blacklist 与 sso:at 历史阻断同表，source 区分）+ `sys_tenant` 表求值（`expire_time` 字段已确认存在，`m20260925_000003:68`；配 `eval_tenant_runtime_state` 纯函数） | **每请求直接 PK 点查**（SQLite 本地 ~10-50μs，比 Redis RTT 0.1-1ms 更快）；无 moka / 无预热 / 无缓存失效广播问题 |
-| S2 一次性态 | **一张** `sys_shared_kv(kv_key PK, kv_value, expire_at NULL)` 表承载全部（captcha/online/user_sessions/sso:code/sso:rt/sso:at 会话/幂等/ws_conn/login_fail/consent/webauthn state）+ **锁单独表** `sys_shared_lock(lock_key PK, lock_token, expire_at)`（acquire/release/renew 各为**单语句 CAS**） | GETDEL = `SELECT + DELETE` 同事务（跨方言统一，MySQL 无 DELETE RETURNING）；TTL = `expire_at` 列 + 读时惰性判定 + 定时 GC（复用 scheduler 内置任务范式） |
+| S2 一次性态 | **一张** `sys_shared_kv(kv_key PK, kv_value, expire_at NULL)` 表承载全部（captcha/online/user_sessions/sso:code/sso:rt/sso:at 会话/幂等/ws_conn/login_fail/consent/webauthn state）+ **锁单独表** `sys_shared_lock(lock_key PK, lock_token, expire_at)`（acquire/release/renew 各为**单语句 CAS**） | GETDEL = `SELECT + DELETE` 同事务（跨方言统一，MySQL 无 DELETE RETURNING）；TTL = `expire_at` 列 + 读时惰性判定 + 定时 GC（**落地时改为 `shared_store::gc` 自己的 interval loop**，未复用 scheduler 内置任务：GC 与业务调度器共用任务表会把"调度器挂了"与"回收停了"两个故障面合成一个，且 cron 的最小粒度是分钟而这里要的是可配置周期；理由见 `gc.rs:12-16`，批八十五） |
 | S3 性能缓存 | **直通 no-op**（get 恒 None、set_ex 忽略） | "不缓存不算失败"（§6）；首发不实现 moka，后续按需增强（读缓存无失效一致性问题） |
 
 **代价（诚实评估）**：每请求 +1~2 次本地 DB 点查（微秒级；MySQL/PG 档亚毫秒，local 档定位单实例小部署可接受）；`scan` → `SELECT LIKE`（前缀走 PK 索引，GC 控制表规模）。
@@ -221,7 +221,7 @@ redis 档实现内部仍为原 Lua（行为零变更）。附带收益：R2 的 
 ```toml
 [cache]
 mode = "auto"             # auto（默认）| local | redis
-gc_interval_secs = 600    # local 档 sys_shared_kv/sys_token_revocation 过期行 GC 周期
+gc_interval_secs = 600    # local 档过期行 GC 周期：清 sys_shared_kv 与 sys_shared_lock（0 = 关闭，夹取 30..=86400）；sys_token_revocation 由每日 04:30 的 scheduler 任务清，不在这一条里
 ```
 
 | 输入 | 行为 | 与现状 |

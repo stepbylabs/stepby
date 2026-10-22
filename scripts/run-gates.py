@@ -107,6 +107,11 @@ def run_selftest() -> int:
 # `testdata`（b79）读运行库判"测试自己造出来的数据终态与清理盲区"，同样必须等浏览器套件停。
 LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog", "tzaudit"}
 
+# 需要**在线服务 + 浏览器**的门禁（b85）：这两把的本体判据只有服务起着才跑得动。
+# 它们退 2 时含义是"没跑"（预检/探活/launch 失败），不是"结论干净"——汇总已经按三态
+# 把它记进 UNRUN 并使整体非零，这里额外打一行口径，免得有人照着 UNRUN 去改判据阈值。
+BROWSER_GATES = {"actgate", "perfthrottle"}
+
 # (名字, 工作目录, 命令, 需要的外部可执行文件)
 # 命令里的 {py} 会被替换成"能 import yaml 的 python"，{node} 换成 node。
 #
@@ -190,6 +195,23 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 因此可以进常驻门禁——它钉的是"归一消除了假盲区"且"没把没测过的洗成测过"，
     # 一旦有人把 coverageKeys 改宽（例如拆成裸词匹配），这里当场红。
     ("actsynth",    VUE,  ["{node}", "tests/e2e/action-inventory.mjs", "--selftest"], "node"),
+    # 动作清单棘轮**本体**（b85 接线）。此前 `--gate` 只在收口时靠人手动敲，run-gates 里零条目
+    # ⇒ "覆盖率只许升"这条只存在于文档（同 b83 给 `assertscan` 补判定旗标那一族：判据写在代码里、
+    # 没有载体执行 = 没判）。前置由脚本自己证：`:8080` 未起时产物预检失败 ⇒ EXIT=2（UNRUN），
+    # 不会被读成"覆盖率没退步"。整轮约 3 分钟（b79 实测 09:24:19→09:27:02）。
+    ("actgate",     VUE,  ["{node}", "tests/e2e/action-inventory.mjs", "--gate"], "node"),
+    # 弱网/弱设备首屏回归（b85 接线）。它读的是与 `check-perf-budget.mjs` 同一份
+    # `perf-budget.json`，但比的是 **runtime 段**（build 段那条只有子仓 CI 有载体，而根仓
+    # `ci.yml` 从未在任何平台执行过）。本脚本此前在 run-gates 与两份 CI 里**零条目**，
+    # `npm run perf:throttle` 也无人调用 ⇒ 越限判红写在代码里却从不执行。
+    # 同批修掉它自己的两处口径缺陷：① 预算坏/服务未起/浏览器起不来一律抛栈退 1（说成"越限"），
+    # 现按三态退 2；② `fcp === null` 原先判**通过**（`lcp === null` 判失败），属"取不到数被读成
+    # 没有退步"（AGENTS 前言 ⑤），现两档一律判不达标并写明"未测得"。
+    # 自检 25 条双向（不读预算文件、不连网络、不加载 playwright，故可常驻）；变异证伪三组：
+    # 把 FCP 未测得改回放行 ⇒ ⑬/⑬b 红；把 CDP 限速写成 `400 * 1024`（漏除 8，慢网变快网）⇒ ⑰/⑱ 红；
+    # 把 `budgetIssues` 写成恒报 ⇒ 两条正控 ①/㉓ 红。
+    ("perfthrottlesynth", VUE, ["{node}", "tests/e2e/perf-throttle-check.mjs", "--selftest"], "node"),
+    ("perfthrottle", VUE, ["{node}", "tests/e2e/perf-throttle-check.mjs"], "node"),
     # 后端日志判据（b81）：WARN/ERROR 从"人工 grep"升级为"逐条登记 + 未登记即红"。
     # 日志路径由 `STEPBY_BACKEND_LOG` 显式给（与 start-backend.mjs 同源）；未给/文件不存在 ⇒
     # EXIT=2（UNRUN），不得读一份别的轮次日志冒充本轮。判据本身带 13 条双向自检。
@@ -459,6 +481,9 @@ def main() -> int:
             # 失败时把这句口径打出来，免得下一轮有人照着一条"红"去改数据或改判据。
             print("            │ 口径提醒：本把读运行库；与浏览器套件并行跑批时此结论不可信，"
                   "请在库静默后单独复跑再定性")
+        if rc == EXIT_UNRUN and name in BROWSER_GATES:
+            print("            │ 口径提醒：本把需要 :8080 在线服务与浏览器；UNRUN = 没跑成，"
+                  "不是「这一侧没有回归」")
         if rc != 0 and not args.quiet:
             tail = [ln for ln in out.strip().splitlines() if ln.strip()][-6:]
             for ln in tail:

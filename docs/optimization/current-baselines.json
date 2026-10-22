@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-22T08:59:56+08:00",
-  "source": "b84 收口实测：deep-e2e 全量单轮 _logs/_deep_b84_full2.log（91 模块/1345✅/❌0/32 SKIP/EXIT=0/2873.1s，窗口 23:15:29–00:03:28 UTC 由 deep-e2e-reqstats.json 自证 full=true / modulesPlanned=modulesAttempted=91 / totalVerdictRows=1377，判定行 1377=1345+32+0 轮内自洽，对 b83 _deep_b83_auth.log 的 deep-verdict-diff 差集恰为 14 条新增（M91 全部）、翻转 0、消失 0）、main 六段 _logs/_main_b84_all.log（190+222+344+223+139+150 = 1268 断言/❌0/8 SKIP，六条 SEG EXIT=0 凭证逐段落盘；⚠ 这 +5 相对 b83 全量单轮 1263 **不是新增判据**——与 _main_b83_full2.log 做逐功能差集，翻转的只有 功能 0（1→6），即 F0 注册表自检被六段各跑一次多算 5 条，除 F0 外 144 个功能逐条同数 ⇒ 本批 main 零新增，b84 全量单轮等价值 1263）、a11y 复跑 56 路由/560/0（逐路由求和 56 行=560=汇总行，求和前剔除总计同形行）、后端 lib 1628 passed/1 ignored（--list 1629，integration_tests 子集 318；+28 逐条点名=项 A 判定链 18（pwd_policy 8 + pwd_gate 3 + integration_tests::pwd_expiry 7）+ 已跟踪文件新增 10，消失 0）、vitest 107 文件/1299 例（与 b83 同数）。run-gates 全量 PASS 61/FAIL 0/UNRUN 0（334s）；seed_diff 漂移 0/豁免 89/PENDING 0；tenant-audit --full --gate PASS（598 文件/候选 8）且两次 --full 报告 md5 相同。全部跑在重构建后的 exe 与重建后的 frontend-dist 上（入口 chunk /static/js/index-CmkmamSR.js 磁盘 5800715 字节 = 服务端 content-length），四个浏览器入口段段预检产物新鲜。台账 docs/optimization/quality-batch-84-2026-10-22.md 第 10 节。",
+  "generatedAt": "2026-10-22T16:58:00+08:00",
+  "source": "b85 收口实测：deep-e2e 全量单轮 _logs/_deep_b85_r2.log（91 模块/1345✅/❌0/32 SKIP/EXIT=0/2920.3s，窗口 07:38:56–08:27:41 UTC 由 deep-e2e-reqstats.json 自证 full=true / modulesPlanned=modulesAttempted=91 / totalVerdictRows=1377，判定行 1377=1345+32+0 轮内自洽；与同批 r1 _deep_b85_full.log 做 deep-verdict-diff：翻转恰 2 条（M30 i18n、M31 控制台错误）+ 仅 r2 有 2 条（M30 因停顿未执行到的两条），r1 那两条已定性为主机整机停顿 37.7s（见台账 b85 §14），单独复跑 M30 8✅/M31 13✅ ⇒ 除停顿受害者外两轮逐条同结论）、main 六段 _logs/_main_b85_s1..s6.log（190+222+344+223+139+150 = 1268 断言/❌0/8 SKIP，六段 EXIT=0）+ main 全量单轮 _logs/_main_b85_full.log（1263/❌0/8 SKIP，与六段差 5 = F0 注册表自检每段各跑一次，除 F0 外逐条同数；1263 与 b83/b84 同数 ⇒ 本批 main 零新增）、a11y 复跑 56 路由/560/0（逐路由求和 56 行=560=汇总行，求和前剔除总计同形行）、后端 lib **1662 passed / 1 ignored**（--list 1663，integration_tests 子集 328；与 _tmp_b84_libtest.log 的 ok 名字集合逐条对账=新增 44/消失 0，其中 config_paths 11 + shared_store::gc 6 + pwd_expire backfill 6 + ai_history_http 4 + sys_config_service 3 + crypto 2 + sso_service 2 + shared_store_gc 2 + oauth_unbind_http 2 + api_contract_guard 2 + settings 2 + sso 1 + i18n_keys 1）、governance 16、migration 12、vitest 107 文件/1299 例（与 b83/b84 同数，本批未动 stepby-vue/src）。run-gates 全量 **PASS 64/FAIL 0/UNRUN 0（447s，§18 判据修完后的收口复跑；64 条 EXIT 凭证逐条回数、非零 0）**；收口窗口 06:17:00–08:35:00 UTC 覆盖后端启动 + main 六段 + main 单轮 + deep 单轮 + a11y，backendlog **窗口内 2840 条记录**/WARN 92+ERROR 1/未登记 0/非 tracing 0/停顿 0/允许表 20 条逐条命中（退役 1）——统计量过窗这一支由 b85 §18 修复，此前同一窗口两次打出 2852/3137（全文件计数），operlog 933 条操作/154 失败/未登记 0/允许表 84 条逐条命中（退役 3，其中 1 条是形状不可达的重复条目），storm 口径升 density-per-nav-endpoint-v2 并与本轮同批重建基线（230 键/6746 次/无退步），endpcov 未触达 107 条全签名（kind=todo 欠账 0）且基线同断面，clickfail 两路断面相差 1.4h（< 8h 闸）。全部跑在本批重建的 exe（cargo fmt + --emit-schema 之后）与 b84 的 frontend-dist（本批零 src 改动，段段预检产物新鲜）上。台账 docs/optimization/quality-batch-85-2026-10-22.md 第 10 节。",
   "main": {
     "features": 144,
     "checks": 1268
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1628,
+    "libPassed": 1662,
     "ignored": 1
   },
   "frontend": {

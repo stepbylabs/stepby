@@ -12,9 +12,16 @@
 三条判据（各自都要合成双向 + 真实树正控，否则"扫不到"会被读成"没有问题"）：
 
 - **R1 能力名常量赋值**：`let (is|has|can|should|show|need)_xxx = true|false;`
+  或 `let xxx_enabled = true|false;`
   —— 名字自称"能力位/状态位"，值却是字面量，那就是没接线。
-- **R2 结构体字面量里的能力名常量**：`is_xxx: false,`（DTO/Vo 构造点）。
-  计算出来的值（`== Some("1")`、`matches!`、函数调用）一律不算违规。
+- **R2 结构体字面量里的能力名常量**：`is_xxx: false,` / `totp_enabled: false,`
+  （DTO/Vo 构造点）。计算出来的值（`== Some("1")`、`matches!`、函数调用、取自另一字段）
+  一律不算违规。批八十五 项 E 把后缀形 `*_enabled/*_supported/*_required/*_verified/
+  *_available/*_active` 并入同一形状源（`CAP_NAME`）：立项形状是 `token_refresh` 用
+  `RefreshBinding` 重建 `CodeBinding` 时写 `totp_enabled: false`，而 id_token 的
+  `acr`/`amr` 恰按这一位派生——**字段名带状态语义、值却是常量**正是本判据要抓的。
+  裸 `enabled` 刻意不收（`impl Default { enabled: false }` 是"默认关闭态即安全态"的
+  规范写法，收进来会让每加一个开关都得申请豁免），由 ⑬ 正控钉住这一边界。
 - **R3 注释自曝**：任何字面量 `false / None / 0 / ""` 赋值或字段，**上方三行内**
   出现"当前无 / 暂无 / 暂未 / 尚未 / 固定为 / 写死 / 恒为 / 占位 / 未实现"——
   注释自己承认这是占位，就必须要么实现、要么在文档里明说不是能力。
@@ -29,6 +36,7 @@ import json
 import os
 import re
 import sys
+from typing import Optional
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -43,14 +51,32 @@ ALLOW_PATH = os.path.join(HERE, "placeholder-flags.allow.json")
 MIN_FILES = 300
 # R3 的自曝词表（注释里承认"这是占位"的话术）
 GIVEAWAY = re.compile(r"当前无|暂无|暂未|尚未|固定为|写死|恒为|占位|未实现")
-NAME_RE = re.compile(r"\b(is|has|can|should|show|need)_[a-z0-9_]+$")
+
+# 能力名形状 = **单一事实源**（R1/R2 都由它拼出；此前这里另有一个没人使用的 NAME_RE，
+# 与两条规则各写一遍前缀，改一边就漂一边——批八十五 项 E 把这一族扩到后缀形时一并收掉）。
+# 两个方向都收：
+#   前缀形 `is_/has_/can_/should_/show_/need_`（批八十四 立案形状）；
+#   后缀形 `*_enabled / *_supported / *_required / *_verified / *_available / *_active`
+#   （批八十五 项 E 的实测形状：`RefreshBinding` 重建时写 `totp_enabled: false`，
+#    而 id_token 的 acr/amr 就按这一位派生 ⇒ 名字自称状态位、值却是常量）。
+# **裸 `enabled` 刻意不收**：`impl Default` 里写 `enabled: false` 是本项目"默认关闭态即
+# 安全态"的规范写法（开关规范①），把它算成违规会让每加一个开关都必须申请豁免——
+# 判据做窄不做宽，与 click-failure 允许表同一条纪律。由 ⑬ 正控钉住这一边界。
+CAP_NAME = (
+    r"(?:is|has|can|should|show|need)_[A-Za-z0-9_]+"
+    r"|[A-Za-z0-9_]+_(?:enabled|supported|required|verified|available|active)"
+)
 
 R1 = re.compile(
-    r"^\s*(?:pub\s+)?let(?:\s+mut)?\s+((?:is|has|can|should|show|need)_\w+)\s*(?::[^=]+)?=\s*(true|false)\s*;"
+    rf"^\s*(?:pub\s+)?let(?:\s+mut)?\s+({CAP_NAME})\s*(?::[^=]+)?=\s*(true|false)\s*;"
 )
-R2 = re.compile(r"\b((?:is|has|can|should|show|need)_\w+)\s*:\s*(true|false)\s*,")
+R2 = re.compile(rf"\b({CAP_NAME})\s*:\s*(true|false)\s*,")
 # R3 的字面量面：赋值或结构体字段，取最简形状
 R3_VALUE = re.compile(r"=\s*(false|None|0|\"\")\s*[;]|:\s*(false|None|0|\"\")\s*,")
+# 函数头（只在代码面上匹配：注释里的 `// fn default()` 经 strip_comment_line 已成空串）
+FN_HEADER = re.compile(
+    r"^\s*(?:pub\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z0-9_]+)"
+)
 
 
 def strip_comment_line(line: str) -> str:
@@ -102,14 +128,32 @@ def production_lines(path: str) -> list[str]:
 def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
     """返回 [(行号, 规则, 命中文本)]，行号 1 基。"""
     hits: list[tuple[int, str, str]] = []
+    enclosing_fn: Optional[str] = None
+    fn_depth = 0  # 进入该函数体**之前**的花括号深度，用于在函数结束时清空
+    depth = 0
     for idx, raw in enumerate(lines):
         code = strip_comment_line(raw)
+        m_fn = FN_HEADER.search(code)
+        if m_fn:
+            enclosing_fn = m_fn.group(1)
+            fn_depth = depth
+        # 默认值构造点：`impl Default` 的 `fn default` 与无配置文件回退 `fn from_env*`。
+        # 这两处的常量**就是**语义本体（"默认关闭态即安全态"，开关规范①），把它们算成
+        # 违规会让每加一个开关都得申请一次豁免——判据错误不得洗成白名单条目（b83 纪律），
+        # 所以收在规则里而不是豁免表里。R3（注释自曝）**不享受**该排除：
+        # 默认值函数里出现"当前无/写死/占位"字样仍然值得人看一眼。
+        #
+        # 排除范围**止于该函数体**：depth 回到进函数前那一层就清空 enclosing_fn，
+        # 否则"文件里出现过 fn default"会把之后所有生产码一起洗白（由 ⑯ 对照组钉住）。
+        in_default_fn = enclosing_fn is not None and (
+            enclosing_fn == "default" or enclosing_fn.startswith("from_env")
+        )
         m = R1.match(code)
-        if m:
+        if m and not in_default_fn:
             hits.append((idx + 1, "R1", code.strip()))
-        else:
+        elif not m:
             m2 = R2.search(code)
-            if m2:
+            if m2 and not in_default_fn:
                 hits.append((idx + 1, "R2", code.strip()))
         # R3：字面量 + 上方三行注释里自曝占位（注释只在注释面匹配，代码面不参与）
         if R3_VALUE.search(code):
@@ -119,6 +163,9 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
             )
             if comment_only and GIVEAWAY.search(comment_only):
                 hits.append((idx + 1, "R3", code.strip()))
+        depth += code.count("{") - code.count("}")
+        if enclosing_fn is not None and depth <= fn_depth:
+            enclosing_fn = None
     return hits
 
 
@@ -230,6 +277,100 @@ SYNTH = [
             "}",
         ],
         "expect": set(),
+    },
+    {
+        "name": "⑪ R2 必须抓：后缀形状态位常量（批八十五 项 E 的实测形状）",
+        "lines": [
+            "        let binding = CodeBinding {",
+            "            totp_enabled: false,",
+            "        };",
+        ],
+        "expect": {"R2"},
+    },
+    {
+        "name": "⑪b R1 必须抓：后缀形常量赋值",
+        "lines": ["    let mfa_supported = true;"],
+        "expect": {"R1"},
+    },
+    {
+        "name": "⑫ 正控：取自上一轮绑定的同名字段是**算出来的**，不得报",
+        "lines": [
+            "            totp_enabled: rt_binding.totp_enabled,",
+            "            sso_enabled: self.lookup(client),",
+            "            feature_required: !scope.is_empty(),",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑬ 边界正控：裸 enabled 常量是「默认关闭态」规范写法，刻意不收",
+        "lines": ["      impl Default for SsoConfig {", "        enabled: false,"],
+        "expect": set(),
+    },
+    {
+        "name": "⑭ 反脆弱：同一形状写进注释/字符串都不得决定刀口",
+        "lines": [
+            "// 旧写法 totp_enabled: false, 已由 b85 修复",
+            'const DOC: &str = "示例 mfa_supported: true, 只是文本";',
+            "fn ok() {}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑮ 正控：fn default / fn from_env_only 里的开关常量 = 默认安全态，不收",
+        "lines": [
+            "impl Default for SsoConfig {",
+            "    fn default() -> Self {",
+            "        Self {",
+            "            introspection_enabled: false,",
+            "        }",
+            "    }",
+            "}",
+            "fn from_env_only() -> Settings {",
+            "    let s = Settings {",
+            "        docs_enabled: false,",
+            "    };",
+            "}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑮b 正控：默认值函数**关闭之后**同文件里的生产码仍必须被抓（排除范围止于函数体）",
+        "lines": [
+            "impl Default for SsoConfig {",
+            "    fn default() -> Self {",
+            "        Self { introspection_enabled: false, }",
+            "    }",
+            "}",
+            "async fn token_refresh(&self) {",
+            "    let binding = CodeBinding { totp_enabled: false, };",
+            "}",
+        ],
+        "expect": {"R2"},
+    },
+    {
+        "name": "⑯ 对照组：本批评案的形状写在请求处理函数里必须抓（排除不得吞掉真缺陷）",
+        "lines": [
+            "        let binding = CodeBinding {",
+            "            totp_enabled: false,",
+            "            tid: rt_binding.tid,",
+            "        };",
+        ],
+        "expect": {"R2"},
+    },
+    {
+        "name": "⑰ 对照组：fn default 关闭之后的**模块级构造点**仍必须被抓"
+        "（⑮b 由下一个函数头洗白，只有 depth 复位能证明排除止于函数体）",
+        "lines": [
+            "impl Default for SsoConfig {",
+            "    fn default() -> Self {",
+            "        Self { introspection_enabled: false, }",
+            "    }",
+            "}",
+            "pub const GATE_VO: CaptchaVo = CaptchaVo {",
+            "    captcha_enabled: false,",
+            "};",
+        ],
+        "expect": {"R2"},
     },
 ]
 

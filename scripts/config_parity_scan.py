@@ -31,6 +31,13 @@
 本轮未命中的条目必须撤销（豁免逐轮对账，不得沉淀成常白名单）。
 
 输出：默认 plain 打印；`--gate` 时违规即 EXIT=1，采集面异常 EXIT=2。
+
+批八十五 项 B 追加两个出口（`--emit-schema` / `--check-schema`，后者挂在 `--gate` 上一起跑）：
+把 `expand()` 解析出的**路径全集**生成成 Rust 侧的 `src/config/config_schema.rs`，供启动时
+把"已知段里拼错的子键"也打成 WARN（此前只有**顶层**条目能被 `#[serde(flatten)]` 收集到，
+子键静默失效无人报——台账 N-40）。生成物不是第二事实源：它由同一套结构体解析器产出，
+陈旧性由 `--check-schema`（载体 = run-gates 的 `cfgparitygate`）+ Rust 侧的真实模板正控
+双向钉住。
 """
 from __future__ import annotations
 
@@ -351,8 +358,20 @@ def serde_items(attrs: list[str]) -> set[str]:
     return items
 
 
-def expand(structs: dict[str, str], defaults: dict[str, str], tuple_names: set[str], root: str = "Settings") -> dict[str, str]:
-    """结构体 → 配置路径全集 {"段.键": 默认值表达式或 ""}。"""
+def expand(
+    structs: dict[str, str],
+    defaults: dict[str, str],
+    tuple_names: set[str],
+    root: str = "Settings",
+    opens: set[str] | None = None,
+) -> dict[str, str]:
+    """结构体 → 配置路径全集 {"段.键": 默认值表达式或 ""}。
+
+    `opens`（批八十五 项 B 新增，可选、默认不收集 ⇒ 三条老判据行为逐字节不变）：
+    把"键集开放"的路径记下来——map 形字段、`#[serde(transparent)]` 元组新类型、
+    以及 flatten 收集器。这些位置**结构上接受任意子键**（`[features]` 的 `nav.l3`），
+    运行时的未知键判据必须跳过整支，否则每个能力位都被报成拼错的键。
+    """
     out: dict[str, str] = {}
     seen: set[str] = set()
 
@@ -364,6 +383,10 @@ def expand(structs: dict[str, str], defaults: dict[str, str], tuple_names: set[s
             joined = f"{prefix}.{name}" if prefix else name
             attr_text = " ".join(attrs)
             items = serde_items(attrs)
+            inner0 = strip_option(ty)
+            if "flatten" in items and opens is not None and is_map_type(inner0):
+                # flatten + map：任意键落在**本段**（`alpha` 段里的 `alpha.<任意>`）
+                opens.add(prefix or joined)
             if "skip" in items or "flatten" in items:
                 continue
             rm = re.search(r'serde\(rename\s*=\s*"([^"]+)"', attr_text)
@@ -374,8 +397,12 @@ def expand(structs: dict[str, str], defaults: dict[str, str], tuple_names: set[s
                 walk(inner, path)
                 continue
             if is_map_type(inner):
+                if opens is not None:
+                    opens.add(path)
                 continue  # map 形（含 `#[serde(transparent)]` 新类型）：键集由各自的注册表锁管
             if inner in tuple_names:
+                if opens is not None:
+                    opens.add(path)
                 continue  # 新类型元组结构体（如 FeaturesConfig）：同上，不是一段具名字段
             dv = ""
             dm = re.search(r'serde\(default\s*=\s*"([^"]+)"\)', attr_text)
@@ -564,6 +591,144 @@ def scan() -> dict:
         "template_sections": len(sections),
     })
     return out
+
+
+# ==================== 生成物：运行时段 schema（批八十五 项 B） ====================
+
+SCHEMA_PATH = os.path.join(ROOT, "stepby-axum", "src", "config", "config_schema.rs")
+
+SCHEMA_HEADER = """// stepby-axum/src/config/config_schema.rs
+//
+// 生成物，请勿手工编辑：python scripts/config_parity_scan.py --emit-schema
+// 唯一事实源 = src/config/settings.rs 的结构体字段（与 --gate 的 C1/C2 共用同一套解析器，
+// 所以"手写一份已知键清单"这个 AGENTS 反复禁止的第二事实源在这里不成立）。
+//
+// 用途：启动时把配置文件里"没有被任何字段消费"的点分路径打成 WARN
+// （实现在 config::config_paths，只 WARN、不拒绝、不回落：未知条目一律按忽略处理，
+// 与改造前逐字节等价 —— fail-closed 在这里是错的方向，历史遗留键不得让存量部署起不来）。
+//
+// 陈旧性由两道**独立载体**共同钉住，缺一就可能静默腐化：
+//   1) python scripts/config_parity_scan.py --check-schema：与结构体逐条对账
+//      （run-gates.py 的 cfgparitygate 与 ci.yml 的 doc-gates 都接了）；
+//   2) src/config/config_paths.rs 的真实模板正控：config.toml.example 的每个生效键
+//      必须落在本表里 ⇒ 本表漏键时 cargo test 同样报红（跨语言双载体）。
+"""
+
+
+def schema_text(known: dict[str, str], opens: set[str]) -> str:
+    """生成 Rust 源文本。排序稳定 ⇒ 同输入同字节（重生成只应产生真实差异）。"""
+    lines = [SCHEMA_HEADER.rstrip("\n"), ""]
+    lines.append("// 已知配置路径：`段.键`（顶层标量为裸键名），与 config.toml 的点分写法一致。")
+    lines.append("pub const KNOWN_CONFIG_PATHS: &[&str] = &[")
+    for p in sorted(known):
+        lines.append(f'    "{p}",')
+    lines.append("];")
+    lines.append("")
+    lines.append("// 键集**开放**的前缀：这些位置接受任意子键（map 形字段 / serde(transparent) 新类型，")
+    lines.append("// 如 `[features]` 的能力位）。运行时判据整支跳过，否则每个能力位都会被报成拼错的键")
+    lines.append("// ——那会把真信号淹成噪声（同 b69 oper_log 的教训）。")
+    lines.append("pub const OPEN_CONFIG_PREFIXES: &[&str] = &[")
+    for p in sorted(opens):
+        lines.append(f'    "{p}",')
+    lines.append("];")
+    return NL.join(lines) + NL
+
+
+def real_schema_inputs() -> tuple[dict[str, str], set[str]]:
+    stext = read(SETTINGS)
+    structs = split_structs(stext)
+    if len(structs) < MIN_STRUCTS:
+        fatal(f"[FATAL] 只解析到 {len(structs)} 个结构体（下限 {MIN_STRUCTS}）——schema 不作数")
+    opens: set[str] = set()
+    known = expand(structs, parse_default_fns(stext), tuple_structs(stext), "Settings", opens)
+    if len(known) < 60:
+        fatal(f"[FATAL] 只解析到 {len(known)} 个配置路径（下限 60）——schema 不作数")
+    return known, opens
+
+
+def emit_schema() -> int:
+    known, opens = real_schema_inputs()
+    text = schema_text(known, opens)
+    io.open(SCHEMA_PATH, "w", encoding="utf-8", newline="\n").write(text)
+    print(
+        f"EMIT_OK 已生成 {os.path.relpath(SCHEMA_PATH, ROOT).replace(os.sep, '/')}"
+        f"：已知路径 {len(known)} 条 / 开放前缀 {len(opens)} 条（{', '.join(sorted(opens)) or '无'}）"
+    )
+    return 0
+
+
+def parse_schema_lists(text: str) -> dict[str, list[str]]:
+    """把 Rust 生成物读回成 `{常量名: [路径…]}`，**只看内容不看排版**。
+
+    为什么不逐字节比对重算文本：`--emit-schema` 每行一项，而 `cargo fmt` 会把能放进
+    100 列的数组折成一行（实测 `OPEN_CONFIG_PREFIXES` 只有 1 项时被折成
+    `&["features"];`）⇒ committed 文件与重算文本**永远不等**，`--check-schema` 每次
+    提交后必红。判据绑在格式化器上就是判据自己坏了（同 AGENTS ④"不得与环境耦合"），
+    照着提示"再 --emit-schema 一次"只会红第二轮。真实要钉的是**键集**。
+    """
+    out: dict[str, list[str]] = {}
+    for m in re.finditer(
+        r"pub const (KNOWN_CONFIG_PATHS|OPEN_CONFIG_PREFIXES): &\[&str\] = &\[(.*?)\];",
+        text,
+        re.S,
+    ):
+        out[m.group(1)] = re.findall(r'"([^"]*)"', m.group(2))
+    return out
+
+
+def schema_drift(want: dict[str, list[str]], have: dict[str, list[str]]) -> list[str]:
+    """把两侧键集归一成"漂移条目"——`--check-schema` 与自检 ㉓ 共用这一份纯函数
+    （两处各写一遍比较式必然漂移，同 dataset-window.mjs 那条纪律）。
+    返回空列表 = 一致；排版不参与，只有内容与多重性参与。"""
+    out: list[str] = []
+    for name, items in have.items():
+        dups = sorted({p for p in items if items.count(p) > 1})
+        if dups:
+            out.append(f"{name} 含重复项：{dups}")
+    for name, w in want.items():
+        h = sorted(have.get(name, []))
+        only_file = sorted(set(h) - set(w))
+        only_code = sorted(set(w) - set(h))
+        if only_file:
+            out.append(
+                f"{name} 文件里有、结构体没有（结构体已删该键 ⇒ 运行时不再拦拼错）："
+                f"{only_file[:12]}"
+            )
+        if only_code:
+            out.append(
+                f"{name} 结构体里有、文件里没有（新增键在运行时会被报成拼错的键）："
+                f"{only_code[:12]}"
+            )
+    return out
+
+
+def check_schema() -> int:
+    """committed 生成物的**键集**必须等于当下重算的结果，否则红（漂移=判据读自己的旧断面）。"""
+    if not os.path.isfile(SCHEMA_PATH):
+        fatal(f"[FATAL] schema 文件不存在：{SCHEMA_PATH}（跑 --emit-schema 生成后提交）")
+    known, opens = real_schema_inputs()
+    want = {"KNOWN_CONFIG_PATHS": sorted(known), "OPEN_CONFIG_PREFIXES": sorted(opens)}
+    have = parse_schema_lists(read(SCHEMA_PATH))
+    missing_consts = [k for k in want if k not in have]
+    if missing_consts:
+        fatal(f"[FATAL] schema 文件里解析不到 {missing_consts}——采集面坏了，结论不作数")
+    if len(have["KNOWN_CONFIG_PATHS"]) < 60:
+        fatal(
+            f"[FATAL] schema 只解析到 {len(have['KNOWN_CONFIG_PATHS'])} 条已知路径（下限 60）"
+            "——是解析器读不到内容，不是配置面变小了"
+        )
+    drift = schema_drift(want, have)
+    if not drift:
+        print(
+            f"✅ 配置 schema 与结构体逐条一致：已知路径 {len(known)} / 开放前缀 {len(opens)}"
+        )
+        return 0
+    print(f"❌ 配置 schema 与结构体已漂移（{len(drift)} 条）：")
+    for d in drift[:12]:
+        print(f"   {d}")
+    print("   ⇒ 处置：python scripts/config_parity_scan.py --emit-schema 重生成后一并提交"
+          "（不得手工改本文件——它和结构体是两个事实源）")
+    return 1
 
 
 # ==================== 自检：合成双向 + 真实文件正控 ====================
@@ -811,6 +976,84 @@ def selftest() -> int:
           f"结构体 {r['structs']} / 代码键 {r['code_keys']} / 模板键 {r['template_keys']}"
           f" / 模板段 {r['template_sections']}",
           real=True)
+
+    # ---- 项 B：生成物 schema 的四条双向 ----
+    feat = (
+        "pub struct Settings { #[serde(default)] pub features: FeaturesConfig, "
+        "#[serde(default)] pub sso: SsoConfig }" + NL
+        + "pub struct FeaturesConfig(pub BTreeMap<String, String>);" + NL
+        + "pub struct SsoConfig { pub enabled: bool }" + NL
+    )
+    ops: set[str] = set()
+    kn = expand(split_structs(feat), {}, tuple_structs(feat), "Settings", ops)
+    check("㉒a 开放前缀由类型事实派生：transparent 元组新类型进 opens、具名字段进 known",
+          set(kn) == {"sso.enabled"} and ops == {"features"},
+          f"实得 known={sorted(kn)} opens={sorted(ops)}")
+    check("㉒b 反脆弱：opens 不得把具名字段一起吞掉（否则整段配置不再对账）",
+          "sso.enabled" not in ops, f"实得 opens={sorted(ops)}")
+    check("㉒c 不传 opens 时 expand 与改造前逐字节等价（三条老判据的输入不得被顺手改动）",
+          expand(structs, defaults, tuple_structs(SYNTH_SETTINGS))
+          == expand(structs, defaults, tuple_structs(SYNTH_SETTINGS), "Settings", set()))
+    known_r, opens_r = real_schema_inputs()
+    want_r = {
+        "KNOWN_CONFIG_PATHS": sorted(known_r),
+        "OPEN_CONFIG_PREFIXES": sorted(opens_r),
+    }
+    check("㉓ committed 生成物的键集必须等于当下重算（陈旧 = 判据读自己的旧断面，同 b82 ⑩）",
+          schema_drift(want_r, parse_schema_lists(read(SCHEMA_PATH))) == [],
+          f"已知 {len(known_r)} / 开放 {len(opens_r)}",
+          real=True)
+    # 这一组钉的是"判据不得绑在排版上"。上线第一轮就是这么红的：`--emit-schema` 每行一项，
+    # 而 cargo fmt 把短数组折成一行 ⇒ 逐字节比对**永远不等**，照着提示再 emit 一次还是红。
+    # 比较抽成 schema_drift 纯函数，自检与 --check-schema 共用同一份判据。
+    one_per_line = schema_text({"alpha.host": "x", "alpha.port": "y"}, {"features"})
+    folded = one_per_line.replace(
+        'pub const KNOWN_CONFIG_PATHS: &[&str] = &[\n    "alpha.host",\n    "alpha.port",\n];',
+        'pub const KNOWN_CONFIG_PATHS: &[&str] = &["alpha.host", "alpha.port"];',
+    )
+    want_s = {
+        "KNOWN_CONFIG_PATHS": ["alpha.host", "alpha.port"],
+        "OPEN_CONFIG_PREFIXES": ["features"],
+    }
+    check("㉓b 排版不参与判定：同一键集被 rustfmt 折成一行必须仍判等（否则每次提交后恒红）",
+          folded != one_per_line and schema_drift(want_s, parse_schema_lists(folded)) == [],
+          f"实得折行解析 {parse_schema_lists(folded)}")
+    drop = folded.replace('"alpha.host", ', "", 1)
+    drift_c = schema_drift(want_s, parse_schema_lists(drop))
+    check("㉓c 反脆弱：折行文本里真少一个键时必须判漂移（防修法退化成'一律判等'）",
+          drop != folded and len(drift_c) == 1, f"实得漂移条目 {drift_c}")
+    check("㉓d 结构体新增键而生成物没跟上必须点名（这一支正是运行时把新旋钮报成拼错的形态）",
+          schema_drift({"KNOWN_CONFIG_PATHS": ["alpha.host", "alpha.port", "alpha.new_knob"],
+                        "OPEN_CONFIG_PREFIXES": ["features"]},
+                       parse_schema_lists(one_per_line)) != [],
+          "新增键必须可见")
+    check("㉓e 生成物里的重复项不得放过（只做集合差集会把它洗成一致）",
+          len(schema_drift(want_s, {
+              "KNOWN_CONFIG_PATHS": ["alpha.host", "alpha.host", "alpha.port"],
+              "OPEN_CONFIG_PREFIXES": ["features"]})) == 1,
+          "重复项必须单独成条")
+    check("㉓f 采集面坏了必须走 FATAL 那一路：解析不到常量时得是空字典，不得返回空集合当真值",
+          parse_schema_lists("pub const UNRELATED: &[&str] = &[];") == {},
+          "实得空字典")
+    tmpl_r = toml_template(read(TEMPLATE))
+    unaccounted = [
+        p for p in sorted(tmpl_r)
+        if p not in known_r
+        and not any(p == o or p.startswith(o + ".") for o in opens_r)
+    ]
+    check("㉔ 真实模板的每个生效键必须被 schema 接住（接不住=运行时把它报成拼错的键）",
+          unaccounted == [], f"实得未接住 {unaccounted}", real=True)
+    both = sorted(set(known_r) & opens_r)
+    check("㉕ 一条路径不得同时是具名键与开放前缀（map 字段被当成叶子=运行时会少一整个支的键）",
+          both == [], f"实得交集 {both}", real=True)
+    sections_r = toml_sections(read(TEMPLATE))
+    phantom = sorted(
+        {p.split(".", 1)[0] for p in known_r} - sections_r
+        - {p for p in known_r if "." not in p}
+    )
+    check("㉖ schema 里不得出现模板完全没有的**段名**（段级 C1 会单独点名整段缺席，"
+          "这里判的是解析器自己长出不存在的段）",
+          phantom == [], f"实得幻影段 {phantom}", real=True)
     if n_real == 0:
         # "一条真实文件正控都没有"必须与"全绿"可区分：只测合成夹具的自检等于没测真实解析路径
         print("❌ SYNTH_FAIL：真实文件正控为 0 条（合成夹具证不了判据读得到真树）")
@@ -840,6 +1083,11 @@ def gate() -> int:
         print(f"   ✗ 豁免条目本轮未命中（必须撤销）：[{e['direction']}] {e['path']} —— {e['why']}")
     n = (len(r["dead_sections"]) + len(r["missing"]) + len(r["dead"])
          + len(r["value_diff"]) + len(r["unused"]))
+    # schema 生成物一并核对：`--gate` 是唯一有载体的入口（run-gates 的 cfgparitygate），
+    # 单独一个 --check-schema 若无人调用就等于没判（AGENTS ⑮"只打提示没有动作通道=没判"）。
+    rc_schema = check_schema() if n == 0 else None
+    if rc_schema == 1:
+        n += 1
     if n:
         print(f"❌ 配置面漂移 {n} 处待处理")
         return 1
@@ -850,10 +1098,15 @@ def gate() -> int:
 def main(argv: list[str]) -> int:
     if "--selftest" in argv:
         return selftest()
+    if "--emit-schema" in argv:
+        return emit_schema()
+    if "--check-schema" in argv:
+        return check_schema()
     if "--gate" in argv:
         return gate()
     print(__doc__)
-    print("用法：python scripts/config_parity_scan.py --selftest | --gate")
+    print("用法：python scripts/config_parity_scan.py --selftest | --gate"
+          " | --emit-schema | --check-schema")
     return 2
 
 

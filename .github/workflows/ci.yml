@@ -547,6 +547,27 @@ jobs:
         working-directory: stepby-vue/tests/e2e
         run: node click-failure-audit.mjs --selftest
 
+      # 两张允许表的自检（b81 立、b85 补 CI 载体——此前只有 run-gates 的 `backendlogsynth` /
+      # `operlogsynth`，而 AGENTS 里"已接线"对 CI 而言不成立，同 `docnum` 那次的口径）。
+      # b85 项 F 给三张表（含 request-storm 的轮询声明表）都补了**逐轮对账**：条目登记了但本轮
+      # 没再出现 ⇒ 点名 + `--retire-stale` 真删。没有这一条，缺陷修好后的旧条目会长期隐身，
+      # 同端点下一次真 4xx 被旧条目静默认领、判据照常打"未登记 0 / EXIT=0"。
+      # 两把本体分别读日志文件与运行库 ⇒ 只在收尾 run-gates 跑；自检全是合成夹具。
+      - name: allowlist audit selftests (后端日志 / 失败操作允许表逐轮对账与退役通道)
+        working-directory: stepby-vue/tests/e2e
+        run: |
+          node backend-log-audit.mjs --selftest
+          node oper-log-audit.mjs --selftest
+
+      # 弱网/弱设备首屏回归的自检（b85 接线）。本体的载体是 run-gates 的 `perfthrottle`
+      # （要 :8080 在线服务与浏览器，起不来时自己退 2 = UNRUN，不冒充"没有回归"）。
+      # 自检钉三件事：预算文件坏/缺栏必须退 2 而不是报成"越限"；FCP 或 LCP **未测得**不得读成达标
+      # （改造前 FCP 那一侧正是 `null ⇒ 通过`）；CDP 限速的单位换算与倍数表不得写错——
+      # `400 * 1024` 少除 8 会把"慢速 3G"跑成 3.2Mbps 快网，首屏回归从此测不出来而**照样全绿**。
+      - name: perf throttle selftest (首屏预算输入闸 + 未测得不得判达标)
+        working-directory: stepby-vue/tests/e2e
+        run: node perf-throttle-check.mjs --selftest
+
       # 主套件分片口径派生（b84）：b83 六段跑批手抄的 `97-116,118-120` 把在册的 F117 整族
       # （9 条判据）静默剔出跑批面，而每段照样报绿——配方立过案，补救却是一段手工 `node -e`。
       # 自检钉五条失败形态（空洞 / 重复 / 条数≠最大编号 / 采集面下限 / 数组区外同形状文本不得进面）

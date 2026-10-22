@@ -155,6 +155,20 @@ SSO_ACCESS_TOKEN_TTL_SECS=3600       # 可选：SSO 访问令牌（不透明）�
   会话索引与黑名单亦存于 Redis，SSO 启用时 Redis 不可用即授权链路不可用。
 - **启动自检**：`CONFIG_ENC_KEY` 已配置时，启动会自动把存量明文 `id_token_secret`
   加密回填；存在与平台 JWT 命名空间（`jwt.audience`/`jwt.issuer`）撞名的 client_id 时告警。
+- **旧密钥的两个注入通道现在都真的生效**（b85 收口，台账 b85 §4）：`CONFIG_ENC_KEY_PREVIOUS`（环境变量）
+  与 `[security].config_enc_key_previous`（配置文件）走**同一个** `crypto::set_runtime_previous_key`
+  读取口。改造前只有环境变量那一侧接到：配置文件里的键能被 serde 解析进 `Settings`，但全仓无人读它
+  ⇒ 按配置文件配旧密钥的使用者会得到"轮换窗口内 `k0` 信封一律解密失败"，而部署者以为配上了。
+  这条"配了不生效"的形状由文本锁 `previous_key_has_exactly_one_read_port` 钉死（新增第二个读取口即红），
+  生效性由 `runtime_injected_previous_key_is_consumed_by_the_implicit_path` 双向钉（注入前后各判一次解密结果）。
+- **零依赖单文件部署（`[cache].mode = local`）下的共享态回收**：`[cache].gc_interval_secs`（默认 600，
+  夹取区间 30..=86400，`0` = 关闭）是**唯一**消费点，由 `main.rs` 仅在该档下建一个
+  `tokio::time::interval` 环（`MissedTickBehavior::Delay` + `run_tracked("sharedStoreGc", …)`
+  超时/留痕/`bg:sharedStoreGc` 指标，首轮立即执行）。
+  b85 之前这个配置键被解析却**没有任何消费者**（承诺写在注释里、循环从未存在）⇒
+  local 档的过期行永不删除，只能在读到时被判过期。真实证据：启动后首轮实测
+  `kv_deleted=96 lock_deleted=3`（见台账 b85 §5）。redis 档不建此环（键由 Redis TTL 自过期，
+  那两张表在 redis 档根本不被写），刻意不给它配第二个"看起来对称"的开关。
 - **RP-initiated logout**：`GET|POST /sso/logout`（`id_token_hint` + `post_logout_redirect_uri`），
   hint 验签通过才产生登出副作用与回跳；同源无 hint 的 Cookie 登出受 Sec-Fetch-Site 校验（防登出 CSRF）。
 
@@ -638,7 +652,7 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 | 配置项 | 默认值 | 可选模式 | 语义 | 开启影响 |
 |---|---|---|---|---|
 | `[health].external_probes` | `off` | `off` / `basic` | `basic` = `/health` 聚合五个外部依赖探针（`mail` SMTP handshake（**绝不发信**）/ `ai` `GET {base}/models`（**零 token**）/ `storage` 写-删往返（无残留）/ `webhook` 只数库不投递 / `ip_geo` DNS TXT），响应新增 `external`（数组）与 `externalStatus`（`UP\|DEGRADED\|DOWN`）。可选依赖未配置 ⇒ `SKIPPED`，在聚合中**中性**（不误杀实例） | 每次真实探测构成对外呼：受 `probe_timeout_ms`（clamp 200..=10000）+ `probe_cache_ttl_secs`（clamp 5..=3600）**结果缓存** + **轮次互斥**（同轮并发只跑一次）三重预算约束；`detail` 一律脱敏（URL userinfo 剥离、`password=/token=/secret=/bearer` → `<redacted>`、**文件系统绝对路径折叠为 `<path>`**（b73：`/health` 挂在 `router/public.rs` 是免鉴权端点，带出 `D:\...\uploads\file` 等于把部署目录结构交给未认证访问者；源头 `writable_probe` 亦已改为只报目录名）、200 字符截断）；探活自身计入 `stepby_outbound_*{component="probe:…"}`。**不提供 `full` 档**（真实发信/发回调属攻击面而非健康面）；非法取值回落 `off` 并告警 |
-| `[ai].max_concurrency` | `4` | 1..256（越界收敛） | LLM 推理入口（`/ai/chat` 与 `/ai/replay` **共用同一闸**）的进程内并发上限；闸满 ⇒ **立即 429 + `Retry-After` + `error.ai.busy`**，并记 `stepby_outbound_requests_total{component="ai",outcome="rejected"}` | 与 WebHook 出站闸（不可重放 ⇒ 排队）**刻意相反**：推理是可重来的人类请求，等 60s 不如立即拒。**启动只读**（改后需重启）——刻意不读 `sys.ai.*` 热键，否则"管理端显示 8、实际 4"的行为分裂（AGENTS C.7） |
+| `[ai].max_concurrency` | `4` | 1..256（越界收敛） | LLM 推理入口（`/ai/chat` 与 `/ai/replay` **共用同一闸**）的进程内并发上限；闸满 ⇒ **立即 429 + `Retry-After` + `error.ai.busy`**，并记 `stepby_outbound_requests_total{component="ai",outcome="rejected"}`。`/ai/replay` 刻意也占一个额度却**不调模型**（`ai/service.rs:308-346`：只把库里存的 SQL 重新过 `sql_guard` 再本地执行，`token_usage: None`）——占额度是因为重放同样打 DB 与结果集，放开它等于给"批量重跑历史"留一条无闸通道 | 与 WebHook 出站闸（不可重放 ⇒ 排队）**刻意相反**：推理是可重来的人类请求，等 60s 不如立即拒。**启动只读**（改后需重启）——刻意不读 `sys.ai.*` 热键，否则"管理端显示 8、实际 4"的行为分裂（AGENTS C.7） |
 | `[sys_log].retention_catchup_on_start` | `true` | `true` / `false` | 启动期若 `retention:last_success_at` 标记缺失/不可解析/距今 **≥20 小时** ⇒ 补跑一轮保留期清理（`cleanup_expired_logs` 唯一补偿路径；cron 固定在 03:00，而发布/重启几乎总在凌晨之外 ⇒ 漏跑即整日无补偿，dev 库实测 30529 行超期堆积） | 默认开**不构成新增删除风险**：补跑调用的就是每日那一轮，删除口径仍完全由 `[sys_log].retention_mode` 与各 `*_retention_days` 决定（`keep` 档下补跑为空转跳过）。多副本共库经 `set_nx_ex` 抢占键收敛到**单实例**执行（claim TTL 600s），整体受 `spawn_tracked` 的 600s 超时 + 结局留痕 + `bg:` 指标约束；阈值不变式（`<24h`、标记 TTL `>` 阈值）用**编译期 assert** 钳住。**启动只读**；集成测试基线钳为 `false`（AGENTS 开关规范⑧已登记） |
 | `[sys_log].frontend_vital_retention_days` | *未配置*（等价于沿用错误档） | 正整数天（`≤0` 视为非法 ⇒ WARN 后回落） | `sys_frontend_error` 是统一埋点表，其中性能采样（`source=vital`）的**独立**保留期；错误/资源类仍按 `frontend_error_retention_days`。 | 缺省不写 ⇒ 走改造前那一条无条件删除，**存量零行为变化**。两档谓词互斥且并集覆盖全表（`source IN ('vital')` 与 `NOT IN ('vital')`），不存在漏清或重复删。开启的动机是实测采样占表 **99.93%**（101 272 / 101 342，b78）——按错误的 7 天清它，等于每周把性能基线丢掉一次，而回归往往要隔几个月回头对数据。**启动只读**；集成测试基线钳 `None`（开关规范⑧已登记），档位解析由 `settings::tests::sys_log_frontend_vital_retention_bucket_resolution`、分档落库由 `retention_cleanup::it_ret_frontend_vital_split_*` 四把锁钉住 |
 

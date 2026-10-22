@@ -6,9 +6,9 @@
 
 | 类别 | 数量 | 联动完整度 |
 |---|---|---|
-| 进程级配置开关（config.toml） | 24 项（批次十九 +1 `[sys_log].retention_mode`；批七十二 +1 `[health].external_probes`；批七十三 +1 `[sys_log].retention_catchup_on_start`；**批八十四 +1 `[scim].enabled`**） | 守卫/模板一致性极好；⑦测试覆盖为主要缺口（已补 2 项关键两态）；**批八十四起一致性由 `scripts/config_parity_scan.py --gate` 每轮对账（结构体 ↔ 模板双向三条腿），不再靠人工核对** |
-| 能力位（[features]，三层收敛） | 9 项 | 8 项**全部完整**（七项闭环）；`report.designer` 为 M1 登记态（端点消费 M2 接入，见批次七） |
-| sys_config 运行时键（Locked/Free） | 15 项 | 发现 1 项假功能死键（已修复）+ 1 项治理漂移（已修复）+ 2 项死键（登记） |
+| 进程级配置开关（config.toml） | 26 项（批八十五 +2：`[cache].gc_interval_secs` 真实 GC 循环、`[security].config_enc_key_previous` 轮换旧密钥注入通道；（批次十九 +1 `[sys_log].retention_mode`；批七十二 +1 `[health].external_probes`；批七十三 +1 `[sys_log].retention_catchup_on_start`；**批八十四 +1 `[scim].enabled`**） | 守卫/模板一致性极好；⑦测试覆盖为主要缺口（已补 2 项关键两态）；**批八十四起一致性由 `scripts/config_parity_scan.py --gate` 每轮对账（结构体 ↔ 模板双向三条腿），不再靠人工核对** |
+| 能力位（[features]，三层收敛） | 9 项 | 八项**完整**（七项闭环）；`report.designer` **亦已接线**（守卫 `ensure_designer_write` 定义在 `report_dataset_service.rs:213`，被报表数据集 5 处 + 流程定义 4 处写路径调用，关闭态集成用例见 `integration_tests/flow_definition.rs`）。原记"M1 登记态（端点消费 M2 接入）"是批八十五核对出的**陈旧登记**——端点消费早已在生产码里，只是登记没跟上 |
+| sys_config 运行时键（Locked/Free） | 15 项 | 发现 1 项假功能死键（已修复）+ 1 项治理漂移（已修复）；原"2 项死键（登记）"已由批八十五 §12 N-1 升级为带接线点清单的收口方案（`sideTheme` 做真旋钮、`skinName` 与 `login.background` 走窄迁移退役） |
 
 ## 二、进程级配置开关（24 项）
 
@@ -33,11 +33,13 @@
 | `[rate_limit].mode`（local） | 正交 | redis 档失败 fail-closed **503**；多副本未切 redis（`replicas>1` + local）⇒ 启动 **WARN**（b64 自检，M-8） | ⑦两态集成 ✓ + 四象限守卫单测 ✓（b64） | 完整（b64 补多实例自检） |
 | `[cache].mode`（auto） | 正交（单机零依赖=auto+无redis⇒local） | initialize:382 启动裁决；显式 local+配 redis ⇒ WARN 忽略；显式 redis 无效 ⇒ 拒启动 | ⑦原零测试 → **已补**（resolve_mode 矩阵单测）；⑥**代码缺省 `auto` 而模板取 `local`，是全仓唯一登记在 `scripts/config-parity.allow.json` 里的值差异**（方向 `value-diff`，理由：`auto` 在 url 无效时已回落 `local`，模板写 `local` 只为让零配置起步一眼可读；改这行必须连带改豁免表，否则 `cfgparitygate` 报"未命中的豁免"） | 已修复 |
 | `[scheduler].cluster_mode`（auto） | 正交 | 非法回落 auto+WARN；replicas>1+auto WARN；防重入锁不随开关关闭；**治理全部 5 个内置任务**（flow/mmdb/msg_retry/report_sub/chunk_cleanup） | ⑦三档运行时无集成（登记，多实例难测）；Drop 兜底两用例 ✓（批三十） | 完整（批三十补完三任务） |
-| `[upload].backend`（local） | 正交 | initialize:549 按档构建存储后端 | ⑦s3 档零测试（需 MinIO，登记） | 登记 |
+| `[upload].backend`（local） | 正交 | initialize:549 按档构建存储后端 | s3 档由 `storage/s3.rs` 两条真实 HTTP 往返覆盖（`:969` 签名校验 + `:1100` live 探针，后者按 TCP 可达性自动跳过）；原记"零测试（需 MinIO，登记）"是 b85 核对出的陈旧登记 | 基本完整 |
 | `[server].docs_enabled`（false） | 正交 | router:234 false ⇒ Swagger 路由不注册（404） | ⑦两态未锁（登记轻） | 基本完整 |
 | `[server].http_status_convention`（legacy） | 正交 | initialize:4731 启动注入（首响应前） | ⑦五单测 ✓ | 完整 |
 | 顶层 `permission_deny_by_default`（true） | 三模式恒 true | permission.rs:127 未登记 ⇒ 403+审计 | ⑦**全项目最完备样例**（模板位置锁+值锁+回归） | 完整 |
-| `[log].sql_logging`（false） | 正交 | db/pool.rs:52 sqlx_logging | ⑦无测试（登记轻） | 基本完整 |
+| `[log].sql_logging`（false） | 正交 | db/pool.rs:67 sqlx_logging（原引用 `:52` 已漂，b85 核对） | ⑦无测试（登记轻） | 基本完整 |
+| `[cache].gc_interval_secs`（600） | 正交（**启动只读**） | `shared_store::gc::resolve_gc_interval` ⇒ `main.rs` 仅 local 档 `spawn_shared_store_gc`（首轮立即执行） | `shared_store/gc.rs` 6 条（含 `const _: () = assert!` 编译期区间钳与"GC 谓词与读侧同向"文本锁）+ `integration_tests/shared_store_gc.rs` | 闭环（b85 收口"配了周期但无人消费"） |
+| `[security].config_enc_key_previous`（空） | 正交（启动只读） | `initialize/mod.rs` 第 1.05 步 `set_runtime_previous_key` ⇒ `utils/crypto.rs` 隐式解密路径 | `runtime_injected_previous_key_is_consumed_by_the_implicit_path` + `previous_key_has_exactly_one_read_port`（唯一读取口文本锁） | 闭环（b85 收口"配置文件那一口永不生效"的假通道） |
 | `[log].json_stdout`（false） | 正交 | logger.rs:31 仅 stdout；文件恒纯文本 | ⑥**原缺模板键+缺省漂移（true vs false）**→ **已修复**（模板补键+from_env_only 统一 false）；⑦登记轻 | 已修复 |
 | `[sys_log].retention_mode`（delete）+ `retention_days`（90） | 正交（运维容量配置） | scheduler:245 cleanup_expired_logs 每日 03:00：delete 档删除前登记链锚点（批次十九链感知保留，防篡改 HMAC 链与物理清理互斥修复）；archive 档导出 JSONL 到出厂存储档（uploads/0/audit-archive/，512MB 单卷 fail-closed）+ 锚点关联对象；keep 档清理空转；非法取值回落 delete + WARN | ①锚点编排事务内先锚点后删除 ②无菜单面（手动 clean 复用既有 monitor:operlog:remove）③无布场（运维配置）⑤无缓存面 ⑥config.toml.example 已注兼容口径 ⑦黄金路径集成 it_opl_chain_anchor_retention（部分清理锚点续接/keep 空转）+ archive 档导出下载读回用例 | 完整（批次十九） |
 | `[monitor].metrics_token`（空=匿名） | 正交 | health.rs:152 非空 ⇒ Bearer 401 | ⑦仅匿名态被测（登记轻） | 基本完整 |
