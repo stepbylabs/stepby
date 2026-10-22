@@ -608,3 +608,14 @@ gap 之后 2 秒以外才出现的超时行必须照常判、孤零零一条超�
 | 历次根提交的指针可达性 | 最近 6 个根提交记录的 12 个子仓 SHA 全部 `git cat-file -e <sha>^{commit}` 可达（含 `14afe02`/`9e4950f`/`c1c7c87`/`1c1d5a7`/`56c5409`/`19e2139`） |
 | 提交后复跑（字节变了就要重跑） | vue 的 `lint-staged` 在提交时重排了 `RUN-RECIPE.md` ⇒ 对**已提交**字节复跑 16 把文档/扫描器门禁（`mdtable`/`heading`/`docnum`/`flagdisc`/`nclaim`/`pcdisc`/`assertscan`/`linkaudit`/`tenant`/`placeholder`/`cfgparity` 等）= **PASS 16 / FAIL 0 / UNRUN 0**，逐条 `EXIT=` 无非零 |
 | 推送 | **不在本批范围**：根仓 `git remote -v` 为空 ⇒ 根 `ci.yml` 从未执行；两个子仓 `main` 未配 upstream，历史抓取的远程引用落后 16–18 个提交（历次批次累积、非本批引入）。推送需用户明确指示 |
+
+### 19.4 权威轮断面与"重建后的 exe"之间的关系（不藏缺口）
+
+§10 那批权威轮（main 六段 + 全量单轮、deep 全量单轮 r1/r2、a11y）跑在 **06:17 构建的 exe** 上；
+本批在那之后对生产码的唯一改动是 `shared_store/gc.rs` 的**两行文档注释**
+（`git show bf87fb8 --stat` 逐文件核对：其余五个文件全在 `src/integration_tests/` 下，不进产物）。
+⇒ 没有行为差异，因此**不重跑** 50 分钟量级的 deep/main 全量轮——但也不是"口头说不用跑"：
+把能检出漂移的那把浏览器门禁在当前 exe 上真跑了一遍（`action-inventory --gate`：406 动作 /
+覆盖 100.0% / 逐页明细与基线完全一致 / EXIT=0），并在 §19.3 留下"`actgate` 曾因 exe 陈旧而 UNRUN、
+处置是重建而非放宽预检"这条凭证。若那两行注释之外还有任何生产码改动，本节的结论就不成立，
+必须重跑权威轮——这句话写在这里，就是给下一批人看的判据前提。
