@@ -554,6 +554,14 @@ jobs:
         working-directory: stepby-vue/tests/e2e
         run: node click-failure-audit.mjs --selftest
 
+      # console 状态码豁免表（b88 项 N-4）：第五张允许表从内联字典变成逐条带理由的登记表。
+      # 自检含真实树正控（committed 的表必须装得起来：条目数/最短理由/重复组/遮蔽对都进断言），
+      # 所以真表被人改成"同上"或加一条被遮蔽的条目时，这条会在 CI 里红，而不是等一轮跑批。
+      # 本体读 deep-e2e 全量轮的命中账 ⇒ 只在每批收尾的 `run-gates.py`（`consolexempt`）跑。
+      - name: console allowlist audit selftest (console 豁免逐条理由 + 命中账双向)
+        working-directory: stepby-vue/tests/e2e
+        run: node console-allowlist-audit.mjs --selftest
+
       # 两张允许表的自检（b81 立、b85 补 CI 载体——此前只有 run-gates 的 `backendlogsynth` /
       # `operlogsynth`，而 AGENTS 里"已接线"对 CI 而言不成立，同 `docnum` 那次的口径）。
       # b85 项 F 给三张表（含 request-storm 的轮询声明表）都补了**逐轮对账**：条目登记了但本轮

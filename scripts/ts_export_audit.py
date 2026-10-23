@@ -12,21 +12,29 @@
 1. 改实体注释/字段后跑 `cargo ts`，类型仍是旧的（本轮 `SysFlowLog.ts` 亲历）；
 2. CI/发布链路若只跑 `cargo ts`，前端拿到的就是过期契约——而且**编译与测试都不会报**。
 
-## 判据（三条，全部机械）
+## 判据（四条，全部机械）
 
 - **A 漏导**：`src/**/*.rs` 里 `#[ts(export…)]` 声明的期望 `.ts` 名集合（含"写了
   `export_to`"与"只写 `export`、按类型名/rename 落盘"两种形态）⊄ 实出集合 ⇒ 红；
 - **B 陈旧产物**：前端 `src/types/api/generated/` 里存在、但既无声明也不被实出覆盖的
   `.ts` ⇒ 红（类型被删/改名后留下的孤儿，前端可能仍在 import）；
-- **C 计数漂移**：信息性输出 `声明/实出/入库` 三个数，便于跨批次比差值。
+- **C 计数漂移**：信息性输出 `声明/实出/入库/可比对正文` 四个数，便于跨批次比差值；
+- **D 内容漂移**（批八十八新增）：新旧两侧**同名**的 `.ts` 正文必须逐字相同（只归一行尾）⇒
+  不同即红，并给出"差在第几行、两侧各是什么"。这一腿补的是 A/B 的结构性盲区：
+  A/B 只看名字，所以"Rust 结构体加了字段而 `.ts` 没重导"在旧判据下**照常绿**，
+  而前端拿旧类型写的代码编译通过、运行期读到 `undefined`——b76 记过这件事（`SysFlowLog.ts`）
+  却只留了 A/B 两条，D 那半一直没载体。
+  下限闸：两侧同时存在的类型不足 60 个 ⇒ 判"采集面塌陷"（红），不得读成"没有漂移"。
+  不做空白折叠的理由见 `normalize_ts` 的注释（与 b85 ⑰ 那条不冲突，两处工具链不同）。
 
 ## 用法
 
-    python scripts/ts_export_audit.py                  # 用已构建的 export_ts 可执行文件
-    python scripts/ts_export_audit.py --build          # 先 cargo build --bin export_ts -j 4
+    python scripts/ts_export_audit.py                  # 走 `cargo run --bin export_ts`（与 cargo ts 同通道）
+    python scripts/ts_export_audit.py --build          # 先 `-j 4` 串行构建再跑（CI 用）
     python scripts/ts_export_audit.py --selftest       # 判据自证伪（必须能抓到人为坏例）
 
-找不到可执行文件时**硬退出 2 并给出构建命令**，绝不把"没跑"写成通过。
+cargo 取不到时**硬退出 2**（"没跑"与"跑了且干净"必须可区分，前言 ②）；
+导出目录解析失效、`[env]` 未注入、可比对类型不足 60 个同样硬失败，绝不写成通过。
 """
 
 import argparse
@@ -47,12 +55,6 @@ TS_BLOCK = re.compile(r"^[ \t]*#\[ts\(([^)]*?)\)\]", re.S | re.M)
 EXPORT_TO = re.compile(r'export_to\s*=\s*"([^"]+\.ts)"')
 RENAME = re.compile(r'\brename\s*=\s*"([^"]+)"')
 DECL = re.compile(r"pub\s+(?:struct|enum|type)\s+([A-Za-z0-9_]+)")
-BIN_NAMES = (
-    os.path.join("target", "debug", "export_ts.exe"),
-    os.path.join("target", "debug", "export_ts"),
-    os.path.join("target", "release", "export_ts.exe"),
-    os.path.join("target", "release", "export_ts"),
-)
 
 
 def scan_declarations(src: str, rel: str) -> dict:
@@ -101,15 +103,88 @@ def declared_targets(root: str) -> dict:
     return out
 
 
-def run_exporter(root: str, exe: str) -> set:
-    """把 export_ts 指向一个临时导出目录跑一遍，返回它真实写出的文件名集合。"""
+def cargo_env_declarations(root: str) -> dict:
+    """读 `.cargo/config.toml` 的 `[env]` 表（只取 `KEY = "value"` 与 `KEY = { value = "…" }`）。
+
+    存在的理由：`[env]` **只有经 cargo 启动子进程时才注入**。批八十八第一次真跑 D 腿就是直接
+    `target/debug/export_ts.exe` 起的，于是 `TS_RS_LARGE_INT = "number"` 没生效，72 个类型的
+    `i64` 全被导成 `bigint` ⇒ 判据红在**自己的启动方式**上，报的却是"前端契约陈旧"。
+    与 b85 ⑰（cargo fmt 折行被当成事实）同族：判据把工具链的注入通道当成了不存在。
+    """
+    path = os.path.join(root, AXUM, ".cargo", "config.toml")
+    out = {}
+    if not os.path.isfile(path):
+        return out
+    in_env = False
+    with open(path, "r", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("["):
+                in_env = line == "[env]"
+                continue
+            if not in_env or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            m = re.search(r'value\s*=\s*"([^"]*)"', val)
+            if m:
+                out[key] = m.group(1)
+            elif val.startswith('"') and val.endswith('"'):
+                out[key] = val[1:-1]
+    return out
+
+
+def assert_export_ran_under_cargo_env(produced: dict, env_decl: dict) -> None:
+    """产出侧必须证明"[env] 真的注入了"，否则整条审计的结论都是错的尺（前言 ⑬ 的输入自证）。"""
+    large = env_decl.get("TS_RS_LARGE_INT")
+    if not large:
+        return
+    bad = [n for n, t in produced.items() if re.search(r"\bbigint\b", t)]
+    if large == "number" and bad:
+        raise SystemExit(
+            f"[ts_export_audit] 导出结果里出现 bigint，而 .cargo/config.toml 声明 "
+            f"TS_RS_LARGE_INT=\"number\"（{len(bad)} 个类型受影响，例如 {bad[0]}）⇒ "
+            "导出器不是经 cargo 启动的，`[env]` 未注入。这是**判据自己的输入坏了**，"
+            "不得据此判前端契约陈旧；请确认本脚本走的是 `cargo run --bin export_ts`。"
+        )
+
+
+def run_exporter(root: str, build_first: bool = False) -> dict:
+    """把 export_ts 指向一个临时导出目录跑一遍，返回**文件名 → 文件正文**的字典。
+
+    批八十八加第二条腿时把返回值从"文件名集合"改成"正文映射"：只看名字的审计能发现
+    "漏导/孤儿"，看不见"同一个名字、内容已经不是这一份"——那正是 b76 记过却没有机械判据的
+    那一半（`SysFlowLog.ts`：改了实体注释跑完 `cargo ts`，类型文件仍是旧的）。
+
+    启动方式必须是 `cargo run --bin export_ts`（与开发者用的 `cargo ts` 同一通道）：
+    `.cargo/config.toml` 的 `[env]` 只有经 cargo 才注入，直接跑二进制会让 `TS_RS_LARGE_INT`
+    缺失、i64 全导成 `bigint`，判据就会红在自己的启动方式上。
+    `TS_RS_EXPORT_DIR` 由本函数显式塞进环境：cargo 的 `[env]` 默认 `force = false`，
+    **已存在的环境变量优先**，所以临时目录不会被 config 里的正式导出目录覆盖。
+    """
     tmp = tempfile.mkdtemp(prefix="ts_export_audit_")
     try:
         env = dict(os.environ)
         env["TS_RS_EXPORT_DIR"] = tmp
         env.setdefault("CARGO_TERM_COLOR", "never")
+        if build_first:
+            build = subprocess.run(
+                ["cargo", "build", "--bin", "export_ts", "-j", "4"],
+                cwd=os.path.join(root, AXUM),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if build.returncode != 0:
+                tail = (build.stdout + build.stderr).strip().splitlines()[-3:]
+                raise SystemExit(f"[ts_export_audit] 构建失败（退出 {build.returncode}）：{' | '.join(tail)}")
         proc = subprocess.run(
-            [os.path.join(root, exe)],
+            ["cargo", "run", "--quiet", "--bin", "export_ts"],
             cwd=os.path.join(root, AXUM),
             env=env,
             capture_output=True,
@@ -122,35 +197,106 @@ def run_exporter(root: str, exe: str) -> set:
             raise SystemExit(
                 f"[ts_export_audit] export_ts 退出 {proc.returncode}：{' | '.join(tail)}"
             )
-        produced = {f for f in os.listdir(tmp) if f.endswith(".ts")}
+        produced = {}
+        for f in sorted(os.listdir(tmp)):
+            if not f.endswith(".ts"):
+                continue
+            with open(os.path.join(tmp, f), "r", encoding="utf-8") as fh:
+                produced[f] = fh.read()
         # 防御：临时目录里必须真有产物，否则"0 个文件"会被差集判成"全都漏导"这种误导性结论
         if not produced:
             raise SystemExit(
                 "[ts_export_audit] export_ts 声称成功但临时导出目录为空 ⇒ 导出目录解析失效，"
                 "本次审计不成立（不得当成通过）"
             )
+        assert_export_ran_under_cargo_env(produced, cargo_env_declarations(root))
         return produced
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def audit(declared: dict, produced: set, gen_files: set, gen_dir: str) -> list:
-    """返回 FINDING 文本列表（空 = 通过）。纯函数，selftest 与真实跑共用同一实现。"""
+def read_bodies(gen_dir: str) -> dict:
+    """读前端库内的 committed 正文（缺目录/读不到即抛，不得返回空集让判据空转）。"""
+    out = {}
+    for f in sorted(os.listdir(gen_dir)):
+        if not f.endswith(".ts"):
+            continue
+        with open(os.path.join(gen_dir, f), "r", encoding="utf-8") as fh:
+            out[f] = fh.read()
+    return out
+
+
+def normalize_ts(text: str) -> str:
+    """只归一行尾差异（Windows 检出 core.autocrlf 会把 .ts 变成 CRLF）。
+
+    **刻意不做别的归一**：ts-rs 的正文（含由 Rust 文档注释翻下来的那段）就是契约本身，
+    把空白折叠掉就等于把"文档改了但没重导"这一族重新藏起来。与 b85 ⑰ 那条"生成物的陈旧性
+    只能判语义"并不冲突：那把锁针对的是**会被 cargo fmt 反复重排**的 Rust 常量，而这里的两侧
+    都由同一个 ts-rs 版本产出，唯一的合法动作就是重跑 `cargo ts` 并一并提交。
+    """
+    return text.replace("\r\n", "\n").rstrip()
+
+
+def first_diff(a: str, b: str) -> str:
+    """给出"差在第几行、两侧各是什么"的一行摘要（只看非空行，报号仍按真实行号）。"""
+    la, lb = a.split("\n"), b.split("\n")
+    for i in range(max(len(la), len(lb))):
+        x = la[i] if i < len(la) else "（此处无内容）"
+        y = lb[i] if i < len(lb) else "（此处无内容）"
+        if x.strip() != y.strip():
+            return f"第 {i + 1} 行 库内=«{x.strip()[:90]}» / 新导=«{y.strip()[:90]}»"
+    return "仅尾部空白差异"
+
+
+def audit(declared: dict, produced, gen_files: set, gen_dir: str, committed: dict = None) -> list:
+    """返回 FINDING 文本列表（空 = 通过）。纯函数，selftest 与真实跑共用同一实现。
+
+    `produced` 兼容"文件名集合"与"文件名→正文字典"两种输入：只有拿到正文时才跑 D 腿，
+    这样既有的 A/B 夹具不必全部重写，而真实跑一定带正文（漏带会被下面的下限闸抓住）。
+    """
     findings = []
-    missing = sorted(set(declared) - produced)
+    produced_names = set(produced)
+    produced_text = produced if isinstance(produced, dict) else {}
+    missing = sorted(set(declared) - produced_names)
     if missing:
         findings.append(
             "A 漏导（声明了 export_to 但 export_ts 写不出来 ⇒ 须在 export_ts.rs 根清单登记）:"
         )
         for name in missing:
             findings.append(f"    {name:32} 声明于 {declared.get(name, '?')}")
-    stale = sorted(gen_files - set(declared) - produced)
+    stale = sorted(gen_files - set(declared) - produced_names)
     if stale:
         findings.append(
             "B 陈旧产物（前端库里存在，但既无 export_to 声明也不由 export_ts 写出 ⇒ 类型已删/改名）:"
         )
         for name in stale:
             findings.append(f"    {gen_dir}/{name}")
+    if committed is None:
+        return findings
+    # ---- D 内容漂移：同一个名字，两边正文必须一致 ----
+    # 这一腿存在的理由（b88 取证）：A/B 只看名字，所以"Rust 结构体加了字段、.ts 没重导"
+    # 在旧判据下**照常绿**——而前端拿旧类型写的代码编译通过、运行期读到 undefined。
+    both = sorted(set(produced_text) & set(committed))
+    if len(both) < 60:
+        findings.append(
+            f"D 采集面塌陷（新旧两侧同时存在的类型只有 {len(both)} 个，下限 60）⇒ "
+            "导出目录/读取面定位失效，本条不成立（不得当成通过）"
+        )
+        return findings
+    drift = []
+    for name in both:
+        new = normalize_ts(produced_text[name])
+        old = normalize_ts(committed[name])
+        if new != old:
+            drift.append(f"    {gen_dir}/{name} — {first_diff(old, new)}")
+    if drift:
+        findings.append(
+            f"D 内容漂移（{len(drift)} 个类型的库内正文与新导不一致 ⇒ 跑 `cargo ts` 并把 .ts 一并提交；"
+            "改 Rust 类型而不同步契约，前端只会读到 undefined，编译与测试都不报）:"
+        )
+        findings.extend(drift[:20])
+        if len(drift) > 20:
+            findings.append(f"    …另有 {len(drift) - 20} 个（同一动作一次做完）")
     return findings
 
 
@@ -187,7 +333,65 @@ def selftest() -> int:
     # ⑥ 文件头注释里的散文（含 `#[ts(export)]` 字样）不得被当成一个导出类型
     prose = scan_declarations("//! 说明：新增带 `#[ts(export)]` 的类型需在此登记\n", "bin.rs")
     assert prose == {}, f"散文行被当成声明: {prose}"
-    print("TS_EXPORT_SELFTEST OK：A/B 判据坏例各抓到一次、对照组各放行一次、扫描器两形态+散文防误收")
+
+    # ---- D 内容漂移（b88 第二条腿）：同一名字、正文不同必须被抓 ----
+    base = {"UserVo.ts": "export type UserVo = { userId: number, };\n"}
+    many = {f"T{i}.ts": f"export type T{i} = {{ a: string, }};\n" for i in range(61)}
+    both_names = sorted(many) + ["UserVo.ts"]
+    declared_full = {**{n: "src/service/x.rs" for n in both_names}, "SysFlowLog.ts": "src/entity/sys_flow_log.rs"}
+    prod_full = {**many, **base}
+    comm_full = {**many, **base}
+    ok = audit(
+        {k: v for k, v in declared_full.items() if k != "SysFlowLog.ts"},
+        prod_full,
+        set(comm_full),
+        "gen",
+        comm_full,
+    )
+    assert ok == [], f"D 对照组应为绿，实际: {ok}"
+    # ⑦ 前端库里 UserVo 少一个字段 ⇒ 必须报 D 并点名文件与首个差异行
+    drifted = dict(comm_full)
+    drifted["UserVo.ts"] = "export type UserVo = { userId: number, userName: string };\n"
+    findings = audit(
+        {k: v for k, v in declared_full.items() if k != "SysFlowLog.ts"},
+        prod_full,
+        set(drifted),
+        "gen",
+        drifted,
+    )
+    assert any(f.startswith("D 内容漂移") for f in findings), f"D 判据失效：字段差异没被抓到: {findings}"
+    assert any("gen/UserVo.ts" in f for f in findings), "D 判据未点名是哪个类型"
+    assert any("userName" in f for f in findings), "D 判据未给出首个差异行的两侧内容（只说「不一致」等于没说）"
+    # ⑧ 线尾差异不得算漂移（Windows 检出会把 .ts 变成 CRLF）
+    crlf = dict(comm_full)
+    crlf["UserVo.ts"] = base["UserVo.ts"].replace("\n", "\r\n")
+    findings = audit(
+        {k: v for k, v in declared_full.items() if k != "SysFlowLog.ts"},
+        prod_full,
+        set(crlf),
+        "gen",
+        crlf,
+    )
+    assert findings == [], f"CRLF 检出差异被当成漂移: {findings}"
+    # ⑨ 采集面下限：两侧同时存在的类型不足 60 个 ⇒ 必须判"采集面塌陷"而不是"没有漂移"
+    findings = audit(declared, {"UserVo.ts"}, {"UserVo.ts"}, "gen", {"UserVo.ts": base["UserVo.ts"]})
+    assert any("D 采集面塌陷" in f for f in findings), f"小采集面被读成通过: {findings}"
+    # ⑩ 启动方式自证：`.cargo/config.toml` 声明 TS_RS_LARGE_INT="number" 时，
+    #    产出里出现 bigint 必须是**判据自己的输入坏了**（直接跑二进制 ⇒ [env] 未注入），
+    #    而不是"前端契约陈旧"。b88 第一次真跑 D 腿就踩在这上面（72 个类型假漂移）。
+    env_decl = {"TS_RS_LARGE_INT": "number"}
+    try:
+        assert_export_ran_under_cargo_env({"UserVo.ts": "export type UserVo = { userId: bigint };\n"}, env_decl)
+        raise AssertionError("bigint 未被拦下 ⇒ 启动方式自证是摆设，同一份判据会把人支使去重导前端契约")
+    except SystemExit as exc:
+        assert "不得据此判前端契约陈旧" in str(exc), f"拦截文案没指对方向: {exc}"
+    # 正控：合规产出（number）与"配置根本没声明这一档"两种情形都不得拦
+    assert_export_ran_under_cargo_env({"UserVo.ts": "export type UserVo = { userId: number };\n"}, env_decl)
+    assert_export_ran_under_cargo_env({"UserVo.ts": "export type UserVo = { userId: bigint };\n"}, {})
+    print(
+        "TS_EXPORT_SELFTEST OK：A/B/D 三条判据坏例各抓到、对照组各放行、扫描器两形态+散文防误收、"
+        "CRLF 不误伤、采集面下限生效、cargo [env] 注入自证双向生效"
+    )
     return 0
 
 
@@ -214,42 +418,30 @@ def main() -> int:
         print("[ts_export_audit] src 里一个 export_to 声明都没找到 ⇒ 扫描失效，判红")
         return 1
 
-    exe = next(
-        (p for p in (os.path.join(AXUM, b) for b in BIN_NAMES) if os.path.isfile(os.path.join(root, p))),
-        None,
-    )
-    if exe is None:
-        if args.build:
-            cmd = ["cargo", "build", "--bin", "export_ts", "-j", "4"]
-            print("[ts_export_audit] 构建：", " ".join(cmd))
-            r = subprocess.run(cmd, cwd=os.path.join(root, AXUM))
-            if r.returncode != 0:
-                print("[ts_export_audit] 构建失败")
-                return 1
-            exe = os.path.join(AXUM, BIN_NAMES[0])
-            if not os.path.isfile(os.path.join(root, exe)):
-                print("[ts_export_audit] 构建后仍找不到可执行文件")
-                return 1
-        else:
-            print(
-                "[ts_export_audit] 找不到 export_ts 可执行文件。先跑 "
-                "`cd stepby-axum && cargo build --bin export_ts -j 4`，或本命令加 --build。"
-            )
-            return 2
-
-    produced = run_exporter(root, exe)
+    # 启动方式只有一条：`cargo run --bin export_ts`（= 开发者的 `cargo ts`）。
+    # 曾经这里是"找 target/debug/export_ts.exe，找不到就要求 --build"——直接跑二进制**绕过了
+    # `.cargo/config.toml` 的 `[env]`**，于是 `TS_RS_LARGE_INT="number"` 不生效，D 腿第一轮就
+    # 把 72 个类型报成"前端契约陈旧"（真因是判据自己的输入坏了）。`--build` 保留原义：
+    # 先串行 `-j 4` 构建再跑（CI 用它，避免构建噪声混进审计输出）。
+    try:
+        produced = run_exporter(root, build_first=args.build)
+    except FileNotFoundError:
+        print("[ts_export_audit] 找不到 cargo ⇒ 本条没跑（UNRUN），不得当成通过")
+        return 2
     gen_dir = os.path.join(root, GEN_DIR)
     if not os.path.isdir(gen_dir):
         print(f"[ts_export_audit] 生成目录不存在：{gen_dir}")
         return 2
     gen_files = {f for f in os.listdir(gen_dir) if f.endswith(".ts")}
-    findings = audit(declared, produced, gen_files, GEN_DIR.replace("\\", "/"))
+    committed = read_bodies(gen_dir)
+    findings = audit(declared, produced, gen_files, GEN_DIR.replace("\\", "/"), committed)
 
+    both = sorted(set(produced) & set(committed))
     print("=" * 74)
     print("ts-rs 导出覆盖审计")
     print(
         f"  声明 export_to {len(declared)} 个   export_ts 实出 {len(produced)} 个   "
-        f"前端库内 {len(gen_files)} 个"
+        f"前端库内 {len(gen_files)} 个   可比对正文 {len(both)} 个"
     )
     if findings:
         for line in findings:
@@ -257,7 +449,7 @@ def main() -> int:
         print("-" * 74)
         print("TS_EXPORT_AUDIT 不通过")
         return 1
-    print("  ✅ 声明集 ⊆ 实出集，且库内无孤儿产物")
+    print("  ✅ 声明集 ⊆ 实出集，库内无孤儿产物，且可比对的正文逐字相同")
     print("-" * 74)
     print("TS_EXPORT_AUDIT 通过")
     return 0

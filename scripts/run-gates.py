@@ -401,6 +401,15 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 前置=刚跑过两套件的全量轮：数据集缺失/分段轮/通道探针没过，一律 EXIT=2 判 UNRUN，
     # 不得读成"没有失败"。
     ("clickfail",    VUE, ["{node}", "tests/e2e/click-failure-audit.mjs", "--gate"], "node"),
+    # console 状态码豁免表（b88 项 N-4）。自检不依赖数据集，装载闸 + 判定夹具双向 27 条；
+    # 本体读 deep-e2e 全量轮落盘的 `deep-e2e-console-exemptions.json`，判四件事：
+    # 表里有条目本轮零命中（豁免写了却没人用 = 结构性死角，与"没有噪声"同形）、
+    # 命中账出现表外 id（数据集与表不是同一批）、ownUrl 主通道零使用而兜底在用
+    # （b87 写的"兜底不得变成主通道"当时没有数据能证明，这条把它变成判据）、
+    # 条目命中合计 < 被放行消息数（账不平 = 采集面自失效）。
+    # 数据集缺失/分段轮/模块没跑全/窗口反向一律 EXIT=2（UNRUN），不读成"通过"。不读库 ⇒ 不进 LIVE_DB_GATES。
+    ("consolesynth", VUE, ["{node}", "tests/e2e/console-allowlist-audit.mjs", "--selftest"], "node"),
+    ("consolexempt", VUE, ["{node}", "tests/e2e/console-allowlist-audit.mjs", "--gate"], "node"),
     ("sensit",      REPO, ["{py}", "scripts/sensitive_route_audit.py"], "py"),
     ("rusthyg",     REPO, ["{py}", "scripts/rust_hygiene_scan.py"], "py"),
     ("iflet",       REPO, ["{py}", "scripts/iflet_ok_scan.py"], "py"),

@@ -101,11 +101,18 @@ def dangling_commits(repo: str) -> list[dict]:
     return rows
 
 
-def audit(baseline: dict | None) -> tuple[list[str], list[str], dict]:
-    """返回 (红, 提示, 本轮断面)。红非空 ⇒ 本批必须做一次内容回查或明确处置。"""
+def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict]:
+    """返回 (结构性红, 提示, 本轮断面, 基线外的新增枚)。
+
+    "新增"不放进 `red` 而是单独返回：登记通道（`--update-baseline`）与判定通道（门禁本体）
+    对同一件事要的是**两种**结局——门禁见新增即红（逼人回查），登记通道只拒绝**没写证据**的那几枚
+    （b88 收口自曝：原先两路共用一份红，于是"先做回查再登记"这句话的登记动作 100% 被自己拒绝，
+    是前言 ⑩/⑮ 的"提示没有动作通道 = 没提示"在审计工具自己身上的形状）。
+    """
     red: list[str] = []
     notes: list[str] = []
     current: dict[str, list[dict]] = {}
+    fresh_by_repo: dict[str, list[dict]] = {}
     for repo in REPOS:
         try:
             rows = dangling_commits(repo)
@@ -116,7 +123,7 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict]:
 
     if baseline is None:
         notes.append("ℹ 没有基线（首次运行）⇒ 只报集合，不判新增；用 --update-baseline 落基线")
-        return red, notes, current
+        return red, notes, current, fresh_by_repo
 
     base_map = {k: [r["sha"] for r in v] for k, v in (baseline.get("repos") or {}).items()}
     probe_hits = 0
@@ -130,10 +137,7 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict]:
         # 正控与结论同行：探针数到多少才敢报"新增 0"（前言 ⑥ 的同族）
         probe_hits += len(rows)
         if fresh:
-            red.append(
-                f"{repo or '根仓'}：新增 {len(fresh)} 枚不可达提交 ⇒ 必须逐条回查内容有没有着落：\n"
-                + "\n".join(f"    · {r['short']} {r['date']} {r['subject'][:70]}" for r in fresh)
-            )
+            fresh_by_repo[repo] = fresh
         if gone:
             notes.append(
                 f"ℹ {repo or '根仓'}：基线里 {len(gone)} 枚已不可见（被 gc 或恢复可达）——"
@@ -143,7 +147,40 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict]:
         # 三个仓都一个悬挂都没有：这句话要有代价——基线既然记了非空集合，此处必是采集面坏了
         if any(len(v) > 0 for v in base_map.values()):
             red.append(f"本轮三仓悬挂集合为空，而基线记了 {sum(len(v) for v in base_map.values())} 枚 ⇒ 采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'")
-    return red, notes, current
+    return red, notes, current, fresh_by_repo
+
+
+def fresh_red_messages(fresh_by_repo: dict[str, list[dict]]) -> list[str]:
+    """把"基线外的新增枚"写成门禁正文那句话（两条通道共用一份文案，两份实现必漂）。"""
+    return [
+        f"{repo or '根仓'}：新增 {len(rows)} 枚不可达提交 ⇒ 必须逐条回查内容有没有着落：\n"
+        + "\n".join(f"    · {r['short']} {r['date']} {r['subject'][:70]}" for r in rows)
+        for repo, rows in fresh_by_repo.items()
+    ]
+
+
+def unbacked_fresh(baseline: dict | None, fresh_by_repo: dict[str, list[dict]]) -> list[str]:
+    """新增枚里**没有合格证据**的那些 ⇒ 拒绝登记；有证据的允许进基线（证据须由人先写进 `dispositions`）。"""
+    disp = (baseline or {}).get("dispositions") or {}
+    out: list[str] = []
+    for repo, rows in fresh_by_repo.items():
+        for r in rows:
+            why = str(disp.get(r["sha"]) or "").strip()
+            if not disposition_acceptable(why):
+                out.append(f"{repo or '根仓'} · {r['short']}：{'证据为空' if not why else '证据不合格：' + why[:40]}")
+    return out
+
+
+def backed_fresh(baseline: dict | None, fresh_by_repo: dict[str, list[dict]]) -> list[str]:
+    """与 unbacked_fresh 互补：带着合格证据、这一轮被登记进去的枚（必须打出来，登记不能静默）。"""
+    disp = (baseline or {}).get("dispositions") or {}
+    out: list[str] = []
+    for repo, rows in fresh_by_repo.items():
+        for r in rows:
+            why = str(disp.get(r["sha"]) or "").strip()
+            if disposition_acceptable(why):
+                out.append(f"{repo or '根仓'} · {r['short']} ⇒ 已带证据登记（{why[:60]}…）")
+    return out
 
 
 def load_baseline() -> dict | None:
@@ -199,16 +236,28 @@ def missing_dispositions(payload: dict) -> list[str]:
     )
 
 
+def disposition_acceptable(why: str) -> bool:
+    """一条合格的逐枚证据：非空、≥12 字符、不是跨条目指代。
+
+    `disposition_violations`（落盘前的形状闸）与 `unbacked_fresh` / `backed_fresh`（登记通道）
+    共用这一个谓词——两处各写一遍，登记那一侧就会比判定那一侧松（前言 ㉘ 的同族）。
+    """
+    text = str(why).strip()
+    return bool(text) and len(text) >= 12 and not any(t in text for t in ("同上", "见上条", "参见上"))
+
+
 def disposition_violations(payload: dict) -> list[str]:
     """证据不合格的逐条说明：空白、跨条目指代（同 §6 那条共用判据的口径）。"""
     out: list[str] = []
     for sha, why in sorted((payload.get("dispositions") or {}).items()):
         text = str(why).strip()
+        if disposition_acceptable(text):
+            continue
         if not text:
             out.append(f"{sha[:9]}：证据为空")
         elif len(text) < 12:
             out.append(f"{sha[:9]}：证据只有 {len(text)} 字符，不足一条自足说明（下限 12）")
-        elif "同上" in text or "见上条" in text or "参见上" in text:
+        else:
             out.append(f"{sha[:9]}：证据是跨条目指代，条目集合一变就指向另一句话")
     return out
 
@@ -307,6 +356,45 @@ def run_selftest() -> int:
         str(disposition_violations({"dispositions": {"b" * 40: "已回查", "c" * 40: "同上"}})),
     )
 
+    # ---- 登记通道自己的双向（b88 收口自曝：--update-baseline 原先复用判定侧的红，
+    #      于是"先做回查再登记"这句话的登记动作被自己 100% 拒绝；证据写在 dispositions 里也没用）----
+    two_fresh = {
+        "stepby-vue": [
+            {"sha": "a" * 40, "short": "aaaaaaa", "date": "d", "subject": "s", "ancestorOfHead": False},
+            {"sha": "b" * 40, "short": "bbbbbbb", "date": "d", "subject": "s", "ancestorOfHead": False},
+        ]
+    }
+    base_backed_a = {"repos": {}, "dispositions": {"a" * 40: "树哈希与 HEAD 逐字符相同 ⇒ 无未落地内容"}}
+    expect(
+        "新增枚没有证据 ⇒ 登记必须被拒（旧行为这一支不得被新通道洗掉）",
+        unbacked_fresh(None, rows_synth) == ["stepby-vue · aaaaaaa：证据为空"],
+        str(unbacked_fresh(None, rows_synth)),
+    )
+    expect(
+        "新增枚带了合格证据 ⇒ 登记通道必须放行（这才叫动作通道；只拒绝没证据的那几枚）",
+        unbacked_fresh(base_backed_a, two_fresh) == ["stepby-vue · bbbbbbb：证据为空"]
+        and len(backed_fresh(base_backed_a, two_fresh)) == 1,
+        f"unbacked={unbacked_fresh(base_backed_a, two_fresh)} backed={backed_fresh(base_backed_a, two_fresh)}",
+    )
+    expect(
+        "证据是跨条目指代 ⇒ 登记侧必须照常拒绝（谓词与判定侧共用，登记不得比判定松）",
+        unbacked_fresh({"dispositions": {"a" * 40: "同上"}}, rows_synth)
+        == ["stepby-vue · aaaaaaa：证据不合格：同上"],
+        str(unbacked_fresh({"dispositions": {"a" * 40: "同上"}}, rows_synth)),
+    )
+    _fresh_msg = fresh_red_messages(two_fresh)
+    expect(
+        "门禁本体与登记通道方向刻意相反：同一份带证据的断面，本体必须仍然报新增红",
+        len(_fresh_msg) == 1 and "新增 2 枚" in _fresh_msg[0],
+        (_fresh_msg or ["<本体一条红都没报 ⇒ 新增被静默洗掉>"])[0][:80],
+    )
+    expect(
+        "两条通道对新增枚的划分必须守恒（有证据 + 没证据 === 全部新增，登记不得静默）",
+        len(unbacked_fresh(base_backed_a, two_fresh)) + len(backed_fresh(base_backed_a, two_fresh))
+        == sum(len(v) for v in two_fresh.values()),
+        f"{len(unbacked_fresh(base_backed_a, two_fresh))}+{len(backed_fresh(base_backed_a, two_fresh))}",
+    )
+
     # 真仓只读探测：三仓的 fsck 必须都跑得动（跑不动=判据断电，不得读成"没有悬挂"）
     try:
         rows = {r: dangling_commits(r) for r in REPOS}
@@ -350,12 +438,24 @@ def main() -> int:
 
     if args.update_baseline:
         base = load_baseline()
-        red, _, _ = audit(base)
-        if red:
-            print("❌ 拒绝落基线：本轮有新增悬挂，先做内容回查再登记（先比后写，同其余棘轮）", file=sys.stderr)
-            for r in red:
-                print("  · " + r, file=sys.stderr)
+        structural, _, _, fresh_by_repo = audit(base)
+        unbacked = unbacked_fresh(base, fresh_by_repo)
+        if structural or unbacked:
+            if structural:
+                print("❌ 拒绝落基线：比对本身跑不起来（结构性红），不得把'比不了'写成'已登记'", file=sys.stderr)
+                for r in structural:
+                    print("  · " + r, file=sys.stderr)
+            if unbacked:
+                print(
+                    "❌ 拒绝落基线：新增枚里没有合格证据的这几枚 ⇒ 先按 b86 §12 分层回查、"
+                    "把证据写进 baseline 的 `dispositions` 再来（证据下限 12 字符、禁跨条目指代）：",
+                    file=sys.stderr,
+                )
+                for b in unbacked:
+                    print("  · " + b, file=sys.stderr)
             return 1
+        for line in backed_fresh(base, fresh_by_repo):
+            print("ℹ 本轮登记新增枚：" + line)
         payload = baseline_payload(rows_by_repo, base)
         # **登记必须带逐枚证据**：没有证据的条目一律不落盘，否则"更新基线"退化成
         # "把本轮集合抄一遍"，下一批看见的就是一个没有来路的 SHA。
@@ -376,7 +476,9 @@ def main() -> int:
         return 0
 
     base = load_baseline()
-    red, notes, current = audit(base)
+    structural, notes, current, fresh_by_repo = audit(base)
+    # 门禁本体：基线外的任何新增都算红，与登记通道（只拒绝没证据的）刻意不同——见 audit() 的文档串
+    red = structural + fresh_red_messages(fresh_by_repo)
     total = sum(len(v) for v in current.values())
     if args.json:
         print(json.dumps({"repos": {k: v for k, v in current.items()}, "red": red}, ensure_ascii=False, indent=2))
