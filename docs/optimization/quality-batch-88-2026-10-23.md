@@ -968,3 +968,15 @@ A 与 C 各只红一条 ⇒ "认领"和"回收"是两条独立通道，谁也不
 
 一句话形态：**"提示要人做的那件事，必须有一条通道能收下做完的样子。"** 否则那句提示的唯一结局，就是被下一个人在 `--update-baseline` 的第二次拒绝之后当成噪声。
 
+### 15.6 提交后的核对（指针、工作树、已提交字节上的复跑）
+
+根仓提交 = `c0ba6b7`（13 文件 / +1484 / −110）。三件事同一次核对：
+
+| 核对 | 实测 |
+|---|---|
+| 三支指针可达 | `git merge-base --is-ancestor` 对根仓 `c0ba6b7`、`stepby-axum` `fa59439`、`stepby-vue` `b0db1f9` **三支都返回 0**；`git ls-files -s` 印出的两枚 gitlink 逐字符等于两个子仓的 `HEAD` |
+| 工作树 | 根仓除本批 scratch（6 枚 `_logs_b88_final*.exit`、`_logs_b88_final8`，均非忽略项）之外干净；`stepby-vue` 只剩 `graphify-out/` 未跟踪——它按 AGENTS 那一节属常态，且**不进提交**（上一批把知识图谱产物混进代码提交过一次，这次刻意留在外面） |
+| 已提交字节上的复跑 | 提交之后重跑读这些字节的 **13 把**（逐条回数 `--- <name> EXIT=0`：`mdtable` / `headingsynth` / `heading` / `docnumsynth` / `docnum` / `assertscan` / `flagsynth` / `flagdisc` / `nclaimsynth` / `nclaim` / `pcdisc` / `dangsynth` / `dangaudit`）⇒ **PASS 13 / FAIL 0 / UNRUN 0（14s）**；⚠ 这一把里 `pcdsynth` **没跑**——启动写的是 `--only pcdisc`，而它匹配不到 `pcdsynth`（子串匹配是"名字含"，不是"名字的前缀家族"），列出来是为了下一次别把 12 把读成 13 把的全家；`dangaudit` 仍是"合计 16 枚；基线=有 + ✅ 无新增不可达提交" |
+
+值得写下来的一条对照：**根仓这一把不需要 ㊲ 那套动作**——`.git/hooks` 里全是 `.sample`（逐个列过），所以 `git commit` 不改写任何字节，`final11` / `final11b` 测的就是已提交字节；而同一个动作在 `stepby-vue` 里会改写 34 个文件。**"有没有钩子"不是环境细节，而是"权威轮测的是谁"这个问题的答案**，所以它必须每次逐仓核对而不是按批次假设。
+
