@@ -504,6 +504,13 @@ jobs:
         working-directory: stepby-vue/tests/e2e
         run: node skip-ratchet-selftest.mjs
 
+      # b87：动作清单判据的自检。除合成夹具外还读**已提交基线**做真实树正控
+      # （Σt>0、参数与本常量一致、记的覆盖率等于按明细重算的值）——
+      # "基线是加这条参数之前那一轮落的盘"这类同批漏改，只有读真文件才看得见。
+      - name: action inventory selftest (动作名归一 + 点击证据 + 棘轮比较式 + 行内动作面分母)
+        working-directory: stepby-vue/tests/e2e
+        run: node action-inventory.mjs --selftest
+
       - name: endpoint coverage selftest (写端点触达判据 + 四类响亮失败 + 基线可比性 + 未触达理由登记表)
         working-directory: stepby-vue/tests/e2e
         run: node endpoint-coverage.mjs --selftest
@@ -595,6 +602,14 @@ jobs:
         run: |
           python scripts/config_parity_scan.py --selftest
           python scripts/config_parity_scan.py --gate
+
+      # 种子夹具双闸自检（b87）：`seed_diff.py` 的本体要第二实例建纯种子库，CI 里跑不了，
+      # 但两道夹具闸（b79 空库、b87 陈旧夹具）只由合成用例覆盖。b87 收口拿到的正是陈旧夹具
+      # （121/124 条迁移、缺 pwd_update_time、还留着已退役的 sys.index.skinName）⇒ 报漂移 4，
+      # 同一枚 exe 重建后 漂移 0 / 豁免 89 —— 假漂移的害处是把人支使去改正确的生产码。
+      # 脚本按自身位置反推迁移目录，故从仓根直接调用（AGENTS 门禁表前言 ②）。
+      - name: seed fixture gates selftest (种子夹具空库/陈旧必须拒)
+        run: python stepby-axum/scripts/seed_diff.py --selftest
 
       # 方言占位符锁（b83）：`?` 在 PostgreSQL 是语法错误，而 sea-orm 2.0.4 **不**翻译
       # （`inject_parameters` 只在 `Display` 里；执行路径 `sqlx::query_with(stmt.sql)`）。

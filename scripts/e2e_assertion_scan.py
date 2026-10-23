@@ -687,7 +687,14 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="e2e 断言质量扫描（恒真/异常即通过）")
-    ap.add_argument("--root", default=".", help="仓库根目录（默认当前目录）")
+    # 缺省仓根由**脚本位置**反推（本文件在 <root>/scripts/ 下），不得取 CWD：
+    # 取 CWD 时同一个判据从子目录跑就看不见目标面，而"看不见"很容易被读成"没问题"
+    # （AGENTS 门禁表前言 ②）。显式 --root 仍然优先。
+    ap.add_argument(
+        "--root",
+        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        help="仓库根（默认由脚本位置反推：<root>/scripts/ 的上一层）",
+    )
     ap.add_argument("--targets", nargs="*", default=None, help="显式文件列表（相对 root）")
     ap.add_argument("--json", action="store_true", help="输出 JSON 快照（轮间对账）")
     ap.add_argument("--show", type=int, default=0, help="打印每类前 N 条明细")

@@ -77,8 +77,9 @@
 | `sys.user.pwdChangeGate`（'off'，Locked，**b84 新增**） | 一致 | 档位按开放度单调 `deny_all < deny_write < off`；①服务端拒绝 ③`is_login_only_path` 白名单**复用不抄第二份** ⑦三条中间件纯函数判据 + 集成闭环（被拦→改密→重登→放行）。读档失败/非法值一律回落 off（不明确的姿态不得拦人）；口令姿态查库失败 fail-closed | 完整 |
 | `sys.user.initPassword`（'123456'，Locked） | 一致 | ①导入与单建**两条路径都**置 `must_change_pwd='1'` 并记 `pwd_update_time`（b84 前该行的"单建路径不标记"已过时；b84 实测反向缺口在导入侧：注释声称同口径却没标记 ⇒ 强改对导入账号静默失效，已补） | 完整（b84 对齐） |
 | `sys.login.blackIPList`（''，Locked） | 一致 | **原为零消费死键（登记+seed 但功能未实现）→ 已补真实消费**：登录链路最前段精确 IP 匹配，命中 403+失败日志（fail-open：键缺失/读取失败放行——密码/限流/锁定仍生效） | **已修复** |
-| `sys.login.background`（Free） | 一致 | **死键**：前后端均无消费（demo seed 遗产，危害近零） | 登记低 |
-| `sys.index.sideTheme/skinName`（Free） | 一致 | **死键**：前端主题走 localStorage，参数页修改不生效 | 登记低 |
+| `sys.login.background`（**b86 退役**） | 一致 | 死键（demo seed 遗产，前后端零消费者）。**批八十六收口**：不再只是"退出注册表、数据留着"，而是窄迁移 `m20261022_000002` + 存量库兜底 `ensure_dead_config_keys_retired` 把行删掉，并由 `ensure_value_writable` 拒绝任何新建/改名到该键（写与删成对，兜底才不可能反复摧毁管理员意图） | **已收口（b86）** |
+| `sys.index.skinName`（**b86 退役**） | 一致 | 同 `sys.login.background`。原 e2e 功能 72「租户覆盖 platform_default 键」以它为载体，b86 起载体改为下面这个真旋钮 | **已收口（b86）** |
+| `sys.index.sideTheme`（Free，**b86 转真旋钮**） | 一致 | §5.23 只做了"移出注册表"那一半 ⇒ 参数页三行可见可编辑而零消费者（假入口）。b86 补齐另一半：重新登记为 `Coverage::Free` 首项 + `value_domain` 三值（theme-auto、theme-dark、theme-light），前端登录后按**租户层生效值**应用为侧边栏主题缺省（`utils/sideTheme.ts` 为前端唯一事实源，用户显式选过则尊重用户），缺省归一到改造前实际生效的 theme-auto。⑦判据：governance 4 把锁 + 集成 `test_config_retired_keys_and_value_domain` + `initialize` 存量/新库两路径 3 条 + e2e F45 真浏览器生效链 | **已收口（b86）** |
 | `ip_location.*` 4 项（Locked） | 一致 | ①双开关判定+凭据 AES 加密 ④IP 库管理页 | 完整 |
 | `sys.audit.alarm.*` 3 项（Locked） | 一致 | ①alarm-status 判定 ⑤审计大屏消费 | 完整 |
 
@@ -93,7 +94,7 @@
 6. **补 [cache].resolve_mode 三档裁决矩阵单测**（原零覆盖）
 
 ### 二批追加修复（§5.24，登记待办消化）
-7. **死键清理**：`sys.index.sideTheme/skinName`、`sys.login.background` 移出 governance CONFIGS（RuoYi 遗产，前后端零消费；历史 seed 行保留不删数据；governance 测试同步——skinName 按"未登记 fail-closed"断言）
+7. **死键清理**：`sys.index.sideTheme/skinName`、`sys.login.background` 移出 governance CONFIGS（RuoYi 遗产，前后端零消费；历史 seed 行保留不删数据；governance 测试同步——skinName 按"未登记 fail-closed"断言）。**批八十六订正并收口**：这一条当时只做了"注册表那一半"，行留在库里 ⇒ 参数页可见可编辑而零生效，正是《开关规范》§5.15-5.17 的假入口；b86 把三个键拆开处理（sideTheme 转真旋钮、另两键窄迁移删除 + 存量库等价兜底 + 写入闸门），详见 `quality-batch-86-2026-10-22.md`
 8. **initPassword 弱默认补救**：`add_user` 单建路径标记 `must_change_pwd='1'`（与导入路径同口径——管理员表单设置的初始密码应首登修改；开关关闭时仅软提示，开启则强改；租户管理员 '0' 为有意设计——随机密码一次性分发）
 9. **补 [risk_control].login_ua_filter=block 登录链路集成**（工具 UA 403，真实登录链路锁定）
 10. **补 [server].docs_enabled 两态**（内容判定：关闭态 openapi.json 无 OpenAPI 特征——SPA fallback 会让未知路径 200 index.html，404 断言不成立；对照组断言真文档）

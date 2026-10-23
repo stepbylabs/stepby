@@ -170,6 +170,13 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 三条判据 + 一段豁免表（`config-parity.allow.json`，逐轮对账、未命中即报撤销）。
     ("cfgparity",     REPO, ["{py}", "scripts/config_parity_scan.py", "--selftest"], "py"),
     ("cfgparitygate", REPO, ["{py}", "scripts/config_parity_scan.py", "--gate"], "py"),
+    # 种子夹具双闸自检（b87）：`seed_diff.py` 的本体需要第二实例建纯种子库，跑批里没法自动执行，
+    # 但它的**两道夹具闸**（b79 的"空库恒得零漂移"、b87 新增的"陈旧夹具报 4 处假漂移"）
+    # 全靠合成用例才有效——没有载体就是"写了没接线=没写"，下一个人改 seed_diff 时这两道闸不会响。
+    # 立案事实：b87 收口复跑拿到的正是陈旧夹具（121/124 条迁移、sys_user 无 pwd_update_time、
+    # 还留着 b86 已退役的 sys.index.skinName），报出漂移 4 / 豁免 85；同一枚 exe 重建夹具后
+    # 漂移 0 / 豁免 89 / PENDING 0。假漂移的坏处不是噪声，是**把人支使去把正确的生产码改回去**。
+    ("seedsynth",     AXUM, ["{py}", "scripts/seed_diff.py", "--selftest"], "py"),
     # 旗标纪律扫描（b83）：判据脚本的"承诺"必须落到代码上——脚本头注释/文档里写了的旗标，
     # 代码里没有读点就是**假通道**；CONFIG 里写了却没人读就是**死字段**；
     # 同一文件两条 `--selftest` 派发则第二条永远走不到，改的人以为改了派发逻辑。
@@ -198,6 +205,12 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 现在两种写法都认，并保留"一份含非 ASCII 的脚本都扫不到 ⇒ FATAL"这条反脆弱（S8）。
     ("pcdsynth",    REPO, ["{py}", "scripts/py_console_discipline.py", "--selftest"], "py"),
     ("pcdisc",      REPO, ["{py}", "scripts/py_console_discipline.py"], "py"),
+    # 悬挂提交审计（b87）：b86 §12 那次"13 枚不可达备份有没有落下内容"是**一次人工分层取证**，
+    # 没有可复跑的载体 ⇒ 下一批要回答"有没有新悬挂"只能把同一套人工动作再做一遍。
+    # 本脚本只判集合差（新增一枚必须重做回查），可达性一律 --branches --tags（用 --all 会把
+    # refs/stash 算进参考集合 = 被测对象自己证明自己着落，b86 实测的假绿成因），全程只读。
+    ("dangsynth",   REPO, ["{py}", "scripts/dangling_audit.py", "--selftest"], "py"),
+    ("dangaudit",   REPO, ["{py}", "scripts/dangling_audit.py"], "py"),
     # 动作清单的覆盖判据自检（批七十九 R-30a）：纯函数、不启浏览器，
     # 因此可以进常驻门禁——它钉的是"归一消除了假盲区"且"没把没测过的洗成测过"，
     # 一旦有人把 coverageKeys 改宽（例如拆成裸词匹配），这里当场红。

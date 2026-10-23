@@ -193,7 +193,14 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="ts-rs 导出清单可达性审计")
-    ap.add_argument("--root", default=".", help="仓库根（默认当前目录）")
+    # 缺省仓根由**脚本位置**反推（本文件在 <root>/scripts/ 下），不得取 CWD：
+    # 取 CWD 时同一个判据从子目录跑就看不见目标面，而"看不见"很容易被读成"没问题"
+    # （AGENTS 门禁表前言 ②）。显式 --root 仍然优先。
+    ap.add_argument(
+        "--root",
+        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        help="仓库根（默认由脚本位置反推：<root>/scripts/ 的上一层）",
+    )
     ap.add_argument("--build", action="store_true", help="先构建 export_ts（debug 档）")
     ap.add_argument("--selftest", action="store_true", help="只跑判据自证伪")
     args = ap.parse_args()

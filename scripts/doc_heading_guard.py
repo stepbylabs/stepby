@@ -334,7 +334,14 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="同一文档内的章节编号必须唯一")
-    ap.add_argument("--root", default=".", help="仓库根目录")
+    # 缺省仓根由**脚本位置**反推（本文件在 <root>/scripts/ 下），不得取 CWD：
+    # 取 CWD 时同一个判据从子目录跑就看不见目标面，而"看不见"很容易被读成"没问题"
+    # （AGENTS 门禁表前言 ②）。显式 --root 仍然优先。
+    ap.add_argument(
+        "--root",
+        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        help="仓库根（默认由脚本位置反推：<root>/scripts/ 的上一层）",
+    )
     ap.add_argument("--selftest", action="store_true", help="合成夹具双向自检")
     args = ap.parse_args()
     if args.selftest:

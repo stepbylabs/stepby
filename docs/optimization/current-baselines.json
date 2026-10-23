@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-22T16:58:00+08:00",
-  "source": "b85 收口实测：deep-e2e 全量单轮 _logs/_deep_b85_r2.log（91 模块/1345✅/❌0/32 SKIP/EXIT=0/2920.3s，窗口 07:38:56–08:27:41 UTC 由 deep-e2e-reqstats.json 自证 full=true / modulesPlanned=modulesAttempted=91 / totalVerdictRows=1377，判定行 1377=1345+32+0 轮内自洽；与同批 r1 _deep_b85_full.log 做 deep-verdict-diff：翻转恰 2 条（M30 i18n、M31 控制台错误）+ 仅 r2 有 2 条（M30 因停顿未执行到的两条），r1 那两条已定性为主机整机停顿 37.7s（见台账 b85 §14），单独复跑 M30 8✅/M31 13✅ ⇒ 除停顿受害者外两轮逐条同结论）、main 六段 _logs/_main_b85_s1..s6.log（190+222+344+223+139+150 = 1268 断言/❌0/8 SKIP，六段 EXIT=0）+ main 全量单轮 _logs/_main_b85_full.log（1263/❌0/8 SKIP，与六段差 5 = F0 注册表自检每段各跑一次，除 F0 外逐条同数；1263 与 b83/b84 同数 ⇒ 本批 main 零新增）、a11y 复跑 56 路由/560/0（逐路由求和 56 行=560=汇总行，求和前剔除总计同形行）、后端 lib **1665 passed / 1 ignored**（--list 1666，integration_tests 子集 331；项 L 关闭并发假失败后两轮全量连跑同数 150.08s/136.37s；相对本批 r2 的 --list 1663 恰 +3 = 新锁 env_discipline 三条，消失 0；另与 _tmp_b84_libtest.log 解析出的 1618 名集合做差集=新增 48/消失 0，⚠ 那份旧日志被截断、与 b84 台账的 1628 不同源（同 §10 的警告），⇒ 总数一律以本轮 --list/passed 实测为准）、governance 16、migration 12、vitest 107 文件/1299 例（与 b83/b84 同数，本批未动 stepby-vue/src）。run-gates 全量 **PASS 65/FAIL 0/UNRUN 0（423s，项 L/M 关闭后的收口复跑；65 条 EXIT 凭证逐条回数、非零 0；门禁数 64 ⇒ 65 = 新增 `docgate`（`cargo doc -D warnings` 的本地载体）**；收口窗口 06:17:00–08:35:00 UTC 覆盖后端启动 + main 六段 + main 单轮 + deep 单轮 + a11y，backendlog **窗口内 2840 条记录**/WARN 92+ERROR 1/未登记 0/非 tracing 0/停顿 0/允许表 20 条逐条命中（退役 1）——统计量过窗这一支由 b85 §18 修复，此前同一窗口两次打出 2852/3137（全文件计数），operlog 933 条操作/154 失败/未登记 0/允许表 84 条逐条命中（退役 3，其中 1 条是形状不可达的重复条目），storm 口径升 density-per-nav-endpoint-v2 并与本轮同批重建基线（230 键/6746 次/无退步），endpcov 未触达 107 条全签名（kind=todo 欠账 0）且基线同断面，clickfail 两路断面相差 1.4h（< 8h 闸）。全部跑在本批重建的 exe（cargo fmt + --emit-schema 之后）与 b84 的 frontend-dist（本批零 src 改动，段段预检产物新鲜）上。台账 docs/optimization/quality-batch-85-2026-10-22.md 第 10 节。",
+  "generatedAt": "2026-10-23T08:05:00+08:00",
+  "source": "b87 收口实测（最终树，Rust 生产码零改动）：deep-e2e 全量单轮 _logs/_deep_b87_after.log（92 模块/1358✅/❌0/32 SKIP/EXIT=0/3122.2s，.exit=0，窗口 21:01:50.973–21:53:59.511 UTC 由 deep-e2e-reqstats.json 自证 full=true / modulesPlanned=modulesAttempted=92 / totalVerdictRows=1390，判定行 1390=1358+32+0 轮内自洽，92 条模块结束行求和 1358/❌0；对改动前轮 _deep_b87_full.log 与 b86 收口轮 _deep_b86_full2.log 各跑一对 deep-verdict-diff ⇒ 两对均 0 翻转（项 9 删掉的 30 行生产码与项 8 改掉的类型声明不改变任何一条结论）；SKIP 32 == 棘轮基线 32，基线 note 由本轮日志复证）；main 全量单轮 _logs/_main_b87_after.log（1265/❌0/8 SKIP，判定行 1257+8+0 与汇总行同源，144 个功能逐条同数于 b86 ⇒ 本批前端改动零判据漂移）；a11y 复跑 56 路由/560/0（逐路由求和 56 行=560=汇总行，求和前剔除总计同形行）；后端 lib 1671 passed / 1 ignored（与 b86 同数：本批未改 stepby-axum/governance/migration 三处源码，exe 未重建，build-freshness 的三 crate 采集面每段预检自证），-p governance 21 / -p migration 12 单独复跑 EXIT=0；vitest 110 文件/1328 例（b86 为 108/1315，+2 文件 +13 例 = ajaxResultType.guard 7 + useCrudTable.stubApi.guard 6）；eslint 0 error / 0 warning（本批清掉最后 3 条 no-console）；run-gates 全量 68 把 PASS 68/FAIL 0/UNRUN 0（588s，68 条 --- name EXIT=0 凭证逐条回数、非零 0；收口期共三把计数轮：67 把 474s（seedsynth 尚未上面）→ 68 把 533s → 68 把 588s 终值，中间一把 PASS 66/FAIL 1/UNRUN 1，两项红都是判据正常工作拦下本批自己的产物，见台账 b87 §10.10），较 b86 的 65 把 +3 = dangsynth/dangaudit（项 7）与 seedsynth（收口期新增夹具闸载体）；收口窗口 21:01–23:00 UTC：backendlog 窗口内 2675 条（INFO 2629+WARN 45+ERROR 1，全文件 4801、窗口外 2126 不参与判定）/ 未登记 0 / 非 tracing 0 / 未命中 0 / 条件型未触发但生产者仍在 5 / 停顿 0（允许表 21 条，自检 68→76 条）；operlog 555 操作/94 失败/未登记 0/未命中 0（允许表 84 条，自检 33→39→41 条）；clickfail deep 9/1/3 已登记 1 未登记 0、main 0，两路断面相差 0.005h；endpcov 未触达 106/106 全签名、kind=todo 0、基线与本轮同断面（自检 65 条）；storm 230 键/总 7143 次/无退步（基线由本轮 --update-baseline 同断面重生成）；action-inventory 56 页/400 动作/覆盖 100%/行内面 59/59/逐页明细与基线完全一致（读数改轮询到落定，口径戳 sampling=settled-poll-v1；自检 67 条；本批同时订正 b86 把 /system/msg/channel 动作 12→7 归因成「数据态决定」的错误结论——同码同库两轮读成 0 行与 3 行，服务端恒 total:3 ⇒ 坏的是采样时机）；tenant-audit 606 文件/候选 8/差集 0（结论未变，报告不重写）；assertscan 面 13 文件/恒真断言 0；placeholderbg 面 400 文件/占位 0（自检 19 条）；cfgparitygate 已知路径 147/开放前缀 1/零漂移（自检 46 条）；testdata 67 表/111 候选列/全 0（自检 98 条）；dangaudit 无新增不可达提交（自检 12 条；三段提交后新增的 2 枚 lint-staged 备份已按树哈希与逐格对账完成定性并登记，见台账 b87 §10.9）；freshsynth 19 组双向。seed_diff 漂移 0/豁免 89/PENDING 0/公共表 66 张——前提是夹具 rm+touch 重建到 seaql_migrations=124 条=仓内迁移文件数；本批新增第二道夹具新鲜度闸（121 条的陈旧夹具报出 4 处逐条都像「该改种子侧」的假漂移），--selftest 4⇒11 条双向、载体 seedsynth + ci.yml，本体仍人工收口跑并在此留凭证；种子库重建走 DATABASE_URL=sqlite://./data/seed-check.db?mode=rwc SERVER_PORT=8094 第二实例。台账 docs/optimization/quality-batch-87-2026-10-23.md §10。",
   "main": {
     "features": 144,
-    "checks": 1268
+    "checks": 1265
   },
   "deep": {
-    "modules": 91,
-    "pass": 1345,
+    "modules": 92,
+    "pass": 1358,
     "skip": 32
   },
   "a11y": {
@@ -15,11 +15,14 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1665,
+    "libPassed": 1671,
     "ignored": 1
   },
   "frontend": {
-    "files": 107,
-    "cases": 1299
+    "files": 110,
+    "cases": 1328
+  },
+  "gates": {
+    "freshSynth": 19
   }
 }
