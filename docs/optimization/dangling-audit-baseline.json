@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-23T21:54:50Z",
+  "generatedAt": "2026-10-24T16:02:24Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -16,6 +16,20 @@
         "short": "e5cf0bf",
         "date": "2026-10-20T22:46:02+08:00",
         "subject": "WIP on main: 3802c90 fix(frontend+e2e): 批七十九收口——表单校验单一入口、两条判据自身缺陷根治，新增触达/风暴/数据态/理由登记四把闸",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "c591ac848e8a46f54c34b9777b1c198d70c65858",
+        "short": "c591ac8",
+        "date": "2026-10-24T22:53:17+08:00",
+        "subject": "WIP on main: b0db1f9 feat(quality): 批八十八前端与判据域——列表「加载失败/暂无数据」分形、落定尺换成请求静默、console 豁免成第五张登记表、点击通道区分\"没派发\"与\"派发后等待超时\"",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "ed13a73c1a6897bd28dad248156088867568109c",
+        "short": "ed13a73",
+        "date": "2026-10-24T19:09:16+08:00",
+        "subject": "WIP on main: b0db1f9 feat(quality): 批八十八前端与判据域——列表「加载失败/暂无数据」分形、落定尺换成请求静默、console 豁免成第五张登记表、点击通道区分\"没派发\"与\"派发后等待超时\"",
         "ancestorOfHead": false
       },
       {
@@ -110,6 +124,13 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "9df63c9de7ff401282b73613dd4514d25f3451fd",
+        "short": "9df63c9",
+        "date": "2026-10-25T00:01:40+08:00",
+        "subject": "WIP on main: d699fd5 feat(quality): 批八十九前端与判据域——浏览器面两条通道收成单点、采集根换成 .app-main、环境性断网判 UNRUN",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
         "short": "26bd8d5",
         "date": "2026-10-22T20:02:42+08:00",
@@ -136,6 +157,9 @@
     "e07185305dd42296a1283cacbdd2f257c9ffa83c": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "75b57e67ddb99c451992d0b4e709581647c49186": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "9275b9b2501fc1d0731a20f6bffb656a34c7e52f": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
-    "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号"
+    "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
+    "ed13a73c1a6897bd28dad248156088867568109c": "b89 收口逐层回查（48 个差异文件 / 1988 条新增行）：1985 条按『归一化同行』或『同文件去空白折叠』在现存工作树里有着落；剩余 3 条逐条人工判定——`src/utils/webStorage.guard.test.ts` 的一条合成夹具只是字符串引号由双改单（prettier 归一，正文第 241 行仍在同一处），`tests/e2e/deep-e2e-skip-baseline.json` 的 `generatedAt` 与 `note` 是工具每轮重写的易变字段（现值 generatedAt=2026-10-24T12:07:04.444Z、note 指向 _deep_b89_full3.log，同一事实的更晚快照）⇒ 无内容缺失。枚形状：两父 b0db1f9(HEAD) + 2a51e68(index)、msg『WIP on main』= `git stash create` 一族（与 lint-staged 备份同形，reflog 无痕迹 ⇒ 创建者未定性，与判定无关）；该枚是 stepby-vue 的对象库，根仓门禁经 REPOS 可见",
+    "c591ac848e8a46f54c34b9777b1c198d70c65858": "stepby-vue `c591ac8`（2026-10-24T22:53:17+08:00，lint-staged 在本批提交 d699fd5 时留下的备份）**未携带任何未提交内容**：它的树哈希与提交后的 `HEAD^{tree}` 逐字符相同（均为 c478cf024ef4718230a61bd67d5b2e37f935b209），与 HEAD 的差异文件数为 0 ⇒ 结构上不可能有内容缺失，无需分层回查（比 b86 §12 那四把尺更便宜，因为它比的是树而不是行）",
+    "9df63c9de7ff401282b73613dd4514d25f3451fd": "stepby-vue `9df63c9`（2026-10-25T00:01:40+08:00，lint-staged 在提交 ef25b2f 时留下）未携带任何未提交内容：它的 `^{tree}` 与提交后的 `HEAD^{tree}` 逐字符相同（均为 8ff40097184cc15bea4c23afe7e2afff77651478），与 HEAD 的差异文件数 0 ⇒ 结构上不可能有内容缺失。这是同一把尺第二次管用（前一次是 c591ac8）：㊲ 那条“提交前后树哈希必须相等”一旦成立，lint-staged 备份的内容回查就退化成一次哈希比对"
   }
 }

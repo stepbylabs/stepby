@@ -55,7 +55,29 @@ PATTERNS = [
     # b87 新增：TESTING.md 的门禁表也抄了"现行组数"，而这类数**只有工具自己打才不会漂**——
     # 实测漂过一回：工具早已是 19 组，TESTING.md 仍写"现 **14 组**"（同一事实两处各写一份）。
     ("gates.freshSynth", "产物新鲜度自检组数（TESTING.md）", r"，现 \*\*(\d+) 组\*\*（b86", re.M, "TESTING"),
+    # b89 项 14：**能由工具算出来的数，抄进文档就必须被工具对账**。
+    # 门禁条数是每批都会动的一个：AGENTS 前言㉙/悬挂行里写着"电池 65→67→68→70 把"，
+    # 而 b89 一次加了 4 把（prodsynth/hygsynth/ifletsynth/hygqualified）——历史行不改（那是事实），
+    # 但**现行行**必须由 `run-gates.py --count` 给并且被这一把锁钉住（见 DERIVED）。
+    ("gates.countAgents", "门禁电池现行条数（AGENTS.md）",
+     r"^\| 门禁电池总条数 \| \*\*(\d+) 把\*\*", re.M, "AGENTS"),
+    ("gates.countTesting", "门禁电池现行条数（TESTING.md）",
+     r"门禁电池现 (\d+) 把", re.M, "TESTING"),
 ]
+
+#: (标签, JSON 路径, 取数命令, 参数占位) —— **期望值不来自 JSON，而来自工具本身**。
+#: 为什么需要第二类：JSON 是"每批人工实测后写进去的断面"，它只对**跑出来的结果**有效；
+#: 而"清单里有多少条门禁"这类数是**代码的事实**，把它抄进 JSON 等于再造第二个事实源
+#: （改了 GATES 还得记得改 JSON，忘了就是一次"文档与 JSON 一致但与代码不一致"的假绿）。
+#: 所以这一类直接执行工具、取它自己打印的数，再与两份文档的现行行对账。
+DERIVED = [
+    ("门禁电池条数（run-gates.py --count）", "gates.count",
+     ["{py}", "scripts/run-gates.py", "--count"]),
+]
+
+#: 受派生项管辖的文档行（同一命令可喂多行——"同一事实写两份文档"正是本判据要防的形态）
+DERIVED_DOC_ROWS = [p for (p, _l, _r, _f, _d) in PATTERNS
+                    if any(p.startswith(dpath) for (_lb, dpath, _c) in DERIVED)]
 
 
 def dig(doc: dict, dotted: str):
@@ -65,6 +87,31 @@ def dig(doc: dict, dotted: str):
             return None
         cur = cur[key]
     return cur
+
+
+def derived_value(cmd: list[str], py: str) -> tuple[int | None, str]:
+    """执行工具并取它打印的那一个数（最后一行非空正文必须是纯数字）。
+
+    取不到 ⇒ `(None, 原因)`，调用方必须 FATAL——**"算不出来"不得读成"没有漂移"**
+    （前言 ⑧ 的 `NaN > 容差` 恒 false 同族）。
+    """
+    import subprocess
+
+    argv = [py if part == "{py}" else part for part in cmd]
+    try:
+        proc = subprocess.run(argv, cwd=REPO, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"执行 {' '.join(argv)} 失败：{exc}"
+    if proc.returncode != 0:
+        return None, f"{' '.join(argv)} 退出码 {proc.returncode}（stderr: {proc.stderr[-200:]}）"
+    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    if not lines:
+        return None, f"{' '.join(argv)} 没打印任何内容"
+    tail = lines[-1]
+    if not re.fullmatch(r"\d+", tail):
+        return None, f"{' '.join(argv)} 最后一行不是纯数字：{tail!r}"
+    return int(tail), ""
 
 
 def extract(texts: dict) -> tuple[dict, list[str]]:
@@ -80,10 +127,19 @@ def extract(texts: dict) -> tuple[dict, list[str]]:
     return found, missing
 
 
+def derived_prefixes() -> list[str]:
+    return [dpath for _label, dpath, _cmd in DERIVED]
+
+
+def is_derived(path: str) -> bool:
+    """这一项的期望值**来自工具**而不是 JSON（JSON 里不该有它，也不该由 compare() 判）。"""
+    return any(path == p or path.startswith(p) for p in derived_prefixes())
+
+
 def compare(found: dict, expected: dict, missing: list[str]) -> list[str]:
     problems = [f"现行行未匹配：{label}" for label in missing]
     for path, _label, _p, _f, _doc in PATTERNS:
-        if path not in found:
+        if path not in found or is_derived(path):
             continue
         want = dig(expected, path)
         if not isinstance(want, int):
@@ -92,6 +148,21 @@ def compare(found: dict, expected: dict, missing: list[str]) -> list[str]:
         if found[path] != want:
             problems.append(f"{path}: 文档={found[path]} / JSON={want}")
     return problems
+
+
+def derived_problems(found: dict, want: int, prefix: str = "gates.count") -> list[str]:
+    """把"能由工具算出来的数"与文档现行行比对（纯函数，自检与 `--gate` 共用一份实现）。
+
+    `DERIVED` 里一条命令可以喂多个文档行（同一事实写两份文档正是本判据要防的形态），
+    所以匹配规则按 JSON 路径前缀取（`gates.count*`）。
+    """
+    out = []
+    for path, _label, _p, _f, _doc in PATTERNS:
+        if not path.startswith(prefix) or path not in found:
+            continue
+        if found[path] != want:
+            out.append(f"{path}: 文档={found[path]} / 工具(--count)={want}")
+    return out
 
 
 def run_gate() -> int:
@@ -113,12 +184,20 @@ def run_gate() -> int:
         return 2
     found, missing = extract(texts)
     problems = compare(found, expected, missing)
+    # 派生项：期望值来自工具，不来自 JSON
+    for label, dpath, cmd in DERIVED:
+        want, why = derived_value(cmd, sys.executable)
+        if want is None:
+            print(f"[FATAL] 派生项「{label}」算不出来：{why} ⇒ 本轮不作数（不得读成「没有漂移」）")
+            return 2
+        problems += derived_problems(found, want, dpath)
     if problems:
         print(f"❌ 文档现行基线漂移 {len(problems)} 处：")
         for p in problems:
             print(f"    · {p}")
         return 1
-    print(f"✅ 文档现行基线一致（{len(found)} 项；source={expected['source']}）")
+    print(f"✅ 文档现行基线一致（JSON {len(found) - len(DERIVED_DOC_ROWS)} 项 + "
+          f"派生 {len(DERIVED)} 组（覆盖 {len(DERIVED_DOC_ROWS)} 个文档行）；source={expected['source']}）")
     return 0
 
 
@@ -156,10 +235,56 @@ def run_selftest() -> int:
         if mutated_missing or mutated_found.get(path) == original:
             print(f"SYNTH_FAIL {label} 的 +1 变异没有被解析层抓到")
             return 1
-        # 对比式也必须点名这一项（防止"解析变了但 compare 没比"）
-        problems = compare(mutated_found, found, [])
-        if not any(path in p for p in problems):
+        # 对比式也必须点名这一项（防止"解析变了但 compare 没比"）。
+        # 派生项走 derived_problems（它的期望值不来自 JSON，compare() 刻意跳过它）——
+        # 这一支如果错用到 compare() 上，自检会红在"没被抓到"，而那恰恰是设计如此（b89 项 14）。
+        if is_derived(path):
+            want = next((derived_value(cmd, sys.executable)[0] for (lbl, dp, cmd) in DERIVED
+                         if path.startswith(dp)), None)
+            problems = derived_problems(mutated_found, want, next(
+                dp for (lbl, dp, cmd) in DERIVED if path.startswith(dp)))
+        else:
+            problems = compare(mutated_found, found, [])
+        if not any(path in x for x in problems):
             print(f"SYNTH_FAIL {label} 的 +1 变异没有被对比式点名")
+            return 1
+    # 派生项（b89 项 14）：期望值来自工具，所以它必须**独立**被证伪三件事
+    for label, dpath, cmd in DERIVED:
+        want, why = derived_value(cmd, sys.executable)
+        if want is None:
+            print(f"SYNTH_FAIL 派生项「{label}」取不到数：{why}")
+            return 1
+        rows = [p for p in DERIVED_DOC_ROWS if p.startswith(dpath) and p in found]
+        if not rows:
+            print(f"SYNTH_FAIL 派生项「{label}」一个文档行都没管到（= 写了没接线）")
+            return 1
+        if want <= 0:
+            print(f"SYNTH_FAIL 派生项「{label}」算出 {want}（非正数说明工具输出坏了，不得据此判一致）")
+            return 1
+        # ① 两条腿都得管：只改一份文档的现行行必须被抓（同一事实写两份，漏一份就是白写）
+        for probe in rows:
+            _l, _p, pattern, flags, doc = next(x for x in PATTERNS if x[0] == probe)
+            m = re.search(pattern, texts[doc], flags)
+            if not m:
+                print(f"SYNTH_FAIL 无法定位派生行 {probe}")
+                return 1
+            start, end = m.span(1)
+            one = dict(texts)
+            one[doc] = texts[doc][:start] + str(int(texts[doc][start:end]) + 1) + texts[doc][end:]
+            got, _ = extract(one)
+            hit = derived_problems(got, want, dpath)
+            if not any(probe in x for x in hit):
+                print(f"SYNTH_FAIL 派生行 {probe} 的 +1 变异没有被 derived_problems 点名")
+                return 1
+            # ② 这一支的红**不来自** compare()（JSON 里根本没有这个字段）⇒ 两条通道确实分开
+            if any(probe in x for x in compare(got, found, [])):
+                print(f"SYNTH_FAIL 派生行 {probe} 竟然被 compare() 抓到了（说明 JSON 里混进了派生字段）")
+                return 1
+        # ③ 取不到数必须走 FATAL 而不是"跳过这一项"：拿一条不存在的命令验证那一支活着
+        bogus, why2 = derived_value(["{py}", "scripts/definitely_not_a_real_gate.py", "--count"],
+                                    sys.executable)
+        if bogus is not None or not why2:
+            print("SYNTH_FAIL 派生命令失败时没有回 (None, 原因)（'算不出来'会被读成'没有漂移'）")
             return 1
     # 缺行必须报：删掉 vitest 行后 extract 必须进入 missing
     broken = dict(texts)

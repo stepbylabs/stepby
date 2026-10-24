@@ -173,5 +173,10 @@
     "verdict": "历史记录",
     "reason": "本批 §11 收口动作把它与 `update_docs.py` 一起 `git rm`（历史批次的一次性改码脚本，留在树里会被下一批读成常驻判据）。§16.5 与 §11 引用它**正是在描述这次删除**，不是有人在用它。删除本身已提交，A 类（HEAD 有、工作树无）在提交后归零；此处登记只处理「文档里出现了不存在的路径」这一类。",
     "refs": "docs/optimization/quality-batch-83-2026-10-21.md:575"
+  },
+  "scripts/definitely_not_a_real_gate.py": {
+    "verdict": "判据夹具（按设计不存在）",
+    "reason": "b81 给 `doc_baseline_check.py` 的派生项通道立的**反脆弱夹具**：自检里那条「③ 取不到数必须走 FATAL 而不是跳过这一项」拿 `python scripts/definitely_not_a_real_gate.py --count` 当「派生命令取不到数」的输入，断言 `derived_value()` 必须回 `(None, 原因)` 而不是 `(值, '')`——否则「算不出来」会被读成「没有漂移」，正是 AGENTS 前言 ⑧ 的 `NaN > 容差` 恒 false 一族。文件名里的 `definitely_not_a_real` 就是它的自证：它**必须**不存在，创建它反而会让那条自检失效（命令成功返回 ⇒ 断言不成立）。所以这不是恢复缺失，也不是文档抄错路径，而是判据自己的合成输入。登记为定性而**不是**把它加进任何清单或补一个空文件：补空文件等于把反脆弱用例变成恒绿用例（前言 ⑥）。",
+    "refs": "scripts/doc_baseline_check.py:284"
   }
 }

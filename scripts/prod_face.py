@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""Rust 生产码**采集面**的唯一来源：文件级 + 行级（b89 项 13）。
+
+# 立的案（两处都是实测，不是推断）
+
+## ① 文件级：目录清单按名字手抄，8 个生产目录一个判据都没扫过
+
+`rust_hygiene_scan.py` / `iflet_ok_scan.py` / `b71_scan.py` 三把扫描器各自内联了同一份
+`ALLOW = ("src/service/", "src/handler/", ...)` 十一项目录清单——三份文本必然漂移，
+而漂移的方向已经发生了：实测 `stepby-axum/src` 下有 20 个目录，清单只覆盖 11 个，
+**8 个生产目录 + 7 个 `src/*.rs` 散文件一个判据都没扫过**：
+
+    bin(1) config(4) db(5) entity(67) initialize(10) jwt(2) observability(4) router(50)
+    + docs.rs / embedded_assets.rs / lib.rs / logger.rs / main.rs / state.rs
+
+旧面 250 个文件，本模块派生的面 **393** 个（+143）。`entity` 与 `router` 加起来 117 个
+文件不在面内不是抽象风险：`iflet_ok_scan` 判的是"`if let Ok(..) = …await` 把故障折成没值"，
+而补面后**当场报出 4 处**（其中 3 处在从未被扫过的 `initialize/`、`service/` 深水区）。
+测试形状同样**不靠名字识别**：`src/lib.rs:78` 的 `#[cfg(test)]` + `mod integration_tests;`
+加 `integration_tests/mod.rs` 的存在，才是"整个子树都是测试码"的事实来源。
+
+## ② 行级：找不到闭合花括号就退化成"属性行 → 文件末尾"
+
+`src/handler/mod.rs` 第 4-5 行写的是
+
+    #[cfg(test)]
+    pub mod api_contract_guard;     ← 声明，不是块，后面没有 `{`
+
+旧刀口（三把扫描器同一份代码）从属性行起做花括号配对，找不到闭合 ⇒ 末行取文件末尾
+⇒ 该文件 **74 行里 61 行**（全部 `pub mod` / `pub use` 生产声明）从未被任何卫生判据看过。
+全仓实测：**10 个文件、337 行生产码**被这样静默剔出判据视野，其中包括
+`src/service/acme_service.rs`(78) / `event_outbox_service.rs`(65) /
+`initialize/rate_limit.rs`(51) / `common/upload_scan.rs`(43) / `initialize/mod.rs`(10)。
+反向还有一处：`"test" in 属性行` 把 `#[cfg(not(test))]`（**生产构建里正好编译这一支**）
+也当成测试码。同一批修正 299 行"块闭合行算早了"的误判（`common/datetime.rs` 277 行，
+测试块的闭合被字符串里的 `}` 提前撮合）。
+
+这与本仓前言 ⑯(b)「扫描器的目标面必须跟着事实走」、⑬「刀口只能落在代码上，
+不得被注释文本决定，且必须有'输入没坏'的实测断言」是同一条纪律——
+b82 已经为 e2e 侧改过一次（补 `modules/` 目录），Rust 侧这三把当时没一起收。
+
+# 取向
+
+面**由文件系统派生**：`src/` 下的每个目录都在面内；排除只由**声明**派生。
+两个级别的方向是同一条：**宁可多扫（可能误报，人一眼看得出来并改判据），
+绝不静默少扫（绿得看不出来）**。另附体量下限：面小到一定程度说明采集本身坏了，
+必须响亮失败而不是"没命中"。
+
+用法：
+
+    from prod_face import prod_rust_files, require_volume, prod_spans, in_prod, code_of
+    files = prod_rust_files(ROOT)          # [(相对 ROOT 的 posix 路径, Path), ...]
+    require_volume(files, minimum=250, what="Rust 生产码采集面")
+    spans = prod_spans(text)               # 行级：只剔确定测试专用的块/声明
+    for i, line in enumerate(text.splitlines()):
+        if in_prod(spans, i): …
+
+自检：`python scripts/prod_face.py --selftest`（合成夹具双向 + 真实文件正控，不读库）。
+"""
+
+import re
+import sys
+from pathlib import Path
+from typing import NoReturn
+
+# GBK 控制台下打印中文必须先换 UTF-8（N-11，`py_console_discipline.py` 常驻判这一条）。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+SRC_DIRNAME = "src"
+
+
+def fatal(msg: str) -> NoReturn:
+    """口径坏了 ⇒ **[FATAL] + EXIT=2（UNRUN）**，不是 FAIL(1)。
+
+    区分是必须的：`EXIT=2` 在 `run-gates.py` 的三态汇总里记 UNRUN 且整体非零，
+    语义是"本轮不作数"（判据读不到输入）；`EXIT=1` 的语义是"代码里有缺陷"。
+    把"采集面读不到"报成 1，下一批就会去"修代码"——而真正要修的是判据的输入
+    （前言 ⑨「错误提示把人支使去把事实签反」在退出码面上的形状）。
+    """
+    print(f"[FATAL] {msg}", file=sys.stderr)
+    raise SystemExit(2)
+
+#: 测试形状**只由声明派生**，不再有名字清单。
+#: 原来三把扫描器各抄一份目录名清单（`iflet_ok_scan` 还比另两把多一条 `fuzz_invariants`
+#: ——同一族形状在三把刀上给出三种结论，正是"两份实现必漂"的实证），而名字规则永远
+#: 落后于事实：本仓两种测试形状（目录形 `src/integration_tests/`、文件形
+#: `src/common/fuzz_invariants.rs`）都能从 `#[cfg(test)] mod NAME;` 读出来，
+#: 且只有声明文件（`mod.rs`/`lib.rs`/`main.rs`）里的声明才算数。
+
+#: 生产码里合法的 `#[cfg(...)]` 测试模块声明形状（与 `common::prod_scan` 的 Rust 侧刀口同口径：
+#: 属性行必须逐字符等于 `#[cfg(test)]`，`#[cfg(all(test, feature = "x"))]` 一律不排除——
+#: 方向必须是"宁可多要求一次扫描"，绝不能把真生产文件静默剔出采集面）。
+#:
+#: **可见性限定符必须一起认**：本仓三种都出现过——`pub mod test_support;`、
+#: `pub(crate) mod prod_scan;`、裸 `mod tests;`。b89 第一版只认 `pub? mod`，于是
+#: `src/common/prod_scan.rs`（形状锁自己的夹具实现，测试专用）留在采集面里，
+#: `rust_hygiene_scan` 当场报出它两条 `fs_outside_blocking` ——
+#: **采集面坏了，最先叫的是判据自己**（前言 ⑬"锁的输入非空且形状对"在反方向上的那一面）。
+_TEST_MOD_DECL = re.compile(
+    r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+_TEST_ATTR = "#[cfg(test)]"
+
+
+def test_module_map(root: Path):
+    """按**声明**派生的测试模块：`{声明所在目录(相对 root 的 posix): {模块名}}`。
+
+    文件系统里有两种测试形状，都必须由声明而非名字推出（b84 实测：只改测试文件的空白，
+    按名字排除的规则就落后于事实）：
+
+    - 目录形：`src/lib.rs` 写 `#[cfg(test)] mod integration_tests;` ⇒ 模块 `src/integration_tests/`
+    - 文件形：`src/mod_fixture.rs` 写 `#[cfg(test)] mod fixture;` ⇒ 模块 `src/fixture.rs`
+
+    刀口与 Rust 侧 `common::prod_scan::test_only_module_files` 同口径：属性行必须**逐字符**
+    等于 `#[cfg(test)]`；`#[cfg(all(test, feature = "x"))]`、`#[cfg(not(test))]` 与**无属性**的
+    `mod tests;` 一律不排除——方向必须是"宁可多扫一遍测试码"，
+    绝不能把真生产文件静默剔出采集面（那是假绿方向）。
+    """
+    out = {}
+    src = root / SRC_DIRNAME
+    if not src.is_dir():
+        return out
+    for declaring in sorted([p for p in src.rglob("*.rs") if p.name in ("mod.rs", "lib.rs", "main.rs")]):
+        dirkey = declaring.parent.relative_to(root).as_posix()
+        lines = declaring.read_text(encoding="utf-8", errors="replace").splitlines()
+        for i, line in enumerate(lines):
+            if line.strip() != _TEST_ATTR:
+                continue
+            j = i + 1
+            while j < len(lines) and (not lines[j].strip() or lines[j].strip().startswith(("//", "/*", "*"))):
+                j += 1
+            if j >= len(lines):
+                break
+            m = _TEST_MOD_DECL.match(lines[j])
+            if m:
+                out.setdefault(dirkey, set()).add(m.group(1))
+    return out
+
+
+def prod_rust_files(root: Path, src_dirname: str = SRC_DIRNAME):
+    """返回 `[(rel_posix, Path), ...]`：`root/src` 下全部**生产** Rust 文件。
+
+    面 = `src/` 下每个目录（**不按目录名手抄清单**，所以新增目录自动进面）；
+    排除只有三条，且每一条都是事实来源：① 声明过的**目录形**测试模块的整个子树
+    （`#[cfg(test)] mod NAME;` 且存在 `NAME/mod.rs` ⇒ `NAME/` 下全部文件都是测试码）；
+    ② 声明过的**文件形**测试模块 `NAME.rs`；③ 目录形模块自身的 `mod.rs`（由 ① 覆盖）。
+    `src/*.rs` 散文件（`lib.rs`/`main.rs` 等）全部进面——声明文件本身是生产码。
+    """
+    src = root / src_dirname
+    if not src.is_dir():
+        fatal(f"采集面根不存在：{src}（判据源缺失必须响亮失败，不得返回空集打 OK）")
+    declared = test_module_map(root)
+    test_dirs = set()
+    for dirkey, names in declared.items():
+        for n in names:
+            candidate = root / dirkey / n
+            if (candidate / "mod.rs").is_file():
+                test_dirs.add(candidate)
+    files = []
+    for path in sorted(src.rglob("*.rs")):
+        rel = path.relative_to(root).as_posix()
+        parts = rel.split("/")
+        if any(td in path.parents for td in test_dirs):
+            continue
+        dirkey = path.parent.relative_to(root).as_posix()
+        names = declared.get(dirkey, set())
+        if path.name == "mod.rs":
+            # 目录形测试模块：这个 `mod.rs` 的目录名就是被声明的模块名
+            if parts[-2] in names:
+                continue
+        elif path.stem in names:
+            continue
+        files.append((rel, path))
+    return files
+
+
+def require_volume(files, minimum: int, what: str) -> None:
+    """体量下限：面小到这个程度说明采集坏了，不许读成"没命中"（前言 ⑥/⑯(b)）。"""
+    if len(files) < minimum:
+        fatal(
+            f"{what} 只有 {len(files)} 个文件（下限 {minimum}）⇒ "
+            "目录规则或采集通道坏了，不得据此报「干净」（本轮不作数，不是代码有缺陷）"
+        )
+
+
+# ---------------------------------------------------------------------------
+# 行级刀口：文件内部"这一段是测试码"的判定（与文件级排除同一条方向纪律）
+# ---------------------------------------------------------------------------
+
+#: 只有"生产构建里绝不会编译"的属性才允许把整块剔出判据视野：
+#: - `#[cfg(test)]` ⇒ 测试专用；
+#: - `#[cfg(all(test, feature = "x"))]` ⇒ `all` 的每一项都要成立，生产构建里 `test` 不成立
+#:   ⇒ 整块不进产物，同样测试专用。
+#: **绝不排除**（方向必须是宁可多扫，少扫=假绿）：
+#: - `#[cfg(not(test))]` ⇒ 生产构建里**正好**编译这一支（旧实现用 `"test" in s` 一把抓，
+#:   把这类生产兜底块也剔了——b89 实测三把扫描器全都这样）；
+#: - `#[cfg(any(test, feature = "x"))]` ⇒ `any` 只要有一项成立就编译，开那个 feature 的生产
+#:   构建里这块是真生产码；
+#: - `#[cfg(all(feature = "y", test))]`（`test` 不在首位）⇒ 匹配不上 ⇒ 照常扫，属可接受的
+#:   多扫；放宽这一支要付出的代价是"任何 `all(` 都算测试"，方向就反了。
+_TEST_ONLY_CFG = re.compile(r'^#\[cfg\((?:test|all\(test\s*,.*\))\)\]$')
+
+
+def is_test_only_attr(stripped_line: str) -> bool:
+    return bool(_TEST_ONLY_CFG.match(stripped_line))
+
+
+def _shape_after_attr(lines: list[str], attr_idx: int):
+    """属性之后**第一个**出现的 `{` 或 `;` 决定这一段是什么形状。
+
+    返回 `("block", 起始行)` / `("decl", 那一行)` / `(None, None)`（读到文件末尾什么都没碰上）。
+
+    为什么必须有 `"decl"` 这一支：`#[cfg(test)] mod tests;` 是**声明**而不是块，属性后面
+    根本没有 `{`。旧实现（b71 起三把扫描器同一份代码）在找不到闭合时退化成
+    `(attr, 文件末尾)` ⇒ 从这一行起**整个文件的生产码**都不再被判定。
+    这不是假想的形状：`src/lib.rs:78` 就写着 `#[cfg(test)] mod integration_tests;`，
+    而 `src/initialize/mod.rs:783` 同理——旧刀口把这两个文件声明之后的所有内容判成测试码。
+    方向纪律：认不出形状（`(None, None)`）时**不排除**，宁可多扫一遍测试码。
+    """
+    for j in range(attr_idx, len(lines)):
+        for ch in code_of(lines[j]):
+            if ch == "{":
+                return ("block", j)
+            if ch == ";":
+                return ("decl", j)
+    return (None, None)
+
+
+def close_of_block(lines: list[str], start_idx: int) -> int:
+    """从 `{` 所在行起做花括号配对，返回闭合行（0 基）。未闭合时到文件末尾。
+
+    `started` 标志不可省：`} else {` 这种"闭合上一个块再开新块"的行是判据最常遇到的一行
+    （`iflet_ok_scan` 用它取 else 块），若先数那个 `}` 就把整个 else 块读成"本行即闭合"，
+    于是块里的 WARN 永远看不见 ⇒ 合法豁免被判红（b89 自检 ② 实测抓到）。
+    """
+    depth, started, j = 0, False, start_idx
+    while j < len(lines):
+        for ch in code_of(lines[j]):
+            if ch == "{":
+                depth += 1
+                started = True
+            elif ch == "}" and started:
+                depth -= 1
+        if started and depth <= 0:
+            return j
+        j += 1
+    return max(len(lines) - 1, start_idx)
+
+
+def prod_spans(text: str) -> list[tuple[int, int]]:
+    """生产代码行区间（闭区间，0 基）：只剔"确定为测试专用"的属性块/声明。"""
+    lines = text.splitlines()
+    excl: list[tuple[int, int]] = []
+    i = 0
+    while i < len(lines):
+        if is_test_only_attr(lines[i].strip()):
+            shape, at = _shape_after_attr(lines, i)
+            if shape == "block":
+                excl.append((i, close_of_block(lines, at)))
+                i = at + 1
+                continue
+            if shape == "decl":
+                excl.append((i, at))
+                i = at + 1
+                continue
+        i += 1
+    spans, cur = [], 0
+    for a, b in sorted(excl):
+        if a > cur:
+            spans.append((cur, a - 1))
+        cur = max(cur, b + 1)
+    if cur <= len(lines) - 1:
+        spans.append((cur, len(lines) - 1))
+    return spans
+
+
+def in_prod(spans: list[tuple[int, int]], n: int) -> bool:
+    return any(a <= n <= b for a, b in spans)
+
+
+def code_of(line: str) -> str:
+    """去掉行内注释后的代码部分；纯文档注释/`#[doc]` 返回空串（判据不得被注释文本决定，前言 ⑬）。"""
+    body = line.split("//")[0].strip()
+    return "" if body.startswith("///") or body.startswith("#[doc") else body
+
+
+# ---------------------------------------------------------------------------
+# 自检（`--selftest`）：面必须真的由事实派生，且两个级别的排除方向都必须是"少排而不是少扫"
+# ---------------------------------------------------------------------------
+
+def _selftest() -> int:
+    import tempfile
+
+    checks = []
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        src = root / "src"
+        (src / "service").mkdir(parents=True)
+        (src / "brand_new_dir").mkdir()          # 新增目录必须自动进面（名字规则落后于事实那一族）
+        (src / "integration_tests").mkdir()      # 测试目录必须被剔
+        (src / "router").mkdir()
+        (src / "lib.rs").write_text("pub mod service;\n#[cfg(test)]\nmod integration_tests;\n", encoding="utf-8")
+        # 文件形测试模块：crate 根的**另一个**声明文件 `main.rs` 写 `#[cfg(test)] mod fixture;`
+        # ⇒ 同名 `src/fixture.rs` 整文件不算生产码（声明只可能出现在 mod.rs/lib.rs/main.rs，
+        #   这是 Rust 的模块系统事实，不是本模块自己定的规矩）
+        (src / "main.rs").write_text("#[cfg(test)]\nmod fixture;\n", encoding="utf-8")
+        (src / "fixture.rs").write_text("fn fixture() {}", encoding="utf-8")
+        (src / "service" / "a.rs").write_text("fn a() {}", encoding="utf-8")
+        # 目录里的文件形测试模块：`service/mod.rs` 声明 `#[cfg(test)] mod tests;`
+        # ⇒ `service/tests.rs` 不是生产码；而 `service/helper.rs` 必须照常进面
+        (src / "service" / "mod.rs").write_text("#[cfg(test)]\nmod tests;\npub mod inner;\n", encoding="utf-8")
+        (src / "service" / "tests.rs").write_text("#[test] fn t() {}", encoding="utf-8")
+        (src / "service" / "helper.rs").write_text("fn h() {}", encoding="utf-8")
+        (src / "brand_new_dir" / "b.rs").write_text("fn b() {}", encoding="utf-8")
+        (src / "router" / "c.rs").write_text("fn c() {}", encoding="utf-8")
+        # 带**可见性限定符**的声明必须同样识别（本仓真实形状：`pub(crate) mod prod_scan;`）
+        (src / "gateway").mkdir()
+        (src / "gateway" / "mod.rs").write_text("#[cfg(test)]\npub(crate) mod probe_fixture;\n", encoding="utf-8")
+        (src / "gateway" / "probe_fixture.rs").write_text("fn probe() {}", encoding="utf-8")
+        # 目录形测试模块**必须整棵子树**都不算生产码：`mod.rs` 的存在是"这是那个模块"的事实
+        (src / "integration_tests" / "mod.rs").write_text("mod inner;", encoding="utf-8")
+        (src / "integration_tests" / "d.rs").write_text("fn d() {}", encoding="utf-8")
+        # 反证：**没被任何声明指向**、名字看着像测试的目录必须照常进面（名字规则不是判据）
+        (src / "test_helpers").mkdir()
+        (src / "test_helpers" / "e.rs").write_text("fn e() {}", encoding="utf-8")
+
+        rels = [r for r, _ in prod_rust_files(root)]
+        checks.append(("真生产目录必须进面", all(x in rels for x in (
+            "src/lib.rs", "src/service/a.rs", "src/router/c.rs"))))
+        checks.append(("**新增目录**必须自动进面（不靠人往清单里加名字）",
+                       "src/brand_new_dir/b.rs" in rels))
+        checks.append(("声明过的整文件测试模块不得算生产码", "src/fixture.rs" not in rels))
+        checks.append(("目录里声明的 `mod tests;` 对应文件不得算生产码",
+                       "src/service/tests.rs" not in rels))
+        checks.append(("同目录里没被声明为测试的文件必须照常进面",
+                       "src/service/helper.rs" in rels))
+        checks.append(("目录形测试模块必须**整棵子树**都不算生产码（含 mod.rs）",
+                       "src/integration_tests/d.rs" not in rels
+                       and "src/integration_tests/mod.rs" not in rels))
+        checks.append(("名字像测试但没有任何声明指向的目录必须照常进面（排除只由声明派生）",
+                       "src/test_helpers/e.rs" in rels))
+        checks.append(("带可见性限定符的声明（`pub(crate) mod x;`）必须同样识别",
+                       "src/gateway/probe_fixture.rs" not in rels))
+        checks.append(("正控：只**声明**测试子模块的文件本身仍是生产码",
+                       "src/gateway/mod.rs" in rels))
+        # 反证 ①：**非声明文件**里的属性不得产生排除。
+        # Rust 的模块声明只可能出现在 `mod.rs`/`lib.rs`/`main.rs`，所以 `src/not_decl.rs` 里写
+        # `#[cfg(test)] mod ghost;` 对模块树毫无作用——若实现改成 rglob 全部 `.rs` 找声明，
+        # `src/ghost.rs`（真生产码）会被静默剔出采集面，那正是"少扫"方向。
+        (src / "not_decl.rs").write_text("#[cfg(test)]\nmod ghost;\n", encoding="utf-8")
+        (src / "ghost.rs").write_text("fn ghost() {}", encoding="utf-8")
+        rels_nd = [r for r, _ in prod_rust_files(root)]
+        checks.append(("只有声明文件能产生排除：非声明文件里的属性不得剔掉真生产码",
+                       "src/ghost.rs" in rels_nd))
+        # 反证 ②：同一形状把**声明文件**的属性行改成 `#[cfg(all(test, feature = "x"))]`
+        # 必须**照常算生产码**（刀口取逐字符相等，见本模块 docstring 的取向）。
+        decl_before = (src / "main.rs").read_text(encoding="utf-8")
+        (src / "main.rs").write_text('#[cfg(all(test, feature = "x"))]\nmod fixture;\n', encoding="utf-8")
+        decl_after = (src / "main.rs").read_text(encoding="utf-8")
+        # 变异必须真的落盘（前言 ㉖：还原变异要先确认改动确实写进去了，否则"绿"测的是自己的算术）
+        checks.append(("变异确实写入声明文件（否则下面两条的红/绿都不作数）",
+                       decl_before != decl_after
+                       and "#[cfg(all(test, feature = \"x\"))]" in decl_after))
+        rels2 = [r for r, _ in prod_rust_files(root)]
+        checks.append(("属性不是逐字 `#[cfg(test)]` 时不得排除（方向必须是宁可多扫）",
+                       "src/fixture.rs" in rels2))
+        # 还原后必须回到排除态 ⇒ 证明这一支的开关在属性文本上，而不是别处
+        (src / "main.rs").write_text(decl_before, encoding="utf-8")
+        rels3 = [r for r, _ in prod_rust_files(root)]
+        checks.append(("正控：还原变异后 `src/fixture.rs` 必须重新被排除（排除通道确实活着）",
+                       "src/fixture.rs" not in rels3))
+        # 反证：采集根不存在必须响亮失败，而不是返回空集；**且退出码必须是 2（UNRUN）不是 1**
+        # ——1 的语义是"代码有缺陷"，会把人支使去改生产码，而真正坏的是判据的输入。
+        code_root = None
+        try:
+            prod_rust_files(Path(td) / "nope")
+        except SystemExit as e:
+            code_root = e.code
+        checks.append(("采集根缺失必须 FATAL 且 EXIT=2（空集 ≠ 干净，也不得读成'码有缺陷'）",
+                       code_root == 2))
+        # 反证：体量下限必须能在面变小时抓住（同样必须 UNRUN）
+        code_vol = None
+        try:
+            require_volume([("a", Path("a"))], 2, what="夹具面")
+        except SystemExit as e:
+            code_vol = e.code
+        checks.append(("面低于下限必须 FATAL 且 EXIT=2", code_vol == 2))
+        ok = require_volume([("a", Path("a")), ("b", Path("b"))], 2, what="夹具面")
+        checks.append(("正控：达到下限的 require_volume 必须放行且返回 None", ok is None))
+
+        # 已登记的**局限**（与前言 ⑬ 那条 `first_attribute_wins_limitation_is_pinned` 同族）：
+        # 属性与声明写在**同一行**（`#[cfg(test)] mod x;`）时不识别 ⇒ 不排除 = 多扫。
+        # 真实树实测这种写法 0 处（b89 grep `^ *#\[cfg\(test\)\] mod .*;`），所以今天既不少扫
+        # 也不多扫任何文件；写成断言是为了"改成支持同一行"时先红，而不是让人顺手放宽方向。
+        with tempfile.TemporaryDirectory() as td2:
+            root2 = Path(td2)
+            src2 = root2 / "src"
+            src2.mkdir()
+            (src2 / "lib.rs").write_text("#[cfg(test)] mod oneline;\n", encoding="utf-8")
+            (src2 / "oneline.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+            rels2 = [r for r, _ in prod_rust_files(root2)]
+            checks.append(("局限钉死：同一行写的声明今天**不**排除（支持它必须先改这一条断言）",
+                           "src/oneline.rs" in rels2))
+
+    # ---------------- 行级刀口：文件内部"这段是测试码"的判定 ----------------
+    # 立案形状是本仓实测：`src/handler/mod.rs` 第 4 行写 `#[cfg(test)] pub mod
+    # api_contract_guard;`（**声明**，不是块），旧刀口找不到闭合花括号就退化成
+    # "属性行 → 文件末尾" ⇒ 该文件 74 行里 61 行 `pub mod`/`pub use` 生产声明
+    # 从未被任何卫生判据看过一眼。
+    decl_src = "\n".join([
+        "pub mod first_handler;",                      # 0  声明之前的生产码
+        "#[cfg(test)]",                               # 1  属性
+        "pub mod api_contract_guard;",                # 2  声明（无花括号）
+        "pub mod second_handler;",                    # 3  声明之后的生产码——旧刀口在这里全丢
+        "pub use health::{health, metrics};",         # 4  含花括号，必须仍在面内
+        "fn tail() {}",                               # 5
+    ])
+    sp = prod_spans(decl_src)
+    checks.append(("声明形 `#[cfg(test)] mod NAME;` 只许排除那两行，之后的生产码必须照常进判据视野",
+                   all(in_prod(sp, i) for i in (0, 3, 4, 5))
+                   and not any(in_prod(sp, i) for i in (1, 2))))
+    checks.append(("反证：旧退化形状（属性→文件末尾）必须被抓出——末行不得判成测试码",
+                   in_prod(sp, 5)))
+
+    block_src = "\n".join([
+        "pub fn prod_a() {}",                          # 0
+        "#[cfg(test)]",                               # 1
+        "mod tests {",                                # 2
+        "    #[test]",                                # 3
+        "    fn t() { assert!(x); }",                 # 4
+        "}",                                          # 5
+        "pub fn prod_b() {}",                          # 6
+    ])
+    bp = prod_spans(block_src)
+    checks.append(("块形 `#[cfg(test)] mod x { … }` 必须整块排除",
+                   in_prod(bp, 0) and not any(in_prod(bp, i) for i in (1, 2, 3, 4, 5))
+                   and in_prod(bp, 6)))
+
+    checks.append(("#[cfg(not(test))] 是**生产构建**里编译的那一支，绝不排除",
+                   in_prod(prod_spans("#[cfg(not(test))]\nmod compat {\n fn f() {}\n}\n"), 2)))
+    checks.append(("#[cfg(any(test, feature = \"x\"))] 在生产开着该 feature 时会编译，绝不排除",
+                   in_prod(prod_spans('#[cfg(any(test, feature = "x"))]\nmod maybe {\n fn f() {}\n}\n'), 2)))
+    checks.append(("#[cfg(all(test, feature = \"x\"))] 生产构建里 test 不成立 ⇒ 整块排除",
+                   not in_prod(prod_spans('#[cfg(all(test, feature = "x"))]\nmod t {\n fn f() {}\n}\n'), 2)))
+    # 前言 ⑬ 在行级的同一课：注释/字符串里的属性字面量不得决定刀口
+    comment_src = "\n".join([
+        '/// 这里解释 `#[cfg(test)]` 的用法',                  # 0 文档注释
+        'let needle = "#[cfg(test)]";',                       # 1 字符串字面量
+        'pub fn real_prod() {}',                               # 2
+    ])
+    cp = prod_spans(comment_src)
+    checks.append(("注释与字符串里的 `#[cfg(test)]` 字面量不得决定刀口（前言 ⑬ 的行级形状）",
+                   all(in_prod(cp, i) for i in (0, 1, 2))))
+
+    # 真实文件正控（⑬ 的同一条课：**"锁的输入非空且形状对"与"锁的结论对"是两件事**）：
+    # 这两行都在"声明形属性"之后，旧刀口把它们连同整段文件尾部一起判成测试码。
+    #
+    # ⚠ crate 不在场时必须**写在结论里**而不是静默少跑几条：`stepby-axum` 是独立仓，
+    # 根仓的工作树里没有它的文件（`git ls-files | grep -c ^stepby-axum/` = 0），
+    # 所以一份根仓克隆里这些正控结构上跑不了。本地电池永远有 crate ⇒ 拿到全套；
+    # CI 那一侧拿到的是"合成面 N 条 + 真实树正控 0 条"这一行不同的结论，看得见。
+    axum = Path(__file__).resolve().parents[1] / "stepby-axum"
+    real_checks = 0
+    if (axum / "src").is_dir():
+        for rel_path, needle in (
+            ("src/handler/mod.rs", "pub use health::{health, metrics};"),
+            ("src/initialize/mod.rs", "pub(crate) use tenant::*;"),
+        ):
+            f = axum / rel_path
+            if not f.is_file():
+                fatal(f"行级刀口的真实正控文件缺失：{f}（正控不得静默跳过）")
+            text = f.read_text(encoding="utf-8", errors="replace")
+            spans = prod_spans(text)
+            hit = [i for i, l in enumerate(text.splitlines()) if needle in l]
+            checks.append((f"真实文件正控：{rel_path} 的 `{needle}` 必须在生产视野内",
+                           bool(hit) and all(in_prod(spans, i) for i in hit)))
+            real_checks += 1
+        # 面大小必须由事实自证：真实树采集面低于下限 ⇒ 采集通道坏了（不得读成"没有缺陷"）
+        face = prod_rust_files(axum)
+        rels_real = {r for r, _ in face}
+        checks.append((f"真实树采集面必须达到体量下限（本轮实测 {len(face)}）", len(face) >= 250))
+        checks.append(("真实树正控：`src/common/prod_scan.rs` 由 `#[cfg(test)] pub(crate) mod` 声明，"
+                       "不得算生产码（b89 第一版就是漏在这一支上，判据随后报了自己两条）",
+                       "src/common/prod_scan.rs" not in rels_real))
+        real_checks += 2
+    else:
+        print(f"⚠ crate 根不在场（{axum}）⇒ 真实树正控 0 条，本轮只跑合成面")
+
+    bad = [d for d, ok in checks if not ok]
+    if bad:
+        print("PRODFACE_SYNTH_FAIL:")
+        for d in bad:
+            print(f"  · {d}")
+        return 1
+    print(f"PRODFACE_SYNTH_OK 采集面 {len(checks)} 条双向"
+          f"（文件级由声明派生 + 行级排除方向为'宁可多扫' + 缺根/缺量必 FATAL；"
+          f"其中真实树正控 {real_checks} 条）")
+    return 0
+
+
+if __name__ == "__main__":
+    if "--selftest" not in sys.argv[1:]:
+        print("用法：python scripts/prod_face.py --selftest\n"
+              "本模块是三把 Rust 扫描器（rust_hygiene_scan / iflet_ok_scan）共用的采集面库；"
+              "自检只跑合成夹具，不读真实树。", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(_selftest())

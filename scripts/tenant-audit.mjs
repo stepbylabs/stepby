@@ -193,10 +193,22 @@ function extractFunctions(code) {
   return fns
 }
 
-/** 去掉 #[cfg(test)] 之后的内容，避免测试代码产生噪音候选。 */
+/** 去掉 `#[cfg(test)]` 之后的内容，避免测试代码产生噪音候选。
+ *
+ * 刀口**只能落在代码上**（本仓 Rust 侧同一课见 `src/common/prod_scan.rs::cut_at_test_attr`，
+ * 台账 b82 §13）：原先这里是一句 `code.indexOf('#[cfg(test)]')`——在整份原文上找第一个字面量，
+ * 于是一行模块文档 `//! …\`#[cfg(test)]\` 用例…` 就把该文件那行之后的**生产码**从全部规则的
+ * 采集面里删干净，而 R5 唯一域、R1 查询可达性都吃这个函数。实测这类注释在本仓不是假设：
+ * `src/common/outbound_client.rs`、`src/common/mod.rs`、`src/common/i18n.rs`、
+ * `src/handler/api_contract_guard.rs` 的注释里都写着这个字面量。
+ *
+ * 取"逐字符等于 `#[cfg(test)]`"的**属性行**作为截断点，方向刻意是"宁可多算生产码"：
+ * `#[cfg(all(test, feature = "x"))]`、`#[cfg(not(test))]` 与无属性的 `mod tests;` 都不截
+ * ——把真生产文件静默剔出采集面是假绿方向，多要求一次人工复核不是。 */
 function stripTests(code) {
-  const i = code.indexOf('#[cfg(test)]')
-  return i < 0 ? code : code.slice(0, i)
+  const lines = code.split('\n')
+  const at = lines.findIndex((line) => line.trim() === '#[cfg(test)]')
+  return at < 0 ? code : lines.slice(0, at).join('\n')
 }
 
 // ---------------------------------------------------------------- 载入白名单
@@ -498,7 +510,24 @@ function r3ClassifyLines(lines) {
   })
 }
 
-function ruleRedisKeys(code, file) {
+/** R3 的采集面 = 生产码视图 ⇒ 键上下文里的前缀字面量。纯函数，供 `--selftest` 直接喂合成源码：
+ *  自检必须走**规则真正调用的那一份实现**，否则"自检绿、规则红"各说各话。 */
+function r3KeyHits(rawCode) {
+  // 测试样本里的权限键字面量（如 features.rs 用例表中的 `"report:dataset:list"`）结构上会凑出
+  // `report:` 前缀而无 tid，于是报出一条与产品无关的 medium 候选（b89 实测）。
+  // 其余规则（R1/R2/R5/R8）早已走 stripTests，R3 这一支不是新口径，而是补上缺的采集面。
+  const lines = stripTests(rawCode).split('\n')
+  const hits = []
+  for (const c of r3ClassifyLines(lines)) {
+    if (!c.keyContext) continue
+    for (const prefix of c.prefixes) {
+      hits.push({ prefix, line: c.idx + 1, hasTid: c.hasTid, sample: lines[c.idx].trim() })
+    }
+  }
+  return hits
+}
+
+function ruleRedisKeys(rawCode, file) {
   const allowK = allowSet('redisKeys')
   const rk = (prefix) => {
     if (!redisKeyAgg.has(prefix)) {
@@ -506,16 +535,13 @@ function ruleRedisKeys(code, file) {
     }
     return redisKeyAgg.get(prefix)
   }
-  for (const c of r3ClassifyLines(code.split('\n'))) {
-    if (!c.keyContext) continue
-    for (const prefix of c.prefixes) {
-      if (!TENANT_RELEVANT_KEY_PREFIXES.includes(prefix)) continue
-      if (allowK.has(prefix)) continue
-      const e = rk(prefix)
-      e.files.add(`${rel(file)}:${c.idx + 1}`)
-      if (c.hasTid) e.hasTid++
-      else { e.noTid++; if (!e.sample) e.sample = code.split('\n')[c.idx].trim().slice(0, 120) }
-    }
+  for (const h of r3KeyHits(rawCode)) {
+    if (!TENANT_RELEVANT_KEY_PREFIXES.includes(h.prefix)) continue
+    if (allowK.has(h.prefix)) continue
+    const e = rk(h.prefix)
+    e.files.add(`${rel(file)}:${h.line}`)
+    if (h.hasTid) e.hasTid++
+    else { e.noTid++; if (!e.sample) e.sample = h.sample.slice(0, 120) }
   }
 }
 
@@ -1304,6 +1330,43 @@ function selftest() {
   const goodKey = r3ClassifyLines(['    let k = format!("report:{}:{}", tenant_id, id);'])[0]
   expect('带 tenant_id 的构造记为 hasTid', goodKey.hasTid, true)
 
+  // --- R3 采集面 = 生产码视图（b89 立案）---
+  // 立的案：门禁把 features.rs **用例表**里的 `"report:dataset:list"` 读成"report: 前缀无 tid"的
+  // medium 候选（R3 是七条规则里唯一没走 stripTests 的那一条）。修法只补采集面，判据一条没放宽：
+  // 生产码上同样的形状必须照常报，否则这条修复就是把 R3 关掉。
+  const withTests = [
+    'fn build_key(id: i64) -> String {',
+    '    format!("report:{}", id)',
+    '}',
+    '#[cfg(test)]',
+    'mod tests {',
+    '    fn cases() -> [(&str, &str); 2] { [("flow.designer", "report:dataset:list")] }',
+    '}',
+  ].join('\n')
+  const hits = r3KeyHits(withTests)
+  expect('R3 只从生产码取键构造点（测试样本不得凑候选）', hits.length, 1)
+  expect('留下的那一条行号仍是原文件的行号', hits[0] && hits[0].line, 2)
+  expect('摘掉属性行 ⇒ 测试样本立刻进面（证明这一支真由刀口管住，不是恒 1）',
+    r3KeyHits(withTests.replace('#[cfg(test)]\n', '')).length, 2)
+
+  // 刀口只能落在代码上（AGENTS 前言 ⑬ 在 JS 侧的同一课）：
+  // 原实现是 code.indexOf('#[cfg(test)]')，于是注释里为过 rustdoc 而写的同名字面量
+  // 会把那一行之后的**生产码**从采集面删干净。实测本仓有 9 个 .rs 命中这一形状
+  // （outbound_client.rs 注释在 29 行、真属性在 114 行 ⇒ 85 行生产码从未进过任何规则视野）。
+  const commentDecides = [
+    '//! 采集口径：本文件 `#[cfg(test)]` 用例住在本文件末尾。',
+    'fn build_key(id: i64) -> String {',
+    '    format!("report:{}", id)',
+    '}',
+  ].join('\n')
+  expect('注释里的 #[cfg(test)] 不得成为截断点（否则生产码静默消失）',
+    r3KeyHits(commentDecides).length, 1)
+  expect('没有任何 cfg(test) 属性的文件整份可见',
+    r3KeyHits('fn a() { format!("report:{}", 1) }\nfn b() { format!("report:{}", 2) }\n').length, 2)
+  // 方向取"宁可多算生产码"：非逐字符等于 `#[cfg(test)]` 的属性一律不截。
+  expect('#[cfg(all(test, feature = "x"))] 不参与截断（多算比漏算安全）',
+    r3KeyHits('fn a() { format!("report:{}", 1) }\n#[cfg(all(test, feature = "mock"))]\nconst CASES: &str = "report:x";\n').length, 2)
+
   // --- R9 命名空间限定 ---
   const entityOnly = referencedModules(
     'use crate::entity::sys_oauth_user::{Column, Entity};')
@@ -1362,8 +1425,8 @@ function selftest() {
   }
 
   console.log(`自检 ${checks.length} 条双向判据全部符合`
-    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R9 命名空间 4 条 / R5 唯一域 4 条 /'
-    + ' 报告落盘形态 5 条 + 易变字段 2 条）')
+    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
+    + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条）')
   console.log('SYNTH_OK')
 }
 

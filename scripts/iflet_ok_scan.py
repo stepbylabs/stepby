@@ -1,81 +1,298 @@
 #!/usr/bin/env python3
-"""辅助取证：抓 `if let Ok(...) = <expr>.await` 形态的**异步吞错**（Err 被当成 None/无值）。
+"""判据：异步 `Result` 的 **Err 分支不得被静默折叠**（`if let Ok(..)` / `let Ok(..) = … else`）。
 
-为什么单独一类：`rust_hygiene_scan.py` 的 silent_ok 口径是 `.ok()??` / `let _ = …await`，
-而 `if let Ok(Some(x)) = q.await` 会把**数据库故障**折叠成"没查到"——
-写路径上等价于唯一性校验静默通过（SCIM externalId 重复入库）、
-读路径上等价于配置缺失回落到默认值。这类比 `let _ =` 更隐蔽，因为代码看起来"有分支处理"。
+# 判的是什么形状
 
-用法：python scripts/iflet_ok_scan.py stepby-axum
+```rust
+if let Ok(Some(row)) = db.query_one_raw(…).await { … }      // Err ⇒ 什么都不发生，日志一条没有
+let Ok(keys) = store.scan(&pattern, None).await else { return; };  // Err ⇒ 静默返回
+```
+两种写法在语义上是同一件事：**把"操作失败"折成"没有值/跳过"**。写路径上等价于唯一性校验
+静默通过（SCIM externalId 重复入库），读路径上等价于配置缺失回落到默认值，旁路路径上等价于
+"缓存失效失败而运维看不见"。它比 `let _ = …await` 更隐蔽，因为代码**看起来有分支处理**。
+
+判据不是"见到这行就红"：Err 分支里有可观测出口（`tracing::` / `log::` / 造 `Err(…)` 上抛 /
+`record_outbound` 指标）就算合法——本仓 `sys_web_hook_service.rs` 的投递闸两处正是这一类
+（闸关闭 ⇒ WARN + return，是有意的背压语义）。所以形状规则是
+
+    Err 分支必须**至少有一个**可观测出口；`if let Ok(..) = …await` 且没有 `else` ⇒ 必红。
+
+# 为什么这一把此前"恒绿"
+
+三处独立缺陷叠加，每一处都足以让它永远打 0：
+
+1. **默认 ROOT 取 `process.cwd()`**，而 `run-gates.py` 用 cwd=仓根调用
+   `python scripts/iflet_ok_scan.py`（不带参数）⇒ `rel.startswith("src/…")` 一条都匹配不上
+   ⇒ **面 = 0 个文件**，打印 `TOTAL if-let-Ok-with-await = 0`、退出码 0。b89 实测：
+   `ROOT=.` 面内 0 个文件，`ROOT=stepby-axum` 面内 251 个（旧清单口径）。
+2. **面按目录名手抄**（11 项），`initialize/`、`router/`、`entity/` 等 8 个生产目录不在面内。
+3. **行级刀口在"声明形"属性上退化成"属性行→文件末尾"**：`src/handler/mod.rs` 第 4 行
+   `#[cfg(test)] pub mod api_contract_guard;`（后面没有 `{`）把它之后 61 行生产声明全判成测试码。
+
+采集面与行级刀口现在**只有一份实现**：`scripts/prod_face.py`（立案证据、真实文件正控与
+体量下限都在那里）。本文件因此从"取证脚本"升级为**零容忍门禁**（退出码 1 = 有静默折叠），
+并按前言 ⑥ 配 `--selftest` 双向（含"合法豁免必须不报"的正控，否则退化成"永远放行"）。
+
+用法：
+    python scripts/iflet_ok_scan.py [crate根]      # 缺省 = 脚本位置反推的 stepby-axum
+    python scripts/iflet_ok_scan.py --selftest
 """
 
 import re
 import sys
 from pathlib import Path
 
-# Windows 控制台默认 GBK：本扫描器的输出全是中文 ⇒ 不先切 UTF-8 就会在第一条 print 上抛
-# `UnicodeEncodeError`，"门禁发现问题"退化成"门禁自己崩了"（N-11 立案的那一族，
+# Windows 控制台默认 GBK：本判据的输出全是中文 ⇒ 不先切 UTF-8 就会在第一条 print 上抛
+# `UnicodeEncodeError`，"门禁发现问题"退化成"门禁自己崩了"（N-11，
 # 现由 `scripts/py_console_discipline.py` 常驻判；两种合规写法：`reconfigure` 或 `TextIOWrapper`）。
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-HEAD = re.compile(r"^\s*if\s+let\s+Ok\(")
-ALLOW = ("src/service/", "src/handler/", "src/common/", "src/repository/", "src/middleware/",
-         "src/scheduler/", "src/audit/", "src/ai/", "src/storage/", "src/utils/", "src/shared_store/")
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+from prod_face import (  # noqa: E402  （采集面与行级刀口的唯一来源）
+    close_of_block,
+    code_of,
+    in_prod,
+    prod_rust_files,
+    prod_spans,
+    require_volume,
+)
+
+#: 默认输入**从脚本位置反推本仓根**（前言 ②：不得写死任何副本树，也不得赌启动目录）。
+DEFAULT_ROOT = _HERE.parent / "stepby-axum"
+#: 真实树实测面 = 393 个文件（b89）。低于此说明采集通道坏了，"扫不到文件"不得读成"没有缺陷"。
+MIN_FACE = 250
+
+IF_LET = re.compile(r"^\s*if\s+let\s+Ok\(")
+LET_OK = re.compile(r"^\s*(?:let|else\s+let)\s+(?:mut\s+)?Ok\(")
+#: Err 分支里的**可观测出口**：日志、上抛的错误值、出站指标。
+LOUD = re.compile(r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::")
 
 
-def prod_only(lines):
-    keep = [True] * len(lines)
-    i = 0
-    while i < len(lines):
-        s = lines[i].strip()
-        if s.startswith("#[cfg(") and "test" in s:
-            depth, started, j = 0, False, i
-            while j < len(lines):
-                for ch in lines[j]:
-                    if ch == "{":
-                        depth += 1
-                        started = True
-                    elif ch == "}":
-                        depth -= 1
-                if started and depth <= 0:
-                    break
-                j += 1
-            for k in range(i, min(j, len(lines) - 1) + 1):
-                keep[k] = False
-            i = j + 1
-            continue
-        i += 1
-    return keep
+def _header_and_body_open(lines, start_idx):
+    """返回 `(语句头, 顶层 `{` 所在行)`；圆括号深度为 0 时遇到的第一个 `{` 即语句体开头。
+
+    语句头里保留 `&& let …` 守卫与 `else` 文本，判据据此分辨两种形状。
+    找不到（文件截断/宏形状）返回 `(None, None)` ⇒ **不报**（认不出形状不得编一条红，
+    但也不会把这一族静默吞掉：`--selftest` 钉住了两种已知形状都能被解析）。
+    """
+    depth = 0
+    parts: list[str] = []
+    for j in range(start_idx, min(start_idx + 14, len(lines))):
+        cur = []
+        for ch in code_of(lines[j]):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "{" and depth <= 0:
+                parts.append("".join(cur))
+                return " ".join(" ".join(parts).split()), j
+            cur.append(ch)
+        parts.append("".join(cur))
+    return None, None
 
 
-rows = []
-for path in sorted(ROOT.rglob("*.rs")):
-    rel = path.relative_to(ROOT).as_posix()
-    if not rel.startswith(ALLOW) or "integration_tests" in rel or "fuzz_invariants" in rel:
-        continue
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except Exception:
-        continue
-    keep = prod_only(lines)
+def _block_is_loud(lines, open_idx):
+    """`{` 所在行到其配对闭行之间是否有可观测出口。"""
+    end = close_of_block(lines, open_idx)
+    return any(LOUD.search(code_of(lines[k])) for k in range(open_idx, end + 1))
+
+
+def _first_close(lines, start_idx):
+    """成功体的闭合行 + 该行是否又开了一个块（即 `} else {`）。
+
+    必须**逐字符**走到深度归零就返回：`close_of_block` 会把 `} else {` 的 `}` 与 `{`
+    算在同一行上继续走，于是返回的是 *else 块* 的闭合行——判据就分不清"有 else 但空着"
+    和"根本没有 else"，b89 自检 ② 实测正是这样把合法豁免判成红。
+    """
+    depth, started = 0, False
+    for j in range(start_idx, len(lines)):
+        code = code_of(lines[j])
+        for pos, ch in enumerate(code):
+            if ch == "{":
+                depth += 1
+                started = True
+            elif ch == "}" and started:
+                depth -= 1
+                if depth == 0:
+                    return (j, "{" in code[pos + 1:])
+    return (max(len(lines) - 1, start_idx), False)
+
+
+def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
+    """返回 `(文件, 行号, 片段)`：Err 被静默折叠的站点。"""
+    lines = text.splitlines()
+    spans = prod_spans(text)
+    rows = []
     for idx, raw in enumerate(lines):
-        if not keep[idx] or not HEAD.match(raw):
+        if not in_prod(spans, idx):
             continue
-        # 取该 if-let 条件体（向后最多 8 行，直到出现 `) {`）
-        chunk = []
-        j = idx
-        while j < min(idx + 9, len(lines)):
-            chunk.append(lines[j])
-            if lines[j].rstrip().endswith(") {") or lines[j].rstrip().endswith("){"):
-                break
-            j += 1
-        blob = " ".join(chunk)
-        if ".await" in blob:
-            rows.append((rel, idx + 1, raw.strip()[:120]))
+        code = code_of(raw)
+        is_if_let = bool(IF_LET.match(code))
+        is_let_ok = bool(LET_OK.match(code))
+        if not (is_if_let or is_let_ok):
+            continue
+        header, body_open = _header_and_body_open(lines, idx)
+        if header is None or body_open is None:
+            continue
+        if is_let_ok:
+            # `let Ok(..) = EXPR else { BLOCK }`：只判**驱动匹配的表达式**里有没有 await，
+            # 否则 `let Ok(x) = Handle::try_current()` 这类同步 Result（无 async 故障面）会被牵连。
+            head = header.split(" else ")[0]
+            if ".await" not in head:
+                continue
+            if not _block_is_loud(lines, body_open):
+                rows.append((rel, idx + 1, code[:120]))
+            continue
+        # `if let Ok(..) = EXPR [&& 守卫] { BODY } [else { ERR_BLOCK }]`
+        if ".await" not in header:
+            continue
+        close_line, has_else_block = _first_close(lines, body_open)
+        if not has_else_block:
+            # 没有 else ⇒ Err 分支结构上不存在，必红（这正是本判据立案的形状）
+            rows.append((rel, idx + 1, code[:120]))
+            continue
+        # `} else {` 同一行 ⇒ 从该行起算 else 块；块里没有可观测出口才算静默
+        if not _block_is_loud(lines, close_line):
+            rows.append((rel, idx + 1, code[:120]))
+    return rows
 
-for rel, ln, sn in rows:
-    print(f"{rel}:{ln}\t{sn}")
-print(f"TOTAL if-let-Ok-with-await = {len(rows)}")
+
+def scan_crate(root: Path) -> tuple[list[tuple[str, int, str]], int]:
+    files = prod_rust_files(root)
+    require_volume(files, MIN_FACE, "Rust 生产码采集面（iflet）")
+    rows = []
+    for rel, path in files:
+        rows.extend(scan_text(rel, path.read_text(encoding="utf-8", errors="replace")))
+    return rows, len(files)
+
+
+# ---------------------------------------------------------------------------
+# 自检：两种形状必须被抓、豁免形状必须不报（前言 ⑥：反脆弱必须配真能转红的正控）
+# ---------------------------------------------------------------------------
+
+def _selftest() -> int:
+    checks = []
+
+    def judge(src: str) -> int:
+        return len(scan_text("m.rs", src))
+
+    # ① `if let Ok(..) = …await` 无 else ⇒ 必红
+    checks.append(("if-let Ok + await 且无 else 必须被抓", judge(
+        "async fn f(db: &Db) {\n"
+        "    if let Ok(Some(row)) = db.query_one_raw(sql).await {\n"
+        "        use(row);\n"
+        "    }\n"
+        "}\n") == 1))
+    # ② 有 else 且 else 里打日志 ⇒ 不得报（合法豁免由**结构**保证，不是靠清单）
+    checks.append(("if-let Ok + else 分支里有 tracing ⇒ 不得报", judge(
+        "async fn f(db: &Db) {\n"
+        "    if let Ok(row) = db.query_one_raw(sql).await {\n"
+        "        use(row);\n"
+        "    } else {\n"
+        "        tracing::warn!(\"查询失败\");\n"
+        "    }\n"
+        "}\n") == 0))
+    # ③ 有 else 但 else 是空的 ⇒ 必须报（"写了 else"不等于"看得见"）
+    checks.append(("if-let Ok + 空 else 必须被抓", judge(
+        "async fn f(db: &Db) {\n"
+        "    if let Ok(row) = db.query_one_raw(sql).await {\n"
+        "        use(row);\n"
+        "    } else {\n"
+        "    }\n"
+        "}\n") == 1))
+    # ④ `let Ok(..) = …await else { return; }` ⇒ 必红（本仓实测的三处 perm cache 形状）
+    checks.append(("let Ok + await + 静默 return 必须被抓", judge(
+        "pub async fn invalidate(&self) {\n"
+        "    let Ok(keys) = self.store.scan(&pattern, None).await else {\n"
+        "        return;\n"
+        "    };\n"
+        "}\n") == 1))
+    # ⑤ 同一形状但 else 里 WARN（sys_web_hook_service 的投递闸）⇒ 不得报
+    checks.append(("let Ok + else 里有 WARN 不得报（背压是有意的）", judge(
+        "pub async fn dispatch(&self) {\n"
+        "    let Ok(_permit) = gate.acquire_owned().await else {\n"
+        "        tracing::warn!(\"投递闸已关闭，跳过本次出站投递\");\n"
+        "        return;\n"
+        "    };\n"
+        "}\n") == 0))
+    # ⑥ 非 async 的 `let Ok(..) = 同步 Result else` 不在本族（无 async 故障面）⇒ 不得报
+    checks.append(("let Ok + 无 await 不得报（判据不得扩成'见到 Ok 匹配就红'）", judge(
+        "pub fn f() {\n"
+        "    let Ok(rt) = tokio::runtime::Handle::try_current() else {\n"
+        "        return;\n"
+        "    };\n"
+        "    use(rt);\n"
+        "}\n") == 0))
+    # ⑦ `if let Err(e) = …await` 是**显式分流**，正是本判据推荐的写法 ⇒ 不得报
+    checks.append(("if let Err + await（显式分流）不得报", judge(
+        "pub async fn f(&self) {\n"
+        "    if let Err(e) = self.store.del(&keys).await {\n"
+        "        tracing::warn!(\"删除失败: {e}\");\n"
+        "    }\n"
+        "}\n") == 0))
+    # ⑧ 条件体跨多行（`.await` 与 `{` 不在同一行）也必须被抓——旧实现靠"行尾 `) {`"截窗口，
+    #    真实缺陷 `src/initialize/oauth_sso.rs:267` 正是跨行写法
+    checks.append(("跨行形状（await 在条件末尾、`{` 单独一行）必须被抓", judge(
+        "async fn f(db: &Db) {\n"
+        "    if let Ok(Some(row)) = db\n"
+        "        .query_one_raw(Statement::from_string(backend, sql))\n"
+        "        .await\n"
+        "    {\n"
+        "        use(row);\n"
+        "    }\n"
+        "}\n") == 1))
+    # ⑨ 注释里的形状不得决定刀口（前言 ⑬）
+    checks.append(("注释里的同款文本不得算成缺陷", judge(
+        "// 旧写法：`if let Ok(row) = db.query(sql).await { … }` 会把 Err 折成没值\n"
+        "pub fn g() {}\n") == 0))
+    # ⑩ `#[cfg(test)]` 块内的同样形状不算生产缺陷（测试码允许偷懒）
+    checks.append(("测试块内的形状不得算生产缺陷", judge(
+        "pub fn prod() {}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[tokio::test]\n"
+        "    async fn t() {\n"
+        "        if let Ok(x) = db.query(sql).await { use(x); }\n"
+        "    }\n"
+        "}\n") == 0))
+    # ⑪ 声明形之后的生产码必须仍在视野内（b89 立案的 handler/mod.rs 那一族的联动正控）
+    checks.append(("声明形 `#[cfg(test)] mod x;` 之后的违规必须被抓", judge(
+        "#[cfg(test)]\n"
+        "pub mod guard;\n"
+        "pub async fn prod(db: &Db) {\n"
+        "    if let Ok(row) = db.query(sql).await { use(row); }\n"
+        "}\n") == 1))
+
+    bad = [d for d, ok in checks if not ok]
+    if bad:
+        print("IFLET_SYNTH_FAIL:")
+        for d in bad:
+            print(f"  · {d}")
+        return 1
+    print(f"IFLET_SYNTH_OK {len(checks)} 条双向（两种折叠形状必抓、四类合法形状不报、"
+          "跨行/注释/测试块/声明形四种刀口形状各自有正控）")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if "--selftest" in argv:
+        return _selftest()
+    positional = [a for a in argv if not a.startswith("-")]
+    root = Path(positional[0]).resolve() if positional else DEFAULT_ROOT
+    rows, face = scan_crate(root)
+    for rel, ln, sn in rows:
+        print(f"{rel}:{ln}\t{sn}")
+    print(f"面 {face} 个文件 / Err 静默折叠站点 = {len(rows)}")
+    if rows:
+        print("↑ 每个 async Result 的 Err 分支必须有一个可观测出口（tracing/log/上抛/指标），"
+              "或改成 `match`/`if let Err(e) = …` 显式分流")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -7,7 +7,7 @@
 | 类别 | 数量 | 联动完整度 |
 |---|---|---|
 | 进程级配置开关（config.toml） | 26 项（批八十五 +2：`[cache].gc_interval_secs` 真实 GC 循环、`[security].config_enc_key_previous` 轮换旧密钥注入通道；（批次十九 +1 `[sys_log].retention_mode`；批七十二 +1 `[health].external_probes`；批七十三 +1 `[sys_log].retention_catchup_on_start`；**批八十四 +1 `[scim].enabled`**） | 守卫/模板一致性极好；⑦测试覆盖为主要缺口（已补 2 项关键两态）；**批八十四起一致性由 `scripts/config_parity_scan.py --gate` 每轮对账（结构体 ↔ 模板双向三条腿），不再靠人工核对** |
-| 能力位（[features]，三层收敛） | 9 项 | 八项**完整**（七项闭环）；`report.designer` **亦已接线**（守卫 `ensure_designer_write` 定义在 `report_dataset_service.rs:213`，被报表数据集 5 处 + 流程定义 4 处写路径调用，关闭态集成用例见 `integration_tests/flow_definition.rs`）。原记"M1 登记态（端点消费 M2 接入）"是批八十五核对出的**陈旧登记**——端点消费早已在生产码里，只是登记没跟上 |
+| 能力位（[features]，三层收敛） | 9 项 | 八项**完整**（七项闭环）；`report.designer` **亦已接线**（守卫 `ensure_designer_write` 定义在 `report_dataset_service.rs:213`，被报表数据集 5 处 + 流程定义 4 处写路径调用，关闭态集成用例见 `integration_tests/flow_definition.rs`）。原记"M1 登记态（端点消费 M2 接入）"是批八十五核对出的**陈旧登记**——端点消费早已在生产码里，只是登记没跟上。**批八十九把两行都升到"读写同尺"**：写点实测报表 **6**（含 `get_dataset_sql:307`——原"5 处"漏计的就是它，它执行任意 SQL，按写面档才是同尺）+ 流程 4，读点实测报表 **5**（`report_dataset_service.rs:266/286/463/593/614`）+ 流程 **2**（`flow_definition_service.rs:171/199`），读写共用一把尺（判定在 `governance::designer_tier_allows_endpoint` / `designer_tier_hides_menu`，`common/features.rs:111/122/131` 三个入口只是消费，两视图单调性由 `test_designer_tiers_are_monotonic_across_both_views` 锁）；菜单剪除 `designer_menu_hidden` 与端点同源，`off` ⇒ **整面拒绝且整面剪**（原"读面恒放行"让能力位在读面形同虚设，见本批台账 §8） |
 | sys_config 运行时键（Locked/Free） | 15 项 | 发现 1 项假功能死键（已修复）+ 1 项治理漂移（已修复）；原"2 项死键（登记）"已由批八十五 §12 N-1 升级为带接线点清单的收口方案（`sideTheme` 做真旋钮、`skinName` 与 `login.background` 走窄迁移退役） |
 
 ## 二、进程级配置开关（24 项）
@@ -56,12 +56,12 @@
 | `auth.webauthn` | off/off/按需 | ①ensure_enabled 404 + RP 503 ③双布场同判据 ④登录页+个人中心 ⑦交叉锁 | 完整 |
 | `backup.tenant_self_export` | off/off/按需 | ①handler:157 403 ②is_grantable 剪除 ⑤unlocked=export | 完整 |
 | `backup.visibility`（off/view_only/full） | 分档 | ①platform_guard 分档放行+行级收窄 ⑤分档 unlocked ⑦部分解锁回归锁 | 完整 |
-| `flow.designer`（off/view/full，批次十二） | 分档 | ①flow_definition_service 写面守卫 `ensure_designer_write`（平台 tid=0 跳过；租户需 full，view 只读/off 403）⑦集成 test_flow_designer_tenant_gating（off 403 fail-closed + 读面放行 + 平台放行 + publish/remove 全写面覆盖） | 完整 |
+| `flow.designer`（off/view/full，批次十二；**批八十九读写同尺**） | 分档 | ①写面守卫 `ensure_designer_write`（add/edit/publish/remove 四写点；平台 tid=0 跳过；租户需 full，view 只读/off 拒）＋ **②读面守卫 `ensure_designer_read`（批八十九新增）**：`get_page` / `get_by_id` 两个读点与四个写点**同源于同一档尺**（读走 `designer_read_allowed`、写走 `designer_write_allowed`，两者都委托 `governance::designer_tier_allows_endpoint(mode, is_write)`，`features.rs:111/122`），`off` ⇒ **整面拒绝**，原先"只挡写、读恒放行"让能力位在读面形同虚设，且把 `getRouters` 的整面剪退化成"仅显示层隐藏"（《开关规范》③ 明确禁止）；⑤菜单剪除 `designer_menu_hidden` 与端点**同一把尺**（`off` 整面剪、`view` 只剪写按钮、面外 perms 一律不剪）⑦集成 test_flow_designer_tenant_gating（off 整面拒 + 平台放行 + publish/remove 全写面覆盖）＋ `features` 4 锁（既有 `test_designer_write_allowed_matrix` + 新增 `test_designer_read_allowed_matrix` / `test_designer_menu_hidden_matches_endpoint_tier` / `test_designer_prefix_table_is_live`）＋ `governance` 3 锁（读写面分形 / 最长前缀归属 / 两视图档位单调） | 完整 |
 | `nav.l3`（off/view_only/full） | 分档 | ①resolve_scope 403 ②剪除+重组仅开启时 ⑤写面五重校验 | 完整 |
 | `privacy.user_erasure`（off/precheck/full） | 分档 | ①任一不满足 404 ③show_user_erasure=tid==0&&is_on ④user 页按钮 ⑦专用集成 | 完整 |
 | `role.field_perm` | off/off/按需 | ①开关链 403+裁剪恒空 ③show_field_perm 同源 ④role 页按钮 ⑦基线断言 | 完整 |
 | `tenant.domain_self_service` | off/off/按需 | ①scope_from_features 403+跨租户 403 ②剪除菜单 3900 ⑦专用集成 | 完整 |
-| `report.designer`（off/view/full，批次七注册） | 分档 | **批次十二收口 M1 悬置项**：①report_dataset_service 写面守卫 `ensure_designer_write`（dataset add/edit/remove + dashboard save/remove 五写方法；平台 tid=0 跳过；租户需 full，view 只读/off 403）⑦集成 test_report_designer_tenant_gating；读面（列表/详情/预览）恒放行 | 完整 |
+| `report.designer`（off/view/full，批次七注册；**批八十九读写同尺**） | 分档 | ①写面守卫 `ensure_designer_write`（dataset add/edit/remove + `get_dataset_sql` + dashboard save/remove 六写点；平台 tid=0 跳过；租户需 full，view 只读/off 拒）＋ **②读面守卫 `ensure_designer_read`（批八十九新增）**：数据集列表/详情、`preview_dataset`、大屏列表/详情共 5 个读点与 6 个写点**同源于同一档尺**（`designer_read_allowed` / `designer_write_allowed` 都委托 `governance::designer_tier_allows_endpoint`，`features.rs:111/122`），`off` ⇒ **整面拒绝**——原先"只挡写、读恒放行"让能力位在读面形同虚设，且把 `getRouters` 的整面剪退化成"仅显示层隐藏"（《开关规范》③ 明确禁止）；⑤菜单剪除与端点同尺（`designer_menu_hidden`，前缀表 `report:dataset:` / `report:dashboard:`）⑦集成 test_report_designer_tenant_gating（off 整面拒 + 平台放行 + 大屏写面覆盖，`flow_definition.rs:358` 起）＋ `features` 4 锁 + `governance` 3 锁（与 `flow.designer` 同行同批，两能力位共用一套） | 完整 |
 
 **getRouters 覆盖小结**：有菜单 perms 的能力位（ai/backup*/nav.l3/domain）由 `prune_capability_gated_menus` 剪除；无自有菜单的（webauthn/user_erasure/field_perm）由 getInfo showXxx 覆盖——②+③ 组合无遗漏。
 

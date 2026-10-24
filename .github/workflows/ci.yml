@@ -433,6 +433,45 @@ jobs:
       - name: gate runner exit-code classifier selftest (非 0/1/2 一律 fail，不得洗成 PASS)
         run: python scripts/run-gates.py --selftest
 
+      - name: gate count from the registry (条数只能由清单给，不由文档抄)
+        run: python scripts/run-gates.py --count
+
+      # b89 项 12：这五把的 `--selftest` 此前**从未有载体执行**（本体在电池里、自检只写在用法注释里），
+      # 于是"判据自己坏了"只能靠人偶然手跑发现——属前言 ⑮「写了没接线 = 没写」在自检通道上的形状。
+      - name: dialect audit selftest (方言样本 + 豁免通道双向)
+        run: python scripts/dialect_audit.py --selftest
+
+      - name: db state audit selftest (时间归一 8 条 + 锚点段 6 条双向)
+        run: python scripts/db_state_audit.py --selftest
+
+      - name: sensitive route audit selftest (档位三条形状锁双向)
+        run: python scripts/sensitive_route_audit.py --selftest
+
+      - name: config structure audit selftest (六类损坏必被抓、干净对照不误报)
+        run: python scripts/config_structure_audit.py --selftest
+
+      - name: helm values audit selftest (未消费键 / 悬空引用 / 假 env 名三类注入)
+        run: python scripts/helm_values_audit.py --selftest
+
+      # b89 项 13：Rust 生产码**采集面**（哪些文件算生产码）与**行级刀口**（文件内哪几行算）
+      # 原先由三把扫描器各抄一遍，抄出两类恒绿缺陷（默认 ROOT 取 cwd ⇒ 面=0；
+      # 目录清单手抄 ⇒ 8 个生产目录从未被扫；声明形属性把文件尾部判成测试码）。
+      # 现在面由 `prod_face.py` 单源派生，`iflet_ok_scan.py` 从"只打印的取证脚本"升级为
+      # **零容忍门禁**（Err 静默折叠站点必须为 0）。
+      # ⚠ 边界必须说清：`prod_face --selftest` 的 4 条**真实树正控**在根仓克隆里跑不了
+      # （`stepby-axum` 是独立仓，`git ls-files | grep -c '^stepby-axum/'` = 0），
+      # 它会打印"crate 根不在场 ⇒ 真实树正控 0 条"并照常绿——结论里看得见，不是静默少跑。
+      # 两把**本体**（`iflet` / `hygqualified`）要读 crate 源码 ⇒ 只接在 `run-gates.py` 本地电池，
+      # 与 `dangaudit` 同一类"CI 里没有输入"的边界（前言 ㉙）。
+      - name: Rust production-face derivation selftest (采集面由声明派生 + 排除方向为'宁可多扫')
+        run: python scripts/prod_face.py --selftest
+
+      - name: async Err-fold judge selftest (两种折叠形状必抓、四类合法形状不报)
+        run: python scripts/iflet_ok_scan.py --selftest
+
+      - name: rust hygiene judge selftest (六类形状各一对 + 豁免通道窗口失效对账)
+        run: python scripts/rust_hygiene_scan.py --selftest
+
       - name: Markdown table guard selftest
         run: python scripts/md_table_guard.py --selftest
 
@@ -561,6 +600,16 @@ jobs:
       - name: console allowlist audit selftest (console 豁免逐条理由 + 命中账双向)
         working-directory: stepby-vue/tests/e2e
         run: node console-allowlist-audit.mjs --selftest
+
+      # b89 项 15：环境性网络中断 ⇒ **本轮不作数**（EXIT=2）的第三种结局。立项原因是 b89 第一轮
+      # deep 全量整站断网（`net::ERR_NETWORK_IO_SUSPENDED` 一万五千余条）只产出一条 ❌ + SKIP 抖动，
+      # 而 SKIP 走"只许降"的棘轮 ⇒ 断网那一轮的结论会被抄成基线。这一族与 `ERR_CONNECTION_REFUSED`
+      # 刻意**分开登记**（后者属登录失败连击通道，两条通道不得互顶），所以自检必须双向钉住
+      # "三类环境中断必抓、连接被拒不抓"。本体住在跑批里（runner 轮末 + `dataset-window.mjs` 的
+      # `assertFullRun` 第四道判据），CI 侧只跑这条纯函数的合成夹具。
+      - name: environment network abort classifier selftest (三类中断必抓、拒连归另一通道)
+        working-directory: stepby-vue/tests/e2e
+        run: node e2e-env-abort.mjs --selftest
 
       # 两张允许表的自检（b81 立、b85 补 CI 载体——此前只有 run-gates 的 `backendlogsynth` /
       # `operlogsynth`，而 AGENTS 里"已接线"对 CI 而言不成立，同 `docnum` 那次的口径）。

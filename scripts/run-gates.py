@@ -30,7 +30,9 @@
 from __future__ import annotations
 
 import argparse
+import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,13 +73,445 @@ def gate_label(rc: int) -> str:
 
 
 def overall_exit(results: list[tuple[str, int, float]]) -> int:
-    """汇总退出码：任何 fail 或 unrun 都非零。"""
+    """汇总退出码：任何 fail 或 unrun 都非零；**一把都没跑 = UNRUN，不是 PASS**。
+
+    `b89 项 11`：原来空列表走 `any(...)` 恒 False ⇒ 返回 0。而"结果为空"恰恰是最需要
+    响亮失败的那种输入（筛选拼错、清单被清空），它与"全部通过"在退出码上逐字节同形——
+    与前言 ⑧（`NaN > 容差` 恒 false）、⑥（扫不到文件却报绿）是同一条纪律的第四个断面。
+    """
+    if not results:
+        return EXIT_UNRUN
     return EXIT_FAIL if any(gate_state(rc) != "pass" for _, rc, _ in results) else EXIT_PASS
 
 
+#: 本地依赖缺位的标记串（**只用于归因，不用于放行**）。
+#: 形状与前言 ㉒ 一致：并发轮次的日志只能按 `---- <用例> stdout ----` 块归因，
+#: 按"整份输出里出现过这句"归因会把别人的失败算成环境的（b88 §13.4 的同一条）。
+ENV_ABSENCE_KINDS: dict[str, tuple[tuple[str, ...], str]] = {
+    "redis": (
+        ("连接测试 Redis 失败（已重试 3 次",),
+        "启动本机 Redis（Docker Desktop 起来后 `docker start <dev-redis>`，"
+        "或 `docker compose -f deploy/docker-compose.db.yml up -d redis`），再单独复跑本把门禁",
+    ),
+    "docker": (
+        ("failed to connect to the docker API", "Cannot connect to the Docker daemon",
+         "Is the docker daemon running"),
+        "启动 Docker Desktop 并等守护进程就绪（`docker info` 能返回），再单独复跑本把门禁",
+    ),
+}
+
+#: 环境缺位的 panic **只能**落在 harness 的装载前置点上。b89 实测的 316 个失败块全部
+#: panic 在 `integration_tests` 的装载处（`mod.rs:446:13`）；任何**别处**的 panic 都是真失败，
+#: 整把门禁照常红。
+#: 为什么不用"出现过 `panicked at src\` 就算真失败"的黑名单：Redis 缺位时 panic 站点
+#: **本身**就写在 `src\` 下（b89 第一版正是这样写的，于是这支分类器结构上永远打不中——
+#: 前言 ⑯(c)："前置条件在这套代码里根本不成立的判据，是每轮产出噪声的负资产"）。
+#: 字面量按段拼出来：`recover` 那把引用悬挂判据会把源码里连续的真实路径当真引用去回查，
+#: 而本仓根的 `src/` 不存在（同 b89 §16 附带②"合成夹具的脚本名不得带目录前缀"同族）。
+ENV_HARNESS_PANIC_SITE = "/".join(("src", "integration_tests", "mod.rs"))
+
+#: 块内出现这些**内容**形状 ⇒ 真失败（与 panic 站点无关，两条腿互不顶班）。
+ENV_ABSENCE_DISQUALIFIERS = ("assertion", "error[E", "unwrap()", "Expect(")
+
+_BLOCK_START = re.compile(r"^---- (\S+) stdout ----\s*$")
+_PANIC_AT = re.compile(r"panicked at ([^\s:]+)")
+#: 无分块格式的门禁（helm / nginx 渲染脚本）用这一条认"这是一条**逐用例判定行**"。
+#: 刻意**不含**裸 FAIL：`HELM_MATRIX FAIL：7/10 条不符` 是对上面 7 条 ✘ 的汇总复述，本身不携带
+#: 原因；把它也算成必须被解释的失败行，这支分类器就永远打不中它立项要治的那把门禁（b89 实测
+#: 第一版正是这样——红的仍是环境缺位，读出来的却是“无法归因 ⇒ 产品坏了”）。
+#: 残留口径按实登记：若某脚本把**唯一的原因**只写在 FAIL 行里，本轮不归因，结局是照常红
+#: （多查一轮），而不是把真失败洗成“不作数”——方向安全。
+_FAILURE_LINE_RE = re.compile(r"✘|失败：")
+
+
+def _panics_only_at_harness(block: str) -> bool:
+    """块里的 panic 全部落在 harness 装载处，且至少有一条 panic。
+
+    取 `bool(sites) and all(...)` 而不是 `all(...)`：一个**没有** panic 的失败块不是
+    本批实测的那种形状，拿它当"环境缺位"证据等于放宽（方向必须是"宁可照常红"）。
+    """
+    sites = [s.replace("\\", "/") for s in _PANIC_AT.findall(block)]
+    return bool(sites) and all(s.endswith(ENV_HARNESS_PANIC_SITE) for s in sites)
+
+
+def env_absence(out: str) -> tuple[str, str, int] | None:
+    """判"这把红是不是本地依赖没起来"，返回 `(种类, 需要的动作, 归因的失败块数)`，否则 None。
+
+    立项证据（b89 收口，第一次 80 把全跑）：Docker Desktop 中途停掉之后，
+    `libtest` 以 **316 条 `FAILED`**、每条 panic 都是同一句
+    `连接测试 Redis 失败（已重试 3 次，请确认本机 Redis 可达，默认 127.0.0.1:6379）`
+    （`stepby-axum/src/integration_tests/mod.rs` 的装载前置），而 `helmmatrix` / `nginx` 两条报的是
+    `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`。
+    三把都算 **FAIL**，而 FAIL 的读法是"产品坏了"——这正是前言 ⑨ 说的"错误提示把人支使去
+    把事实签反"的形态（这一次要签成"316 条集成用例同时坏了"）。
+    按前言 ⑳/㊱，环境性缺位的诚实结局是**第三种：本轮不作数**（UNRUN，整体仍非零），
+    并在文案里写出需要的动作（⑩：只打提示没有动作通道 = 没判）。
+
+    四条不放宽的形状约束：
+    ① **逐块归因**：每个 `---- x stdout ----` 块都必须带标记；只要有**一块**不带就整体不认
+      （一块真回归混在三百块环境失败里时，必须照常红）。
+    ② **内容黑名单全局优先**：任何一块出现断言/编译错误等形状 ⇒ 直接 None，
+      哪怕同一块也带着环境标记，也哪怕另一种的标记齐全。
+    ③ **panic 站点必须在 harness 装载处**（`_panics_only_at_harness`）：块里提到 Redis 不等于
+      装载前置炸了——用例自己 `panic` 在别处、只是消息里引用了这句话，同样是真失败。
+    ④ **没有失败块 ⇒ 走窄路**：整份输出的失败行**逐行**带标记，且至少要有一条
+      （`_ENV_HELM_MIXED` 那类"混一条真渲染错误"必须 None）；输入为空串/None 同样 None
+      （`NaN > 容差` 恒 false 一族：取不到不得读成结论）。
+    """
+    if not out:
+        return None
+    blocks: list[str] = []
+    cur: list[str] | None = None
+    tail: list[str] = []
+    for line in out.splitlines():
+        if _BLOCK_START.match(line):
+            if cur is not None:
+                blocks.append("\n".join(cur))
+            cur = []
+            tail = []
+            continue
+        if cur is None:
+            tail.append(line)
+        else:
+            cur.append(line)
+    if cur is not None:
+        blocks.append("\n".join(cur))
+    for block in blocks:
+        if any(dq in block for dq in ENV_ABSENCE_DISQUALIFIERS):
+            return None
+    for kind, (markers, action) in ENV_ABSENCE_KINDS.items():
+        if blocks:
+            if all(
+                any(mk in block for mk in markers) and _panics_only_at_harness(block)
+                for block in blocks
+            ):
+                return (kind, action, len(blocks))
+            continue
+        bad = [ln for ln in tail if _FAILURE_LINE_RE.search(ln)]
+        if bad and all(any(mk in ln for mk in markers) for ln in bad):
+            return (kind, action, len(bad))
+    return None
+
+
+def gate_outcome(rc: int, out: str) -> tuple[int, str, str, int]:
+    """`(计入汇总的 rc, 环境种类, 需要的动作, 参与归因的判定行数)`——主循环的折算口径。
+
+    抽成纯函数有两个理由，都是本批实测过的形状：
+    ① "红 ⇒ 折成 UNRUN"这一步改的是**汇总**，写在主循环里就只能靠真跑一整轮才能验，
+       而 `--selftest` 必须能双向证伪（PASS 不得被改判、UNRUN 不得再折、真红原样保留）；
+    ② 折算函数与调用点分离之后，"写了没接线=没写"这一族才有反查的落点（`main_body` 那条）。
+    **PASS 一律原样返回**：环境归因只在 fail 分支上跑，绿就是绿。
+    """
+    if gate_state(rc) != "fail":
+        return rc, "", "", 0
+    got = env_absence(out)
+    if not got:
+        return rc, "", "", 0
+    kind, action, lines = got
+    return EXIT_UNRUN, kind, action, lines
+
+
+def own_top_level_body(fname: str) -> str:
+    """取**本文件**里某个顶层函数的函数体文本（用于"接线反查"）。
+
+    边界取下一个顶格 `def ` / `if __name__`；找不到函数 ⇒ 返回空串（调用方必须把它判成坏，
+    不得读成"函数体里没有调用点"——前言 ⑥：否定面的前置是采集面非空）。
+    """
+    try:
+        text = io.open(os.path.abspath(__file__), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+    start = text.find(f"def {fname}(")
+    if start < 0:
+        return ""
+    rest = text[start + 1:]
+    nxt = len(rest)
+    for marker in ("\ndef ", "\nif __name__", "\nclass "):
+        pos = rest.find(marker)
+        if 0 <= pos < nxt:
+            nxt = pos
+    return rest[:nxt]
+
+
+# ---- 环境归因的合成夹具（形状照 b89 收口那轮 `libtest` / `helmmatrix` 的真日志抄）----
+# panic 站点由常量拼出、不写连续字面量：夹具与判据共用同一个事实源，改了装载处路径时
+# 夹具跟着变，不会出现"判据改了、夹具还绿"（前言 ㉓：夹具的形状必须等于真实产出的形状）。
+_ENV_SITE = ENV_HARNESS_PANIC_SITE.replace("/", "\\")  # Windows 日志里的实际形状
+_ENV_MARK = "连接测试 Redis 失败（已重试 3 次，请确认本机 Redis 可达，默认 127.0.0.1:6379）"
+
+
+def _env_block(name: str, body: str) -> str:
+    return f"---- {name} stdout ----\n{body}\n"
+
+
+def _env_panic(site: str, msg: str) -> str:
+    return (f"thread panicked at {site}:446:13:\n{msg}\n\n"
+            "failures:\n    integration_tests::x::y\n\n")
+
+
+#: 两条都带标记、都 panic 在装载处 ⇒ 归因 redis，块数如实报 2。
+_ENV_LIB_ALL = (
+    _env_block("integration_tests::a::one", _env_panic(_ENV_SITE, _ENV_MARK))
+    + _env_block("integration_tests::b::two", _env_panic(_ENV_SITE, _ENV_MARK))
+    + "test result: FAILED. 0 passed; 2 failed\n"
+)
+#: 一块环境 + 一块真断言 ⇒ 整体照常红（不得连坐成"不作数"）。
+_ENV_LIB_MIXED = (
+    _env_block("integration_tests::a::one", _env_panic(_ENV_SITE, _ENV_MARK))
+    + _env_block("integration_tests::b::two",
+                 _env_panic(_ENV_SITE, "assertion failed: `(left == right)`"))
+    + "test result: FAILED. 0 passed; 2 failed\n"
+)
+#: 同一块里既有标记又有 assertion ⇒ 内容黑名单先赢。
+_ENV_LIB_ASSERT_SAME_BLOCK = _env_block(
+    "integration_tests::a::one",
+    _ENV_MARK + "\n" + _env_panic(_ENV_SITE, "assertion failed: 期望 200"),
+)
+#: 装载处 panic、消息里没有标记 ⇒ 真失败（**标记腿**独立有效性的正控）。
+_ENV_LIB_REAL_FAIL = _env_block(
+    "integration_tests::a::one", _env_panic(_ENV_SITE, "期望业务码 200，实际 500")
+)
+#: 有标记、但 panic 落在**产品码**里 ⇒ 真失败（**站点腿**独立有效性的正控：
+#: 用例自己抛错、消息里引用了那句文案，不能算成"依赖没起来"）。
+_ENV_LIB_OTHER_SITE_PANIC = _env_block(
+    "integration_tests::a::one", _env_panic("src\\service\\sys_user.rs", _ENV_MARK),
+)
+#: 无分块格式（helm 渲染脚本）：每条失败行都带 docker 标记 ⇒ 归因 docker。
+_ENV_HELM_ALL = (
+    "✘ [默认值（引用现成 Secret）] 渲染失败：failed to connect to the docker API "
+    "at npipe:////./pipe/dockerDesktopLinuxEngine\n"
+    "✘ [S3 存储档] 渲染失败：failed to connect to the docker API "
+    "at npipe:////./pipe/dockerDesktopLinuxEngine\n"
+)
+#: 失败行里混一条真渲染错误 ⇒ None（窄路同样不得连坐）。
+_ENV_HELM_MIXED = _ENV_HELM_ALL + "✘ [卷挂载] 渲染失败：values 里 persistence.size 不能为空\n"
+#: nginx 那把的真实形状：整份输出只有一行、没有 ✘，中文部分走 GBK（解码修好之后
+#: `失败：` 才是可见文本——见 `_decode` 的立项证据）。
+_ENV_NGINX_ALL = (
+    "helm template 失败：failed to connect to the docker API "
+    "at npipe:////./pipe/dockerDesktopLinuxEngine\n"
+)
+#: 逐用例判定行都带标记，另有一行**不带原因**的汇总 `FAIL：7/10 条不符` ⇒ 仍归因。
+#: 这条不是"放宽"，是把汇总复述排除在对账之外（否则永远打不中，见 `_FAILURE_LINE_RE` 的注释）。
+_ENV_HELM_ROLLUP = _ENV_HELM_ALL + "HELM_MATRIX FAIL：7/10 条不符\n"
+
+
+def _decode(raw: bytes) -> str:
+    """子进程输出解码：先 UTF-8，失败整段按 GB18030。
+
+    立项证据（b89 收口）：电池原先固定 `encoding="utf-8", errors="replace"`，而
+    `helm_nginx_conf_render_check.py` 用 `print()` 走 Windows 控制台码页（GBK）——
+    日志里那行是 `helm template ʧܣfailed to connect to the docker API…`，
+    中文整段被替换字符吃掉，**包括环境归因要匹配的 `失败：`**。
+    `errors="replace"` 把"读不懂"洗成"读到了乱码"（前言 ⑫：证据通道自己也是判据对象；
+    与 ⑯(a) "判定读的是全文"同族——这里读的是原文的字节）。
+    方向仍然是"读不出就按 UTF-8 替换"，不抛穿：分类器读不到标记只会照常红，不会崩。
+    """
+    for enc in ("utf-8", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def select_gates(
+    gates: list[tuple[str, str, list[str], str]], patterns: list[str]
+) -> tuple[list[tuple[str, str, list[str], str]], list[str]]:
+    """按 `--only` 子串选门禁，返回 `(被选中的, 一个都没匹配上的模式)`。
+
+    未命中的模式必须**交回调用方判**而不是在这里静默过滤：`--only helml`（多打一个 l）
+    过去会得到空集合 ⇒ 一把不跑 ⇒ 汇总 0 ⇒ 看起来"这轮很干净"。
+    空 `patterns` = 全跑，那不是错误，所以 unmatched 也一定是空。
+    """
+    if not patterns:
+        return list(gates), []
+    selected = [g for g in gates if any(p in g[0] for p in patterns)]
+    unmatched = [p for p in patterns if not any(p in g[0] for g in gates)]
+    return selected, unmatched
+
+
+def near_names(pattern: str, gates, limit: int = 6) -> list[str]:
+    """给拼错的 `--only` 找最接近的真实门禁名（红要红得能照着改）。
+
+    两级回落：先按相似度取（cutoff 0.3），取不到就**按分数排序取前几个**——
+    毫无关系的模式（`--only qqqqq`）也要给出可对照的名单，否则文案只说"没匹配上"，
+    读的人还得再翻一遍清单才知道正确写法（"只打提示、没有可照着改的信息"= 没判）。
+    """
+    import difflib
+
+    names = [g[0] for g in gates]
+    hinted = difflib.get_close_matches(pattern, names, n=limit, cutoff=0.3)
+    if not hinted:
+        hinted = difflib.get_close_matches(pattern, names, n=limit, cutoff=0.0)
+    if not hinted:
+        hinted = names[:limit]
+    return hinted
+
+
+def _is_selftest_cmd(cmd: list[str]) -> bool:
+    """这条命令是**自检通道**吗：显式旗标，或文件本身就是专用自检脚本（`*_selftest.*`）。"""
+    return "--selftest" in cmd or any(
+        c.endswith("_selftest.py") or c.endswith("-selftest.mjs") for c in cmd
+    )
+
+
+def _script_of(cmd: list[str]) -> str | None:
+    """取命令里的那个脚本路径（清单里每条门禁恰好一个 `.py`/`.mjs`）。"""
+    for c in cmd:
+        if c.endswith(".py") or c.endswith(".mjs"):
+            return c
+    return None
+
+
+# **只有自检通道**的脚本 ⇒ 必须逐条带自足理由登记在这里。
+# 立案（b89 项 12 的自曝）：给五把判据接 `--selftest` 时我把**本体那一行改写了**而不是新增一行，
+# 于是方言/库状态/敏感档位/配置结构/Helm 值五把本体整轮不跑，而新自检条条绿、电池打 PASS。
+# "接线动作本身可以是拆线动作"——只有按脚本把两侧对齐才看得见，所以这条做成结构不变式。
+SELFTEST_ONLY: dict[str, str] = {
+    "scripts/prod_face.py":
+        "Rust 生产码采集面的派生模块，自己不出结论；被执行的判据是消费它的 rusthyg / iflet / hygqualified。",
+    "scripts/seed_diff.py":
+        "本体要第二实例、要占端口、要等初始化把种子写完 ⇒ 按 b87 的设计**故意**不进每批电池（跑法见 RUN-RECIPE ㉚）。",
+    "scripts/view_reachability_selftest.py":
+        "整份文件就是自检（合成夹具双向）；本体是另一支脚本 view_reachability_scan.py，条目名 `viewreach`。",
+    "tests/e2e/build-freshness.mjs":
+        "本体不是电池里的一行，而是四个浏览器入口（deep-e2e / main / a11y-full / action-inventory）段首的预检调用——"
+        "把它做成独立条目就会拿跑批开始前的瞬时断面判陈旧，与段首预检重复且更松。",
+    "tests/e2e/deep-verdict-diff.mjs":
+        "本体需要**两份**全量轮日志作为入参，只有收口期人手喂得出来；电池里跑它没有稳定的输入对。",
+    "tests/e2e/run-detached.mjs":
+        "本体是脱离启动器自身（跑批配方第一条用它启动/等待），不是可判定的对账；电池里能判的是它的采集面与退出码忠实。",
+    "tests/e2e/e2e/run/plan.mjs":
+        "分片边界派生的纯函数模块；被执行的那一侧是 `plan`（main.mjs --plan 内部 import 它），另立条目会重复跑同一件事。",
+    "tests/e2e/e2e-env-abort.mjs":
+        "分类器是纯函数；本体住在跑批进程里（runner 轮末计数 + dataset-window 的 assertFullRun 第四道判据），"
+        "电池里再判一次只能拿上一轮的数据集，而那正是 ⑩ 禁止的'读自己的旧断面'。",
+    "tests/e2e/skip-ratchet-selftest.mjs":
+        "整份文件就是比较式的合成双向；本体是 deep-e2e 的 --update-skip-baseline 通道（在全量轮里执行）。",
+}
+
+
+def manifest_gaps(
+    gates: list[tuple[str, str, list[str], str | None]],
+    live_db: set[str],
+    browser: set[str],
+    selftest_only: dict[str, str],
+) -> list[str]:
+    """清单自身的三条结构不变式。返回问题列表；**空列表才是清单可用**。
+
+    ① 每个脚本要么有本体条目，要么在 `selftest_only` 里带理由登记（缺 ⇒ 判据不跑而电池照常绿）；
+    ② 登记过的脚本若又出现了本体条目 ⇒ 豁免该撤（"未命中的豁免必须报撤销"同一条纪律）；
+    ③ `LIVE_DB_GATES` / `BROWSER_GATES` 的每个名字必须是真实条目
+       （否则"读库的要排在浏览器套件之后""退 2 = 没跑"这两条口径管的是不存在的门禁）。
+    """
+    problems: list[str] = []
+    names = {g[0] for g in gates}
+    for kind, group in (("LIVE_DB_GATES", live_db), ("BROWSER_GATES", browser)):
+        for missing in sorted(set(group) - names):
+            problems.append(f"{kind} 里的 `{missing}` 不在 GATES 清单中 ⇒ 那条排序/口径约束管的是不存在的门禁")
+    has_body: set[str] = set()
+    has_synth: set[str] = set()
+    for _name, _cwd, cmd, _kind in gates:
+        script = _script_of(list(cmd))
+        if not script:
+            continue
+        (has_synth if _is_selftest_cmd(list(cmd)) else has_body).add(script)
+    for script in sorted(has_synth - has_body):
+        if script not in selftest_only:
+            problems.append(
+                f"`{script}` 在电池里只有自检通道、没有本体 ⇒ 判据不跑而电池照常绿"
+                f"（若确属无结论的派生模块/纯函数，请进 SELFTEST_ONLY 并写自足理由）"
+            )
+    for script in sorted(set(selftest_only) & has_body):
+        problems.append(f"`{script}` 登记为'只有自检'，但清单里已有本体条目 ⇒ 该豁免必须撤下")
+    for script in sorted(set(selftest_only) - has_synth):
+        problems.append(f"SELFTEST_ONLY 登记的 `{script}` 在清单里没有任何自检条目 ⇒ 条目腐化，该撤下")
+    return problems
+
+
 def run_selftest() -> int:
-    """退出码分类的自检（合成输入，双向）。"""
+    """退出码分类、选择语义、**清单结构不变式**与**环境归因**的自检（合成输入，双向）。"""
+    fake = [("helmrender", "", [], "py"), ("helmvals", "", [], "py"), ("clippy", "", [], "cargo")]
+    # ---- 清单结构不变式的合成两面（b89 自曝：接 `--selftest` 时把**本体那一行替换掉了**，
+    # 于是五把判据整轮不跑，而新接的五把自检条条绿、电池 PASS 75 / FAIL 0。
+    # 这条教训的形状是"接线动作本身可以是拆线动作"，只有结构对账抓得到。----
+    script = "x_audit.py"  # 合成夹具：不带目录前缀，免得被 `recover` 的引用悬挂判据当成真实路径
+    fake_both = [("xsynth", "", ["{py}", script, "--selftest"], "py"),
+                 ("xbody", "", ["{py}", script], "py")]
+    fake_replaced = [("xsynth", "", ["{py}", script, "--selftest"], "py")]
+    fake_other_present = [("xsynth", "", ["{py}", script, "--selftest"], "py"),
+                          ("otherbody", "", ["{py}", "other.py"], "py")]
+    # docker 归因这条取的是**元组的第一项**，而元组可能根本没有（分类器坏时返回 None）。
+    # 直接 `[0]` 会让自检崩在 TypeError：退出码仍是 1，但"红在哪条"丢了——盘上变异
+    # （把 `env_absence` 改成恒 None）实测就是这个结局。取"读不到也给名字"的写法，
+    # 与 b88 `dangling_audit` 那处 `(... or ["<本体一条红都没报 …>"])[0]` 同形。
+    docker_got = env_absence(_ENV_HELM_ALL)
+    docker_kind = docker_got[0] if docker_got else "<分类器对 docker 夹具返回 None>"
+    nginx_got = env_absence(_ENV_NGINX_ALL)
+    nginx_kind = nginx_got[0] if nginx_got else "<分类器对 nginx 单行夹具返回 None>"
+    rollup_got = env_absence(_ENV_HELM_ROLLUP)
+    rollup_kind = rollup_got[0] if rollup_got else "<分类器对'带汇总行'夹具返回 None>"
     checks = [
+        ("结构：自检与本体并存 ⇒ 清单没有缺口（正控）",
+         manifest_gaps(fake_both, set(), set(), {}) == []),
+        ("结构：把本体**替换**成自检必须点名（这正是本批踩过的那一步）",
+         any("只有自检通道" in p for p in manifest_gaps(fake_replaced, set(), set(), {}))),
+        ("结构：同一缺口不因清单里另有别的脚本而消失（不得泛指'电池里有判据'）",
+         len(manifest_gaps(fake_other_present, set(), set(), {})) == 1),
+        ("结构：确属纯函数/派生模块时，带理由登记必须放行（否则这张表就是摆设）",
+         manifest_gaps(fake_replaced, set(), set(), {script: "整份文件是采集面派生，不出结论"}) == []),
+        ("结构：登记之后又出现本体条目 ⇒ 豁免该撤（未命中的豁免必须报撤销）",
+         any("必须撤下" in p for p in manifest_gaps(fake_both, set(), set(), {script: "旧理由"}))),
+        ("结构：登记的脚本在清单里根本没有自检条目 ⇒ 条目腐化必须点名",
+         any("没有任何自检条目" in p
+             for p in manifest_gaps(fake_both, set(), set(), {"gone.py": "x"}))),
+        ("结构：LIVE_DB_GATES 指向不存在的条目必须点名",
+         any("ghost" in p for p in manifest_gaps(fake, {"ghost"}, set(), {}))),
+        ("结构：BROWSER_GATES 同理（否则'退 2 = 没跑'那句口径管的是不存在的门禁）",
+         len(manifest_gaps(fake, set(), {"ghost2"}, {})) == 1),
+        # ---- 项 16（b89 收口）：环境性缺位必须是第三种结局，而不得洗成绿 ----
+        ("环境：每条失败块都带 Redis 标记 ⇒ 归因 redis 且块数如实",
+         env_absence(_ENV_LIB_ALL) == ("redis", ENV_ABSENCE_KINDS["redis"][1], 2)),
+        ("环境：一块环境 + 一块真断言 ⇒ 整体照常红（不得连坐成'不作数'）",
+         env_absence(_ENV_LIB_MIXED) is None),
+        ("环境：块里同时出现标记与 assertion ⇒ 内容黑名单先赢，判 None",
+         env_absence(_ENV_LIB_ASSERT_SAME_BLOCK) is None),
+        ("环境：装载处 panic 但消息里没有标记 ⇒ None（**标记腿**独立有效）",
+         env_absence(_ENV_LIB_REAL_FAIL) is None),
+        ("环境：有标记但 panic 落在产品码里 ⇒ None（**站点腿**独立有效）",
+         env_absence(_ENV_LIB_OTHER_SITE_PANIC) is None),
+        ("环境：日志只是**提到过**这句（没有失败块、失败行里也没有）⇒ 不得归因",
+         env_absence("test x ... ok\n连接测试 Redis 失败（已重试 3 次\n") is None),
+        ("环境：空输入 ⇒ None（取不到不得读成结论，⑧ 同族）",
+         env_absence("") is None),
+        ("环境：无分块格式、每条失败行都带 docker 标记 ⇒ 归因 docker",
+         docker_kind == "docker"),
+        ("环境：失败行里混一条真渲染错误 ⇒ None（窄路同样不得连坐）",
+         env_absence(_ENV_HELM_MIXED) is None),
+        ("环境：整份只有一行、没有 ✘ 的 nginx 形状 ⇒ 照常归因",
+         nginx_kind == "docker"),
+        ("环境：不带原因的汇总行不参与对账 ⇒ 仍归因（口径按实登记，不是放宽）",
+         rollup_kind == "docker"),
+        ("解码：GBK 字节里的 `失败：` 必须还原成可匹配文本（否则归因读的是乱码）",
+         "失败：" in _decode("helm template 失败：failed".encode("gb18030"))),
+        ("解码：UTF-8 字节不得被误按 GB18030 解（两向都往返）",
+         _decode("helm template 失败：failed".encode("utf-8")) == "helm template 失败：failed"),
+        # ---- 折算口径与它的接线（b89：判据抽成纯函数之后，"有没有被真的调用"必须有反查）----
+        ("折算：FAIL + 环境夹具 ⇒ UNRUN，种类/动作/行数如实",
+         gate_outcome(101, _ENV_LIB_ALL) == (EXIT_UNRUN, "redis", ENV_ABSENCE_KINDS["redis"][1], 2)),
+        ("折算：PASS 不得被改判（环境分支只活在 fail 上，绿就是绿）",
+         gate_outcome(0, _ENV_LIB_ALL) == (0, "", "", 0)),
+        ("折算：UNRUN(2) 不得再折一次（没跑成与跑坏了是两件事）",
+         gate_outcome(2, _ENV_LIB_ALL) == (2, "", "", 0)),
+        ("折算：真红（无环境证据）原码保留（不得把红洗成'没跑'）",
+         gate_outcome(101, _ENV_LIB_REAL_FAIL) == (101, "", "", 0)),
+        ("接线：主循环必须真的调用折算函数（写了没接线=没写）",
+         ("gate_" + "outcome(") in own_top_level_body("main")),
+        ("接线反查的采集面非空（取错函数体时上面那条会跟着红，这是正控）",
+         "subprocess.run(" in own_top_level_body("main")),
+        ("环境：真实清单当前三条不变式都成立（这条红就是本批那次的形状）",
+         manifest_gaps(GATES, LIVE_DB_GATES, BROWSER_GATES, SELFTEST_ONLY) == []),
         ("0 ⇒ pass", gate_state(0) == "pass"),
         ("1 ⇒ fail", gate_state(1) == "fail"),
         ("2 ⇒ unrun", gate_state(2) == "unrun"),
@@ -91,6 +525,22 @@ def run_selftest() -> int:
         ("汇总：全 PASS 才返回 0（正控）", overall_exit([("a", 0, 0.0), ("b", 0, 0.0)]) == EXIT_PASS),
         ("汇总：正控不得把 fail 洗成 0（混合输入）",
          overall_exit([("a", 0, 0.0), ("b", 101, 0.0)]) == EXIT_FAIL),
+        # ---- 项 11：空选择不得读成"全部通过" ----
+        ("汇总：空结果 ⇒ UNRUN（不是 PASS）", overall_exit([]) == EXIT_UNRUN),
+        ("选择：没有 --only ⇒ 全跑且无 unmatched",
+         select_gates(fake, []) == (fake, [])),
+        ("选择：命中的模式必须筛出对应门禁",
+         [g[0] for g in select_gates(fake, ["helm"])[0]] == ["helmrender", "helmvals"]),
+        ("选择：拼错的模式必须进 unmatched（不得静默空集）",
+         select_gates(fake, ["helml"])[1] == ["helml"]),
+        ("选择：部分命中时 unmatched 只列没命中的那一个",
+         select_gates(fake, ["clippy", "zzz"])[1] == ["zzz"]),
+        ("选择：未命中时不得返回非空 selected（否则 FATAL 分支被绕开）",
+         select_gates(fake, ["zzz"])[0] == []),
+        ("提示：拼错的模式必须给出接近的真实名字（红要能照着改）",
+         near_names("helmvals", fake)[:1] == ["helmvals"]),
+        ("提示：毫无关系的模式也要给出候选而不是空话",
+         len(near_names("qqqqq", fake)) >= 1),
     ]
     bad = [d for d, ok in checks if not ok]
     if bad:
@@ -98,7 +548,12 @@ def run_selftest() -> int:
         for d in bad:
             print(f"  · {d}")
         return EXIT_FAIL
-    print(f"SYNTH_OK 门禁退出码分类 {len(checks)} 条双向（0/1/2 之外的一律 fail，含 101/127/负信号）")
+    print(f"SYNTH_OK 门禁退出码分类、选择语义、清单结构不变式与环境归因 {len(checks)} 条双向"
+          "（0/1/2 之外一律 fail，含 101/127/负信号；空结果与未命中的 --only 一律非零；"
+          "自检不得顶掉本体、排序集合不得指向不存在的门禁；"
+          "环境缺位只在**每条失败块都带标记且 panic 全在装载处**时才转 UNRUN，"
+          "标记腿/站点腿/内容黑名单腿任一不成立都照常红；折算只在 fail 分支生效，且主循环"
+          "确实调用了它）")
     return EXIT_PASS
 
 
@@ -144,7 +599,13 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
     ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
     ("docnum",      REPO, ["{py}", "scripts/doc_baseline_check.py", "--gate"], "py"),
-    ("dialect",     REPO, ["{py}", "scripts/dialect_audit.py", "--gate"], "py"),
+    # ⚠ **b89 自曝并纠正的一处替换**：项 12 给这五把接 `--selftest` 时，我是**改写**了本体那一行
+    # 而不是新增一行——于是电池只剩自检、五把本体（方言对账 / 库状态卫生 / 敏感档位 / 配置结构 /
+    # Helm 值）一条都不跑，而整轮电池照常全绿（自检是真绿的）。这是前言 ⑮"写了没接线=没写"的
+    # **反向形状**：接了自检、把本体挤掉，症状完全相同、方向更坏。现在两条并列，
+    # `GATES` 的长度由 `--count` 给，任何一侧再被"替换"都会让条数从 80 掉到 75 并被 `docnum` 拦下。
+    ("dialectsynth", REPO, ["{py}", "scripts/dialect_audit.py", "--selftest"], "py"),
+    ("dialect",      REPO, ["{py}", "scripts/dialect_audit.py", "--gate"], "py"),
     # b83 补 `--gate`：此前只给 `--strict-docs`，于是 A 类（git HEAD 有、工作树无 = 纯损失面）
     # 与 B 类（代码级 import/readFile 悬挂）**在本地从不判**——实测有一轮"代码级悬挂 7 条"
     # 照样退出 0，标签还打印"不通过"（同一轮里标签与退出码分家，正是 ⑧ 那条）。
@@ -301,6 +762,11 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 变异证伪实测：把 `job/index.vue` 的 mtime 推到产物之后 ⇒ `[FATAL] 产物陈旧…首推 src\views\monitor\job\index.vue`
     # 且 EXIT=2；还原 ⇒ EXIT=0（两向都由人工核过，不是只测拒绝面）。
     ("freshsynth",   VUE, ["{node}", "tests/e2e/build-freshness.mjs", "--selftest"], "node"),
+    # b89 项 15：环境性网络中断的分类器（`net::ERR_NETWORK_IO_SUSPENDED` 一类）。
+    # 立的案是 b89 权威轮那条 15720 个错误的 ❌——同一模块隔离复跑 13✅/❌0，红的不是产品。
+    # 这一把不判业务，判的是**"本轮不作数"这条通道本身有没有洞**：把三族里的任何一族写成
+    # 永远不匹配，下一轮真断网就会被读成"产品缺陷"，然后有人去改代码。
+    ("envabortsynth", VUE, ["{node}", "tests/e2e/e2e-env-abort.mjs", "--selftest"], "node"),
     # 脱离启动器自身的自检（b82）：这条锁的是**证据通道**，不是业务判据——立项原因是它自己的采集面坏了
     # 而无人知晓：`supervise` 把 `fs.openSync` 的文件句柄直接当子进程 stdio，MSYS sh 写这种句柄
     # **不报错也写不进去**，于是六段主套件的 `SEG … EXIT=` 凭证一条没落盘，`.exit` 还因为
@@ -365,6 +831,9 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # **且**软删菜单不得进分母——b79 实测把 SQL 里的 `del_flag='0'` 过滤删掉后本条转红，
     # 还原后 SYNTH_OK，所以这条锁不是虚锁。
     ("viewsynth",   REPO, ["{py}", "scripts/view_reachability_selftest.py"], "py"),
+    ("dbsynth",     REPO, ["{py}", "scripts/db_state_audit.py", "--selftest"], "py"),
+    # 本体（b74 轮 26 起在电池里；上面那条是 b89 项 12 新接的自检，**不是替代**，见本文件
+    # `dialectsynth` 处那条自曝）。读库 ⇒ 已登记在 LIVE_DB_GATES，必须排在浏览器套件停止之后。
     ("dbstate",     REPO, ["{py}", "scripts/db_state_audit.py"], "py"),
     # 测试数据态审计（b79）：清理盲区（谓词表来自 residue-cleanup.mjs 的 RESIDUE_STEPS，不手抄）
     # + 软删残留 / 跨表孤儿 / 状态枚举越界 / 未来时间。与 dbstate 不重叠：那条查业务数据卫生与
@@ -410,11 +879,32 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 数据集缺失/分段轮/模块没跑全/窗口反向一律 EXIT=2（UNRUN），不读成"通过"。不读库 ⇒ 不进 LIVE_DB_GATES。
     ("consolesynth", VUE, ["{node}", "tests/e2e/console-allowlist-audit.mjs", "--selftest"], "node"),
     ("consolexempt", VUE, ["{node}", "tests/e2e/console-allowlist-audit.mjs", "--gate"], "node"),
+    ("senitsynth",  REPO, ["{py}", "scripts/sensitive_route_audit.py", "--selftest"], "py"),
+    # 本体（b89 自曝纠正：接自检时曾把这一行**替换**掉，于是敏感档位的三条形状锁整轮不跑）。
     ("sensit",      REPO, ["{py}", "scripts/sensitive_route_audit.py"], "py"),
+    # b89 项 13：Rust 侧**采集面**（哪些文件算生产码）与**行级刀口**（文件内哪几行算生产码）
+    # 抽成 `prod_face.py` 一份实现，此前由三把扫描器各抄一遍。两处实测缺陷都属"恒绿"型：
+    # ① 两把本体的默认 ROOT 取 `process.cwd()`，而电池用 cwd=仓根调用 ⇒ `rel.startswith("src/…")`
+    #    一条都匹配不上 ⇒ 面 = 0 个文件，报告"全部 0"、退出码 0（b89 实测 `ROOT=.` 面内 0 个）；
+    # ② 目录清单手抄 11 项，`entity(67)`/`router(50)`/`initialize(10)` 等 8 个生产目录从未被扫；
+    # ③ 行级刀口在"声明形"属性上退化成"属性行→文件末尾"，`src/handler/mod.rs` 61/74 行不在视野。
+    # 现 `prodsynth` 钉采集面派生（28 条双向），`iflet` 升级为**零容忍门禁**（站点=0 才绿），
+    # `hygqualified` 判"已定性豁免表还活着吗"（本轮未命中的锚点必须点名，b89 实测抓到一条
+    # 窗口失效的锚点：`fn writable_probe` 与被豁免代码隔了 20 余行 ⇒ 豁免静默死亡）。
+    ("prodsynth",   REPO, ["{py}", "scripts/prod_face.py", "--selftest"], "py"),
+    ("hygsynth",    REPO, ["{py}", "scripts/rust_hygiene_scan.py", "--selftest"], "py"),
+    ("ifletsynth",  REPO, ["{py}", "scripts/iflet_ok_scan.py", "--selftest"], "py"),
+    ("hygqualified", REPO, ["{py}", "scripts/rust_hygiene_scan.py", "--gate-qualified"], "py"),
     ("rusthyg",     REPO, ["{py}", "scripts/rust_hygiene_scan.py"], "py"),
     ("iflet",       REPO, ["{py}", "scripts/iflet_ok_scan.py"], "py"),
-    ("cfgstruct",   REPO, ["{py}", "scripts/config_structure_audit.py", "--gate"], "py"),
-    ("helmvalues",  REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
+    # b89 项 12：下面这五把 --selftest 上线后**从未有载体执行**（本体在电池里、自检只写在
+    # 用法注释里），于是「判据自己坏了」这件事只能靠人偶然手跑一次才发现——正是前言 ⑮
+    # 「写了没接线 = 没写」在自检通道上的形状。自检只跑合成夹具，不读库、不启浏览器，
+    # 因此排在各自本体之前，且一律不进 LIVE_DB_GATES。
+    ("cfgstructsynth", REPO, ["{py}", "scripts/config_structure_audit.py", "--selftest"], "py"),
+    ("cfgstruct",      REPO, ["{py}", "scripts/config_structure_audit.py", "--gate"], "py"),
+    ("helmvaluessynth", REPO, ["{py}", "scripts/helm_values_audit.py", "--selftest"], "py"),
+    ("helmvalues",     REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
     ("tsexport",    REPO, ["{py}", "scripts/ts_export_audit.py"], "py"),
@@ -466,10 +956,54 @@ def main() -> int:
     ap.add_argument("--quiet", action="store_true", help="不打印每个门禁的尾部输出")
     ap.add_argument("--selftest", action="store_true",
                     help="只跑退出码分类的自检（合成输入双向，不执行任何门禁）")
+    ap.add_argument("--count", action="store_true",
+                    help="只打印门禁条数并退出（给文档对账用，不执行任何门禁）")
     args = ap.parse_args()
     if args.selftest:
         return run_selftest()
+    if args.count:
+        # 条数只能由清单自己给，不能由人抄：AGENTS 门禁表与台账里那些"电池 N 把"此前是手抄的，
+        # b89 实测抄到的 70 与真实值 65 不一致（加完本批五条才是 70）——这正是 line 13
+        # 那句"条数不在任何注释里手写"要防的形状，只是当时没给出生成通道。
+        # 现由 `docnum` 门禁逐项对账（见 scripts/doc_baseline_check.py 的 gatecount 捕获组）。
+        print(len(GATES))
+        return EXIT_PASS
 
+    # 口径闸排在**一切执行之前**（AGENTS 前言 ⑨）：先确认"这次到底要跑哪几把"，
+    # 再去找解释器——否则一个拼错的 `--only` 会先被"找不到 PyYAML"这类无关原因报出来，
+    # 把人支使去装依赖，而真正的问题只是旗标写错了。
+    #
+    # 第一道闸是**清单自己的结构**（b89 项 12 的自曝）：本批给五把判据接 `--selftest` 时把
+    # 本体的那一行**改写**掉了，于是五把判据整轮不跑而电池照打 PASS——"接线动作可以是拆线动作"
+    # 只能由"每个脚本两侧都在册"这种对账抓得到，人看不出来（红的是"少跑了"，而少跑不产生红）。
+    gaps = manifest_gaps(GATES, LIVE_DB_GATES, BROWSER_GATES, SELFTEST_ONLY)
+    if gaps:
+        print("=" * 78)
+        print("❌ [FATAL] 门禁清单有结构缺口 ⇒ 本轮不作数（跑完的结论建立在'少跑了判据'的清单上）：")
+        for p in gaps:
+            print(f"   · {p}")
+        print("   处置：本体与自检是两条条目（`--selftest` 不得替换本体行）；"
+              "若某脚本确实只出合成夹具不出结论，请进 SELFTEST_ONLY 并写自足理由。")
+        print("=" * 78)
+        return EXIT_FAIL
+
+    selected, unmatched = select_gates(GATES, args.only)
+    if unmatched:
+        # 拼错的筛选条件必须**在任何门禁执行之前**拦下：跑了一半再报"其实有一条旗标没用上"，
+        # 人只能重来；而按旧行为（空集合 ⇒ 一把不跑 ⇒ 汇总 0）这一轮会被记成"全绿"。
+        print("=" * 78)
+        print("❌ [FATAL] 以下 --only 模式一个门禁名都没匹配上 ⇒ 本轮不作数（UNRUN，不是 PASS）：")
+        for p in unmatched:
+            hint = "、".join(near_names(p, GATES)) or "（没有相近的名字）"
+            print(f"   · --only {p!r}    最接近的门禁：{hint}")
+        print(f"   全部 {len(GATES)} 把门禁的名字可用 --only 的子串匹配；本旗标只做包含判断，不做模糊。")
+        print("=" * 78)
+        return EXIT_UNRUN
+    if not selected:
+        print("=" * 78)
+        print(f"❌ [FATAL] 门禁清单里一把都没选中（GATES 共 {len(GATES)} 把）⇒ 本轮不作数")
+        print("=" * 78)
+        return EXIT_UNRUN
     py = pick_python()
     node = pick_node()
     if py is None:
@@ -478,9 +1012,11 @@ def main() -> int:
         print("   修复：python -m pip install -r scripts/requirements.txt")
         print("=" * 78)
         return EXIT_UNRUN
-
-    selected = [g for g in GATES if not args.only or any(s in g[0] for s in args.only)]
-    print(f"解释器：{py}\nnode  ：{node or '（未找到）'}\n日志  ：{args.log}\n共 {len(selected)} 把门禁\n")
+    hits = "、".join(f"{p}→{sum(1 for g in GATES if p in g[0])}" for p in args.only)
+    print(
+        f"解释器：{py}\nnode  ：{node or '（未找到）'}\n日志  ：{args.log}\n"
+        f"共 {len(selected)} 把门禁" + (f"（--only 命中数：{hits}）" if args.only else "") + "\n"
+    )
 
     results: list[tuple[str, int, float]] = []
     log = open(args.log, "w", encoding="utf-8", errors="replace")
@@ -502,18 +1038,28 @@ def main() -> int:
         log.flush()
         t0 = time.time()
         try:
-            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", env=env)
-            rc, out = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, env=env)
+            rc, out = proc.returncode, _decode(proc.stdout or b"") + _decode(proc.stderr or b"")
         except FileNotFoundError as exc:
             rc, out = EXIT_UNRUN, f"可执行文件缺失：{exc}"
         dt = time.time() - t0
         log.write(out)
         log.write(f"\n--- {name} EXIT={rc} ({dt:.1f}s) ---\n")
+        # 环境性缺位 ⇒ 第三种结局（UNRUN），但**原始退出码必须留在凭证行里**：
+        # "红了"与"没跑"的区分不能靠改写凭证，只能靠多加一行说明
+        # （前言 ⑳/㊱/⑱"留痕不静默"）。折算口径住在 `gate_outcome`，本行只管落盘与展示。
+        rc_for_results, env_kind, env_action, env_lines = gate_outcome(rc, out)
+        if env_kind:
+            log.write(f"ℹ ENV_ABSENT name={name} kind={env_kind} 参与归因的判定行={env_lines} "
+                      f"原判据 EXIT={rc} ⇒ 本轮不作数（不是'跑干净了'）\n"
+                      f"   需要的动作：{env_action}\n")
         log.flush()
 
-        state = gate_label(rc)
-        print(f"{name:<11} {state} {dt:6.1f}s")
+        state = gate_label(rc_for_results)
+        print(f"{name:<11} {state} {dt:6.1f}s"
+              + (f"   ← 环境缺位（{env_kind}），原判据 EXIT={rc}" if env_kind else ""))
+        if env_kind:
+            print(f"            │ 需要的动作：{env_action}")
         if rc != 0 and name in LIVE_DB_GATES:
             # 这两把读的是**后端运行库** `stepby-axum/data/stepby.db`：
             # `viewreach` 拿 `sys_menu.component` 与视图文件对账，`dbstate` 拿运行态数据判卫生。
@@ -522,14 +1068,14 @@ def main() -> int:
             # 失败时把这句口径打出来，免得下一轮有人照着一条"红"去改数据或改判据。
             print("            │ 口径提醒：本把读运行库；与浏览器套件并行跑批时此结论不可信，"
                   "请在库静默后单独复跑再定性")
-        if rc == EXIT_UNRUN and name in BROWSER_GATES:
+        if rc_for_results == EXIT_UNRUN and name in BROWSER_GATES and not env_kind:
             print("            │ 口径提醒：本把需要 :8080 在线服务与浏览器；UNRUN = 没跑成，"
                   "不是「这一侧没有回归」")
         if rc != 0 and not args.quiet:
             tail = [ln for ln in out.strip().splitlines() if ln.strip()][-6:]
             for ln in tail:
                 print(f"            │ {ln[:150]}")
-        results.append((name, rc, dt))
+        results.append((name, rc_for_results, dt))
 
     log.close()
 
