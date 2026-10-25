@@ -135,7 +135,10 @@ b92 基线窗口 `17:42:52.511–18:33:18.635` ≠ 本轮数据集 `19:59:13.719
 
 ## 5. 悬挂提交
 
-（收口回填：三仓 dangling 数、本批新增备份 SHA 与归档提交、基线 `archived` 数、树哈希证据）
+- 审计口径：`python scripts/dangling_audit.py`（三仓只读，可达性一律 `--branches --tags`，不用 `--all`；不带 `--lost-found`）。提交前基线：三仓 dangling commit 均为 0，`archived` 22 枚（b91 的 21 + b92 的 `f6ac58f`）。
+- 本次三仓提交后：root 0 / axum 0 / stepby-vue **新增 1 枚**——`50f634a21a903fec00ffffd3169200d2004d1133`（`2182d6b` 提交时 lint-staged 的 `WIP on main` 备份）。内容定性：`git rev-parse 50f634a^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（`2df802a213abcde4a39cdb8b1fb61369eeef56e7`），`git diff --name-only 50f634a HEAD` 为 **0 文件** ⇒ 未携带任何未提交内容。
+- 归档：以旧归档 tip `ceaa88e` 与 `50f634a` 为父、tree 取 `HEAD^{tree}` 生成 `793723c532a65d5de6a5e4c9c1eeaf7cdc833fb2`，`refs/archive/lint-staged-backups` 前移至该提交；`archived` 22 → **23 枚**，`dispositions` 22 → 23（逐枚带自足证据）。
+- 复判：`dangling_audit.py --update-baseline` 与 `--gate` 均 EXIT=0，打印"归档引用覆盖 archived 段登记的 23 枚提交（逐枚 `rev-list` 核对）"；`git fsck --dangling --no-reflogs` 的 **dangling commit = 0**。非 commit 残留按实：root 0 / axum 1 个 dangling tree / vue 40 个 blob+tree（承 N-91-1，未做不可逆清理）。
 
 ## 6. 待处置
 
@@ -147,4 +150,14 @@ b92 基线窗口 `17:42:52.511–18:33:18.635` ≠ 本轮数据集 `19:59:13.719
 
 ## 7. 提交面
 
-（收口回填：三仓提交、树哈希与归档）
+三仓按 axum → vue → root 顺序提交。每仓都在提交前 `git write-tree` 抢算一枚，提交后取 `git rev-parse HEAD^{tree}`，两枚**逐字符相同**（钩子未改写已 staged 内容）：
+
+| 仓 | 提交 | 提交后 `HEAD^{tree}` | 与提交前 `write-tree` |
+|---|---|---|---|
+| stepby-axum | `dd9fd2ddcb6d0be712e64ea1ae141999c8c8693e` | `4a6427de7798e8c66f63c22d72bc40a655c18165` | 相同 |
+| stepby-vue | `2182d6bd44f12983b9ce6f72bbe3a6eedcc5d124` | `2df802a213abcde4a39cdb8b1fb61369eeef56e7` | 相同（lint-staged 备份 `50f634a` 已定性并归档，见 §5） |
+| 根仓 | `b3bf2b723165927c8fbc9ed66c0896a7ccd9dc03` | `70cc9ee6cc2bac5a897ee628178763a0c5ccab58` | 相同 |
+
+- 提交前已手跑钩子会做的事：vue 侧 `eslint`（改动文件）EXIT=0、`prettier --check`（改动文件）全部合规，故钩子未改动任何字节；Rust/根仓无提交钩子。
+- 根仓 `b3bf2b7` 为收口第一轮（代码 + 台账 §1–§4 + 基线刷新）；§5/§7 与 AGENTS 悬挂行的回填在第二轮提交，第二轮哈希见下一次收口轮记录（自指提交无法记录自身哈希，沿用 b90 的凭据轮做法）。
+- 未推送任何远端（根仓无 remote；两个子仓按指令只提交不推送）。
