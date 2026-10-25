@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-25T17:15:00+08:00",
-  "source": "b90 收口实测（Rust：重资源闸门 5→13 入口（`HeavyEntry::ALL` 13 / 15 个接线文件 20 条接线点）、IP 库与审计快照/本地存储三处静默失败收口；前端：外链判定四类旁通并轨 `validate.ts` 三个出口（`isExternal` 补 `//host`）、登录防重入、会话超时弹窗禁误触关闭、30 个 useCrudTable 页与四个手写页的末页删空回退、缓存运维页失败态与刷新提示锚定请求结局、租户操作拒绝不逸出且开关回滚；判据侧：R3 非键上下文 5 类、`post_json_from` 让 webhook 用例按来源 IP 计数）：deep 全量单轮 `_logs/_deep_b90_full4.log`（93 模块/1366✅/❌0/32 SKIP/EXIT=0/3790.3s，`.exit`=0，窗口 2026-10-25 07:20:58.728–08:24:15.751 UTC 由 reqstats 自证 full=true / 93/93 / totalVerdictRows=1398；对同批 full3 跑 `deep-verdict-diff` 两轮逐条一致、翻转 0；full3 与 main 相隔 14h 超 clickfail 的 BATCH_SPAN_HOURS=8 ⇒ 重跑 full4 使两路同批）；main 全量单轮 `_logs/_main_b90_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；与 b89 逐数相同）；a11y `_logs/_a11y_b90_r1.log` 56 路由/560/0（逐路由求和=汇总行）；四路浏览器轮（deep/main/a11y/actgate）段首预检同读 `index-D7M9MS6R.js` / 5,813,438 字节 ⇒ 同一份产物；后端 lib **1726 passed / 1 ignored**（最终字节 144.49s；电池内 163.66s；`--list` 1727；`integration_tests::` 唯一名 340 = 339 执行 + 1 ignored；相对 b89 +1/消失 0 = `integration_tests::resource_gate::report_preview_rejects_when_gate_is_full_then_reaches_business_layer`；收口期把 `webhook_unify` 的上下文登录异步事件竞态按来源 IP 计数修掉）；vitest **117 文件 / 1416 例**（EXIT=0；+1 文件/+14 例 = externalLink.guard 5 + validate 5 + useCrudTable 2 + CommandPalette 1 + useSessionTimeout 1；逐文件 `it(` 增量与总数闭合）；eslint 0 error / 0 warning；vue-tsc EXIT=0；run-gates 权威轮 r3 **80 把：PASS 80 / FAIL 0 / UNRUN 0**（659s，`_logs/_gates_b90_r3.log` + `_gates_b90_r3_detail.log`；r1 红的两处 = endpcov 基线窗口不同批（同批重生成后 106 条未变）与 tenant R3 把闸门标签/断言串当 Redis 前缀（按根修判据 +2 条自检 ⇒ 29 条）；r2 暴露的 libtest 时序 flake 已按根修，r3 全绿）；backendlog 窗口 06:30→09:08Z 与 deep 窗口相交：2456 条（INFO 2410/WARN 45/ERROR 1；全文件 2856、窗口外 400 不计）/ 扫描 46 / 已登记 46 / 未登记 0 / 非 tracing 0 / 允许表未命中 0 / 条件型 8 / 停顿 0 / 允许表 24；operlog 同窗口 556 操作 / 94 失败 / 已登记 94 / 未登记 0 / 未命中 0 / 允许表 84；clickfail deep 9/1/3 类、main 0，两路断面跨度 1.75h；actgate 56 页 / 404 动作 / 覆盖 100% / 点击证据 338（83.7%）/ Σt=Σc=59 / backlog 44 / stateLocked 22、逐页明细与基线完全一致；console 豁免表 11 条 / 命中 11 / 合计 16 次 / 兜底 0；endpcov 197 写路由 / 触达 106 / 未触达 106（106/106 已签名，基线同批重生成）；tenant-audit 610 文件 / 候选 8 / 差集 0；dangaudit 结果见台账 b90 §8（提交后复跑）。台账 docs/optimization/quality-batch-90-2026-10-25.md。",
+  "generatedAt": "2026-10-25T18:40:00+08:00",
+  "source": "b91 收口实测（导出族前置背压 `precheck` 不持有许可、缓存页失败态/加载态与键值详情、任务终态/TOTP/上传目录静默失败收口、悬挂备份合并归档）：main 全量单轮 `stepby-vue/tests/e2e/_logs/_main_b91_full3.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-l-YxQqNU.js` / 5,815,378 字节，浏览器会话 09:58:27–10:30:44 UTC；clickfail 0 / pageErrors 0 / bizPartial 0 / console 未分类 0）；后端 lib **1733 passed / 1 ignored**（最终字节 194.62s；`--list` 1734；`integration_tests::` 唯一名 341 = 340 执行 + 1 ignored；相对 b90 +7/消失 0 = precheck 契约 1 + export_gate 2 + 任务终态 1 + TOTP 1 + 上传兜底 1 + 导出路由集成 1）；vitest **118 文件 / 1424 例**（EXIT=0，21.29s；+1 文件/+8 例 = `src/views/monitor/cache/cachePages.test.ts`）；eslint 0 / vue-tsc EXIT=0；deep/a11y/80 把电池/backendlog/operlog 收口实测：deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3061.9s，窗口 10:37:32.769–11:28:40.214 UTC，与 b90 full4 逐条 0 翻转）；a11y 56 路由 / PASS=560 / FAIL=0（14:36–14:41 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（785s，actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22，backendlog 窗口 09:47–14:45Z 2578 条/未登记 0，operlog 同窗口 638 条/失败 110/未登记 0）；入口 `index-l-YxQqNU.js` / 5,815,378 字节由 main/deep/a11y 三路段首预检同源。台账 docs/optimization/quality-batch-91-2026-10-25.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1726,
+    "libPassed": 1733,
     "ignored": 1
   },
   "frontend": {
-    "files": 117,
-    "cases": 1416
+    "files": 118,
+    "cases": 1424
   },
   "gates": {
     "freshSynth": 19,

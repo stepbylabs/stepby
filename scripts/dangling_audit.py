@@ -15,15 +15,20 @@ b86 §12 手工分层核对过它们的**内容**有没有着落（整树字节 
 
 1. **集合差**：当前不可达的 commit 集合 vs 已记录的基线集合。
    新增一枚 ⇒ 红（新悬挂必须做一次内容回查，不能默认无害）；
-   基线里的消失 ⇒ 打 ℹ（被 gc 掉了是好事，但清理不可逆、须由人裁定，本判据不代为确认）。
-2. **参考集合不得包含被审对象**（b86 §12 的正控自曝）：可达性一律用
+   基线里的消失 ⇒ 若全部落在**归档引用**里，打 ℹ 并逐枚用 `rev-list` 核对（b91 把
+   lint-staged 备份合并进 `refs/archive/lint-staged-backups`，这是"消失"的合法成因）；
+   否则仍打 ℹ（被 gc 掉了是好事，但清理不可逆、须由人裁定，本判据不代为确认）。
+2. **归档必须可核**：基线 `archived` 段登记过的引用必须仍存在、且 `rev-list` 覆盖其中每一枚
+   ——否则"已归档"只是一句话，不是事实。空悬挂集合只有在归档逐枚覆盖时才不得被判成
+   "采集面坏了"（本脚本不把"取不到"读成"干净"，见下条）。
+3. **参考集合不得包含被审对象**（b86 §12 的正控自曝）：可达性一律用
    `git log --branches --tags`，**绝不**用 `--all`——`--all` 会把 `refs/stash` 也算进来，
    于是"从未提交过的备份"看起来"已着落"，判据恒绿。
-3. **只读**：一律不带 `--lost-found`（`git fsck --lost-found` 会往 `.git/lost-found/` 写派生文件，
+4. **只读**：一律不带 `--lost-found`（`git fsck --lost-found` 会往 `.git/lost-found/` 写派生文件，
    b86 实测生成过 17 + 9 个）。本脚本不得改动仓库任何状态。
-4. **正控必须同行**："新增 0 枚"这句话必须和一个**必然数得到的探针**同一次扫描里打印
+5. **正控必须同行**："新增 0 枚"这句话必须和一个**必然数得到的探针**同一次扫描里打印
    （b86：`if ! grep …` 包在子 shell 里 ⇒ 计数器永不递增 ⇒ 十三行"不在历史中=0"全是 vacuous）。
-5. `--selftest` 在一个临时 git 仓库里造 A/B 两个夹具：
+6. `--selftest` 在一个临时 git 仓库里造 A/B 两个夹具：
    A = 内容从未提交（必须报"新增"）；B = 同一内容随后提交（必须不报）。
 
 ## 不做什么
@@ -59,34 +64,92 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE_PATH = os.path.join(ROOT, "docs", "optimization", "dangling-audit-baseline.json")
 # 三个仓：根仓 + 两个子仓（lint-staged 只挂在 stepby-vue，但历史事故在根仓也发生过）
 REPOS = ["", "stepby-axum", "stepby-vue"]
+# b91：lint-staged 会留下 `git stash create` 备份。处置不是 `git gc`（不可逆），而是把全部备份
+# 合并进一枚归档提交、挂在一个显式引用下——它们从此可达，fsck 不再报 dangling，但内容与
+# 逐枚 SHA 仍可随时核对。归档引用属于"消失"的合法成因，必须在判据里有名字（见 archived_integrity_failures）。
+ARCHIVE_REFS = {"stepby-vue": "refs/archive/lint-staged-backups"}
 
 
-def git(repo: str, *args: str) -> str:
+def repo_dir(repo: str) -> str:
+    return os.path.join(ROOT, repo) if repo else ROOT
+
+
+def git_at(dir_path: str, *args: str) -> str:
     """只读 git 命令。任何失败都必须响亮抛出——'取不到数'不得读成'没有悬挂'（前言 ⑧）。"""
     proc = subprocess.run(
         ["git", *args],
-        cwd=os.path.join(ROOT, repo) if repo else ROOT,
+        cwd=dir_path,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} 在 {repo or ROOT} 失败（rc={proc.returncode}）：{proc.stderr.strip()[:200]}")
+        raise RuntimeError(f"git {' '.join(args)} 在 {dir_path} 失败（rc={proc.returncode}）：{proc.stderr.strip()[:200]}")
     return proc.stdout
 
 
-def dangling_commits(repo: str) -> list[dict]:
+def git(repo: str, *args: str) -> str:
+    return git_at(repo_dir(repo), *args)
+
+
+def archive_commits(repo: str, ref: str | None = None) -> set[str] | None:
+    """归档引用覆盖的提交集合；引用不存在或取不到 ⇒ **None**（不得返回空集冒充"没有提交"）。"""
+    name = ref or ARCHIVE_REFS.get(repo)
+    if not name:
+        return None
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", name],
+        cwd=repo_dir(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return set(git(repo, "rev-list", name).split())
+
+
+def commit_object_exists_at(dir_path: str, sha: str) -> bool:
+    """该提交对象是否还在指定仓（`cat-file -e` 只读；缺失/类型不符都算不存在）。"""
+    proc = subprocess.run(
+        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        cwd=dir_path,
+        capture_output=True,
+    )
+    return proc.returncode == 0
+
+
+def commit_object_exists(repo: str, sha: str) -> bool:
+    return commit_object_exists_at(repo_dir(repo), sha)
+
+
+def missing_archive_verdict(any_object_present: bool) -> str:
+    """归档引用缺失时的定性：对象还在 ⇒ `lost`（引用被删，必须红）；
+    对象也不在 ⇒ `absent`（新克隆或已不可逆清理，核对不适用，只留痕）。
+
+    `absent` 不是"通过"：它明确说"本仓没有可核对的对象"，而不是"归档覆盖了"。
+    """
+    return "lost" if any_object_present else "absent"
+
+
+def gone_is_explained(gone: list[str], archived: set[str] | None) -> bool:
+    """基线里消失的提交是否**全部**落在归档引用内。取不到归档（None）一律不算解释。"""
+    return bool(gone) and archived is not None and all(s in archived for s in gone)
+
+
+def dangling_commits_at(dir_path: str) -> list[dict]:
     """`git fsck --dangling --no-reflogs` 里的不可达提交（不带 --lost-found：那会写盘）。"""
-    out = git(repo, "fsck", "--dangling", "--no-reflogs")
+    out = git_at(dir_path, "fsck", "--dangling", "--no-reflogs")
     shas = [m.group(1) for m in re.finditer(r"^dangling commit ([0-9a-f]{40})$", out, re.M)]
     rows = []
     for sha in shas:
-        meta = git(repo, "log", "-1", "--format=%h|%aI|%s", sha).strip().split("|", 2)
+        meta = git_at(dir_path, "log", "-1", "--format=%h|%aI|%s", sha).strip().split("|", 2)
         # 可达性判据用 --branches --tags（**不得**用 --all：那会把 refs/stash 算进参考集合）
         merged = subprocess.run(
             ["git", "merge-base", "--is-ancestor", sha, "HEAD"],
-            cwd=os.path.join(ROOT, repo) if repo else ROOT,
+            cwd=dir_path,
             capture_output=True,
         )
         rows.append(
@@ -101,8 +164,49 @@ def dangling_commits(repo: str) -> list[dict]:
     return rows
 
 
-def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict]:
-    """返回 (结构性红, 提示, 本轮断面, 基线外的新增枚)。
+def dangling_commits(repo: str) -> list[dict]:
+    return dangling_commits_at(repo_dir(repo))
+
+
+def archived_integrity_failures(baseline: dict) -> tuple[list[str], list[str]]:
+    """基线 `archived` 段登记的归档必须仍存在、且覆盖其中每一枚（"已归档"必须是事实，不是一句话）。"""
+    red: list[str] = []
+    notes: list[str] = []
+    for repo, entry in (baseline.get("archived") or {}).items():
+        shas = [str(s) for s in (entry.get("commits") or [])]
+        ref = str(entry.get("ref") or ARCHIVE_REFS.get(repo) or "")
+        if not shas:
+            red.append(f"{repo or '根仓'}：archived 段登记了空的提交列表 ⇒ 证据形状坏了，不得当成'没有归档'")
+            continue
+        if not ref:
+            red.append(f"{repo or '根仓'}：archived 段登记了 {len(shas)} 枚提交却没有引用名")
+            continue
+        covered = archive_commits(repo, ref)
+        if covered is None:
+            if missing_archive_verdict(any(commit_object_exists(repo, s) for s in shas)) == "lost":
+                red.append(
+                    f"{repo or '根仓'}：归档引用 {ref} 不存在，但 archived 段登记的提交对象仍在本仓 ⇒ "
+                    "引用被删了（这些对象已失去保护，下次 gc 即可清除），须人工核对"
+                )
+            else:
+                notes.append(
+                    f"ℹ {repo or '根仓'}：本仓不存在 archived 段登记的提交对象（新克隆或已被不可逆清理）⇒ "
+                    "归档核对不适用；基线只保留历史证据，不得读成'归档覆盖通过'"
+                )
+            continue
+        missing = [s for s in shas if s not in covered]
+        if missing:
+            red.append(
+                f"{repo or '根仓'}：归档引用 {ref} 不再覆盖 archived 段登记的 {len(missing)} 枚提交"
+                f"（首枚 {missing[0][:9]}）⇒ 归档被动过，须人工核对"
+            )
+        else:
+            notes.append(f"ℹ {repo or '根仓'}：归档引用 {ref} 覆盖 archived 段登记的 {len(shas)} 枚提交（逐枚 rev-list 核对）")
+    return red, notes
+
+
+def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict]:
+    """返回 (结构性红, 提示, 本轮断面, 基线外的新增枚, 消失枚的分因)。
 
     "新增"不放进 `red` 而是单独返回：登记通道（`--update-baseline`）与判定通道（门禁本体）
     对同一件事要的是**两种**结局——门禁见新增即红（逼人回查），登记通道只拒绝**没写证据**的那几枚
@@ -113,6 +217,7 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict]:
     notes: list[str] = []
     current: dict[str, list[dict]] = {}
     fresh_by_repo: dict[str, list[dict]] = {}
+    gone_report: dict[str, dict] = {}
     for repo in REPOS:
         try:
             rows = dangling_commits(repo)
@@ -123,10 +228,16 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict]:
 
     if baseline is None:
         notes.append("ℹ 没有基线（首次运行）⇒ 只报集合，不判新增；用 --update-baseline 落基线")
-        return red, notes, current, fresh_by_repo
+        return red, notes, current, fresh_by_repo, gone_report
+
+    arc_red, arc_notes = archived_integrity_failures(baseline)
+    red.extend(arc_red)
+    notes.extend(arc_notes)
 
     base_map = {k: [r["sha"] for r in v] for k, v in (baseline.get("repos") or {}).items()}
     probe_hits = 0
+    gone_total = 0
+    gone_unexplained = 0
     for repo, rows in current.items():
         known = set(base_map.get(repo, []))
         if baseline.get("repos") and repo not in baseline["repos"]:
@@ -139,15 +250,36 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict]:
         if fresh:
             fresh_by_repo[repo] = fresh
         if gone:
-            notes.append(
-                f"ℹ {repo or '根仓'}：基线里 {len(gone)} 枚已不可见（被 gc 或恢复可达）——"
-                "清理是不可逆动作，须由人裁定后另行登记，本判据不代为确认"
-            )
+            gone_total += len(gone)
+            archived = archive_commits(repo)
+            explained = [s for s in gone if archived is not None and s in archived]
+            unexplained = [s for s in gone if s not in explained]
+            gone_unexplained += len(unexplained)
+            gone_report[repo] = {"ref": ARCHIVE_REFS.get(repo), "explained": explained, "unexplained": unexplained}
+            if unexplained:
+                notes.append(
+                    f"ℹ {repo or '根仓'}：基线里 {len(gone)} 枚已不可见（其中 {len(unexplained)} 枚不在归档引用内）——"
+                    "清理是不可逆动作，须由人裁定后另行登记，本判据不代为确认"
+                )
+            else:
+                notes.append(
+                    f"ℹ {repo or '根仓'}：基线里 {len(gone)} 枚已不可见，全部落在归档引用 {ARCHIVE_REFS[repo]} 内"
+                    "（逐枚 rev-list 核对）——这是 b91 的合并归档，不是清理"
+                )
     if probe_hits == 0 and sum(len(v) for v in current.values()) == 0:
         # 三个仓都一个悬挂都没有：这句话要有代价——基线既然记了非空集合，此处必是采集面坏了
         if any(len(v) > 0 for v in base_map.values()):
-            red.append(f"本轮三仓悬挂集合为空，而基线记了 {sum(len(v) for v in base_map.values())} 枚 ⇒ 采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'")
-    return red, notes, current, fresh_by_repo
+            if gone_total > 0 and gone_unexplained == 0:
+                notes.append(
+                    f"ℹ 本轮三仓悬挂为空，基线记的 {gone_total} 枚全部由归档引用解释 ⇒ "
+                    "空集合是归档的结果，不是采集面坏了（归档本身已被逐枚核对）"
+                )
+            else:
+                red.append(
+                    f"本轮三仓悬挂集合为空，而基线记了 {sum(len(v) for v in base_map.values())} 枚 ⇒ "
+                    "采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'"
+                )
+    return red, notes, current, fresh_by_repo, gone_report
 
 
 def fresh_red_messages(fresh_by_repo: dict[str, list[dict]]) -> list[str]:
@@ -199,13 +331,15 @@ BASELINE_NOTE = (
 B86_COLLECTIVE_EVIDENCE = "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号"
 
 
-def baseline_payload(rows_by_repo: dict, old: dict | None) -> dict:
+def baseline_payload(rows_by_repo: dict, old: dict | None, archived: dict | None = None) -> dict:
     """组装基线落盘的 payload，并**携带既有定性**。
 
     原先 `note` 是一句写死的常量，每次 `--update-baseline` 都覆盖掉人工写进去的定性
     ⇒ "逐枚证据"这件事没有生效路径（写了没接线=没写）。现在证据放进 `dispositions`
     （sha ⇒ 一句自足的证据），落基线时原样带过去；新出现的 sha 一律空串，
     由 `missing_dispositions` 拒绝落盘——要登记就得先写证据。
+    `archived` 段记"这些曾悬挂的提交现在挂在哪个引用下"，由 `archived_integrity_failures`
+    每轮逐枚核对；它解释空集合的来路，但不替代 `dispositions` 的内容证据。
     """
     dispositions = dict((old or {}).get("dispositions") or {})
     for rows in rows_by_repo.values():
@@ -220,9 +354,10 @@ def baseline_payload(rows_by_repo: dict, old: dict | None) -> dict:
             ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], capture_output=True, text=True
         ).stdout.strip(),
         "repos": rows_by_repo,
+        "archived": archived or {},
         "method": (
             "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，"
-            "绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）"
+            "绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对"
         ),
         "note": BASELINE_NOTE,
         "dispositions": dispositions,
@@ -259,6 +394,17 @@ def disposition_violations(payload: dict) -> list[str]:
             out.append(f"{sha[:9]}：证据只有 {len(text)} 字符，不足一条自足说明（下限 12）")
         else:
             out.append(f"{sha[:9]}：证据是跨条目指代，条目集合一变就指向另一句话")
+    return out
+
+
+def missing_archive_evidence(payload: dict) -> list[str]:
+    """`archived` 段里没有逐枚证据的提交——归档不能成为"绕过 dispositions"的通道。"""
+    disp = payload.get("dispositions") or {}
+    out: list[str] = []
+    for repo, entry in (payload.get("archived") or {}).items():
+        for sha in entry.get("commits") or []:
+            if not disposition_acceptable(str(disp.get(sha) or "")):
+                out.append(f"{repo or '根仓'} · {str(sha)[:9]}：已归档但没有合格证据")
     return out
 
 
@@ -304,6 +450,15 @@ def run_selftest() -> int:
         expect("夹具 A 的内容必须**不在**已提交历史里（正控：被测对象不能自己证明自己着落）", sha_a not in reachable, f"{sha_a} 竟然可达")
         expect("夹具 B 备份过的那行必须能在树里找到（对照：已落地读成已落地）", "ALSO_IN_A_LATER_COMMIT" in open(os.path.join(tmp, "a.txt")).read())
 
+        # 解析器必须真的能数到悬挂提交（"输入非空且形状对"先于"结论对"，前言 ⑬）——
+        # 必须在挂 refs/stash **之前**探，否则 A 已可达，探的是"解析器看不见可达对象"
+        found_before = {r["sha"] for r in dangling_commits_at(tmp)}
+        expect(
+            "`dangling_commits_at` 必须从 fsck 原文里解析出 A/B 两枚悬挂提交（解析器活体正控）",
+            sha_a in found_before and sha_b in found_before,
+            f"解析到 {len(found_before)} 枚，缺 A={sha_a in found_before} B={sha_b in found_before}",
+        )
+
         # 关键反例：用 --all 会把 refs/stash 算进参考集合 ⇒ "从未提交"看起来"已着落"（b86 实测的假绿成因）
         with_all = g("log", "--all", "--format=%H").split()
         g("update-ref", "refs/stash", sha_a)
@@ -317,6 +472,17 @@ def run_selftest() -> int:
         expect("夹具 A/B 都必须是 `git stash create` 的产物（不可达、不写 refs）", bool(sha_a) and bool(sha_b) and sha_a != sha_b)
         void = with_all_after == reachable
         expect("若 --all 与 --branches 给出同一个数，说明这个反例没生效（正控失效必须报）", not void, "--all 与 --branches 无差异 ⇒ 夹具没造出悬挂")
+        found_after_ref = {r["sha"] for r in dangling_commits_at(tmp)}
+        expect(
+            "`refs/stash` 挂上后 A 不再 dangling 而 B 仍是 ⇒ 解析器按引用判定，不靠 reflog",
+            sha_a not in found_after_ref and sha_b in found_after_ref,
+            f"A={sha_a in found_after_ref} B={sha_b in found_after_ref}",
+        )
+        expect(
+            "对象存在性判据：真实提交必须数得到、假 SHA 必须数不到（归档缺引用时的分因前提）",
+            commit_object_exists_at(tmp, sha_b) and not commit_object_exists_at(tmp, "f" * 40),
+            f"real={commit_object_exists_at(tmp, sha_b)} fake={commit_object_exists_at(tmp, 'f' * 40)}",
+        )
 
     # ---- 定性的携带与拒绝通道（b87 收口：登记不得退化成"把集合抄一遍"）----
     rows_synth = {"stepby-vue": [{"sha": "a" * 40, "short": "aaaaaaa", "date": "d", "subject": "s", "ancestorOfHead": False}]}
@@ -354,6 +520,35 @@ def run_selftest() -> int:
         "短证据与跨条目指代必须点名（同 §6 那把共用尺的口径）",
         len(disposition_violations({"dispositions": {"b" * 40: "已回查", "c" * 40: "同上"}})) == 2,
         str(disposition_violations({"dispositions": {"b" * 40: "已回查", "c" * 40: "同上"}})),
+    )
+
+    # ---- 归档解释通道（b91：悬挂被合并进归档引用后，"空集合"必须有可核的来路）----
+    expect(
+        "消失枚全部落在归档引用内 ⇒ 解释成立（这是 b91 合并归档后的正常形态）",
+        gone_is_explained(["a" * 40, "b" * 40], {"a" * 40, "b" * 40, "c" * 40}),
+    )
+    expect(
+        "有一枚不在归档里 ⇒ 不得解释（哪怕其余都在；否则空集合会掩盖真清理）",
+        not gone_is_explained(["a" * 40, "z" * 40], {"a" * 40}),
+    )
+    expect("取不到归档引用（None）⇒ 不得读成'已解释'", not gone_is_explained(["a" * 40], None))
+    expect("空消失集不算'已解释'（否则正控退化成恒真）", not gone_is_explained([], {"a" * 40}))
+    expect("缺引用且对象还在 ⇒ 定性 lost（引用被删，必须红）", missing_archive_verdict(True) == "lost")
+    expect(
+        "缺引用且对象也不在 ⇒ 定性 absent（核对不适用，不得读成'归档覆盖通过'）",
+        missing_archive_verdict(False) == "absent",
+    )
+    arc_bad = {"archived": {"stepby-vue": {"commits": ["a" * 40]}}, "dispositions": {}}
+    expect(
+        "归档里的提交没有逐枚证据 ⇒ 必须点名（归档不得绕过 dispositions）",
+        len(missing_archive_evidence(arc_bad)) == 1,
+        str(missing_archive_evidence(arc_bad)),
+    )
+    arc_ok = {"archived": {"stepby-vue": {"commits": ["a" * 40]}}, "dispositions": {"a" * 40: "树哈希与 HEAD 逐字符相同"}}
+    expect(
+        "归档条目带合格证据 ⇒ 不得误报",
+        missing_archive_evidence(arc_ok) == [],
+        str(missing_archive_evidence(arc_ok)),
     )
 
     # ---- 登记通道自己的双向（b88 收口自曝：--update-baseline 原先复用判定侧的红，
@@ -398,12 +593,37 @@ def run_selftest() -> int:
     # 真仓只读探测：三仓的 fsck 必须都跑得动（跑不动=判据断电，不得读成"没有悬挂"）
     try:
         rows = {r: dangling_commits(r) for r in REPOS}
-        total = sum(len(v) for v in rows.values())
         expect("三仓 fsck 必须都取到集合（哪怕为空）", len(rows) == len(REPOS), str(len(rows)))
+        base = load_baseline() or {}
+        arc = (base.get("archived") or {}).get("stepby-vue") or {}
+        if arc:
+            # b91 之后：20 枚已合并进归档引用，空悬挂集合由 archived 段 + 引用逐枚核对来解释
+            commits = [str(s) for s in (arc.get("commits") or [])]
+            covered = archive_commits("stepby-vue")
+            if covered is None and not any(commit_object_exists("stepby-vue", s) for s in commits):
+                # 新克隆/已被不可逆清理：本仓没有可核对的对象，断言不适用（不是"通过"）
+                print("  ℹ 本仓没有归档对象（新克隆或已被不可逆清理）⇒ 归档覆盖断言不适用")
+            else:
+                expect(
+                    "归档引用必须存在（基线把悬挂登记为'已归档'后，空集合只能由它解释）",
+                    covered is not None,
+                    f"引用 {arc.get('ref')} 取不到，但归档对象仍在本仓 ⇒ 引用被删了",
+                )
+                expect(
+                    "归档引用必须逐枚覆盖 archived 段登记的提交 ⇒ '已归档'是事实而非一句话",
+                    bool(commits) and covered is not None and all(s in covered for s in commits),
+                    f"登记 {len(commits)} 枚，缺 {len([s for s in commits if covered is None or s not in covered])} 枚",
+                )
+        else:
+            expect(
+                "stepby-vue 的已知悬挂必须被数到（b86 记的 13 枚；数不到就是采集面腐化，不是'清理干净了'）",
+                len(rows.get("stepby-vue", [])) >= 1,
+                f"实测 {len(rows.get('stepby-vue', []))} 枚",
+            )
         expect(
-            "stepby-vue 的已知悬挂必须被数到（b86 记的 13 枚；数不到就是采集面腐化，不是'清理干净了'）",
-            len(rows.get("stepby-vue", [])) >= 1,
-            f"实测 {len(rows.get('stepby-vue', []))} 枚",
+            "没有归档引用的仓必须返回 None（空集不得冒充'引用存在但为空'）",
+            archive_commits("stepby-axum") is None,
+            str(archive_commits("stepby-axum")),
         )
         print(f"  ℹ 本轮真仓断面：{ {k: len(v) for k, v in rows.items()} }")
     except Exception as e:
@@ -438,7 +658,9 @@ def main() -> int:
 
     if args.update_baseline:
         base = load_baseline()
-        structural, _, _, fresh_by_repo = audit(base)
+        structural, upd_notes, _, fresh_by_repo, gone_report = audit(base)
+        for n in upd_notes:
+            print(n.replace("\n", "\n  "))
         unbacked = unbacked_fresh(base, fresh_by_repo)
         if structural or unbacked:
             if structural:
@@ -456,10 +678,28 @@ def main() -> int:
             return 1
         for line in backed_fresh(base, fresh_by_repo):
             print("ℹ 本轮登记新增枚：" + line)
-        payload = baseline_payload(rows_by_repo, base)
+        # 消失枚里由归档引用解释的那部分进 `archived` 段：它是"空集合"的来路，
+        # 每轮由 archived_integrity_failures 逐枚核对（引用没了/不覆盖 ⇒ 红）。
+        archived = {k: dict(v) for k, v in ((base or {}).get("archived") or {}).items()}
+        for repo, g in gone_report.items():
+            explained = g.get("explained") or []
+            ref = g.get("ref")
+            if not explained or not ref:
+                continue
+            entry = archived.setdefault(
+                repo,
+                {"ref": ref, "commits": [], "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"},
+            )
+            entry["ref"] = ref
+            entry["commits"] = sorted(set(entry.get("commits") or []) | set(explained))
+        payload = baseline_payload(rows_by_repo, base, archived)
         # **登记必须带逐枚证据**：没有证据的条目一律不落盘，否则"更新基线"退化成
         # "把本轮集合抄一遍"，下一批看见的就是一个没有来路的 SHA。
-        bad = missing_dispositions(payload) + disposition_violations(payload)
+        bad = (
+            missing_dispositions(payload)
+            + disposition_violations(payload)
+            + missing_archive_evidence(payload)
+        )
         if bad:
             print(
                 "❌ 拒绝落基线：已登记的悬挂里有缺证据的条目 ⇒ 先按 b86 §12 分层回查，"
@@ -476,7 +716,7 @@ def main() -> int:
         return 0
 
     base = load_baseline()
-    structural, notes, current, fresh_by_repo = audit(base)
+    structural, notes, current, fresh_by_repo, _ = audit(base)
     # 门禁本体：基线外的任何新增都算红，与登记通道（只拒绝没证据的）刻意不同——见 audit() 的文档串
     red = structural + fresh_red_messages(fresh_by_repo)
     total = sum(len(v) for v in current.values())

@@ -1,154 +1,43 @@
 {
-  "generatedAt": "2026-10-25T09:15:39Z",
+  "generatedAt": "2026-10-25T15:02:18Z",
   "repos": {
     "": [],
     "stepby-axum": [],
-    "stepby-vue": [
-      {
-        "sha": "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
-        "short": "dd01e5c",
-        "date": "2026-10-25T17:14:56+08:00",
-        "subject": "WIP on main: ef25b2f fix(quality): 批八十九收口第三轮——协议相对外链是真缺陷，而掩盖它的 mock 从未生效",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "short": "ff0e5b8",
-        "date": "2026-10-21T07:27:29+08:00",
-        "subject": "WIP on main: 809ea13 docs(e2e): 补 EP 弹窗/下拉定位坑与筛选类正反夹具模板（批八十）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
-        "short": "e5cf0bf",
-        "date": "2026-10-20T22:46:02+08:00",
-        "subject": "WIP on main: 3802c90 fix(frontend+e2e): 批七十九收口——表单校验单一入口、两条判据自身缺陷根治，新增触达/风暴/数据态/理由登记四把闸",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "c591ac848e8a46f54c34b9777b1c198d70c65858",
-        "short": "c591ac8",
-        "date": "2026-10-24T22:53:17+08:00",
-        "subject": "WIP on main: b0db1f9 feat(quality): 批八十八前端与判据域——列表「加载失败/暂无数据」分形、落定尺换成请求静默、console 豁免成第五张登记表、点击通道区分\"没派发\"与\"派发后等待超时\"",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "ed13a73c1a6897bd28dad248156088867568109c",
-        "short": "ed13a73",
-        "date": "2026-10-24T19:09:16+08:00",
-        "subject": "WIP on main: b0db1f9 feat(quality): 批八十八前端与判据域——列表「加载失败/暂无数据」分形、落定尺换成请求静默、console 豁免成第五张登记表、点击通道区分\"没派发\"与\"派发后等待超时\"",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "1e15bdce37a8d6d53b189ca048a31f0834f0c77c",
-        "short": "1e15bdc",
-        "date": "2026-10-21T01:53:35+08:00",
-        "subject": "WIP on main: 02003cd fix(frontend+e2e): 公告筛选/横幅修复 + 未读同源判据（批八十）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "919a990d6a32fc197d4114edf0a2bcb618a28c51",
-        "short": "919a990",
-        "date": "2026-10-23T08:08:24+08:00",
-        "subject": "WIP on main: 68715ee docs(e2e): 批八十五收口补两条配方——§3.91 窗口必须管住统计量、§3.92 并发轮随机红先查进程环境",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
-        "short": "b4dbac2",
-        "date": "2026-10-22T18:19:39+08:00",
-        "subject": "WIP on main: df68e5d feat(quality): 批八十四前端与测试域——M91 口令闸门默认态契约、main --plan 入口、后端陈旧腿排除面改由声明派生",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "b0e23ea296596637740b2fb62633a07d3c9df024",
-        "short": "b0e23ea",
-        "date": "2026-10-23T08:07:41+08:00",
-        "subject": "WIP on main: 68715ee docs(e2e): 批八十五收口补两条配方——§3.91 窗口必须管住统计量、§3.92 并发轮随机红先查进程环境",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "2b636a8cf29d32976340d5f78ddf18947eb24165",
-        "short": "2b636a8",
-        "date": "2026-10-20T16:06:10+08:00",
-        "subject": "WIP on main: 1a88fbe fix(frontend+e2e): 前端错误页默认排除性能采样 + 盲区补用例 + aiConfig 判据去偶发",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "0126df6401ccc561773e8a3528060e05662bea31",
-        "short": "0126df6",
-        "date": "2026-10-21T01:52:36+08:00",
-        "subject": "WIP on main: 466a253 docs(release): v0.3.0 补升级指引（新增配置键默认态、限流播种、common 角色回收、Node 要求）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "882652ca22aa0abd969b0201b7c6614955806c16",
-        "short": "882652c",
-        "date": "2026-10-21T08:37:34+08:00",
-        "subject": "WIP on main: 3592eaf feat(quality): 批八十一前端与测试域——动态头部、树刷新、动作广度与日志审计",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "fea66fb5699b551d22e189ea91129181b23ff676",
-        "short": "fea66fb",
-        "date": "2026-10-24T05:34:20+08:00",
-        "subject": "WIP on main: 7c7408c feat(quality): 批八十六前端——会话过期冷加载不再落 /500；批八十七收九项——桩 API 清零、载荷类型守卫与行内动作落定尺",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "2de8f49fdfa443ef50ae86a62ea6d36431899dfc",
-        "short": "2de8f49",
-        "date": "2026-10-20T23:01:20+08:00",
-        "subject": "WIP on main: 71807e7 chore: stepby-vue v0.3.0 发布",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "c7e839131a682517a26d440faf69b89144833042",
-        "short": "c7e8391",
-        "date": "2026-10-21T17:23:59+08:00",
-        "subject": "WIP on main: 32e31f2 fix(release): workflow 产出 checksums.txt 并挂到 release",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "e07185305dd42296a1283cacbdd2f257c9ffa83c",
-        "short": "e071853",
-        "date": "2026-10-22T04:00:52+08:00",
-        "subject": "WIP on main: 1df22b7 test(e2e): 批八十二——N-8 清零 force、M90 补五个写端点、脱离启动器补回采集面",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "75b57e67ddb99c451992d0b4e709581647c49186",
-        "short": "75b57e6",
-        "date": "2026-10-21T08:36:29+08:00",
-        "subject": "WIP on main: 3592eaf feat(quality): 批八十一前端与测试域——动态头部、树刷新、动作广度与日志审计",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
-        "short": "9275b9b",
-        "date": "2026-10-22T09:12:56+08:00",
-        "subject": "WIP on main: 5481dc5 feat(quality): 批八十三前端与测试域——点击落地通道、四族判据防骗人、陈旧 exe 第三腿",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "9df63c9de7ff401282b73613dd4514d25f3451fd",
-        "short": "9df63c9",
-        "date": "2026-10-25T00:01:40+08:00",
-        "subject": "WIP on main: d699fd5 feat(quality): 批八十九前端与判据域——浏览器面两条通道收成单点、采集根换成 .app-main、环境性断网判 UNRUN",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
-        "short": "26bd8d5",
-        "date": "2026-10-22T20:02:42+08:00",
-        "subject": "WIP on main: ec590dc feat(quality): 批八十五前端与测试域——窗口管住统计量、停顿判 UNRUN、近零密度加绝对下限",
-        "ancestorOfHead": false
-      }
-    ]
+    "stepby-vue": []
   },
-  "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）",
+  "archived": {
+    "stepby-vue": {
+      "ref": "refs/archive/lint-staged-backups",
+      "commits": [
+        "0126df6401ccc561773e8a3528060e05662bea31",
+        "1e15bdce37a8d6d53b189ca048a31f0834f0c77c",
+        "249fd9d57a66a7947e18ae4a98392880e366d823",
+        "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
+        "2b636a8cf29d32976340d5f78ddf18947eb24165",
+        "2de8f49fdfa443ef50ae86a62ea6d36431899dfc",
+        "75b57e67ddb99c451992d0b4e709581647c49186",
+        "882652ca22aa0abd969b0201b7c6614955806c16",
+        "919a990d6a32fc197d4114edf0a2bcb618a28c51",
+        "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
+        "9df63c9de7ff401282b73613dd4514d25f3451fd",
+        "b0e23ea296596637740b2fb62633a07d3c9df024",
+        "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
+        "c591ac848e8a46f54c34b9777b1c198d70c65858",
+        "c7e839131a682517a26d440faf69b89144833042",
+        "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
+        "e07185305dd42296a1283cacbdd2f257c9ffa83c",
+        "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
+        "ed13a73c1a6897bd28dad248156088867568109c",
+        "fea66fb5699b551d22e189ea91129181b23ff676",
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
+      ],
+      "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
+    }
+  },
+  "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "249fd9d57a66a7947e18ae4a98392880e366d823": "b91 提交 stepby-vue（2d201c4）时 lint-staged 留下的备份：git rev-parse 249fd9d^{tree} 与 HEAD^{tree} 逐字符相同（e7b4ce7fe123091936905300a7f9f4c738602f26），且 git diff --name-only 249fd9d HEAD 文件数为 0 ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改（与 b88 §11 同一条树哈希纪律）",
     "919a990d6a32fc197d4114edf0a2bcb618a28c51": "lint-staged 备份：其树哈希与 HEAD(7c7408c) 的树逐字节相同（git rev-parse 919a990^{tree} == HEAD^{tree} == c697d71fc620101c70c2c337ddcea07ba4865fe）⇒ prettier/eslint --fix 一个字节都没改，内容 100% 落进该提交（b87 §10.9）",
     "b0e23ea296596637740b2fb62633a07d3c9df024": "第一次提交尝试被 commitlint header-max-length 拒绝时留下的备份：与 HEAD 差 21 个文件，其中 20 个去空白后逐字节相等（纯 prettier 折行）；余下 RUN-RECIPE.md 是 prettier 把表格分隔行 |---| 规整成 |------|，按逐格文本序列对账 142 行完全相等 ⇒ 同为纯排版，无未落地内容（b87 §10.9）",
     "fea66fb5699b551d22e189ea91129181b23ff676": "b88 提交 stepby-vue（b0db1f9）时 lint-staged 留下的备份：git rev-parse fea66fb^{tree} 与 HEAD^{tree} 逐字符相同（c45e902b858e3db8d79167de9ab3313288831951），且 git diff fea66fb HEAD 的文件数为 0 ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改（这枚树哈希同时是 b88 前言 ㊲『权威轮测的字节 = 提交的字节』那条纪律的作证，台账 b88 §11 提交面闭环行）",
