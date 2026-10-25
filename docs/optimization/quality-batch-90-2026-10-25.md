@@ -192,6 +192,8 @@ export function pageAfterEmptyResult(pageNum: number, rowCount: number, total: n
 | stepby-vue | `e1e51e6` | `1b5b643a6545341b3b51cd608011b196ba81d6f5` | `1b5b643a6545341b3b51cd608011b196ba81d6f5` | ✅ |
 | 根仓 | `08c6fd9` | `63f5fb5a8460da43d532fe2b0269cffe69bf2989` | `63f5fb5a8460da43d532fe2b0269cffe69bf2989` | ✅ |
 
+收口第二轮根仓提交 `a623fdb`（悬挂证据入基线）同法对账：提交前 `git write-tree` = 提交后 `HEAD^{tree}` = `6f0eaf04aea03977fe957546ada8f16546f3fbfe`。
+
 ⇒ pre-commit 钩子（`stepby-vue` 的 lint-staged：`eslint --fix` + `prettier --write`）在提交时**一字未改**：钩子动作在提交前已手跑一遍（`prettier --check` 23 个文件全部匹配、`eslint` 只读 EXIT=0），提交后树哈希与提交前逐字符相同。
 
 不做任何不可逆清理（`git gc --prune` 禁止，b86 N-5）；20 枚的逐枚证据见 `docs/optimization/dangling-audit-baseline.json`。
