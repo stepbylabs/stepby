@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-25T15:02:18Z",
+  "generatedAt": "2026-10-25T18:59:01Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -28,6 +28,7 @@
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "ed13a73c1a6897bd28dad248156088867568109c",
+        "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
       ],
@@ -57,6 +58,7 @@
     "ed13a73c1a6897bd28dad248156088867568109c": "b89 收口逐层回查（48 个差异文件 / 1988 条新增行）：1985 条按『归一化同行』或『同文件去空白折叠』在现存工作树里有着落；剩余 3 条逐条人工判定——`src/utils/webStorage.guard.test.ts` 的一条合成夹具只是字符串引号由双改单（prettier 归一，正文第 241 行仍在同一处），`tests/e2e/deep-e2e-skip-baseline.json` 的 `generatedAt` 与 `note` 是工具每轮重写的易变字段（现值 generatedAt=2026-10-24T12:07:04.444Z、note 指向 _deep_b89_full3.log，同一事实的更晚快照）⇒ 无内容缺失。枚形状：两父 b0db1f9(HEAD) + 2a51e68(index)、msg『WIP on main』= `git stash create` 一族（与 lint-staged 备份同形，reflog 无痕迹 ⇒ 创建者未定性，与判定无关）；该枚是 stepby-vue 的对象库，根仓门禁经 REPOS 可见",
     "c591ac848e8a46f54c34b9777b1c198d70c65858": "stepby-vue `c591ac8`（2026-10-24T22:53:17+08:00，lint-staged 在本批提交 d699fd5 时留下的备份）**未携带任何未提交内容**：它的树哈希与提交后的 `HEAD^{tree}` 逐字符相同（均为 c478cf024ef4718230a61bd67d5b2e37f935b209），与 HEAD 的差异文件数为 0 ⇒ 结构上不可能有内容缺失，无需分层回查（比 b86 §12 那四把尺更便宜，因为它比的是树而不是行）",
     "9df63c9de7ff401282b73613dd4514d25f3451fd": "stepby-vue `9df63c9`（2026-10-25T00:01:40+08:00，lint-staged 在提交 ef25b2f 时留下）未携带任何未提交内容：它的 `^{tree}` 与提交后的 `HEAD^{tree}` 逐字符相同（均为 8ff40097184cc15bea4c23afe7e2afff77651478），与 HEAD 的差异文件数 0 ⇒ 结构上不可能有内容缺失。这是同一把尺第二次管用（前一次是 c591ac8）：㊲ 那条“提交前后树哈希必须相等”一旦成立，lint-staged 备份的内容回查就退化成一次哈希比对",
-    "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81": "b90 提交 stepby-vue（e1e51e6）时 lint-staged 留下的备份：git rev-parse dd01e5c^{tree} 与提交后的 HEAD^{tree} 逐字符相同（均为 1b5b643a6545341b3b51cd608011b196ba81d6f5），且 git diff --name-only dd01e5c HEAD 的文件数 = 0 ⇒ 结构上未携带任何未提交内容（按 ㊲，树哈希相等即无需分层回查）。"
+    "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81": "b90 提交 stepby-vue（e1e51e6）时 lint-staged 留下的备份：git rev-parse dd01e5c^{tree} 与提交后的 HEAD^{tree} 逐字符相同（均为 1b5b643a6545341b3b51cd608011b196ba81d6f5），且 git diff --name-only dd01e5c HEAD 的文件数 = 0 ⇒ 结构上未携带任何未提交内容（按 ㊲，树哈希相等即无需分层回查）。",
+    "f6ac58ff79ec55709c511e8336e96648d1cbba9e": "b92 提交 stepby-vue（c4704fd）时 lint-staged 留下的备份：git rev-parse f6ac58f^{tree} 与提交后的 HEAD^{tree} 逐字符相同（均为 83209866c577b5ad6935ec85c9eecbe81ba71f56），且 git diff --name-only f6ac58f HEAD 的文件数 = 0 ⇒ 结构上未携带任何未提交内容（按 ㊲，树哈希相等即无需分层回查）。"
   }
 }

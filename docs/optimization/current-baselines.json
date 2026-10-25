@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-25T18:40:00+08:00",
-  "source": "b91 收口实测（导出族前置背压 `precheck` 不持有许可、缓存页失败态/加载态与键值详情、任务终态/TOTP/上传目录静默失败收口、悬挂备份合并归档）：main 全量单轮 `stepby-vue/tests/e2e/_logs/_main_b91_full3.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-l-YxQqNU.js` / 5,815,378 字节，浏览器会话 09:58:27–10:30:44 UTC；clickfail 0 / pageErrors 0 / bizPartial 0 / console 未分类 0）；后端 lib **1733 passed / 1 ignored**（最终字节 194.62s；`--list` 1734；`integration_tests::` 唯一名 341 = 340 执行 + 1 ignored；相对 b90 +7/消失 0 = precheck 契约 1 + export_gate 2 + 任务终态 1 + TOTP 1 + 上传兜底 1 + 导出路由集成 1）；vitest **118 文件 / 1424 例**（EXIT=0，21.29s；+1 文件/+8 例 = `src/views/monitor/cache/cachePages.test.ts`）；eslint 0 / vue-tsc EXIT=0；deep/a11y/80 把电池/backendlog/operlog 收口实测：deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3061.9s，窗口 10:37:32.769–11:28:40.214 UTC，与 b90 full4 逐条 0 翻转）；a11y 56 路由 / PASS=560 / FAIL=0（14:36–14:41 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（785s，actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22，backendlog 窗口 09:47–14:45Z 2578 条/未登记 0，operlog 同窗口 638 条/失败 110/未登记 0）；入口 `index-l-YxQqNU.js` / 5,815,378 字节由 main/deep/a11y 三路段首预检同源。台账 docs/optimization/quality-batch-91-2026-10-25.md。",
+  "generatedAt": "2026-10-26T03:00:00+08:00",
+  "source": "b92 收口实测（告警评估定时路径进闸、运行监控页五路失败态与刷新提示、启动探活 None 留痕、域名验证负路径夹具改 .invalid、日志审计补 until 日落通道）：main 全量单轮 `stepby-vue/tests/e2e/_logs/_main_b92_full_final.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-BZXQuzHw.js` / 5,817,555 字节，浏览器会话 17:11:32–17:42:43 UTC；clickfail 0 / pageErrors 0 / console 未分类 0）；后端 lib **1735 passed / 1 ignored**（最终字节 173.90s；`--list` 1736；相对 b91 +2/消失 0 = 告警闸顺序锁 1 + 启动探活 None 分形 1；`-p governance` 24 / `-p migration` 12）；vitest **119 文件 / 1429 例**（EXIT=0，21.44s；+1 文件/+5 例 = `src/views/monitor/observability/observabilityPage.test.ts`）；eslint 0 / vue-tsc EXIT=0；deep/a11y/80 把电池/backendlog/operlog 收口实测：deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3021.1s，窗口 17:42:52.511–18:33:18.635 UTC，与 b91 逐条 0 翻转）；a11y 56 路由 / PASS=560 / FAIL=0（18:33–18:38 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（823s，actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22，backendlog 窗口 15:20–18:52Z 4421 条/未登记 0，operlog 同窗口 1127 条/失败 193/未登记 0）；入口 `index-BZXQuzHw.js` / 5,817,555 字节由 main/deep/a11y 三路段首预检同源。台账 docs/optimization/quality-batch-92-2026-10-25.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1733,
+    "libPassed": 1735,
     "ignored": 1
   },
   "frontend": {
-    "files": 118,
-    "cases": 1424
+    "files": 119,
+    "cases": 1429
   },
   "gates": {
     "freshSynth": 19,
