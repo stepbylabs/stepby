@@ -199,6 +199,6 @@ if let Some(tid) = task_id
 | `stepby-axum` | `92277ab752f6fdb6119be85891c4f9877bb8e32b`（`feat(quality): 批九十一后端——导出族前置背压（不持有许可）、任务终态/TOTP/上传目录静默失败收口`） | 提交前 `git write-tree` = `a75e9049d1f8889ac5c284971f924cddcf6706a4`；提交后 `HEAD^{tree}` 逐字符相同（钩子一字未改）；提交后工作树干净 |
 | `stepby-vue` | `2d201c45c25db51640da3a6af9cd9311b93f7210`（`feat(quality): 批九十一前端——缓存运维页失败态与键值详情清旧值；e2e 基线同批重生成`） | 提交前 `git write-tree` = `e7b4ce7fe123091936905300a7f9f4c738602f26`；提交后 `HEAD^{tree}` 逐字符相同（lint-staged 未改任何字节）；提交后工作树干净 |
 | 悬挂归档 | 追加归档 `0972a0ef3fe70bcf2c23f8d256e374b0408909cb`（parent = `0d370c0` + `249fd9d`），`refs/archive/lint-staged-backups` 指向新 tip | `249fd9d^{tree}` = `2d201c4^{tree}` = `e7b4ce7f…` 且 `git diff --name-only 249fd9d HEAD` = 0 文件 ⇒ 归档前已完成内容定性；基线 `archived` 20 → 21，两步 `--update-baseline` 均走工具通道 |
-| 根仓 | 见下一枚收口提交补记（本提交承载代码/文档/两个 gitlink 更新） | 提交前 `git write-tree` 与提交后 `HEAD^{tree}` 同验（树哈希在补记提交中写明） |
+| 根仓 | `c217129c2127ce42ff32fdba285a89e9f98a6754`（`docs(quality): 批九十一收口——台账/AGENTS 凭证回填、悬挂备份合并归档与三仓树哈希对账`） | 提交前 `git write-tree` = `a91a5f84ec0ec195b1a39e8246d8adfa70a0abf8`；提交后 `HEAD^{tree}` 逐字符相同；提交后工作树干净 |
 
 > 三仓提交前均手跑了钩子要做的事（`stepby-vue`：`eslint --fix` + `prettier --write` 全部 unchanged；`stepby-axum`：`cargo fmt --all` 无差异），所以树哈希相等不是"钩子恰好没跑"，而是"将要测的字节就是将要提交的字节"。
