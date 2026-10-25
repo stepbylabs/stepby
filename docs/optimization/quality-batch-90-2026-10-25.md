@@ -163,7 +163,7 @@ export function pageAfterEmptyResult(pageNum: number, rowCount: number, total: n
 | a11y | **56 路由 / PASS=560 / FAIL=0 / EXIT=0**；逐路由求和 56 行 = 560 = 汇总行 `总计：PASS=560 FAIL=0 RECORDS=560`（求和前剔除 `总计：` 同形行）；段首预检"新鲜且与服务一致" | `_logs/_a11y_b90_r1.log` |
 | 80 把门禁 | **PASS 80 / FAIL 0 / UNRUN 0（659s）**；`ENV_ABSENT` 0 条（依赖齐时归因通道静默）；`actgate` 56 页 / 404 动作 / 覆盖 100% / 点击证据 338 / Σt=Σc=59 / backlog 44 / stateLocked 22，`✅ 逐页明细与基线完全一致`；`tenant` PASS（610 文件 / 候选 8 / 差集 0）；`endpcov` PASS（197 路由 / 106 未触达与基线逐条一致） | `_logs/_gates_b90_r3.log` + `_logs/_gates_b90_r3_detail.log`（`.exit`=0） |
 | backendlog / operlog | backendlog 窗口 06:30→09:08Z 实测 **2456 条 / 扫描 46 / 已登记 46 / 未登记 0 / 非 tracing 行 0 / 允许表未命中 0 / 条件型未触发但生产者仍在 8 / 停顿 0 / 允许表 24 条**；operlog 同窗口 **556 操作 / 94 失败 / 已登记 94 / 未登记 0 / 未命中 0 / 允许表 84 条**；窗口与 deep 全量自证 07:20–08:24Z 相交 ⇒ ㊱ 的闸放行 | `_logs/b90_backendlog_final.log` / `_logs/b90_operlog_final.log` |
-| 悬挂提交 | 提交后按 ㉙ 集合差复跑（见 §8） | `docs/optimization/dangling-audit-baseline.json` |
+| 悬挂提交 | 三仓合计 **20 枚**（根仓 0 / axum 0 / vue 20），全部在基线内，`✅ 无新增不可达提交`；本批新增 1 枚 `dd01e5c` 已按树哈希定性（见 §8） | `docs/optimization/dangling-audit-baseline.json`（20 条 dispositions）+ `_logs/b90_dangaudit_final.log` |
 
 ### 7.1 收口期发现与处置
 
@@ -176,11 +176,25 @@ export function pageAfterEmptyResult(pageNum: number, rowCount: number, total: n
 
 ## 8. 悬挂提交分析
 
-b89 收口基线 19 枚，b90 开工前 `dangling_audit.py` 实测仍在基线内、`red: []`。本批提交会由 `stepby-vue` 的 lint-staged 再留下备份枚，按 ㉙/㊲ 的尺逐枚定性：
+提交后 `dangling_audit.py` 实测三仓合计 **20 枚**（根仓 0 / stepby-axum 0 / stepby-vue 20），其中基线内 19 枚 + 本批新增 1 枚；复跑判据 `✅ 无新增不可达提交`。
 
-- 先比树哈希：备份枚的 `^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同 ⇒ 未携带任何未提交内容，不必分层回查；
-- 若树哈希不同，再做分层内容回查（整行/去空白/逐格语义单元），证据写进基线 `dispositions`；
-- 不做任何不可逆清理（`git gc --prune` 禁止，b86 N-5）。
+本批新增的一枚是 `dd01e5c6d507c404ec9a3c15ba47cb4575eaba81`（`WIP on main: ef25b2f`，提交 `e1e51e6` 时由 lint-staged 留下的备份）。按 ㊲ 先比树哈希，**无需分层回查**：
+
+- `git rev-parse dd01e5c^{tree}` 与提交后的 `HEAD^{tree}` 逐字符相同，均为 `1b5b643a6545341b3b51cd608011b196ba81d6f5`；
+- `git diff --name-only dd01e5c HEAD` 的文件数 = **0**；
+- ⇒ 结构上不可能携带任何未提交内容；证据已写进基线 `dispositions`（20 条，空证据 0 条）。
+
+三条提交的树哈希对账（㊲ 的提交面闭环）：
+
+| 仓 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 相等 |
+|---|---|---|---|---|
+| stepby-axum | `baca8d5` | `bce359f05dcd0dbc9f881202fc595820694ca023` | `bce359f05dcd0dbc9f881202fc595820694ca023` | ✅ |
+| stepby-vue | `e1e51e6` | `1b5b643a6545341b3b51cd608011b196ba81d6f5` | `1b5b643a6545341b3b51cd608011b196ba81d6f5` | ✅ |
+| 根仓 | `08c6fd9` | `63f5fb5a8460da43d532fe2b0269cffe69bf2989` | `63f5fb5a8460da43d532fe2b0269cffe69bf2989` | ✅ |
+
+⇒ pre-commit 钩子（`stepby-vue` 的 lint-staged：`eslint --fix` + `prettier --write`）在提交时**一字未改**：钩子动作在提交前已手跑一遍（`prettier --check` 23 个文件全部匹配、`eslint` 只读 EXIT=0），提交后树哈希与提交前逐字符相同。
+
+不做任何不可逆清理（`git gc --prune` 禁止，b86 N-5）；20 枚的逐枚证据见 `docs/optimization/dangling-audit-baseline.json`。
 
 ## 9. 待处置
 
