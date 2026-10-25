@@ -656,12 +656,14 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 | `[sys_log].retention_catchup_on_start` | `true` | `true` / `false` | 启动期若 `retention:last_success_at` 标记缺失/不可解析/距今 **≥20 小时** ⇒ 补跑一轮保留期清理（`cleanup_expired_logs` 唯一补偿路径；cron 固定在 03:00，而发布/重启几乎总在凌晨之外 ⇒ 漏跑即整日无补偿，dev 库实测 30529 行超期堆积） | 默认开**不构成新增删除风险**：补跑调用的就是每日那一轮，删除口径仍完全由 `[sys_log].retention_mode` 与各 `*_retention_days` 决定（`keep` 档下补跑为空转跳过）。多副本共库经 `set_nx_ex` 抢占键收敛到**单实例**执行（claim TTL 600s），整体受 `spawn_tracked` 的 600s 超时 + 结局留痕 + `bg:` 指标约束；阈值不变式（`<24h`、标记 TTL `>` 阈值）用**编译期 assert** 钳住。**启动只读**；集成测试基线钳为 `false`（AGENTS 开关规范⑧已登记） |
 | `[sys_log].frontend_vital_retention_days` | *未配置*（等价于沿用错误档） | 正整数天（`≤0` 视为非法 ⇒ WARN 后回落） | `sys_frontend_error` 是统一埋点表，其中性能采样（`source=vital`）的**独立**保留期；错误/资源类仍按 `frontend_error_retention_days`。 | 缺省不写 ⇒ 走改造前那一条无条件删除，**存量零行为变化**。两档谓词互斥且并集覆盖全表（`source IN ('vital')` 与 `NOT IN ('vital')`），不存在漏清或重复删。开启的动机是实测采样占表 **99.93%**（101 272 / 101 342，b78）——按错误的 7 天清它，等于每周把性能基线丢掉一次，而回归往往要隔几个月回头对数据。**启动只读**；集成测试基线钳 `None`（开关规范⑧已登记），档位解析由 `settings::tests::sys_log_frontend_vital_retention_bucket_resolution`、分档落库由 `retention_cleanup::it_ret_frontend_vital_split_*` 四把锁钉住 |
 
-**重资源入口的进程内闸门（代码级，b89 项 E2，无配置键）**
+**重资源入口的进程内闸门（代码级，b89 项 E2 / b90 扩员，无配置键）**
 
-上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：五个重资源入口的并发上限写在
+上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：13 个重资源入口的并发上限写在
 `stepby-axum/src/common/resource_gate.rs` 的 `HeavyEntry::permits()`（`backup:create` **1** /
 `backup:export` **2** / `operlog:compliance-report` **2** / `operlog:archive-download` **2** /
-`user:import` **4**）。取向与 AGENTS A.2 一致：**默认安全态由代码保证，而不是由运维记得去开**；
+`user:import` **4** / `report:snapshot` **2** / `alert:evaluate` **2** / `tool:http-debug` **2** /
+`export:excel` **8** / `db:bulk-delete` **4** / `cache:maintenance` **2** / `gen:batch-code` **1** /
+`msg:outbound` **1**）。取向与 AGENTS A.2 一致：**默认安全态由代码保证，而不是由运维记得去开**；
 闸满 ⇒ **立即 429 + `Retry-After: 30` + 明确错误键**（fail-closed，不排队、不静默降速），
 理由同 `[ai].max_concurrency` 那一行——这一族单次耗时在 10 秒～数分钟，是可重来的人类请求；
 拒绝文案为 `error.common.resource_busy`，**逐条点名是哪个入口**（`rejection_shape_is_429_with_retry_after_naming_the_entry` 锁）。
@@ -671,6 +673,16 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 `stepby_resource_gate_decisions_total{entry,outcome}`（`admitted|rejected`）。
 **新增入口不改渲染代码就被覆盖**（`ALL` 少一项 ⇒ `gate_metrics_cover_every_entry` 红），
 接线由 `heavy_entries_are_wired_into_handlers_before_their_work` 反查（`try_enter` 必须排在真实工作之前）。
+
+b90 扩员的三个口径值得单独说明：
+
+- **`export:excel` 收口在唯一构造点**：16 条导出端点全部经 `common::excel::export_to_excel_with_fields`，
+  逐个 handler 接线会留下 16 个可漏点（新加导出端点默认无闸）。闸门保护的是 xlsx 构建/内存峰值与
+  阻塞线程池；DB 读取仍受 `EXPORT_MAX_ROWS=50000` 与连接池约束。
+- **`export:excel` 取 8、`db:bulk-delete` 取 4 是刻意不取 1~2**：并行集成测试里四条导出链/四条清理链会同时跑，
+  取 1~2 会让门禁绿红由并行度决定（AGENTS ㉒）；一个会假红的闸最后一定被人放宽，等于没闸。
+- **`alert:evaluate` 只闸 HTTP 手点入口**：调度器的全表评估本身就是单实例序列（`evaluate_all`），
+  与手点共用同一份 `claim_fire` 去重；给调度器再套一道"闸满就跳过"会静默漏评估。
 
 > ⚠ 按实登记（b89 N-B）：这一族的上限**目前不可配置**。是否要走 `[heavy].*` 配置段，
 > 取决于"有没有真实部署因 1/2/4 的档位被打爆"——先观测 `decisions_total{outcome="rejected"}`，

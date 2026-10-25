@@ -132,3 +132,7 @@ graphify-out/
 /.release-build/
 /.release-target/
 /release-assets/
+
+# 批次跑批日志与脱离启动器的 pid/exit 边车文件（_logs/*.log 由上面的 *.log 覆盖，
+# 但 .pid/.exit 不在其中 ⇒ 会把"本地跑批残留"当成未跟踪交付物）
+/_logs/

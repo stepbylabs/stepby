@@ -486,8 +486,15 @@ function ruleHardcodedTenant(code, file) {
  *  实证（b74）：`perms: "report:dataset:list"`、路由表 `("GET", "/report/dataset/list", …)` 与
  *  `TENANT_FILTER_MATRIX` 里的 `"report:",` 被当成 Redis 前缀 `report:`，聚合出"无 tid=18"的 medium 候选。
  *  全仓 `grep 'format!("report:'` 命中 0 ⇒ 该前缀根本没有键构造点，纯权限键噪声；
- *  把它登记进 `allow.redisKeys` 会把"权限前缀"永久洗成噪声，将来真的 `report:` 键也不再报 ⇒ 必须修判据。 */
-const NON_KEY_LINE_RE = /\bperms\s*[:=]|\bremark\s*[:=]|\bcomponent\s*[:=]|MenuSeedRow|\("(GET|POST|PUT|DELETE|PATCH)"/
+ *  把它登记进 `allow.redisKeys` 会把"权限前缀"永久洗成噪声，将来真的 `report:` 键也不再报 ⇒ 必须修判据。
+ *
+ *  b90 又抓到同类两种非键上下文（`resource_gate` 扩员时新增的门禁标签）：
+ *  ① `HeavyEntry::ReportSnapshot => "report:snapshot",` —— 标签进的是 `/metrics` 与 429 文案，不是键；
+ *  ② `assert!(body.contains("report:snapshot"))` —— 断言里的**比对串**，方向与"构造键"相反。
+ *  两者都不是键构造点，登记进 `allow.redisKeys` 同属"把权限前缀永久洗成噪声"；故收进行级排除，
+ *  并由 `--selftest` 钉住"真实 `format!("report:{}", id)` 仍必报"。 */
+const NON_KEY_LINE_RE =
+  /\bperms\s*[:=]|\bremark\s*[:=]|\bcomponent\s*[:=]|MenuSeedRow|\("(GET|POST|PUT|DELETE|PATCH)"|HeavyEntry::|\.contains\(/
 /** 矩阵/路由表/种子类常量区：其内的字符串字面量是权限键或表名，不是 Redis 前缀 */
 const NON_KEY_REGION_RE = /MATRIX|ROUTE_TABLE|PROTECTED_ROUTES|SEED|TABLES|PERMS?\b|ROUTES\b|PREFIXES\b/
 
@@ -1321,6 +1328,12 @@ function selftest() {
   expect('权限路由表行不算 Redis 键',
     r3ClassifyLines(['    ("GET", "/report/dataset/list", "report:dataset:list"),'])
       .some((c) => c.keyContext), false)
+  expect('重资源闸门标签不算 Redis 键',
+    r3ClassifyLines(['            HeavyEntry::ReportSnapshot => "report:snapshot",'])
+      .some((c) => c.keyContext), false)
+  expect('断言里的比对串不算 Redis 键',
+    r3ClassifyLines(['        format!("x").contains("report:snapshot"),'])
+      .some((c) => c.keyContext), false)
 
   // --- R3 必须报的真实键构造 ---
   const badKey = ['    let k = format!("report:{}", id);']
@@ -1425,7 +1438,7 @@ function selftest() {
   }
 
   console.log(`自检 ${checks.length} 条双向判据全部符合`
-    + '（R3 权限键噪声 3 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
+    + '（R3 非键噪声 5 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
     + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条）')
   console.log('SYNTH_OK')
 }
