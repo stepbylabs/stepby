@@ -150,4 +150,11 @@ b92 首次 80 把电池红在两把审计上，来源同一条记录：main 功�
 
 ## 9. 提交面
 
-（收口回填：三仓提交、树哈希与归档）
+| 仓 | 提交 | 树哈希对账 |
+|---|---|---|
+| `stepby-axum` | `176cac815f7fdb8afd5a03e762c65c7bcbb68625`（`feat(quality): 批九十二后端——告警评估定时路径进闸、启动探活 None 留痕`） | 提交前 `git write-tree` = `af6ed3c5ffbf118c8dfc202e237b3a586446622e`；提交后 `HEAD^{tree}` 逐字符相同（无钩子改动）；提交后工作树干净 |
+| `stepby-vue` | `c4704fdc9a4f0cc1b32dea0b3718120dc95d77fd`（`feat(quality): 批九十二前端与判据域——运行监控页五路失败态、域名负路径夹具改 .invalid、日志审计补 until 日落通道`） | 提交前 `git write-tree` = `83209866c577b5ad6935ec85c9eecbe81ba71f56`；提交后 `HEAD^{tree}` 逐字符相同（lint-staged 未改任何字节）；提交后工作树干净 |
+| 悬挂归档 | 追加归档 `ceaa88ef406c8da2ad2be755c195003bc6980695`（parents = 旧 tip `0972a0e` + `f6ac58f`），`refs/archive/lint-staged-backups` 指向新 tip | `f6ac58f^{tree}` = `c4704fd^{tree}` = `83209866…` 且 `git diff --name-only f6ac58f HEAD` = 0 文件 ⇒ 归档前完成内容定性；基线 `archived` 21 → 22，两步 `--update-baseline` 均走工具通道 |
+| 根仓 | `750f5564d3deaf04eb87b87d219a989ef43d6e2d`（`docs(quality): 批九十二收口——告警评估进闸、运行监控页失败态与启动探活留痕；until 日落通道与归档 22 枚`） | 提交前 `git write-tree` = `106e8ed9be47513201b20f499926ffa0ff54595b`；提交后 `HEAD^{tree}` 逐字符相同；提交后工作树干净 |
+
+> 三仓提交前均手跑了钩子要做的事（`stepby-vue`：`eslint --fix` + `prettier --write` 全部 changed 文件，随后重建 `frontend-dist` 并在新包上重跑 main/deep/a11y 与 80 把电池；`stepby-axum`：`cargo fmt --check` 无差异），所以树哈希相等不是"钩子恰好没跑"，而是"将要测的字节就是将要提交的字节"。本表由收口第二轮根仓提交回填（与 b91 §8 同形）。
