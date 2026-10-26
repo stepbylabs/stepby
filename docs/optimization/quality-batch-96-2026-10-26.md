@@ -169,8 +169,30 @@ AGENTS 铁律①要求"读侧与写侧必须共用同一租户谓词"，这一�
 
 ## 9. 提交与树哈希（三仓）
 
-（收口回填）
+| 仓 | 提交 | 树哈希（提交前 `git write-tree` == 提交后 `HEAD^{tree}`） |
+|---|---|---|
+| stepby-axum | `de90e16` feat(security) | `61d278489a867038ecefb636026dc8131f9be925` |
+| stepby-vue | `0aeb461` fix(ui+e2e) | `c5f4511f86ab731167b5ae848db1e4971afbf3b3` |
+| 根仓 | 首个提交（代码/文档/两处子仓 gitlink） | `7faefd53cc862cbdb89526cd69d294d17187db00` |
+
+- 三仓提交前 `git write-tree` 与提交后 `git rev-parse HEAD^{tree}` 逐字符相同 ⇒ 钩子一字未改
+  （`stepby-vue` 的 lint-staged 仍留下了备份对象，见 §10；其 tree 与 HEAD 同值）。
+- 最终字节轮：`prettier --write` 归一 6 个文件后重建 embedded 产物（入口 `index-Bj4qN9Ky.js` /
+  5,822,814 字节），main / deep / a11y / actgate 全部在该产物上跑完；本台账所有数字取自最终字节轮
+  的日志与数据集。首轮（格式化前构建）与最终轮结论量逐项相同，只有入口 chunk 换名。
+- 根仓另有一枚紧随其后的文档补记提交（`dangling-audit-baseline.json` 的 `archived` 26 枚与
+  本 §9/§10 的回填落在那里），其树哈希同法对账。
 
 ## 10. 悬挂提交
 
-（收口回填）
+- 本批 `stepby-vue` 提交 `0aeb461` 时 lint-staged 新增一枚 `git stash create` 备份
+  `652c75ac23fc16eeb12bcc37f09266f2efd6bc69`：其 `^{tree}` = `c5f4511f86ab731167b5ae848db1e4971afbf3b3`
+  = 提交后 `HEAD^{tree}`，且 `git diff --name-only 652c75a HEAD` = **0 文件**
+  ⇒ 结构上不可能携带未提交内容，无需分层回查。
+- 处置：以旧归档 tip `c757092` 与该备份为父生成归档提交
+  `3d4bd5742a084470d4b3dddc7cf2856bc055e6c8`（tree = `HEAD^{tree}`），
+  `refs/archive/lint-staged-backups` 前移；`archived` 25 → **26 枚**逐枚 `rev-list` 核对，
+  三仓 `git fsck --dangling --no-reflogs` 的 dangling commit 全为 **0**
+  （非 commit 残留按实：root 0 / axum 1 tree / vue 35 blob + 5 tree，承 N-91-1）。
+- `--update-baseline` 带逐枚证据登记（`dispositions` 26 枚）后 `--gate` 通过；
+  `--selftest` 保持 **30 条双向**。没有做任何不可逆清理（`git gc --prune` 一律禁止，b86 N-5）。
