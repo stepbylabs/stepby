@@ -855,7 +855,7 @@ function rulePhase3Readiness() {
   // 租户管理员改自己角色的 role_key（或平台 admin 角色被软删后重建同名）即可提权到
   // 全量菜单 + ["*:*:*"]。正解为 `sys_role.is_system && tenant_id == 0`
   // （`Model::is_platform_super_admin()`），租户侧自建 admin 角色因 tenant_id != 0 无效。
-  const srcFiles = walk(path.join(BACKEND, 'src'), ['.rs'])
+  const srcFiles = walk(path.join(BACKEND, 'src'), ['.rs']).filter((f) => !isTestOnlySource(rel(f)))
   const roleKeyAdminHits = []
   const allowR8Admin = allowSet('roleKeyAdmin')
   for (const f of srcFiles) {
@@ -916,9 +916,54 @@ function rulePhase3Readiness() {
 
 // ---------------------------------------------------------------- 扫描驱动
 
+/**
+ * 由 `lib.rs` 的 `#[cfg(test)] mod NAME;` 声明派生**测试专属模块名**（b94）。
+ *
+ * 立的案：`src/integration_tests/**` 只在 `cargo test` 下编译（lib.rs:77-78），
+ * 但扫描器把它当生产码逐条跑规则 ⇒ 集成用例里的权限键字面量
+ * `"report:dashboard:view"` 被 R3 读成"无 tid 的 Redis 前缀"（b94 实测 1 条 medium 假候选）。
+ * 与 build-freshness 的后端采集面同一口径：测试专属目录必须由**声明侧**派生排除，
+ * 方向取"只有逐字符等于 `#[cfg(test)]` 的属性行才认"——注释里的同名字面量不参与
+ * （AGENTS 前言 ⑬：刀口只能落在代码上）。
+ */
+function testOnlyModuleNames(libCode) {
+  const lines = String(libCode || '').split('\n')
+  const names = new Set()
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() !== '#[cfg(test)]') continue
+    for (let j = i + 1; j < lines.length; j++) {
+      const t = lines[j].trim()
+      if (!t || t.startsWith('//')) continue
+      const m = t.match(/^(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;/)
+      if (m) names.add(m[1])
+      break
+    }
+  }
+  return [...names]
+}
+
+let testOnlyNamesCache = null
+function testOnlyNames() {
+  if (testOnlyNamesCache === null) {
+    testOnlyNamesCache = testOnlyModuleNames(readText(path.join(BACKEND, 'src', 'lib.rs')) || '')
+  }
+  return testOnlyNamesCache
+}
+
+/** 相对仓根路径是否属于测试专属模块（支持 `src/<name>.rs` 与 `src/<name>/**` 两种形态）。 */
+function isTestOnlySource(relPath) {
+  const m = String(relPath).replace(/\\/g, '/').match(/^stepby-axum\/src\/([^/]+?)(?:\.rs|\/)/)
+  return !!m && testOnlyNames().includes(m[1])
+}
+
+/** R3 的作用面：只扫服务端生产码；migration crate 只产 DDL/种子数据，不构造运行期 Redis 键。 */
+function r3ScansFile(relPath) {
+  return !String(relPath).replace(/\\/g, '/').startsWith('stepby-axum/migration/')
+}
+
 function gatherTargets() {
   const targets = []
-  targets.push(...walk(path.join(BACKEND, 'src'), ['.rs']))
+  targets.push(...walk(path.join(BACKEND, 'src'), ['.rs']).filter((f) => !isTestOnlySource(rel(f))))
   targets.push(...walk(path.join(BACKEND, 'migration', 'src'), ['.rs']))
   if (CHANGED) {
     let diff = ''
@@ -1064,11 +1109,12 @@ function run() {
     if (want('R1') && isRust && isServiceLike) ruleQueryFilter(code, file, aliases)
     if (want('R2') && isRust && isServiceLike) ruleWritePath(code, file, aliases)
     if (want('R2') && isRust && isServiceLike) ruleHardcodedTenant(code, file)
-    if (want('R3') && isRust) ruleRedisKeys(code, file)
+    if (want('R3') && isRust && r3ScansFile(key)) ruleRedisKeys(code, file)
     if (isRust && key.startsWith('stepby-axum/src/')) indexFunctions(code, file)
   }
   if (want('R7') && !CHANGED) {
     for (const f of walk(path.join(BACKEND, 'src'), ['.rs'])) {
+      if (isTestOnlySource(rel(f))) continue
       if (/\/(service|repository|handler)\//.test(rel(f))) continue
       const code = readText(f)
       if (code) ruleSessionStructs(code, f)
@@ -1379,6 +1425,33 @@ function selftest() {
   // 方向取"宁可多算生产码"：非逐字符等于 `#[cfg(test)]` 的属性一律不截。
   expect('#[cfg(all(test, feature = "x"))] 不参与截断（多算比漏算安全）',
     r3KeyHits('fn a() { format!("report:{}", 1) }\n#[cfg(all(test, feature = "mock"))]\nconst CASES: &str = "report:x";\n').length, 2)
+
+  // --- 采集面：测试专属模块与 migration crate 不参与 R3（b94 立案）---
+  // 立的案：`src/integration_tests/**` 只在 `cargo test` 下编译，却被当生产码扫描 ⇒
+  // 集成用例里的权限键 `"report:dashboard:view"` 被读成"无 tid 的 Redis 前缀"；
+  // migration crate 只产 DDL/种子（权限键是 SQL 值），同样不构造运行期 Redis 键。
+  // 修的是**采集面**，规则一条没放宽：真实 `format!("report:{}", id)` 仍必须报。
+  const libSynth = [
+    '#[cfg(test)]',
+    'mod integration_tests;',
+    '#[cfg(test)]',
+    'pub mod other_tests;',
+    'mod production;',
+    '//! 注释里的 #[cfg(test)] mod fake; 不得算声明',
+  ].join('\n')
+  const synthNames = testOnlyModuleNames(libSynth)
+  expect('由 #[cfg(test)] mod 声明派生测试模块（含 pub）',
+    synthNames.includes('integration_tests') && synthNames.includes('other_tests'), true)
+  expect('非测试 mod 不得被排除', synthNames.includes('production'), false)
+  expect('注释行里的 #[cfg(test)] mod 不参与派生', synthNames.includes('fake'), false)
+  expect('真实树：integration_tests 属于测试专属（b94 的新集成用例必须被排除）',
+    isTestOnlySource('stepby-axum/src/integration_tests/report_dataset.rs'), true)
+  expect('真实树：service 生产文件必须留在采集面',
+    isTestOnlySource('stepby-axum/src/service/sys_notice_service.rs'), false)
+  expect('真实 lib.rs 的集成测试模块已被识别', testOnlyNames().includes('integration_tests'), true)
+  expect('真实迁移文件里的权限键不进入 R3 采集面',
+    r3ScansFile('stepby-axum/migration/src/migrations/m20261026_000002_report_dashboard_write_perm.rs'), false)
+  expect('服务端生产码仍参与 R3', r3ScansFile('stepby-axum/src/common/perm_cache.rs'), true)
 
   // --- R9 命名空间限定 ---
   const entityOnly = referencedModules(
