@@ -183,3 +183,20 @@
 
 - 租户角色授权树按 `is_grantable_perm_with_features` 过滤，**未**额外按套餐白名单裁剪：套餐白名单在保存时的 `ensure_menus_in_package` 仍然生效，树里可能出现“可授予但不在套餐内”的节点，保存时会被 400。把白名单也搬进树需要把 `package_menu_whitelist` 接到读路径，属另立项（当前不构成越权，只影响一次交互）。
 - `PLATFORM_ONLY_PERM_PREFIXES` 只约束授权，不改变平台侧能力；菜单定义面在平台视角继续可用（能力全备、默认安全）。
+
+## 10. 提交与树哈希（三仓）
+
+按 ㊲ 的顺序先手跑钩子要做的事再提交：`stepby-vue` 的 lint-staged 覆盖面是 `*.{ts,tsx,vue,js,mjs,cjs}` + `*.{css,scss,json,md}`，提交前对 18 个改动文件跑 `prettier --check` 与 `eslint` 均 EXIT=0（无改写），因此权威轮测的就是提交的字节；三个仓库的"提交前 `git write-tree`"与"提交后 `HEAD^{tree}`"逐字符相同，独立坐实钩子在提交时一字未改。
+
+| 仓库 | 提交 | 提交前 `git write-tree` = 提交后 `HEAD^{tree}` |
+|---|---|---|
+| `stepby-axum` | `57c6e28eef5195e58a23a97d6413819aa8fd05f0` | `61cef178fbe64fd2614022c84616599734467c9e` |
+| `stepby-vue` | `a73c0e28c60183e9838f6ec6569ac58502053a8f` | `b3f477057dac28d6ade2f7d0d6d1136997de0901` |
+| 根仓 | `bc60d83dd22d251755c3ebdcb5b67b390321c9fc` | `d62b3117edd6010d3f35cb023e836cd65ec9ccec` |
+
+## 11. 悬挂提交
+
+- 审计口径：`python scripts/dangling_audit.py`（三仓只读，可达性 `--branches --tags`，不用 `--all`；不带 `--lost-found`）。**提交前**：root 0 / axum 0 / stepby-vue 0 枚不可达提交，`archived` 24 枚经归档引用 `rev-list` 核对。
+- **三仓提交后**：root 0 / axum 0 / stepby-vue **新增 1 枚**——`dc2d133a7d666f5e664e43232a9df9a60b7d4bc0`（`a73c0e2` 提交时 lint-staged 的 `WIP on main` 备份）。内容定性：`git rev-parse dc2d133^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（`b3f477057dac28d6ade2f7d0d6d1136997de0901`），`git diff --name-only dc2d133 HEAD` 为 **0 文件** ⇒ 结构上未携带任何未提交内容；这与上表"树哈希不变"互为两条独立证据。
+- 归档：以旧归档 tip `c17b7ef08e4a26e161cc65ab72bcffbad39ea71e` 与 `dc2d133` 为父、tree 取 `HEAD^{tree}` 生成 `c7570924394c798ddc131249d0d1cce98a891c27`，`refs/archive/lint-staged-backups` 前移至该提交；`archived` 24 → **25 枚**，`dispositions` 24 → 25（逐枚带自足证据）。
+- 复判：`dangling_audit.py --update-baseline` 与 plain 判定均 EXIT=0，打印"归档引用覆盖 archived 段登记的 25 枚提交（逐枚 `rev-list` 核对）"；三仓 `git fsck --dangling --no-reflogs` 的 dangling commit 均为 0（非 commit 残留按实承 N-91-1）；未做任何不可逆清理。
