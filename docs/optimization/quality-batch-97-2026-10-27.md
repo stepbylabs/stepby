@@ -226,8 +226,8 @@ if let Some(count) = fail_count && count >= MAX { ... 429 ... }
 
 根仓提交 `e9098a8`：提交前 `git write-tree` = `d5279f9e4880f7e1ecbbaaa9fe5d6de310711a6f`，
 提交后 `HEAD^{tree}` 同值 ⇒ 钩子（根仓无 hook）一字未改；两个 gitlink 一并指向
-`stepby-axum 478fe91` / `stepby-vue 34e7971`。本段自身的补记由紧随其后的文档提交落盘
-（同 b96 §9 的口径：树哈希只能在提交后读到）。
+`stepby-axum 478fe91` / `stepby-vue 34e7971`。本段自身的补记由紧随其后的文档提交 `b0e7be4` 落盘（树
+`b5a9abea5595fe86d47c1319cb716a9f8729689f`，仅改本段；同 b96 §9 的口径：树哈希只能在提交后读到）。
 
 ## 10. 悬挂提交
 
