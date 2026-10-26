@@ -216,7 +216,7 @@ if let Some(count) = fail_count && count >= MAX { ... 429 ... }
 |---|---|---|---|
 | `stepby-vue` | `34e7971` fix(ai+ui): 修正 AI 历史租户/用户列恒 0 与租户筛选裸 Number，补失败态与回归锁 | `ea52439976ea32eb81d631f86adaca5a741fa02c` | 6 文件 +196/−15（含新测试 1 + RUN-RECIPE §3.110 + endpcov 基线） |
 | `stepby-axum` | `478fe91` fix(ai+auth): 操作者 sub 形状锁扩到全生产码、失败计数异常值按已锁定、AI 历史字段映射与静默失败留痕 | `16abca5c72f501c6ef82e36aec5432c7dba0287c` | 7 文件 +218/−65 |
-| 根仓 | 见 §9.1（本台账与 AGENTS/TESTING/JSON） | 见 §9.1 | 文档与基线 |
+| 根仓 | `e9098a8` feat(quality): 批九十七收口——全生产面操作者 ID 闸、失败计数 fail-closed、AI 历史字段映射与静默失败留痕 | `d5279f9e4880f7e1ecbbaaa9fe5d6de310711a6f` | 7 文件 +271/−23（台账、AGENTS、TESTING、两份基线、两个 gitlink） |
 
 `stepby-vue` 的 pre-commit（lint-staged：`eslint --fix` + `prettier --write`）在提交时
 **一字未改**：提交前手跑两把之后的 `git write-tree` 与提交后 `HEAD^{tree}` 相同；
@@ -224,7 +224,10 @@ if let Some(count) = fail_count && count >= MAX { ... 429 ... }
 
 ### 9.1 根仓补记
 
-本段由紧随其后的文档提交补记（同 b96 §9 的口径：树哈希只能在提交后读到）。
+根仓提交 `e9098a8`：提交前 `git write-tree` = `d5279f9e4880f7e1ecbbaaa9fe5d6de310711a6f`，
+提交后 `HEAD^{tree}` 同值 ⇒ 钩子（根仓无 hook）一字未改；两个 gitlink 一并指向
+`stepby-axum 478fe91` / `stepby-vue 34e7971`。本段自身的补记由紧随其后的文档提交落盘
+（同 b96 §9 的口径：树哈希只能在提交后读到）。
 
 ## 10. 悬挂提交
 
