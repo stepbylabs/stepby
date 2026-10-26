@@ -248,7 +248,9 @@ fn connection_manager_config(
 ## 8. 悬挂提交
 
 - 审计口径：`python scripts/dangling_audit.py`（三仓只读，可达性一律 `--branches --tags`，不用 `--all`；不带 `--lost-found`）。**提交前**：root 0 / axum 0 / stepby-vue 0 枚不可达提交，`archived` 23 枚逐枚经归档引用 `refs/archive/lint-staged-backups` 的 `rev-list` 核对。
-- 本次三仓提交后若 `stepby-vue` 的 lint-staged 再留备份，按 b89 §19 的便宜尺先判"树哈希是否与提交后的 `HEAD^{tree}` 逐字符相同 + 差异文件是否为 0"，再把该枚并入归档引用并更新基线 `archived`/`dispositions`；**不做任何不可逆清理**。具体结果见 §10 与收口第二轮的基线提交。
+- **本次三仓提交后**：root 0 / axum 0 / stepby-vue **新增 1 枚**——`7a95fc9045ce1a7949c2ebe8326ceb07d4847de5`（`e096496` 提交时 lint-staged 的 `WIP on main` 备份）。内容定性：`git rev-parse 7a95fc9^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（`cd7034422edc289237f94672f454e9c38f669834`），`git diff --name-only 7a95fc9 HEAD` 为 **0 文件** ⇒ 未携带任何未提交内容。
+- 归档：以旧归档 tip `793723c` 与 `7a95fc9` 为父、tree 取 `HEAD^{tree}` 生成 `c17b7ef08e4a26e161cc65ab72bcffbad39ea71e`，`refs/archive/lint-staged-backups` 前移至该提交；`archived` 23 → **24 枚**，`dispositions` 23 → 24（逐枚带自足证据）。
+- 复判：`dangling_audit.py --update-baseline` 与 `--gate` 均 EXIT=0，打印"归档引用覆盖 archived 段登记的 24 枚提交（逐枚 `rev-list` 核对）"；`git fsck --dangling --no-reflogs` 的 dangling commit = 0。非 commit 残留承 N-91-1，未做不可逆清理。
 
 ## 9. 待处置
 
@@ -265,10 +267,10 @@ fn connection_manager_config(
 
 | 仓 | 提交 | 提交后 `HEAD^{tree}` | 与提交前 `write-tree` |
 |---|---|---|---|
-| stepby-axum | 收口第一轮提交后回填 | 同左 | 相同 |
-| stepby-vue | 收口第一轮提交后回填 | 同左 | 相同 |
-| 根仓 | 收口第一轮提交后回填 | 同左 | 相同 |
+| stepby-axum | `db644f4cba8bd2775cf9b72f7a32a7dd49ba234e` | `b7598e191d5ca6c51803cc249e8a9d3fb533a795` | 相同 |
+| stepby-vue | `e096496ad0fde77cf33396c1e5cb39ffa39ba3bf` | `cd7034422edc289237f94672f454e9c38f669834` | 相同（lint-staged 备份 `7a95fc9` 已定性并归档，见 §8） |
+| 根仓 | `dc417e49abf23c19d203991f62f4a7a34582cd0e` | `62f9701186a70aa70ae12527294540f5f85bde4f` | 相同 |
 
-- 提交前已手跑钩子会做的事：vue 侧 `eslint`（改动文件）与 `prettier --check`（改动文件）全部通过；Rust/根仓无提交钩子。
-- 根仓第一轮为代码 + 台账 §1–§7 + 基线刷新；§8/§10 的实际哈希与悬挂归档结果在收口第二轮回填。
+- 提交前已手跑钩子会做的事：vue 侧 `eslint`（改动文件）与 `prettier --check`（改动文件）全部通过；Rust/根仓无提交钩子。`stepby-vue` 的 lint-staged 实际执行了 `eslint --fix` / `prettier --write`，但提交后的树哈希与提交前 `write-tree` **逐字符相同** ⇒ 钩子一字未改。
+- 根仓第一轮 `dc417e4` 为代码 + 台账 §1–§7 + 基线刷新；§8/§10 的实际哈希与悬挂归档结果、`dangling-audit-baseline.json`（archived 24 / dispositions 24）在收口第二轮根仓提交回填；该回填提交不再自指哈希，可由 `git log` 复核。
 - 未推送任何远端（根仓无 remote；两个子仓按指令只提交不推送）。
