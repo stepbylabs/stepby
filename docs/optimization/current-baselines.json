@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-26T19:12:00+08:00",
-  "source": "b96 收口实测（角色授权树按套餐白名单裁剪且只剪空目录、Operator 用户 ID 严格解析单一事实源、非行内控件面守恒闸 perRoute.k、顶部公告加载失败态、操作日志导出任务创建失败留痕）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b96_main_final.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-Bj4qN9Ky.js` / 5,822,814 字节，浏览器会话 2026-10-26 09:56:21–10:28:29 UTC；数据集 full=true/planned=144/attempted=144/zero=[]/envAbort=0）；后端 lib **1759 passed / 1 ignored**（最终字节 192.81s；`--list` 1760；`integration_tests::` 唯一名 348；`-p migration` 12 / `-p governance` 24）；vitest **125 文件 / 1457 例**（EXIT=0，电池内 22.99s；+3 例 = HeaderNotice 2 + notice 1）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3131.2s，窗口 2026-10-26 09:03:47.907–09:56:04.658 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（10:28:48–10:33:19 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（899s，`_logs/b96_gates_final.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 06:54:50–11:00:00Z = 4682 条/未登记 0/允许表 24；operlog 同窗 = 1111 条/失败 188/未登记 0/允许表 83）；link-audit PASS（426 路由/65 表/344 API/133 页）；tenant-audit `--full --gate` PASS（534 文件/8 候选）；sensitive route `--strict` 缺口 0；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建：127 迁移/252 菜单/68 表）。台账 docs/optimization/quality-batch-96-2026-10-26.md.",
+  "generatedAt": "2026-10-27T00:20:00+08:00",
+  "source": "b97 收口实测（AI 面板/历史操作者 ID 严格解析并把 sub 形状锁扩到全 src 生产码、登录/TOTP 失败计数解析 fail-closed、AI 历史管理视图 tenantId/userId 列名修正、调度器存储构造/备份删除/WebAuthn 过期清理留痕、AI 历史页租户筛选归一与失败态）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b97_main_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-TTV7IAcb.js` / 5,823,323 字节，浏览器会话 2026-10-26 13:24:13–13:56:12 UTC；数据集 full=true/planned=144/attempted=144/zero=[]/envAbort=0）；后端 lib **1761 passed / 1 ignored**（最终字节 175.73s；`--list` 1762；`integration_tests::` 唯一名 348；`-p migration` 12 / `-p governance` 24）；vitest **126 文件 / 1460 例**（EXIT=0，32.60s；+1 文件/+3 例 = aiHistoryPage）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3228.6s，窗口 2026-10-26 14:52:14.116–15:46:07.936 UTC，full=true/1398 行/envAbort=0；首轮 1365/1 的 M32 控制台 ERR_INSUFFICIENT_RESOURCES 经隔离复跑绿 + 两轮 diff 恰 1 条翻转定性为环境耦合，不登记豁免）；a11y 56 路由 / PASS=560 / FAIL=0（15:46:22–15:50:44 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（635s，`_logs/b97_gates2.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 13:24–15:50Z = 3277 条/未登记 0/允许表 24；operlog = 729 条/失败 128/未登记 0/允许表 83；首轮 79/0/1 的 endpcov UNRUN 是基线窗口陈旧，同批重生成后第二轮全绿）；backendlog 权威窗 13:24:00–16:15:00Z = 3558 条/未登记 0；operlog 同窗 = 729 条/失败 128/未登记 0；link-audit PASS（426 路由/65 表/344 API/133 页）；tenant-audit `--full --gate` PASS（534 文件/8 候选）；sensitive route `--strict` 缺口 0；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建：127 迁移/252 菜单）。台账 docs/optimization/quality-batch-97-2026-10-27.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1759,
+    "libPassed": 1761,
     "ignored": 1
   },
   "frontend": {
-    "files": 125,
-    "cases": 1457
+    "files": 126,
+    "cases": 1460
   },
   "gates": {
     "freshSynth": 19,

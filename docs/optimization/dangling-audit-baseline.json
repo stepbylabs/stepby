@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-26T10:53:18Z",
+  "generatedAt": "2026-10-27T00:26:00+08:00",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -34,7 +34,9 @@
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
         "fea66fb5699b551d22e189ea91129181b23ff676",
-        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
+        "85ea7532ef245e21089391516e0b3c652d5dc066",
+        "62fbe2141448501d832277904f7ee0f71e7ffcaa"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -67,6 +69,8 @@
     "ff0e5b8f715defcd8763c175bc6d8c723215ae74": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5": "b94 提交 stepby-vue（e096496）时 lint-staged 留下的备份：git rev-parse 7a95fc9^{tree} 与提交后 HEAD^{tree} 逐字符相同（cd7034422edc289237f94672f454e9c38f669834），git diff --name-only 7a95fc9 HEAD 为 0 文件 ⇒ 未携带任何未提交内容",
     "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0": "b95 收口：该备份为 stepby-vue 提交 a73c0e2 时 lint-staged 的 `WIP on main` 备份；`git rev-parse dc2d133a7d666f5e664e43232a9df9a60b7d4bc0^{tree}` 与提交后 HEAD^{tree} 逐字符相同（b3f477057dac28d6ade2f7d0d6d1136997de0901），且 `git diff --name-only` 为 0 文件 ⇒ 结构上未携带任何未提交内容。",
-    "652c75ac23fc16eeb12bcc37f09266f2efd6bc69": "其 ^{tree} 与提交 0aeb461 后的 HEAD^{tree} 逐字符相同（c5f4511f…）且 git diff --name-only 为 0 文件 ⇒ 未携带任何未提交内容"
+    "652c75ac23fc16eeb12bcc37f09266f2efd6bc69": "其 ^{tree} 与提交 0aeb461 后的 HEAD^{tree} 逐字符相同（c5f4511f…）且 git diff --name-only 为 0 文件 ⇒ 未携带任何未提交内容",
+    "85ea7532ef245e21089391516e0b3c652d5dc066": "b97 提交 34e7971 的两次提交尝试（首因 commitlint subject-case 被拒、次成功）各留一枚 lint-staged 备份；两枚 ^{tree} 与提交后 HEAD^{tree} 均逐字符相同（ea524399…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 34cdc30）",
+    "62fbe2141448501d832277904f7ee0f71e7ffcaa": "b97 提交 34e7971 的两次提交尝试（首因 commitlint subject-case 被拒、次成功）各留一枚 lint-staged 备份；两枚 ^{tree} 与提交后 HEAD^{tree} 均逐字符相同（ea524399…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 34cdc30）"
   }
 }
