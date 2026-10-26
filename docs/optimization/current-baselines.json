@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-26T09:06:00+08:00",
-  "source": "b94 收口实测（报告大屏写权限拆分：POST/DELETE 改 report:dashboard:edit/remove，菜单 4149/4150 + initialize 兜底 + 窄撤销 common；批量 ID 解析共享器严格化（38 处调用点 / 1000 上限）；报告设计器与运行态失败态/过期响应守卫；确认框取消布尔出口 10 处；redis-rs ConnectionManager 500ms 内部超时改为应用配置；tenant-audit R3 采集面排除测试专属模块与 migration）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b94_main_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-Bg_rXTqm.js` / 5,820,042 字节，浏览器会话 22:48:59–23:20:13 UTC；pageErrors 0 / bizPartial 0 / clickfail 0 / hub 未分类 0）；后端 lib **1745 passed / 1 ignored**（最终字节 194.99s；`--list` 1746；`integration_tests::` 唯一名 343；相对 b93 +8 = 4 条 parse_id_list 单测 + 1 条非 GET 读权限形状锁 + 1 条大屏写权限集成用例 + 2 条 Redis 连接管理器超时锁；`-p governance` 24 / `-p migration` 12）；vitest **122 文件 / 1444 例**（EXIT=0，21.26s；+3 文件 / +12 例 = confirm 3 + designer 4 + view 5）；eslint 0 / vue-tsc EXIT=0；deep/a11y/80 把电池/backendlog/operlog 收口实测：deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3022.9s，窗口 23:20:42.944–00:11:10.866 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（00:11:30–00:15:50 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（625s，`_logs/b94_gates4_outer.log` + `_logs/b94_gates4.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；最终 backendlog 窗 22:47:00–01:04:30Z = 2627 条/未登记 0/允许表 24；最终 operlog 同窗 = 555 条/失败 94/未登记 0/允许表 84）；tenant-audit `--full --gate` PASS（532 文件 / 8 候选，selftest 37）；seed_diff 漂移 0 / 豁免 89 / PENDING 0。入口 `index-Bg_rXTqm.js` / 5,820,042 字节由 main/deep/a11y 三路段首预检同源。台账 docs/optimization/quality-batch-94-2026-10-26.md。",
+  "generatedAt": "2026-10-26T14:02:00+08:00",
+  "source": "b95 收口实测（菜单定义面平台专属 + 只读菜单树按可授予过滤、权限键格式闸、操作日志区间清理两端必填且 end 含当日、角色授权三写路径与角色读面加租户边界、AI/OSS/IP 三配置页加载失败锁定、e2e 执行完整性闸统一到 executionCompletenessGaps、敏感路由审计纳入 src/audit/router.rs）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b95_main_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-Dya62oJf.js` / 5,821,990 字节，浏览器会话 2026-10-26 04:01:12–04:33:26 UTC；数据集 full=true/planned=144/attempted=144/zero=[]/envAbort=0）；后端 lib **1754 passed / 1 ignored**（最终字节 156s；`--list` 1755；`-p migration` 12）；vitest **125 文件 / 1454 例**（EXIT=0，26.5s；+3 文件 / +10 例 = aiConfigPage 4 + uploadConfigPage 3 + ipLocationPage 3）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3010.0s，窗口 2026-10-26 04:33:38.383–05:23:54.086 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（05:24–05:28 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（615s，`_logs/b95_gates_outer2.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 04:01:12–05:36:00Z = 2187 条/未登记 0/允许表 24；operlog 同窗 = 555 条/失败 94/未登记 0/允许表 83）；link-audit PASS（426 路由/65 表/344 API/133 页）；tenant-audit `--full --gate` PASS（534 文件/8 候选）；sensitive route `--strict` 缺口 0；seed_diff 漂移 0 / 豁免 89 / PENDING 0。台账 docs/optimization/quality-batch-95-2026-10-26.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1745,
+    "libPassed": 1754,
     "ignored": 1
   },
   "frontend": {
-    "files": 122,
-    "cases": 1444
+    "files": 125,
+    "cases": 1454
   },
   "gates": {
     "freshSynth": 19,

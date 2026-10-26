@@ -107,21 +107,38 @@ def read(path: str) -> str:
 
 
 def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
-    """从 src/router/*.rs 抽取 (method, path, 文件名)。
+    """从 `src/router/*.rs` + `src/audit/router.rs` 抽取 (method, path, 文件名)。
 
     axum 形态：`.route("/a/b", get(handler::x))`，可能跨行（参数各占一行）。
     用整文件正则 + DOTALL 抓，避免逐行扫描漏掉折行形态（b73 §3.19 同类教训：
     判据只覆盖单行形态 = 一半是盲区）。
+
+    审计变更路由（`/system/audit-change/*`）注册在 `src/audit/router.rs`，由
+    `router/mod.rs` 的 `.merge(crate::audit::router::audit_change_routes())` 挂进同一张路由表。
+    只扫 `src/router/` 会把这一面整体排除在采集面外（b95 实测：此前只有 GET，
+    没有造成缺口；但"今天恰好没有敏感写端点"与"这个文件不在视野里"是两件事，
+    后者会在下一次往里加写端点时静默漏判）。该文件缺失 ⇒ fail-closed：
+    文件被移走/改名时采集面自行缩小，必须由人改本脚本，不得静默放行。
     """
     routes: list[tuple[str, str, str]] = []
     router_dir = os.path.join(AXUM_ROOT, "src", "router")
+    files = [
+        (os.path.join(router_dir, name), name)
+        for name in sorted(os.listdir(router_dir))
+        if name.endswith(".rs")
+    ]
+    audit_router = os.path.join(AXUM_ROOT, "src", "audit", "router.rs")
+    if not os.path.isfile(audit_router):
+        raise SystemExit(
+            "[sensitive_route_audit] 找不到 src/audit/router.rs —— 该文件被移走/改名，"
+            "采集面会静默缩小；先修本脚本的路由清单再跑判据"
+        )
+    files.append((audit_router, os.path.join("audit", "router.rs")))
     pat = re.compile(
         r"\.route\(\s*\"([^\"]+)\"\s*,\s*(get|post|put|delete|patch)\s*\(", re.S | re.I
     )
-    for name in sorted(os.listdir(router_dir)):
-        if not name.endswith(".rs"):
-            continue
-        text = read(os.path.join(router_dir, name))
+    for path, name in files:
+        text = read(path)
         for m in pat.finditer(text):
             routes.append((m.group(2).upper(), m.group(1), name))
     # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
@@ -212,6 +229,12 @@ def selftest() -> int:
             os.path.join(dst, "src", "router"),
             dirs_exist_ok=True,
         )
+        # 采集面的第二条腿：审计变更路由住在 `src/audit/router.rs`
+        shutil.copytree(
+            os.path.join(root, "src", "audit"),
+            os.path.join(dst, "src", "audit"),
+            dirs_exist_ok=True,
+        )
         io.open(
             os.path.join(dst, "src", "initialize", "rate_limit.rs"),
             "w",
@@ -230,11 +253,32 @@ def selftest() -> int:
         os.remove(synth)
         restored = audit(dst)
         ok_synth = len(hit) == 1
-        ok_clean = len(restored["gaps"]) == len(baseline["gaps"])
-        print("合成违规被抓: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
+
+        # 采集面自证：往 **off-router** 的 `src/audit/router.rs` 追加同类写路由，
+        # 必须同样被抓到。没有这条，"只扫 src/router 的旧实现"照样通过上面那条合成用例。
+        audit_copy = os.path.join(dst, "src", "audit", "router.rs")
+        original = read(audit_copy)
+        io.open(audit_copy, "w", encoding="utf-8").write(
+            original
+            + '\n// SYNTH: off-router extraction guard\n'
+            + 'async fn zz_synth() {\n'
+            + '    Router::new().route("/zz/audit/unlock/{userName}", delete(h::x));\n'
+            + "}\n"
+        )
+        off_injected = audit(dst)
+        off_hit = [g for g in off_injected["gaps"] if "zz/audit" in g["path"]]
+        io.open(audit_copy, "w", encoding="utf-8").write(original)
+        off_restored = audit(dst)
+        ok_off = len(off_hit) == 1
+        ok_clean = len(off_restored["gaps"]) == len(baseline["gaps"])
+        print("合成违规被抓（src/router）: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
+        print(
+            "合成违规被抓（src/audit，采集面自证）: %s (%s)"
+            % (ok_off, off_hit[0]["path"] if off_hit else "无")
+        )
         print("移除后回归基线: %s" % ok_clean)
         print("真实仓当前缺口数: %d" % len(baseline["gaps"]))
-        return 0 if (ok_synth and ok_clean) else 1
+        return 0 if (ok_synth and ok_off and ok_clean) else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
