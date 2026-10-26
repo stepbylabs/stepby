@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-26T14:02:00+08:00",
-  "source": "b95 收口实测（菜单定义面平台专属 + 只读菜单树按可授予过滤、权限键格式闸、操作日志区间清理两端必填且 end 含当日、角色授权三写路径与角色读面加租户边界、AI/OSS/IP 三配置页加载失败锁定、e2e 执行完整性闸统一到 executionCompletenessGaps、敏感路由审计纳入 src/audit/router.rs）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b95_main_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-Dya62oJf.js` / 5,821,990 字节，浏览器会话 2026-10-26 04:01:12–04:33:26 UTC；数据集 full=true/planned=144/attempted=144/zero=[]/envAbort=0）；后端 lib **1754 passed / 1 ignored**（最终字节 156s；`--list` 1755；`-p migration` 12）；vitest **125 文件 / 1454 例**（EXIT=0，26.5s；+3 文件 / +10 例 = aiConfigPage 4 + uploadConfigPage 3 + ipLocationPage 3）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3010.0s，窗口 2026-10-26 04:33:38.383–05:23:54.086 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（05:24–05:28 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（615s，`_logs/b95_gates_outer2.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 04:01:12–05:36:00Z = 2187 条/未登记 0/允许表 24；operlog 同窗 = 555 条/失败 94/未登记 0/允许表 83）；link-audit PASS（426 路由/65 表/344 API/133 页）；tenant-audit `--full --gate` PASS（534 文件/8 候选）；sensitive route `--strict` 缺口 0；seed_diff 漂移 0 / 豁免 89 / PENDING 0。台账 docs/optimization/quality-batch-95-2026-10-26.md.",
+  "generatedAt": "2026-10-26T19:12:00+08:00",
+  "source": "b96 收口实测（角色授权树按套餐白名单裁剪且只剪空目录、Operator 用户 ID 严格解析单一事实源、非行内控件面守恒闸 perRoute.k、顶部公告加载失败态、操作日志导出任务创建失败留痕）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b96_main_final.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-Bj4qN9Ky.js` / 5,822,814 字节，浏览器会话 2026-10-26 09:56:21–10:28:29 UTC；数据集 full=true/planned=144/attempted=144/zero=[]/envAbort=0）；后端 lib **1759 passed / 1 ignored**（最终字节 192.81s；`--list` 1760；`integration_tests::` 唯一名 348；`-p migration` 12 / `-p governance` 24）；vitest **125 文件 / 1457 例**（EXIT=0，电池内 22.99s；+3 例 = HeaderNotice 2 + notice 1）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3131.2s，窗口 2026-10-26 09:03:47.907–09:56:04.658 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（10:28:48–10:33:19 UTC）；电池 PASS 80 / FAIL 0 / UNRUN 0（899s，`_logs/b96_gates_final.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 06:54:50–11:00:00Z = 4682 条/未登记 0/允许表 24；operlog 同窗 = 1111 条/失败 188/未登记 0/允许表 83）；link-audit PASS（426 路由/65 表/344 API/133 页）；tenant-audit `--full --gate` PASS（534 文件/8 候选）；sensitive route `--strict` 缺口 0；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建：127 迁移/252 菜单/68 表）。台账 docs/optimization/quality-batch-96-2026-10-26.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1754,
+    "libPassed": 1759,
     "ignored": 1
   },
   "frontend": {
     "files": 125,
-    "cases": 1454
+    "cases": 1457
   },
   "gates": {
     "freshSynth": 19,
