@@ -168,3 +168,22 @@ sqlite> select name from sqlite_master where type='index' and tbl_name='sys_flow
 | N-102-B | 主套件的**非连续** `--feature` 组合仍建议用连续分段：F35 已能自愈会话身份，但其它模块是否也隐式依赖前序会话未经系统盘点（b101 只证明了 F35）（见 AGENTS 前言 ㊲"只修报错那一条"） | 观察项；若再现则按"每个模块自带前置"统一治理 |
 | N-102-C | deep 注册表已到 **94 个模块**（M94 落地），而现行全量基线仍是 b100 的 **93 模块 / 1366✅ / 32 SKIP**。本轮 M94 只有增量证据（10/0），**不得把 93 的结论套到 94 上** | b110（下一个十的倍数轮）跑全量重生成 |
 | N-102-D | `stepby-axum/logs/b102_*.log` 是临时证据文件，不入版本库 | 由 `.gitignore` 覆盖（logs/ 已忽略） |
+
+## 4. 提交面闭环（树哈希 + 悬挂处置）
+
+| 仓 | 提交 | 提交前 `git write-tree` = 提交后 `HEAD^{tree}` | 文件数 |
+|---|---|---|---|
+| stepby-axum | `09c3416` | `f6903849bd2ad1b61647d90d4bcc4ec96cde4e78`（逐字符相同） | 16（+848 / −352） |
+| stepby-vue | `c46887c` | `0f35f3722ec659b14134d0fac00e53bfcb56ef6d`（逐字符相同） | 31（+1379 / −263） |
+| 根仓 | `cc4c094` | `7a233bd937cfa55ec5a2558ff7a41a8812976f5a`（逐字符相同） | 9（含两个 gitlink） |
+
+**lint-staged 一字未改**：`stepby-vue` 的 pre-commit 钩子（`eslint --fix` + `prettier --write`）
+在提交时跑过 31 个文件，而提交前 `git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同 ⇒
+本批的"权威轮测的那棵树"就是"提交进去的那棵树"（b88 ㊲）。为做到这一步，收尾前已手跑
+同一组钩子命令并重建嵌入产物，浏览器面五条判据全部跑在 `index-BJwxbFj9.js` 上。
+
+钩子留下 1 枚 `git stash create` 备份 `bf374f7`：其 `^{tree}` 与 `HEAD^{tree}` 逐字符相同
+（`0f35f372…`）且 `git diff --name-only bf374f7 HEAD` 为 0 文件 ⇒ 结构上未携带任何未提交
+内容。处置：`git commit-tree` 以旧归档 tip `a6957b4` 与本枚为父生成 `b44777d`，
+`refs/archive/lint-staged-backups` 前移，基线 `archived` 35 → **36 枚**（逐枚 `rev-list`
+核对）并写入 `dispositions`；三仓 `dangling_audit.py` 复跑 **0 枚不可达**。
