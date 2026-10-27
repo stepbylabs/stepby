@@ -2,7 +2,8 @@
 
 > 本批是 **增量轮**（按 2026-10-27 固化的轮次节奏：十的倍数轮跑全量，其余轮只跑
 > ① 变化链路 ② 影响面 ③ 收口静态/数据面）。三个立项都在 b100 的交付面上做"闭合"，
-> 全部有实测取证；另登记两条在取证过程中抓到的**既有判据缺陷**（不属本批改动引入）。
+> 全部有实测取证；另登记两条在取证过程中抓到的**既有判据缺陷**（不属本批改动引入）；
+> N-101-6 则是本批自己引入、被收口门禁当场抓回的缺陷（记录修法，不含豁免）。
 
 ## 0. 结论表
 
@@ -13,6 +14,7 @@
 | N-101-3 | 中 | 服务端在 WS 上判会话到期后只"停止重连"，页面仍显示已登录，用户下一次点按钮才被 401 拦住——与强制下线/401 的结局不一致；且到期幂等闸没有**生产侧复位点**（登录是 SPA 跳转不刷新页面 ⇒ 同一标签页第二次到期会被静默吞掉） | ① `websocket.ts` 在 `kind=sessionExpired` 时派发语义事件（禁止按文案判定）；② 新增 `utils/sessionExpiry.ts`：提示 + `isRelogin.show=true` + `logOut()`（失败不逸出）+ `goLogin({redirect, reason})`，`handling` 保证同一轮只执行一次；③ 布局层订阅/退订；④ **复位点接在 `permission.ts` 的 `isRelogin.show = false` 同一处**（"新一轮认证会话已建立"的单一事实点） | `sessionExpiry.test.ts` 5 例（含幂等、logOut 抛错仍跳转、复位后可再次执行、布局与 permission 两侧接线静态反查）；`websocket.test.ts` 在同一用例内加"`connected` 不得触发、`sessionExpired` 恰好 1 次"；`permission.test.ts` 17 例仍全绿 |
 | N-101-4 | 低（既有判据缺陷） | 主套件的**非连续** `--feature` 选择会继承 F13 留下的 `stepby`（common 角色）会话：`--feature=13,35` 时 F35 的 `activeCount` 稳定判红，而 `--feature=35` 单跑 11/11、连续分段 `25-48` 223/223。F13 按设计把会话留在 stepby（F14 依赖它），所以这是"夹具会话状态"而非产品缺陷 | 本批不改判据（改动面在 `main.mjs` 之外）；登记为限制：受影响区段一律用**连续分段**跑，并在台账写明原因。修复方向（下一批）：F35 先断言自身会话身份（或等 `/monitor/my-session/*` 数据到齐）再读角色相关内容，不得靠固定 `sleep` + 全页文本 | `_logs/b101_main_affected.log`（组合跑 ❌）↔ `_logs/b101_main_13_35.log`（只 `13,35` 也 ❌）↔ `_logs/b101_main_f35.log`（单跑 ✅）↔ `_logs/b101_main_25_48.log`（连续分段 ✅） |
 | N-101-5 | 低（既有判据缺陷） | F35 的 `bundle` 诊断值恒为 `false`：它找 `performance` 里的 `router-*.js`，而本仓 Vite 产物**只有一个入口 chunk**（`frontend-dist/static/js/` 实为 `index-*.js` 单文件；`dist/static/js` 同样无 `router-*`）⇒ 该字段永远 false，但**不参与**通过条件，只在凭证里误导人 | 本批不改（避免把测试改动与本批主题混在一起）；登记：要么删掉该字段，要么改判"入口 chunk 已加载" | b100/b99/b101 三份日志该字段均为 `bundle=false`，而同轮其余项 `true`；产物目录实测单入口 |
+| N-101-6 | 中（本批引入、收口门禁抓到） | 新测试用 `fs.readFileSync('src/layout/index.vue')` 等**字面相对路径**读源文件：vitest 的 cwd 是 `stepby-vue` 所以测试是绿的，但根仓 `recovery_gap.py` 的代码级悬挂判据按**仓根**解析同一字面量 ⇒ 两处"文件不在"，`--gate` EXIT=1（"测试绿着、门禁红着"） | 按 `webStorage.guard.test.ts` 既有惯例改为 `VUE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')` 再 `resolve(VUE_ROOT, 'src/…')`；判据强度不变（5 条仍全绿），不登记豁免、不改扫描器 | 修复前 `recovery_gap --gate --strict-docs`：代码级悬挂 2 处 / EXIT=1；修复后：代码级悬挂 0 / EXIT=0；`vitest src/utils/sessionExpiry.test.ts` 5/5；补记提交 `e1213ae`（树哈希 `93e9c3d1…`） |
 
 ## 1. 立项取证（实测）
 
@@ -103,6 +105,7 @@
 | 同步失败安全 | 正常镜像后入口/集合/`.map=0` 全对（`sync:embedded` + `--check` 实跑 20 文件） | 源缺 index / 无唯一入口 / 入口文件缺失 / 目标名不对 ⇒ 抛 `SyncError` 且目标 `sentinel` 原样 |
 | 到期结局 | `sessionExpired` ⇒ 提示 + logOut + goLogin(redirect) 各 1 次 | `connected` 等其它子类型不得触发；并发/重复推送只执行 1 次；logOut 抛错仍跳转；复位后第二次可执行 |
 | 接线 | 布局订阅/退订、permission 复位调用都在 | 静态断言：`permission.ts` 里 `resetSessionExpiry()` 恰好 1 处且紧随 `isRelogin.show = false`（≤400 字符窗口） |
+| 源文件路径引用（收口门禁抓到） | 改按 `import.meta.url` 反推 `VUE_ROOT` 后 `recovery_gap --gate --strict-docs` EXIT=0（代码级悬挂 0） | 原写法 `fs.readFileSync('src/layout/index.vue')` / `('src/permission.ts')` 被 `recovery_gap.py` 按**仓根**解析 ⇒ 两处代码级悬挂、`--gate` EXIT=1；修的是测试的取根方式，判据强度不变（5 条仍全绿） |
 
 ## 4. 权威轮数字（**增量轮**）
 
@@ -149,7 +152,8 @@
 | actgate / clickfail / consolexempt / endpcov / storm / perfthrottle | 这些判据的输入要求**全量单轮数据集**（`full=true`）。本批只跑了分段/单模块 ⇒ 各自数据集不是全量轮，按设计应判 UNRUN。**不动它们的基线**（拿局部分段刷新基线 = 换判据，AGENTS ⑩） |
 | seed_diff / dbstate / viewreach | 本批未改种子、迁移、视图文件与运行库数据面（testdata 已判 0）；seed_diff 要第二实例，属"每批必须复跑"的是**改了种子/迁移**的轮次 |
 | ts_export_audit / cfgparity | 未改 DTO/导出类型、未改配置结构与模板 |
-| recovery_gap / dangling_audit | 收口提交后跑（本文件 §6） |
+| recovery_gap | 已在收口实跑：`--gate --strict-docs` 首轮抓到本批新增测试的两处字面路径引用（按仓根解析成悬挂）⇒ 改走 `import.meta.url` 后复跑 EXIT=0；正文见 §3 末行与 §6 |
+| dangling_audit | 已在收口实跑（含本批两枚 lint-staged 备份的归档与逐枚证据），见 §6 |
 
 ## 6. 提交面（树哈希与悬挂）
 
@@ -159,10 +163,17 @@
 |---|---|---|
 | stepby-axum | `57fcb39` | `581eba890e57b208c852e066b60a0105c339ebc2` / 同（1 文件 +84/−1；无钩子改写） |
 | stepby-vue | `106c5e9` | `fa73565b72d620bb9dc287eee43eefe54da0cbb4` / 同（8 文件 +382/−19；lint-staged 跑过 eslint --fix + prettier --write **零改动**，树哈希逐字符相同） |
-| 根仓 | `<本提交>` | `<提交后由补记写入>` / 同 |
+| stepby-vue（补记） | `e1213ae` | `93e9c3d1726ecf6f3783271f775c836c41ddc78c` / 同（1 文件 +9/−3；`sessionExpiry.test.ts` 改走 `import.meta.url` 反推仓根，为 `recovery_gap --gate` 抓到的两处代码级悬挂而修；钩子零改写） |
+| 根仓 | `c134d36` | `59195700c9d64f55f198839ebb2f0d3f28b1a4b7` / 同（6 文件 +179/−11；`git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同） |
 
-- lint-staged 备份：本批新增 **1 枚**不可达提交 `fae5f172349b71193dfd284e8cc7b508d298f078`
-  （提交钩子备份），其 `^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（`fa73565b…`）且
-  `git diff --name-only <sha> HEAD` 0 文件 ⇒ 结构上不可能携带未提交内容；按 dangling_audit
-  的归档通道并入 `refs/archive/lint-staged-backups` 并把证据写进 `dispositions`。
+- lint-staged 备份：本批新增 **2 枚**不可达提交，均 `^{tree}` 与各自提交后 `HEAD^{tree}` 逐字符相同、
+  `git diff --name-only <sha> HEAD` 0 文件 ⇒ 结构上不可能携带未提交内容：
+  - `fae5f172349b71193dfd284e8cc7b508d298f078`（`106c5e9` 时，tree `fa73565b…`）⇒ 以旧归档 tip
+    `cdff006` 与本枚为父生成 **`9a55f196`**；
+  - `aa6ab056e6131b6d9cd4163b23a01d41451720c7`（补记 `e1213ae` 时，tree `93e9c3d1…`）⇒ 以
+    `9a55f196` 与本枚为父生成 **`a6957b4f`**；
+  `refs/archive/lint-staged-backups` 前移两次，`archived` **33 → 35 枚**逐枚 `rev-list` 核对；
+  逐枚证据写进 `dispositions`（35 条），`--update-baseline` 落盘后本体复跑
+  `✅ 无新增不可达提交`，`--selftest` 保持 **30 条双向**。
+- 提交后三仓悬挂复跑：根仓 0 / stepby-axum 0 / stepby-vue 0 枚不可达提交。
 - 未做任何不可逆清理（`git gc --prune` 一律禁止，清理留人工裁定）。
