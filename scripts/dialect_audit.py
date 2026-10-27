@@ -171,7 +171,10 @@ def backend_match_ranges(code: str) -> list[tuple[int, int, str]]:
     all_d = ("Sqlite", "MySql", "Postgres")
     # governance crate 用的是自己的 `Dialect` 枚举（Sqlite/Postgres/MySql），语义与 sea-orm 的
     # DatabaseBackend 一一对应，所以两种都当分支 token。
-    ARM_TOKEN = re.compile(r"(?:DatabaseBackend|Dialect)::(Sqlite|MySql|Postgres)")
+    # `DbBackend` 是 `sea_orm::DatabaseBackend` 的常用别名（`use sea_orm::DatabaseBackend as
+    # DbBackend` / 直接 `DbBackend::Postgres`）——不认这个拼写时，分支**内部**的方言 token 会被
+    # 报成"不在任何分支里"（b98 在 ai/service.rs 的 $1 上实测）。
+    ARM_TOKEN = re.compile(r"(?:DatabaseBackend|DbBackend|Dialect)::(Sqlite|MySql|Postgres)")
     for m in re.finditer(r"\bmatch\s+[^\{]{0,200}?\{", code, re.S):
         body_open = m.end() - 1
         close = _match_brace(code, body_open)
@@ -202,7 +205,7 @@ def backend_match_ranges(code: str) -> list[tuple[int, int, str]]:
                         if d not in named:
                             ranges.append((cand, end, d))
     # `== / != / matches!(x, …)` 与谓词 is_sqlite(…) 之后的那块
-    pat = re.compile(r"(?:==|!=|matches!\([^,]+,\s*)\s*(?:DatabaseBackend|Dialect)::(\w+)|\bis_(sqlite|postgres|mysql)\s*\(")
+    pat = re.compile(r"(?:==|!=|matches!\([^,]+,\s*)\s*(?:DatabaseBackend|DbBackend|Dialect)::(\w+)|\bis_(sqlite|postgres|mysql)\s*\(")
     for m in pat.finditer(code):
         if m.group(1):
             dialect = {"Sqlite": "Sqlite", "MySql": "MySql", "Postgres": "Postgres"}.get(m.group(1))
@@ -615,6 +618,39 @@ pub async fn pp(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(),
     )).await
 }
 ''',
+    # 合规：`DbBackend` 别名下的方言分支（ai/service.rs 的真实写法）。分支识别必须认这个
+    #       拼写，否则分支内的 `$n` 会被报成"不在任何分支里"。
+    "dbbackend_alias.rs": '''
+pub async fn ba(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let backend = db.get_database_backend();
+    let stmt = match backend {
+        DbBackend::Postgres => Statement::from_sql_and_values(
+            backend,
+            "SELECT column_name FROM information_schema.columns WHERE table_name = $1",
+            ["t".into()],
+        ),
+        DbBackend::Sqlite => Statement::from_string(backend, format!("PRAGMA table_info(t)")),
+        DbBackend::MySql => Statement::from_sql_and_values(
+            backend,
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+            ["t".into()],
+        ),
+        _ => unreachable!(),
+    };
+    db.query_all_raw(stmt).await
+}
+''',
+    # 违规 7：同样的 `$n`，不在任何分支里 ⇒ 必须照常报
+    #        （别名支持不得退化成"看见 DbBackend 就放行"）
+    "dbbackend_bare.rs": '''
+pub async fn bb(db: &DatabaseConnection) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_string(
+        DbBackend::MySql,
+        "UPDATE sys_menu SET i18n_key = $1 WHERE menu_id = $2".to_string(),
+    ))
+    .await
+}
+''',
 }
 
 EXPECT = {
@@ -634,6 +670,8 @@ EXPECT = {
     "placeholder_adapted.rs": 0,
     "placeholder_via_var.rs": 0,
     "placeholder_partial.rs": 1,
+    "dbbackend_alias.rs": 0,
+    "dbbackend_bare.rs": 1,
 }
 
 

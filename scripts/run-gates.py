@@ -825,7 +825,7 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 这条本体存在的意义是"入口旗标真的接在线路上"——写了没接线=没写。
     ("plansynth",   VUE, ["{node}", "tests/e2e/e2e/run/plan.mjs", "--selftest"], "node"),
     ("plan",        VUE, ["{node}", "tests/e2e/main.mjs", "--plan"], "node"),
-    ("viewreach",   REPO, ["{py}", "scripts/view_reachability_scan.py"], "py"),
+    ("viewreach",   REPO, ["{py}", "scripts/view_reachability_scan.py", "--strict"], "py"),
     # 视图可达性**自证**（b79 接线）：这条此前只存在于 AGENTS 的文字里、没有任何载体执行，
     # 属"写了没接线=没写"。它钉的是两条判据真的会红（孤儿视图 / 活菜单断链 component）
     # **且**软删菜单不得进分母——b79 实测把 SQL 里的 `del_flag='0'` 过滤删掉后本条转红，
@@ -908,7 +908,7 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
     ("tsexport",    REPO, ["{py}", "scripts/ts_export_audit.py"], "py"),
-    ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs"], "node"),
+    ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs", "--gate"], "node"),
     ("tenant",      REPO, ["{node}", "scripts/tenant-audit.mjs", "--full", "--gate"], "node"),
 ]
 
