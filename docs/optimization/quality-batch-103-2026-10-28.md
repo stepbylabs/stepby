@@ -245,4 +245,36 @@ operlog 1113 条 / 失败 188 / 未登记 0），b103 不重跑全量就不产�
 
 ## 5. 提交面闭环（树哈希 + 悬挂处置）
 
-（本节在提交后补记，含三仓提交号、`git write-tree` 与 `HEAD^{tree}` 逐字符对账、lint-staged 备份处置。）
+| 仓 | 提交 | 提交前 `git write-tree` = 提交后 `HEAD^{tree}` | 文件数 |
+|---|---|---|---|
+| stepby-axum | `e5c00e4` | `b232e9adf750f3e0eeb2d952d0df6ae39c174fd2`（逐字符相同） | 5（+483 / −115） |
+| stepby-vue | `ba763c3` | `989c4aeedfc6e7d715df4820cb784f7b507e8928`（逐字符相同） | 19（+938 / −155，含 4 个新文件） |
+| 根仓 | `27d7d34` | `310ff4b20111ad3e656f335686883b6030488c6c`（逐字符相同） | 6（含两个 gitlink） |
+
+**lint-staged 一字未改**：`stepby-vue` 的 pre-commit 钩子（`eslint --fix` + `prettier --write`）
+在提交时跑了 18 个代码文件 + 1 个 JSON，而提交前 `git write-tree` 与提交后 `HEAD^{tree}`
+逐字符相同 ⇒ 本批"权威轮测的那棵树"就是"提交进去的那棵树"（b88 ㊲）。为做到这一点，
+收尾前已手跑同一组钩子命令、按 ㊲ 的顺序重建嵌入产物（`build:embedded` → `sync:embedded`），
+三条浏览器判据**在重建后的包上重跑**（`_logs/b103_{main_subset2,deep_93_95b,a11y2}.log`，
+入口 `index-DGyAEIPz.js` / 5,830,150 字节；`build-freshness` 报"产物新鲜且服务即产物"）。
+
+**mtime 陷阱（㉖）的第二次实操**：前端两条腿的盘上变异（请求层标记 / ErrorBoundary 分类）
+还原时用 `cp` 只还原内容、mtime 被推到重建之后 ⇒ `build-freshness` 会报假"产物陈旧"。
+按配方把两文件 `touch -d` 回变异前实测值（`06:11:42`，早于产物 `06:48:31`）后复跑
+`build-freshness` = ✅；**不得靠重建产物消化**（那会让"测过的包"与"提交的码"再次错位，
+且代价是多一轮全量）。Rust 侧方向相反：变异还原后按配方 `touch` 到当下（b88 ㉟ 那次
+"复用变异体旧二进制"的假红就是反例）。
+
+钩子留下 1 枚 `git stash create` 备份 `dd9f32c`：其 `^{tree}` 与 `ba763c3` 的 `HEAD^{tree}`
+逐字符相同（`989c4aee…`）且 `git diff --name-only dd9f32c HEAD` 为 **0 文件**
+⇒ 结构上未携带任何未提交内容（比 b86 §12 的四层行级回查便宜得多，因为比的是树不是行，
+两条纪律在同一个事故面上咬合——㉟ 与 ㊲）。处置：`git commit-tree` 以旧归档 tip `b44777d`
+与本枚为父生成 `b8b8836`（tree = `HEAD^{tree}`），`refs/archive/lint-staged-backups` 前移，
+基线 `archived` 36 → **37 枚**（逐枚 `rev-list` 核对）、`dispositions` 写入逐枚证据；
+三仓 `dangling_audit.py` 复跑 = **0 枚不可达**、`✅ 无新增不可达提交`。
+
+> 归档顺序的可复跑说明：`--update-baseline` 只把"基线里曾经有过、本轮已不可见且落在归档引用内"
+> 的枚并入 `archived`，所以**先归档再登记**会让新枚从两侧都看不见（它既不再悬挂、也不曾进基线）。
+> 本批先归档一次、发现 `archived` 仍 36 枚后，改为**手工把该枚写进 `archived.commits` 并保留
+> `dispositions` 证据**，再跑 `--update-baseline` 让工具逐枚核验（打印"覆盖 37 枚"）——
+> 归档不是绕过证据的通道（`missing_archive_evidence` 仍然要求逐枚证据）。
