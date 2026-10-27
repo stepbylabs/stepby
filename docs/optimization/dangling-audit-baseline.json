@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27T12:05:00+08:00",
+  "generatedAt": "2026-10-27T07:36:03Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -38,7 +38,8 @@
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
-        "eb5de942bee396108507ea9a4e3111e5499d40f7"
+        "eb5de942bee396108507ea9a4e3111e5499d40f7",
+        "731333d2a48706689df5b1b276ad4e3bacc8f575"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -75,6 +76,7 @@
     "85ea7532ef245e21089391516e0b3c652d5dc066": "b97 提交 34e7971 的两次提交尝试（首因 commitlint subject-case 被拒、次成功）各留一枚 lint-staged 备份；两枚 ^{tree} 与提交后 HEAD^{tree} 均逐字符相同（ea524399…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 34cdc30）",
     "62fbe2141448501d832277904f7ee0f71e7ffcaa": "b97 提交 34e7971 的两次提交尝试（首因 commitlint subject-case 被拒、次成功）各留一枚 lint-staged 备份；两枚 ^{tree} 与提交后 HEAD^{tree} 均逐字符相同（ea524399…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 34cdc30）",
     "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c": "b98 手工预跑 lint-staged 的备份：^{tree}=9a0fb37 与 HEAD tree 差 1 个文件（RUN-RECIPE.md），逐行核对差异为 prettier 把续行 + 归一为列表项 - 并重排表格对齐，无未提交内容。",
-    "eb5de942bee396108507ea9a4e3111e5499d40f7": "b98 提交钩子 lint-staged 的备份：^{tree}=cc9645b 与提交后 HEAD^{tree} 逐字符相同、diff 0 文件，结构上未携带未提交内容。"
+    "eb5de942bee396108507ea9a4e3111e5499d40f7": "b98 提交钩子 lint-staged 的备份：^{tree}=cc9645b 与提交后 HEAD^{tree} 逐字符相同、diff 0 文件，结构上未携带未提交内容。",
+    "731333d2a48706689df5b1b276ad4e3bacc8f575": "b99 提交 stepby-vue f5d9db5 时 lint-staged 新增备份：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 a4d6cf9d0d540d7f42346f77592a21824585522f）且 git diff --name-only 731333d HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已以旧归档 tip 91bc979 与本枚为父生成 d9a8204（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移"
   }
 }

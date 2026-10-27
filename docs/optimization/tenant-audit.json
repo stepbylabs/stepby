@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-26T21:55:06.757Z",
+  "generatedAt": "2026-10-27T07:11:25.482Z",
   "full": true,
   "scannedFiles": 534,
   "skippedFiles": 0,
@@ -14,7 +14,7 @@
       "file": "stepby-vue/src",
       "line": 0,
       "symbol": "frontend-census",
-      "evidence": "前端租户感知普查：api 目录 59 文件 tenant 字段=有；views 目录 133 文件 tenant 字段=有（windows=需人工判定各域列表页是否展示租户列/筛选）"
+      "evidence": "前端租户感知普查：api 目录 60 文件 tenant 字段=有；views 目录 133 文件 tenant 字段=有（windows=需人工判定各域列表页是否展示租户列/筛选）"
     },
     {
       "rule": "R8",

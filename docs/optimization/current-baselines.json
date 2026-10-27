@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-27T11:46:00+08:00",
-  "source": "b98 收口实测（审计留痕 CSV 公式注入防护/截断可见性/行投影/重资源闸接线、xlsx 文本单元格公式安全锁、前端共享 csvEscape、SQL 插值面参数化与标识符单一判据、AI NL2SQL 逐表租户谓词/子查询-UNION 拒绝/LIMIT 收敛/执行超时/提示词对账、导出族 blob 错误体解析、静态守卫掩码器识别关键字后正则、监控健康页支路失败可见、数据规则页失败态与末页回退、用户列表响应竞态守卫、AI 历史删除确认、报表订阅全失败不推进 last_run_time）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b98r_main_full2.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-C5yREH6r.js` / 5,825,428 字节，浏览器会话 2026-10-27 01:17:33–01:50:21 UTC；数据集 full=true/144:144/zero=[]/envAbort=0）；后端 lib **1779 passed / 1 ignored**（最终字节 176.23s；`--list` 1780；`integration_tests::` 唯一名 350；`-p migration` 12 / `-p governance` 24）；vitest **131 文件 / 1486 例**（EXIT=0，37.28s；+5 文件/+26 例）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3219.0s，窗口 2026-10-27 01:51:19.900–02:45:03.951 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（02:48:32–02:53:09Z）；最终产物 `index-DRMEz5HH.js` 上重跑 a11y 560/0 与电池 PASS 80 / FAIL 0 / UNRUN 0（851s，`_logs/b98r_gates4.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 01:16–04:12Z = 2959 条/未登记 0/允许表 25；operlog = 596 条/失败 99/未登记 0/允许表 83；endpcov 197 写路由/106 未触达全登记且与基线同窗一致；clickfail deep 9 条/1 条未救回已登记、main 0 条、两路跨度 1.5h；console 豁免 11 条全部命中）；link-audit / tenant-audit / sensitive route / tsexport / helmmatrix / nginx 全过；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建：127 迁移/67 表/252 菜单）。台账 docs/optimization/quality-batch-98-2026-10-27.md.",
+  "generatedAt": "2026-10-27T15:50:00+08:00",
+  "source": "b99 收口实测（备份恢复链路可恢复性/原子性/可观测性：SQLite 临时库重建+完整性/核心表校验+user_version 指纹与 Backup API 原子替换、PostgreSQL --single-transaction+ON_ERROR_STOP 与 pg_dump --clean --if-exists、MySQL 流式喂入与 utf8mb4、备份文件大小护栏与恢复失败码保留、下载流式化与恢复后 perm 缓存失效；前端长任务/下载超时契约单一常量 + blob 形状锁；备份页恢复进行中态与成功强制重登录）：main 全量单轮 `stepby-vue/tests/e2e/_logs/_main_b99_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-CoIDG-sZ.js` / 5,826,330 字节，浏览器会话 2026-10-27 05:25:48–05:58:47 UTC；数据集 full=true/144:144）；后端 lib **1786 passed / 1 ignored**（最终字节 168.27s；`--list` 1787；`integration_tests::` 唯一名 351；`-p migration` 12 / `-p governance` 24）；vitest **133 文件 / 1495 例**（EXIT=0，48.3s；+2 文件/+9 例）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3146.6s，窗口 2026-10-27 05:59:04.427–06:51:36.011 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（06:51:52–06:56:18Z）；同一产物 `index-CoIDG-sZ.js` 上电池 **PASS 80 / FAIL 0 / UNRUN 0**（761s，`stepby-vue/_logs/b99_gates_final2.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 05:22–07:12Z = 2267 条/未登记 0/允许表 25；operlog = 555 条/失败 94/未登记 0/允许表 83；endpcov 197 写路由/106 未触达全登记且与基线同窗一致；clickfail main 0 条）；endpcov 基线随本轮数据集窗口重生成（106→106，无放松）；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建）。台账 docs/optimization/quality-batch-99-2026-10-27.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1779,
+    "libPassed": 1786,
     "ignored": 1
   },
   "frontend": {
-    "files": 131,
-    "cases": 1486
+    "files": 133,
+    "cases": 1495
   },
   "gates": {
     "freshSynth": 19,
