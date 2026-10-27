@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-27T20:00:00+08:00",
-  "source": "b100 收口实测（前端产物安全面与实时通知链路：嵌入档不再生成 sourcemap + 后端 .map 拒发 + sync-embedded 镜像同步与产物卫生闸；公告发布/下架/删除的租户范围实时推送 + WS 会话随 token 过期关闭；前端 WS 连接/重连竞态与通知 kind 契约）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b100_main_final.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-DECPIeeC.js` / 5,826,576 字节，浏览器会话 2026-10-27 11:49:31–12:22:05 UTC；数据集 full=true/144:144）；后端 lib **1791 passed / 1 ignored**（最终字节 198.54s；`--list` 1792；`integration_tests::` 唯一名 354；`-p migration` 12 / `-p governance` 24）；vitest **133 文件 / 1501 例**（EXIT=0，36.7s；+6 例）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（`b100_deep_final.log`，3183.1s，窗口 2026-10-27 12:28:19.892–13:21:28.225 UTC，full=true/1398 行/envAbort=0；重建产物前后与对 b99 全量各一对 diff，均逐条一致、翻转 0）；a11y 56 路由 / PASS=560 / FAIL=0（12:23:41–12:28:14Z，入口 `index-DECPIeeC.js`）；电池 **PASS 79 / FAIL 0 / UNRUN 1**（921s，`stepby-vue/_logs/b100_gates.log`；该轮 actgate 预检打的是重建前的入口 `index-CoIDG-sZ.js`，格式化+重建后浏览器面判据 actgate 与 main/a11y/deep 全部在新产物 `index-DECPIeeC.js` 上重跑，vitest/vuetsc/eslint 三把在最终字节上复跑同数；唯一 UNRUN 是 endpcov 基线窗口陈旧，同批 `--update-baseline --operlog` 重生成 106→106 无放松后 `--gate --operlog` EXIT=0 ⇒ 等价 80/0/0；actgate 重建后重跑 404 动作/覆盖 100%/backlog 44/stateLocked 22/最慢 /monitor/server 3975ms/逐页明细一致；backendlog 窗 08:06–13:23Z = 4427 条/未登记 0/允许表 25；operlog = 1113 条/失败 188/未登记 0/允许表 83；clickfail deep 3 类/9 失败/1 未救回/已登记 1、main 0；consolexempt 11 条/命中 16 次/兜底 0）；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建，sys_menu 252 行）；build-freshness 自检 23 组双向。台账 docs/optimization/quality-batch-100-2026-10-27.md.",
+  "generatedAt": "2026-10-28T02:05:00+08:00",
+  "source": "b101 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：① .map 拒发的 Windows 打开名归一（`.map.` / `.map::$DATA` / `%2E`——Rust `std::fs` 探针证明确能打开别名，运行时探针全部 404 而对照组 `.js` 200）；② sync-embedded 失败安全（SyncError + 清空目标前先算清单 + 文件集合对账）；③ WS 会话到期的统一登出与**生产侧复位点**（permission.ts 与 `isRelogin.show` 同点复位，否则第二次到期被闸静默吞掉）。后端 lib **1793 passed / 1 ignored**（最终字节 `cargo test -j 4 --lib` EXIT=0，134.92s；`--list` 1794；`integration_tests::` 唯一名 354；`-p migration` 12 / `-p governance` 24）；vitest **135 文件 / 1514 例**（EXIT=0，23.42s；+2 文件 / +13 例）。浏览器面按增量口径跑受影响区段：main `--feature=1-24` = 190/190（SKIP 1）+ `--feature=25-48` = 223/223（`_logs/b101_main_1_24.log` / `_logs/b101_main_25_48.log`，段首预检入口 `index-CiGxyHr1.js` / 5,826,989 字节 — 新鲜且与服务一致）；deep 受影响模块 M9=12 / M12=11 / M23=13 / M28=16 / M32=22（合计 74，❌0）；a11y 全站 56 路由 / PASS=560 / FAIL=0（入口同一 chunk，17:24–17:29Z）。**main 的 144/1265 与 deep 的 93/1366/32 仍是 b100 全量轮的实测值（本批未重跑全量，不拿局部分段顶替）**；a11y 560/0 本轮复跑同数。数据面用 b100 全量轮日志 + 本批进程日志拼成的 `logs/b101_union.log`：backendlog 窗 08:06–17:36Z = 5509 条（INFO 5390 + WARN 117 + ERROR 2）/ 扫描 119 / 已登记 119 / **未登记 0 / 非 tracing 0 / 未命中允许表 0 / 停顿 0**（允许表 25 条）；operlog 同窗 1212 条操作 / 失败 208 / 已登记 208 / **未登记 0 / 未命中 0**（允许表 83 条）。静态面：fmt/clippy/docgate/libtest、vue-tsc、eslint、build-freshness 自检 23 组双向 + 真跑 EXIT=0、mdtable/heading/pcdisc/flagdisc/assertscan（0 处，基线 0→0）/placeholderbg（0 处）/rusthyg（395 文件）/iflet（0 站）/tenant-audit（534 文件 / 候选 8 / 差集 0）/testdata（0）/perf-budget（6/6，JS gzip 1698.8KB/1800KB）。台账 docs/optimization/quality-batch-101-2026-10-27.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1791,
+    "libPassed": 1793,
     "ignored": 1
   },
   "frontend": {
-    "files": 133,
-    "cases": 1501
+    "files": 135,
+    "cases": 1514
   },
   "gates": {
     "freshSynth": 23,
