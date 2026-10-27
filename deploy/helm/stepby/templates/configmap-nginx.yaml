@@ -41,9 +41,11 @@ data:
         gzip_proxied any;
 
         # ---- sourcemap 防泄露（R102-SMAP-002/004 配套）----
-        # 生产构建开启 hidden sourcemap（.map 随产物落盘、供错误堆栈离线还原
-        # scripts/decode-stack.mjs 使用），但 JS 内无 sourceMappingURL 注释、浏览器
-        # 不会自动拉取；此处再兜底拒绝对外提供 *.map（fail-closed），源码不暴露给访客。
+        # 反代档（vite --mode production）开启 hidden sourcemap（.map 随产物落盘、供错误堆栈
+        # 离线还原 scripts/decode-stack.mjs 使用），但 JS 内无 sourceMappingURL 注释、浏览器
+        # 不会自动拉取；嵌入档（--mode embedded）自 b100 起**不产 .map**（其产物由 rust-embed
+        # 直接对外服务，b100 实测曾可匿名下载 20MB 源码）。
+        # 此处再兜底拒绝对外提供 *.map（fail-closed），源码不暴露给访客。
         location ~* \.map$ {
             deny all;
             add_header Cache-Control "no-store";

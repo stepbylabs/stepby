@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-27T15:50:00+08:00",
-  "source": "b99 收口实测（备份恢复链路可恢复性/原子性/可观测性：SQLite 临时库重建+完整性/核心表校验+user_version 指纹与 Backup API 原子替换、PostgreSQL --single-transaction+ON_ERROR_STOP 与 pg_dump --clean --if-exists、MySQL 流式喂入与 utf8mb4、备份文件大小护栏与恢复失败码保留、下载流式化与恢复后 perm 缓存失效；前端长任务/下载超时契约单一常量 + blob 形状锁；备份页恢复进行中态与成功强制重登录）：main 全量单轮 `stepby-vue/tests/e2e/_logs/_main_b99_full.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-CoIDG-sZ.js` / 5,826,330 字节，浏览器会话 2026-10-27 05:25:48–05:58:47 UTC；数据集 full=true/144:144）；后端 lib **1786 passed / 1 ignored**（最终字节 168.27s；`--list` 1787；`integration_tests::` 唯一名 351；`-p migration` 12 / `-p governance` 24）；vitest **133 文件 / 1495 例**（EXIT=0，48.3s；+2 文件/+9 例）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（3146.6s，窗口 2026-10-27 05:59:04.427–06:51:36.011 UTC，full=true/1398 行/envAbort=0）；a11y 56 路由 / PASS=560 / FAIL=0（06:51:52–06:56:18Z）；同一产物 `index-CoIDG-sZ.js` 上电池 **PASS 80 / FAIL 0 / UNRUN 0**（761s，`stepby-vue/_logs/b99_gates_final2.log`；actgate 404 动作/覆盖 100%/backlog 44/stateLocked 22；backendlog 窗 05:22–07:12Z = 2267 条/未登记 0/允许表 25；operlog = 555 条/失败 94/未登记 0/允许表 83；endpcov 197 写路由/106 未触达全登记且与基线同窗一致；clickfail main 0 条）；endpcov 基线随本轮数据集窗口重生成（106→106，无放松）；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建）。台账 docs/optimization/quality-batch-99-2026-10-27.md.",
+  "generatedAt": "2026-10-27T20:00:00+08:00",
+  "source": "b100 收口实测（前端产物安全面与实时通知链路：嵌入档不再生成 sourcemap + 后端 .map 拒发 + sync-embedded 镜像同步与产物卫生闸；公告发布/下架/删除的租户范围实时推送 + WS 会话随 token 过期关闭；前端 WS 连接/重连竞态与通知 kind 契约）：main 全量单轮 `stepby-vue/tests/e2e/_logs/b100_main_final.log`（1257 PASS + 8 SKIP + ❌0 = 1265，汇总行同源；入口 `index-DECPIeeC.js` / 5,826,576 字节，浏览器会话 2026-10-27 11:49:31–12:22:05 UTC；数据集 full=true/144:144）；后端 lib **1791 passed / 1 ignored**（最终字节 198.54s；`--list` 1792；`integration_tests::` 唯一名 354；`-p migration` 12 / `-p governance` 24）；vitest **133 文件 / 1501 例**（EXIT=0，36.7s；+6 例）；deep 93 模块 / 1366 ✅ / 0 ❌ / 32 SKIP（`b100_deep_final.log`，3183.1s，窗口 2026-10-27 12:28:19.892–13:21:28.225 UTC，full=true/1398 行/envAbort=0；重建产物前后与对 b99 全量各一对 diff，均逐条一致、翻转 0）；a11y 56 路由 / PASS=560 / FAIL=0（12:23:41–12:28:14Z，入口 `index-DECPIeeC.js`）；电池 **PASS 79 / FAIL 0 / UNRUN 1**（921s，`stepby-vue/_logs/b100_gates.log`；该轮 actgate 预检打的是重建前的入口 `index-CoIDG-sZ.js`，格式化+重建后浏览器面判据 actgate 与 main/a11y/deep 全部在新产物 `index-DECPIeeC.js` 上重跑，vitest/vuetsc/eslint 三把在最终字节上复跑同数；唯一 UNRUN 是 endpcov 基线窗口陈旧，同批 `--update-baseline --operlog` 重生成 106→106 无放松后 `--gate --operlog` EXIT=0 ⇒ 等价 80/0/0；actgate 重建后重跑 404 动作/覆盖 100%/backlog 44/stateLocked 22/最慢 /monitor/server 3975ms/逐页明细一致；backendlog 窗 08:06–13:23Z = 4427 条/未登记 0/允许表 25；operlog = 1113 条/失败 188/未登记 0/允许表 83；clickfail deep 3 类/9 失败/1 未救回/已登记 1、main 0；consolexempt 11 条/命中 16 次/兜底 0）；seed_diff 漂移 0 / 豁免 89 / PENDING 0（夹具按当前 exe 重建，sys_menu 252 行）；build-freshness 自检 23 组双向。台账 docs/optimization/quality-batch-100-2026-10-27.md.",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,15 +15,15 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1786,
+    "libPassed": 1791,
     "ignored": 1
   },
   "frontend": {
     "files": 133,
-    "cases": 1495
+    "cases": 1501
   },
   "gates": {
-    "freshSynth": 19,
+    "freshSynth": 23,
     "selftestCount": 47,
     "batteryPassed": 80
   }

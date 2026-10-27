@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27T07:36:03Z",
+  "generatedAt": "2026-10-27T14:12:57Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -11,18 +11,24 @@
       "commits": [
         "0126df6401ccc561773e8a3528060e05662bea31",
         "1e15bdce37a8d6d53b189ca048a31f0834f0c77c",
+        "1e73ce3cdb1400f5dbf10988efb0c2b209d627b1",
         "249fd9d57a66a7947e18ae4a98392880e366d823",
         "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
         "2b636a8cf29d32976340d5f78ddf18947eb24165",
         "2de8f49fdfa443ef50ae86a62ea6d36431899dfc",
         "50f634a21a903fec00ffffd3169200d2004d1133",
+        "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
+        "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
+        "731333d2a48706689df5b1b276ad4e3bacc8f575",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
+        "85ea7532ef245e21089391516e0b3c652d5dc066",
         "882652ca22aa0abd969b0201b7c6614955806c16",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
+        "abbea0015fae8b644d87f8e2cd549febd23949e9",
         "b0e23ea296596637740b2fb62633a07d3c9df024",
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "c591ac848e8a46f54c34b9777b1c198d70c65858",
@@ -31,15 +37,11 @@
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
+        "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
         "fea66fb5699b551d22e189ea91129181b23ff676",
-        "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "85ea7532ef245e21089391516e0b3c652d5dc066",
-        "62fbe2141448501d832277904f7ee0f71e7ffcaa",
-        "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
-        "eb5de942bee396108507ea9a4e3111e5499d40f7",
-        "731333d2a48706689df5b1b276ad4e3bacc8f575"
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -77,6 +79,8 @@
     "62fbe2141448501d832277904f7ee0f71e7ffcaa": "b97 提交 34e7971 的两次提交尝试（首因 commitlint subject-case 被拒、次成功）各留一枚 lint-staged 备份；两枚 ^{tree} 与提交后 HEAD^{tree} 均逐字符相同（ea524399…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 34cdc30）",
     "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c": "b98 手工预跑 lint-staged 的备份：^{tree}=9a0fb37 与 HEAD tree 差 1 个文件（RUN-RECIPE.md），逐行核对差异为 prettier 把续行 + 归一为列表项 - 并重排表格对齐，无未提交内容。",
     "eb5de942bee396108507ea9a4e3111e5499d40f7": "b98 提交钩子 lint-staged 的备份：^{tree}=cc9645b 与提交后 HEAD^{tree} 逐字符相同、diff 0 文件，结构上未携带未提交内容。",
-    "731333d2a48706689df5b1b276ad4e3bacc8f575": "b99 提交 stepby-vue f5d9db5 时 lint-staged 新增备份：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 a4d6cf9d0d540d7f42346f77592a21824585522f）且 git diff --name-only 731333d HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已以旧归档 tip 91bc979 与本枚为父生成 d9a8204（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移"
+    "731333d2a48706689df5b1b276ad4e3bacc8f575": "b99 提交 stepby-vue f5d9db5 时 lint-staged 新增备份：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 a4d6cf9d0d540d7f42346f77592a21824585522f）且 git diff --name-only 731333d HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已以旧归档 tip 91bc979 与本枚为父生成 d9a8204（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
+    "1e73ce3cdb1400f5dbf10988efb0c2b209d627b1": "b100 提交 stepby-vue f7858a6 时 lint-staged 新增备份（22:04:35）：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 b8c38a55377b4123e82c9471fcd1c1113fea6255）且 git diff --name-only 1e73ce3 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已以旧归档 tip d9a8204 与本枚为父生成 cdff006（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
+    "abbea0015fae8b644d87f8e2cd549febd23949e9": "b100 手动预跑 lint-staged 时新增备份（22:02:40）：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 b8c38a55377b4123e82c9471fcd1c1113fea6255）且 git diff --name-only abbea00 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入归档引用 cdff006（tree = HEAD^{tree}）"
   }
 }
