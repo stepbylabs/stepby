@@ -180,7 +180,7 @@ SQLite `.backup` 的"退出码 0 但没落地"由受控复现取证（见 §2.1�
 |---|---|---|
 | stepby-axum | `f8f79e9` | `a0fbf5ff91d37582715b7477ba36ae00260ef30f` / 同 |
 | stepby-vue | `f5d9db5` | `a4d6cf9d0d540d7f42346f77592a21824585522f` / 同 |
-| 根仓 | 见 `git log`（提交信息内记树哈希） | 提交前 `write-tree` 值已写进提交信息，提交后 `HEAD^{tree}` 逐字符相同 |
+| 根仓 | `781c5cb` | `d0b567e0cba713200cba87c1cc68de7f496f7cd5` / 同（该值同时写进提交信息，提交后逐字符比对） |
 
 - lint-staged 备份：`stepby-vue` 提交 `f5d9db5` 时新增不可达提交
   `731333d2a48706689df5b1b276ad4e3bacc8f575`。定性走 b89 那条**最便宜的尺**：其 `^{tree}`
