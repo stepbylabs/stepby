@@ -220,7 +220,7 @@ WS 模块头注释把 `notice(通知公告)` 列为消息类型，前端 `onNoti
 |---|---|---|
 | stepby-axum | `a105d9d` | `552cd9cbb5aa24c3be6c5926445c50cfe2c78e5f` / 同（8 文件 +507/−13） |
 | stepby-vue | `f7858a6` | `b8c38a55377b4123e82c9471fcd1c1113fea6255` / 同（11 文件 +435/−48；钩子在提交时一字未改） |
-| 根仓 | 本轮根仓提交 | 由紧随的补记提交写入（本仓无钩子，`git write-tree` 的值同时写进提交信息） |
+| 根仓 | `5100f7b` | `39ef6971c52550b0c45e6bb0ba740c185c8bd860` / 同（8 文件 +290/−34；`git write-tree` 的值同时写进提交信息） |
 
 - **格式化 + 重建的顺序做了两遍验证**（AGENTS ㊲）：`lint-staged` 要做的事在提交前手跑
   （`npx --no-install lint-staged`，eslint --fix + prettier --write 零新增改动），产物按
@@ -237,5 +237,7 @@ WS 模块头注释把 `notice(通知公告)` 列为消息类型，前端 `onNoti
   `refs/archive/lint-staged-backups` 前移，`archived` 31 → **33 枚**逐枚 `rev-list` 核对；
   逐枚证据写进 `dispositions`（33 条），`--update-baseline` 落盘后 `--gate` 复跑
   `✅ 无新增不可达提交`，`--selftest` 保持 **30 条双向**。
-- 悬挂审计复跑：根仓 0 / stepby-axum 0 / stepby-vue 0 枚不可达提交。
+- 悬挂审计复跑（三仓提交之后）：根仓 0 / stepby-axum 0 / stepby-vue 0 枚不可达提交，
+  `✅ 无新增不可达提交`；归档引用 `refs/archive/lint-staged-backups` 覆盖 `archived` 段登记的
+  **33 枚**（逐枚 `rev-list` 核对）。
 - 未做任何不可逆清理（`git gc --prune` 一律禁止，清理留人工裁定）。
