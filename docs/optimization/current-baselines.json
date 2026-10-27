@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T04:52:00+08:00",
-  "source": "b102 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：① 后端把\"半应用/fail-open\"清账——SSO 访问令牌判定改走 SharedStore::auth_gate_check（local 档旧实现读缓存键、对普通登出拉黑失明；redis 档读失败 fail-open）、流程发布（旧版下线+新版插入）与撤回/转派（状态+流水）与用户匿名化（字段置换+PAT 吊销）各自并入同一事务、spawn 形状锁采集面扩到 rt./handle./runtime./tokio_handle. 四个运行时别名（三处裸 spawn 收进 spawn_tracked）、敏感档位补 /system/tenant 5 与 /system/config 10；② 前端清\"假成功/伪空态/状态不回滚\"一族（useRowActionGuard 同步 busy 挡确认框期间重复点击、ExportDialog 的导出中态改由父层持有并在 finally 复位、clampPageToRowCount 夹住切片分页当前页、7 个面板的加载失败态与重试、5 处 confirm/接口拒绝不再逸出）；③ 收口期数据面审计抓到一枚独立真缺陷并修掉：flow 兜底建索引段仍在重建被租户作用域取代的旧全局唯一索引 uk_flow_task_biz，3.5g 每次启动又删掉它 ⇒ 每轮启动整表重建一次（sys_flow_task 涨大后越 sqlx 慢语句阈值，被审计记为未登记 1）；现从清单撤除 + 形状锁 + live_db_smoke 清单同步，运行期 grep 修复后进程该串 0 次；④ backend-log-audit 新增\"进程重启接缝 ≠ 整机停顿\"判据（只豁免成簇支，latency 横跨仍判），selftest 91 → 94；⑤ 新增 deep 模块 M94（WS 会话到期统一登出的端到端闭环，10 条判据全绿），故 deep **注册表已到 94**，但本文件 deep 段的 93/1366/32 仍是 b100 全量轮口径（**不得把 93 的结论套到 94 上**，全量重跑排在 b110）。后端 lib **1795 passed / 1 ignored**（最终字节 cargo test -j 4 --lib EXIT=0，168.09s；--list 1796；integration_tests:: 唯一名 354；-p migration 12 / -p governance 24）；vitest **138 文件 / 1532 例**（EXIT=0，28.33s；+3 文件 / +18 例）。浏览器面按增量口径跑受影响区段，全部在**最终产物 index-BJwxbFj9.js / 5,829,709 字节 + 修复后重建的后端**上：main --feature=66,75,78,92,101,107,112 = 77/77（`_logs/b102_pages_final2.log`）、F13+F35 = 14/14（`_logs/b102_main_13_35.log`，会话身份前提生效）、deep M94 = 10/0（`_logs/b102_deep_m94.log`）、a11y 全站 56 路由 / PASS=560 / FAIL=0（`_logs/b102_a11y_final2.log`）、action-inventory 404 动作 / 覆盖 100% / backlog 44 / stateLocked 22 / 逐页明细与基线完全一致（`_logs/b102_actgate_final2.log`）。**main 144/1265 与 deep 93/1366/32 仍是 b100 全量轮的实测值（本批未重跑全量，不拿局部分段顶替）**；a11y 560/0 本轮复跑同数。数据面：backendlog 输入为 b100+b101+b102（预修复+修复后）四段进程日志按时间拼接的 logs/b102_union3.log，窗口 08:06–20:25Z = 6314 条（INFO 6184 + WARN 128 + ERROR 2）/ 扫描 130 / 已登记 130 / **未登记 0 / 非 tracing 0 / 未命中允许表 0 / 停顿 0**（允许表 26 条，含 1 条日落豁免）；operlog 同窗 1350 条操作 / 失败 222 / 已登记 222 / **未登记 0 / 未命中 0**（允许表 83 条）。静态面：fmt/clippy/docgate/libtest、governance/migration、vue-tsc、eslint、full vitest、build-freshness（自检 23 组不变，真跑 EXIT=0）、recovery_gap --strict-docs（文档级悬挂 36 已定性 36 / 未定性 0）全部通过。台账 docs/optimization/quality-batch-102-2026-10-28.md。",
+  "generatedAt": "2026-10-28T06:56:00+08:00",
+  "source": "b103 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：① 后端把租户管理里\"半应用状态\"收进同一事务——停用/删除租户与撤销该租户 PAT（`revoke_tenant_pats_conn`）同事务、编辑租户与套餐收敛（`converge_tenant_role_menus_conn`）同事务、`set_package_features` 一次事务覆盖\"更新套餐 + 该套餐全部租户收敛\"，perm cache 只在提交后失效；配形状锁 1 条 + 集成用例 3 条（停用撤权、套餐收敛全租户、webhook 清理双计数与租户作用域）；② 前端把\"接口拒绝逸出卸载整页\"从逐页修补改为根因修复——请求层统一打标（`utils/requestError.ts`），ErrorBoundary 对请求层错误与对话框取消（cancel/close）不卸载页面、真错误照旧上报，全局 unhandledrejection 同步分类；flow 页补取数竞态（序号 + pending 计数）、monitor/online / monitor/logininfor / QuickEntryPanel 的权限判定改走 `checkPermi`；新增 deep 模块 M95（11 条判据）；③ 判据侧：把\"判定窗口与最近一次全量轮自证窗口相交\"闸抽成 `dataset-window.mjs` 共享实现并接进 oper-log-audit（此前缺这道闸：部分轮窗口下 82 条负路径登记全被报成\"未命中须撤销\"，而 `--retire-stale` 只在 code=2 时拒写 ⇒ 照提示做会一次删光真在用的登记），oper `--selftest` 41→46、backend 94，盘上变异\"共享闸恒真\"两消费方各自转红；手工退役 1 条日落豁免（`uk_flow_task_biz` 在 b103 日志 0 次），backend-log 允许表 26→25。后端 lib **1799 passed / 1 ignored**（最终字节 `cargo test -j 4 --lib` EXIT=0，126.37s；`--list` 1800；`integration_tests::` 唯一名 357 = 356 执行 + 1 ignored；`-p governance` 24 / `-p migration` 12）；vitest **140 文件 / 1546 例**（EXIT=0，22.83s；+2 文件 / +14 例）。浏览器面按增量口径、全部在**跑完 pre-commit 钩子（eslint --fix + prettier --write）并重建嵌入产物之后**的最终产物 `index-DGyAEIPz.js` / 5,830,150 字节上：main --feature=1,22,69,136,137,138,139,140 = 74/74（`_logs/b103_main_subset2.log`）、deep M93+M95 = 19/0（`_logs/b103_deep_93_95b.log`）、a11y 全站 56 路由 / PASS=560 / FAIL=0（`_logs/b103_a11y2.log`）、test-data-audit 全 0；build-freshness 实测「产物新鲜且服务即产物」（`_logs/b103_freshness2.log`）。**main 144/1265 与 deep 93/1366/32 仍是 b100 全量轮的实测值（本批未重跑全量）；deep 注册表已到 95 模块（M94/M95），不得把 93 的结论套到 95 上，全量重跑排在 b110**。数据面：两把日志判据在本批部分轮窗口（22:20–22:45Z）下均 **UNRUN（EXIT=2）**——与 b100 全量轮自证窗口不相交，口径闸按前言 ㊱ 跳过未登记/未命中清单（backendlog 窗口内 271 条 / WARN 10 已登记 / 未登记 0；operlog 只说\"不相交\"，允许表未改动）。静态面：fmt/clippy/docgate、governance/migration、vue-tsc、eslint（3 个改动 .mjs）、vitest 全量、tenant-audit --full --gate（534 文件 / 候选 8 / 差集 0）、assertscan 0、flagdisc 94 个 .mjs、mdtable 80 文件、heading 无重号/悬空、pcdisc 28 个 .py、recovery_gap --strict-docs（悬挂 36 已定性 36 / 未定性 0）全部通过。台账 docs/optimization/quality-batch-103-2026-10-28.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1795,
+    "libPassed": 1799,
     "ignored": 1
   },
   "frontend": {
-    "files": 138,
-    "cases": 1532
+    "files": 140,
+    "cases": 1546
   },
   "gates": {
     "freshSynth": 23,
