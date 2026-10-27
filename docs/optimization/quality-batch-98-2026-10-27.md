@@ -231,8 +231,38 @@ main 与 deep 全量跑在第一枚包上（源码逻辑相同，差异仅为格
 
 ## 9. 提交与树哈希
 
-（待收口填写）
+| 仓库 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 变更 |
+|---|---|---|---|---|
+| `stepby-axum` | `8524688` | `a5f46b2b…` | `a5f46b2b…` | 18 文件 / +1406 −238 |
+| `stepby-vue` | `eb100c9` | `cc9645b9…` | `cc9645b9…` | 22 文件 / +818 −64 |
+| 根仓 | `dec3eb8` | `1c00aefd…` | `1c00aefd…` | 10 文件 / +308 −32 |
+
+- 三仓的提交前树与提交后树**逐字符相同** ⇒ 钩子在提交时没有改写任何字节（b88 ㊲）。
+- `stepby-vue` 的 pre-commit（lint-staged：`eslint --fix` + `prettier --write`）在提交时
+  跑过两次（手跑一次、钩子一次），两次都留下备份：`5f02743`（手跑前，tree `9a0fb37`）
+  与 `eb5de94`（钩子前，tree 与 `HEAD^{tree}` 相同）。两枚已在 §10 归档。
+- lint-staged 唯一改写的文件是 `tests/e2e/RUN-RECIPE.md`（表格对齐 + 续行标记归一），
+  **没有触碰任何进入产物的源码** ⇒ 最终包（`index-DRMEz5HH.js` / 5,825,428 字节）与
+  后端 exe（`build_ts=1793069666`）都是在提交字节的源码上构建并服务的；最终包上的
+  a11y / 电池 / 定点用例见 §8。
+- 本台账的 §9/§10 由随后的 `docs(quality)` 补记提交承载（哈希见 `git log`）。
 
 ## 10. 悬挂提交
 
-（待收口填写）
+- 三仓 `git fsck --dangling --no-reflogs`（只读，不带 `--lost-found`）：
+  **不可达提交 0 枚**（根仓 / `stepby-axum` / `stepby-vue`）。
+- 本轮 lint-staged 的 2 枚备份逐枚定性后归档：
+  - `5f02743`（手跑 lint-staged 前）：`^{tree}=9a0fb37` 与 `HEAD^{tree}` 差 1 个文件
+    `tests/e2e/RUN-RECIPE.md`；逐行核对差异为 prettier 把续行 `+` 归一为列表项 `-`
+    并重排表格对齐，**无未提交内容**。
+  - `eb5de94`（提交钩子前）：`^{tree}=cc9645b` 与提交后 `HEAD^{tree}` **逐字符相同**、
+    `git diff --name-only` 0 文件 ⇒ 结构上未携带未提交内容。
+  - 归档：`git commit-tree <HEAD tree> -p 34cdc30 -p 5f02743 -p eb5de94` ⇒ `91bc979`，
+    `refs/archive/lint-staged-backups` 前移；`dangling-audit-baseline.json` 的
+    `archived` 28 → **30 枚**、`dispositions` 28 → **30 条**，逐枚 `rev-list` 覆盖核对通过。
+- 非 commit 残留按实登记（承 N-91-1，属可接受的历史 blob/tree）：
+  根仓 1 tree / `stepby-axum` 1 tree / `stepby-vue` 35 blob + 5 tree
+  （vue 的 blob 比 b96 记录多 1，来自本轮提交重写文件的旧版本）。
+- `dangling_audit.py` 门禁：`不可达提交 0 枚 / 归档引用覆盖 30 枚 / 基线=有 ⇒ 无新增`；
+  `--selftest` 30 条双向通过。
+
