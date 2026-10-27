@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T02:05:00+08:00",
-  "source": "b101 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：① .map 拒发的 Windows 打开名归一（`.map.` / `.map::$DATA` / `%2E`——Rust `std::fs` 探针证明确能打开别名，运行时探针全部 404 而对照组 `.js` 200）；② sync-embedded 失败安全（SyncError + 清空目标前先算清单 + 文件集合对账）；③ WS 会话到期的统一登出与**生产侧复位点**（permission.ts 与 `isRelogin.show` 同点复位，否则第二次到期被闸静默吞掉）。后端 lib **1793 passed / 1 ignored**（最终字节 `cargo test -j 4 --lib` EXIT=0，134.92s；`--list` 1794；`integration_tests::` 唯一名 354；`-p migration` 12 / `-p governance` 24）；vitest **135 文件 / 1514 例**（EXIT=0，23.42s；+2 文件 / +13 例）。浏览器面按增量口径跑受影响区段：main `--feature=1-24` = 190/190（SKIP 1）+ `--feature=25-48` = 223/223（`_logs/b101_main_1_24.log` / `_logs/b101_main_25_48.log`，段首预检入口 `index-CiGxyHr1.js` / 5,826,989 字节 — 新鲜且与服务一致）；deep 受影响模块 M9=12 / M12=11 / M23=13 / M28=16 / M32=22（合计 74，❌0）；a11y 全站 56 路由 / PASS=560 / FAIL=0（入口同一 chunk，17:24–17:29Z）。**main 的 144/1265 与 deep 的 93/1366/32 仍是 b100 全量轮的实测值（本批未重跑全量，不拿局部分段顶替）**；a11y 560/0 本轮复跑同数。数据面用 b100 全量轮日志 + 本批进程日志拼成的 `logs/b101_union.log`：backendlog 窗 08:06–17:36Z = 5509 条（INFO 5390 + WARN 117 + ERROR 2）/ 扫描 119 / 已登记 119 / **未登记 0 / 非 tracing 0 / 未命中允许表 0 / 停顿 0**（允许表 25 条）；operlog 同窗 1212 条操作 / 失败 208 / 已登记 208 / **未登记 0 / 未命中 0**（允许表 83 条）。静态面：fmt/clippy/docgate/libtest、vue-tsc、eslint、build-freshness 自检 23 组双向 + 真跑 EXIT=0、mdtable/heading/pcdisc/flagdisc/assertscan（0 处，基线 0→0）/placeholderbg（0 处）/rusthyg（395 文件）/iflet（0 站）/tenant-audit（534 文件 / 候选 8 / 差集 0）/testdata（0）/perf-budget（6/6，JS gzip 1698.8KB/1800KB）。台账 docs/optimization/quality-batch-101-2026-10-27.md.",
+  "generatedAt": "2026-10-28T04:52:00+08:00",
+  "source": "b102 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：① 后端把\"半应用/fail-open\"清账——SSO 访问令牌判定改走 SharedStore::auth_gate_check（local 档旧实现读缓存键、对普通登出拉黑失明；redis 档读失败 fail-open）、流程发布（旧版下线+新版插入）与撤回/转派（状态+流水）与用户匿名化（字段置换+PAT 吊销）各自并入同一事务、spawn 形状锁采集面扩到 rt./handle./runtime./tokio_handle. 四个运行时别名（三处裸 spawn 收进 spawn_tracked）、敏感档位补 /system/tenant 5 与 /system/config 10；② 前端清\"假成功/伪空态/状态不回滚\"一族（useRowActionGuard 同步 busy 挡确认框期间重复点击、ExportDialog 的导出中态改由父层持有并在 finally 复位、clampPageToRowCount 夹住切片分页当前页、7 个面板的加载失败态与重试、5 处 confirm/接口拒绝不再逸出）；③ 收口期数据面审计抓到一枚独立真缺陷并修掉：flow 兜底建索引段仍在重建被租户作用域取代的旧全局唯一索引 uk_flow_task_biz，3.5g 每次启动又删掉它 ⇒ 每轮启动整表重建一次（sys_flow_task 涨大后越 sqlx 慢语句阈值，被审计记为未登记 1）；现从清单撤除 + 形状锁 + live_db_smoke 清单同步，运行期 grep 修复后进程该串 0 次；④ backend-log-audit 新增\"进程重启接缝 ≠ 整机停顿\"判据（只豁免成簇支，latency 横跨仍判），selftest 91 → 94；⑤ 新增 deep 模块 M94（WS 会话到期统一登出的端到端闭环，10 条判据全绿），故 deep **注册表已到 94**，但本文件 deep 段的 93/1366/32 仍是 b100 全量轮口径（**不得把 93 的结论套到 94 上**，全量重跑排在 b110）。后端 lib **1795 passed / 1 ignored**（最终字节 cargo test -j 4 --lib EXIT=0，168.09s；--list 1796；integration_tests:: 唯一名 354；-p migration 12 / -p governance 24）；vitest **138 文件 / 1532 例**（EXIT=0，28.33s；+3 文件 / +18 例）。浏览器面按增量口径跑受影响区段，全部在**最终产物 index-BJwxbFj9.js / 5,829,709 字节 + 修复后重建的后端**上：main --feature=66,75,78,92,101,107,112 = 77/77（`_logs/b102_pages_final2.log`）、F13+F35 = 14/14（`_logs/b102_main_13_35.log`，会话身份前提生效）、deep M94 = 10/0（`_logs/b102_deep_m94.log`）、a11y 全站 56 路由 / PASS=560 / FAIL=0（`_logs/b102_a11y_final2.log`）、action-inventory 404 动作 / 覆盖 100% / backlog 44 / stateLocked 22 / 逐页明细与基线完全一致（`_logs/b102_actgate_final2.log`）。**main 144/1265 与 deep 93/1366/32 仍是 b100 全量轮的实测值（本批未重跑全量，不拿局部分段顶替）**；a11y 560/0 本轮复跑同数。数据面：backendlog 输入为 b100+b101+b102（预修复+修复后）四段进程日志按时间拼接的 logs/b102_union3.log，窗口 08:06–20:25Z = 6314 条（INFO 6184 + WARN 128 + ERROR 2）/ 扫描 130 / 已登记 130 / **未登记 0 / 非 tracing 0 / 未命中允许表 0 / 停顿 0**（允许表 26 条，含 1 条日落豁免）；operlog 同窗 1350 条操作 / 失败 222 / 已登记 222 / **未登记 0 / 未命中 0**（允许表 83 条）。静态面：fmt/clippy/docgate/libtest、governance/migration、vue-tsc、eslint、full vitest、build-freshness（自检 23 组不变，真跑 EXIT=0）、recovery_gap --strict-docs（文档级悬挂 36 已定性 36 / 未定性 0）全部通过。台账 docs/optimization/quality-batch-102-2026-10-28.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1793,
+    "libPassed": 1795,
     "ignored": 1
   },
   "frontend": {
-    "files": 135,
-    "cases": 1514
+    "files": 138,
+    "cases": 1532
   },
   "gates": {
     "freshSynth": 23,

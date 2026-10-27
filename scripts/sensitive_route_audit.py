@@ -90,10 +90,12 @@ SENSITIVE_BUCKETS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ),
     (
         "governance-write",
-        "治理写面：限流规则、能力位/套餐、数据权限规则、菜单与角色授权变更"
-        "（改这些等于改「谁能做什么」）",
+        "治理写面：限流规则、能力位/套餐、数据权限规则、菜单与角色授权变更、"
+        "租户开户与平台参数写入（改这些等于改「谁能做什么」；b102 把"
+        "`/system/tenant` 与 `/system/config` 纳入——前者级联建部门/角色/菜单/管理员，"
+        "后者可写安全开关与密钥类配置）",
         r"(^/system/rateLimit|/system/tenantPackage|/system/dataRule|/system/role|"
-        r"/system/menu|/system/tenant/(domain|nav))",
+        r"/system/menu|/system/tenant/(domain|nav)|^/system/tenant$|^/system/config$)",
         ("POST", "PUT", "DELETE"),
     ),
 ]

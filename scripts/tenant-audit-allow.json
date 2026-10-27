@@ -232,7 +232,9 @@
     "stepby-axum/src/repository/sys_report_board.rs::name_exists => stepby-axum/src/service/sys_report_board_service.rs::update",
     "stepby-axum/src/repository/sys_role.rs::find_by_user_id => stepby-axum/src/service/sys_user_service.rs::viewer_is_super",
     "stepby-axum/src/repository/sys_web_hook.rs::count_enabled => stepby-axum/src/service/sys_web_hook_service.rs::count_enabled_hooks",
-    "stepby-axum/src/repository/sys_web_hook_log.rs::count_by_status_since => stepby-axum/src/service/sys_web_hook_service.rs::count_failed_deliveries_since"
+    "stepby-axum/src/repository/sys_web_hook_log.rs::count_by_status_since => stepby-axum/src/service/sys_web_hook_service.rs::count_failed_deliveries_since",
+    "_doc: 'b102（W-4 离岗自动转办）：find_pending_by_assignee 按 assignee_id 精确收窄（user_id 全局唯一，跨租户不重复）；改派逐行走 transfer_pending_atomic，在事务内以 task.tenant_id 写任务行与流水，租户归属由行携带而不靠调用方拼参数；本分支重构后调用方函数体里不再出现 tenant 字样（证据收进了被调函数），R9 因此按新调用点提示复核——复核结论为安全，登记而非改码。'",
+    "stepby-axum/src/repository/sys_flow_task.rs::find_pending_by_assignee => stepby-axum/src/service/sys_flow_service.rs::handle_user_disabled"
   ],
   "roleKeyAdmin": [
     "_doc: 'file(相对仓库根)'，命中即跳过 R8.6 候选；仅限『数据级 role_key 引用』（如流程审批策略默认审批人），不得用于放行提权短路判定"
