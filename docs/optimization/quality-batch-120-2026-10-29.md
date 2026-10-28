@@ -204,4 +204,16 @@ PWA 上限收紧后，单 chunk 时代那条 workaround 即使被重新加上也
 
 ### 6.2 三仓树哈希与悬挂审计
 
-（见提交后补记）
+| 仓 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 结论 |
+|---|---|---|---|---|
+| `stepby-vue` | `ce7b502`（15 文件） | `7052f78cef5f75222d19bb59c1f7e5ec387107b5` | 同左 | pre-commit 钩子（eslint --fix + prettier --write，8 个 js/mjs + 5 个 json/md）**一字未改** |
+| `stepby`（根） | `d07ff34`（9 文件） | `563aa2673b4a398754a43a1b3ddcdcff57461e9e` | 同左 | 无钩子；两枚逐字符相同 |
+| `stepby-axum` | 无改动 | — | — | 本批零改动（仅接收重建的前端产物，产物目录不入库） |
+
+**悬挂审计**（只读，`--branches --tags`）：提交时 lint-staged 留下备份 `8123d1395d734b110dc221e1bb3162710bc6e1fb`。
+其 `^{tree}` 与提交后 `stepby-vue HEAD^{tree}` **逐字符相同**（`7052f78c…`）、`git diff --name-only 8123d13 HEAD`
+为 **0 文件** ⇒ 结构上未携带任何未提交内容（比 b86 §12 的分层回查便宜且更强）。已
+`git commit-tree HEAD^{tree} -p <旧 tip> -p 8123d13` 归档进 `refs/archive/lint-staged-backups`（新 tip `2a1101de`，
+逐枚 `rev-list` 核对 **55 → 56 枚**），证据写进基线 `dispositions`（57 条）后 `--update-baseline` 走登记通道落盘。
+复跑三仓：根 0 / axum 0 / vue 1 枚（`b4cf85f`，即上批归档提交本身，已在基线）⇒ **✅ 无新增不可达提交**。
+
