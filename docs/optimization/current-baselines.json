@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T17:00:00+08:00",
-  "source": "b114 增量轮（2026-10-28）：前端 vitest 171 文件 1748 例（本轮整跑）；main 只跑受影响 3 个功能 21/35/56 = 50/50、deep 只跑 M35（全局快捷键+输入法）+ M22（通知/TagsView Esc）+ M36（TagsView）= 13+16+9 = 38✅/❌0、a11y 全站复跑 560/0 ⇒ main/deep 的 features/modules/pass/skip 仍是 b110 全量轮基线；backend/门禁电池沿用 b110 全量轮（本轮 axum 零改动、未增删门禁）；逐条证据见台账 b114 §3–§4",
+  "generatedAt": "2026-10-28T18:20:00+08:00",
+  "source": "b115 增量轮（2026-10-28）：前端 vitest 173 文件 1764 例（本轮整跑）；main 只跑受影响 2 个功能 40/51 = 25/25、deep 只跑 M96（Service Worker 缓存边界，本轮新增）+ M5/M9/M25/M94 = 9+27+12+18+10 = 76✅/❌0、a11y 未跑（视图/路由/可访问名零改动，见台账 b115 §4.3） ⇒ main/deep 的 features/modules/pass/skip 仍是 b110 全量轮基线（deep 注册表已 96 模块，基线 pass 仍是 b110 的 95 模块口径，待 b120 全量刷新）；backend/门禁电池沿用 b110 全量轮（本轮 axum 零改动、未增删门禁）；逐条证据见台账 b115 §1–§4",
   "main": {
     "features": 144,
     "checks": 1266
@@ -19,8 +19,8 @@
     "ignored": 1
   },
   "frontend": {
-    "files": 171,
-    "cases": 1748
+    "files": 173,
+    "cases": 1764
   },
   "gates": {
     "freshSynth": 23,
