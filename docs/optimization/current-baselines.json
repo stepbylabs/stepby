@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-10-28T11:05:00+08:00",
-  "source": "b109 增量轮实测（**非十的倍数轮次，未跑全量**，只跑变化链路 + 影响面 + 静态面；下一次全量为 b110）：纯前端批次（stepby-axum 零改动）——把 b107/b108 的失败语义（失败保留旧值 + 陈旧横幅带截止时刻 + 后发先回 + 换查询身份先丢快照）收口到五个此前漏掉的面：① 报表看板每数据源记 `sourceLoadedAt`、失败保留旧图 + HH:mm:ss 徽标 + 重试，换看板/换范围先清快照，`refreshSeq` 守卫；② 报表 `ChartCard` 的 `loadError` 从只写不读变为真实失败态（`rp.chartLoadFail`），失败不再清空旧表格/旧图/旧统计值，换 `datasetId` 先丢快照；③ 审计大屏告警失败由「暂无数据」改为显式错误条（`auditDashboard.alarm.loadFail`）+ 重试，成功过再失败旧状态 + 时刻；六块图表文案按 `statsLoaded` 区分，换 7/14/30 天先 `clearAllCharts()` 清画布与旧汇总，`statsSeq`/`alarmSeq` 守卫，两聚合接口并行且整次成败；④ 缓存概览初次失败不再冒充「Redis 未连接」；⑤ 经典首页登录统计补截止时刻与序号守卫。新增 5 个测试文件 / 19 例，16 条盘上变异各自只红自己的腿（含「整页文本断言被时钟数字洗绿」的自曝与修正）。浏览器面三套件同读一枚产物 `index-C4OFiACz.js` / 5,844,694 字节：main 受影响功能 4/11/22/32/38/111 = **55/55**（`_logs/b109_main_subset.log`，clickfail full=false / planned=attempted=6 / envAbort=0 / probe ok / totals 全 0）、deep **M2/M17/M28/M30/M38/M45/M47/M82/M95 = 9 模块 / 133✅ / ❌0**（`_logs/b109_deep_modules.log`）、a11y **56 路由 / PASS=560 / FAIL=0**（`_logs/b109_a11y2.log`，逐路由 560 行求和 == 汇总行；无凭据首轮按空跑记档）。前端 vitest **152 文件 / 1604 例** 全绿；vue-tsc 与 eslint EXIT=0；build/sync/check-embedded 三者 EXIT=0（20 文件、.map=0）。全量口径仍是 b100（main 144/1265、deep 93/1366/32，deep 注册表已到 95 模块不得混用）；两把日志判据与点击落地 `--gate` 本轮未跑（部分轮窗口与全量轮不相交/非全量轮 ⇒ 按前言 ㊱ 会判 UNRUN，不是通过），允许表未改动。台账 docs/optimization/quality-batch-109-2026-10-28.md。",
+  "generatedAt": "2026-10-28T13:55:00+08:00",
+  "source": "b110 全量轮（2026-10-28）：main 1266 断言 / deep 95 模块 1387 通过 32 SKIP / a11y 560 检查 / 门禁电池 80 把 / 前端 vitest 155 文件 1618 例（逐条证据见台账 b110 §4）",
   "main": {
     "features": 144,
-    "checks": 1265
+    "checks": 1266
   },
   "deep": {
-    "modules": 93,
-    "pass": 1366,
+    "modules": 95,
+    "pass": 1387,
     "skip": 32
   },
   "a11y": {
@@ -19,8 +19,8 @@
     "ignored": 1
   },
   "frontend": {
-    "files": 152,
-    "cases": 1604
+    "files": 155,
+    "cases": 1618
   },
   "gates": {
     "freshSynth": 23,
