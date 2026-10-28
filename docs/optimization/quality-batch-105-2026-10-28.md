@@ -187,4 +187,42 @@ pub async fn refresh_cache_best_effort(&self, who: &str)          // Err ⇒ WAR
 
 ## 7. 提交面闭环（树哈希 + 悬挂处置）
 
-（收口时补：三仓提交哈希与 `write-tree == HEAD^{tree}`、悬挂审计结果。）
+### 7.1 三仓提交与树哈希（AGENTS ㊲）
+
+提交顺序 `stepby-axum → stepby-vue → 根仓`；每仓**先 `git add` 再 `git write-tree` 抢先取树**，
+提交后取 `git rev-parse HEAD^{tree}` 逐字符比对（"钩子在提交时一字未改"本身就是判据）：
+
+| 仓 | 提交 | `write-tree` == `HEAD^{tree}` | 树哈希 | 备注 |
+|---|---|---|---|---|
+| stepby-axum | `d1f65d5` | yes | `f4edbfe160e19f93011e022ed3cea57524636f87` | 无 pre-commit 钩子 |
+| stepby-vue | `c0ec1df` | yes | `88f3f3bfabe79efd0f5b317604692fe3cca3159f` | 钩子跑了 eslint --fix + prettier --write，**字节未变**（内容已在提交前手跑过） |
+| 根仓 | `9abc884` | yes | `19b212e6069bf49e19eec443fd4b53ab868ef44f` | 无钩子；含两枚 gitlink（指向上面两个提交） |
+
+钩子前的准备按 ㊲ 三步执行：① 手跑 `eslint --fix` + `prettier --write`（改写 4 个视图）→
+② `npm run build:embedded` + `sync:embedded`（入口 `index-Bu-N5aYp.js` → `index-D3069AGm.js`，
+20 文件 / `.map` 0）并在最终字节上重跑 main 子集 / a11y 全站 / vitest / vue-tsc / eslint
+（见 §5，两轮逐数相同）→ ③ 以树哈希作证。
+
+### 7.2 悬挂提交处置（AGENTS ㉙/㊲）
+
+`git fsck --dangling --no-reflogs`（只用可读口径，不写 `--lost-found`）实测新增 **2 枚**，
+两枚都做了内容定性，然后归档进 `refs/archive/lint-staged-backups`（37 → **39 枚**，逐枚 `rev-list` 核对）：
+
+- `656bdede139b6c759ab3d55191ba513935510829`（09:07:50，提交 `c0ec1df` 时 lint-staged 生成）：
+  `^{tree}` 与提交后 `HEAD^{tree}` **逐字符相同**（`88f3f3bf…`）且 `git diff --name-only 656bded HEAD`
+  为 **0 文件** ⇒ 结构上不可能携带未提交内容（b89 那条"比树不比行"的便宜尺）；
+- `dcad94f7081e691be8ad467ca7e37e23e136352c`（08:56:49，**收口期我自己**执行 `git stash create`
+  探钩子行为时留下，早于 `prettier --write` 4 秒）：与 HEAD 的差异恰为 4 个被格式化视图
+  （ReadUsers / authUser / selectUser / importTable），**逐文件去空白后字符序列完全相等**
+  ⇒ 内容已全部落地，差异仅为 prettier 的属性换行（`git diff -w` 会因行边界变化误报，不用它当尺）。
+
+归档实现：`git commit-tree HEAD^{tree} -p <旧 tip> -p <备份>` 逐枚前移，末 tip `a56d679`；
+基线 `dispositions` 从 37 → 39 且**每枚都带自足证据**（无"同上"指代），
+末次审计 `EXIT=0`：三仓不可达提交 **0 枚**、归档引用覆盖 39 枚。**未做任何不可逆清理**
+（`git gc --prune` 一律留待人工裁定，b86 N-5）。
+
+### 7.3 收口后的状态
+
+- 三仓工作树干净（根仓只剩本补记提交本身）；
+- `docnum` / `mdtable` / `docheading` / `n_claim_check` / `dangling_audit` 在最终字节上全部 EXIT=0；
+- 本轮**未推送**任何远程（根仓无 remote；子仓推送需显式指示）。
