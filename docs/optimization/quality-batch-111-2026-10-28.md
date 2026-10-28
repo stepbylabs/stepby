@@ -114,6 +114,7 @@ headless 浏览器是否放行 `navigator.clipboard` 由浏览器策略/权限�
 | 旗标纪律 | `python scripts/e2e_flag_discipline.py` | 94 个 `.mjs`，EXIT=0 |
 | e2e 套件形状锁 | `npx vitest run src/utils/e2eBrowserBoundary.guard.test.ts src/utils/e2eCwdPath.guard.test.ts` | 10 例全绿（扫描面 95 个 `.mjs` / cwd 0 处） |
 | 产物新鲜度 | `node tests/e2e/build-freshness.mjs` | `✅ 产物新鲜且服务即产物`（入口 `/static/js/index-Bw1tVNAW.js` / **5,844,428** 字节；格式化后复跑同数） |
+| 悬挂审计 | `python scripts/dangling_audit.py` + `--selftest`；`run-gates.py --only dangsynth --only dangaudit` | 三仓 0 / 0 / 0 枚、归档 45 枚逐枚核对、`SYNTH_OK` **38 条双向**；电池两把 `PASS 2 / FAIL 0 / UNRUN 0`（8s） |
 
 产物重建：`npm run build:embedded` + `npm run sync:embedded`（20 个文件，跳过 0 个 `.map`）。
 `stepby-axum` 未改：debug 后端用 `ServeDir` 服务 `frontend-dist`，**不需要重启**；同批
@@ -184,15 +185,41 @@ deep：`M2 / M3 / M4` = **109 ✅ / ❌0 / EXIT=0**（`_logs/b111_deep_234.log`�
 
 ### 5.2 三仓提交与树哈希
 
-见 §5.2 的提交记录（本节在提交后回填：`git write-tree` 与 `HEAD^{tree}` 逐字符相同才算
-"钩子在提交时一字未改"）。
+| 仓 | 提交 | 树哈希 | 证据 |
+|---|---|---|---|
+| `stepby-vue` | `4d44165` | `11bf84423be7ce7d11b8a1351c2a2818e179e62c` | 提交前 `git write-tree` 与提交后 `git rev-parse HEAD^{tree}` **逐字符相同** ⇒ pre-commit 钩子（lint-staged）在提交时一字未改；工作树 `git status` 为空 |
+| 根仓 | `0457abd` | `b9520e8b9103e0bd1c945f9b63b0c542aad37af3` | 同上（根仓无钩子）；`stepby-vue` gitlink 一并前移到 `4d44165` |
+| `stepby-axum` | `d1f65d5` | —（未变） | 本批零 Rust 改动（`git status` 为空）⇒ 不提交 |
+
+提交前手动执行了钩子要做的事（`prettier --write` + `eslint --fix`，实际改写 3 个文件：`clipboard.guard.test.ts` /
+`main.mjs` / `RUN-RECIPE.md`），然后**重建前的判据全部复跑**：vitest 全量 158/1651（27.76s）、
+`vue-tsc` 0、`eslint .` 0、main 受影响 13 功能 147/147（`_logs/b111_main_subset4.log`，同一枚 chunk）、
+`build-freshness` 通过。产物未变（本批格式化只碰测试与文档，不碰打包源）⇒ 无需重建 `frontend-dist`。
 
 ### 5.3 悬挂提交审计
 
-见提交后回填（`scripts/dangling_audit.py`，三仓集合差 + 逐枚定性 + 归档）。
+- `stepby-vue` 提交 `4d44165` 时 lint-staged 留下备份 `426d29156c75f71f7f95de764f7aee1a54e180fe`。
+  定性：`^{tree}` = `11bf84423be7ce7d11b8a1351c2a2818e179e62c`，与提交后 `HEAD^{tree}` **逐字符相同**，
+  且 `git diff --name-only 426d291 HEAD` = **0 文件** ⇒ 结构上不可能携带未提交内容。
+- 归档：`git commit-tree HEAD^{tree} -p 25bdee74 -p 426d291` → `c79b5cec`，再接一枚规范命名的
+  `233d70baf06e79c3a1d644edb2022e984f96797d`（`archive: …`，第一父为 `c79b5cec`），
+  `refs/archive/lint-staged-backups` 前移到 `233d70ba`；基线 `archived` **44 → 45 枚**，逐枚 `rev-list` 核对；
+  证据写进 `dispositions`（45 条）后 `--update-baseline` 落盘。
+- 复跑审计：三仓不可达提交 **0 / 0 / 0**，`✅ 无新增不可达提交`，归档覆盖 45 枚。
+
+**本轮自曝并修好的判据缺陷（N-111-C）**：第一次归档提交的 subject 写成 `archive(lint-staged): …`，
+而 `archived_backup_tips` 只认 `archive:` 前缀 ⇒ 这枚归档**对登记通道不存在**：`--update-baseline`
+照打"基线已更新"而 `archived` 段仍是 44。这正是 N-107-F 的形状（归档事实没有生效路径），
+只是换在"写法"这一层。修法两条并做：① 识别前缀放宽到 `archive`（`archive:` 与 `archive(...):` 都算，
+`chore(archive):` 仍不算——它的备份当年是人工登记的）并写成具名函数 `is_archive_commit`；
+② 新增反方向判据 `missing_archive_registrations`：归档引用里被识别到的备份若不在 `archived` 段，
+**门禁直接红**并给出动作（先 `--update-baseline`，仍缺则检查 subject 约定）。自检 35 → **38 条双向**，
+盘上变异：把 `426d291` 从基线 `archived` 段删掉 ⇒ 当场红并点名"1 枚已归档的备份没有登记进 archived 段"，
+`cp -p` 还原后 `diff -q` 逐字节相同、复跑 0。
 
 ### 5.4 遗留与边界
 
 - **N-111-A**：动态拼接的 `execCommand` 调用不判（§3 已登记；判它需要控制流分析）。
 - **N-111-B**：e2e 只覆盖"工具路径"（F141）与"指令路径"（F66）两条代表性链路；
   其余 9 个调用点由静态守卫的接线反查 + 单测覆盖，未逐页加浏览器判据（避免 11 份近似断言）。
+- **N-111-C（本轮已收口）**：见 §5.3 末段——归档命名约定与"归档了但没登记"的反方向判据。

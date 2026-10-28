@@ -111,12 +111,24 @@ def archive_commits(repo: str, ref: str | None = None) -> set[str] | None:
     return set(git(repo, "rev-list", name).split())
 
 
+def is_archive_commit(subject: str) -> bool:
+    """归档提交的识别规则：subject 以 `archive` 开头（冒号可选）。
+
+    b111 实测的漏网：归档提交写成 `archive(lint-staged): …`，旧规则只认 `archive:` ⇒
+    这枚归档**对登记通道不存在**，`--update-baseline` 照样打"基线已更新"而 archived 段少一枚
+    （与 N-107-F 同族：归档事实没有生效路径）。放宽到 `archive` 前缀后，`archive:` 与
+    `archive(...):` 两种写法都能被 `archived_backup_tips` / `missing_archive_registrations` 看见；
+    `chore(archive): …` 这类历史写法仍不在此列（它的备份是当年人工登记的）。
+    """
+    return subject.startswith("archive")
+
+
 def archived_backup_tips(repo: str) -> set[str] | None:
-    """归档提交**直接并入**的备份提交：每条 `archive:` 提交的末位父。
+    """归档提交**直接并入**的备份提交：每条归档提交的末位父。
 
     本仓的归档形状是 `git commit-tree <tree> -p <旧tip> -p <备份>`，备份永远是最后一个父。
     刻意不从 `rev-list <ref>` 取全集：那会把整条 main 历史算进来（实测 453 枚），
-    也会顺着备份提交自己的父继续走；而只取 `archive:` 提交则能精确拿到"这一轮归档了什么"。
+    也会顺着备份提交自己的父继续走；而只取归档提交则能精确拿到"这一轮归档了什么"。
     b91 首枚归档一次挂了 20 个父，它的末位父只是其中一枚，余下的已在当时人工登记进基线，
     并集里保留。引用不存在/取不到 ⇒ **None**（不得返回空集冒充"没有归档"）。
     """
@@ -140,12 +152,22 @@ def archived_backup_tips(repo: str) -> set[str] | None:
         if len(parts) != 3:
             continue
         _sha, parents, subject = parts
-        if not subject.startswith("archive:"):
+        if not is_archive_commit(subject):
             continue
         ps = parents.split()
         if len(ps) >= 2:
             tips.add(ps[-1])
     return tips
+
+
+def missing_archive_registrations(tips: set[str], known: set[str]) -> set[str]:
+    """已识别的归档备份里，没有登记进 `archived` 段的那几枚。
+
+    这条补的是 N-107-F 修好之后的**第二个断面**：`merge_archived` 只会把"被识别到的"归档
+    写进基线，识别不到的写法（b111 的 `archive(lint-staged):`）不会红、也不会被登记 ⇒
+    "归档了但没登记"在判据里必须有自己的名字，否则基线可以长期少记而全绿。
+    """
+    return {s for s in tips if s not in known}
 
 
 def merge_archived(
@@ -302,6 +324,21 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
     arc_red, arc_notes = archived_integrity_failures(baseline)
     red.extend(arc_red)
     notes.extend(arc_notes)
+
+    # 反方向也要判：归档引用里"被识别到的备份"必须都登记过（b111：写法不合约定时
+    # `--update-baseline` 会静默少记一枚，基线可以长期比事实少而全绿）
+    for repo in ARCHIVE_REFS:
+        tips = archived_backup_tips(repo)
+        if tips is None:
+            continue  # 取不到归档引用不在此判（同 archived_integrity_failures 的口径）
+        known = set((((baseline.get("archived") or {}).get(repo) or {}).get("commits")) or [])
+        missing = missing_archive_registrations(tips, known)
+        if missing:
+            red.append(
+                f"{repo}：{len(missing)} 枚已归档的备份没有登记进 archived 段（首枚 {sorted(missing)[0][:9]}）"
+                " ⇒ 归档事实没有生效路径；先跑 --update-baseline 逐枚核对登记，"
+                "若仍缺则检查归档提交的 subject 是否以 archive 开头"
+            )
 
     base_map = {k: [r["sha"] for r in v] for k, v in (baseline.get("repos") or {}).items()}
     probe_hits = 0
@@ -646,6 +683,27 @@ def run_selftest() -> int:
         "没有引用名的仓不得凭空造出 archived 条目",
         merge_archived({}, {"unknown-repo": {"d" * 40}}, {}) == {},
         str(merge_archived({}, {"unknown-repo": {"d" * 40}}, {})),
+    )
+
+    # ---- 归档提交的识别规则与"归档了但没登记"的反方向（b111：subject 写成
+    #      `archive(lint-staged):` 时旧规则只认 `archive:`，于是登记通道看不见它、
+    #      `--update-baseline` 打绿而基线少一枚 ⇒ 归档事实没有生效路径）----
+    expect(
+        "归档识别：archive: 与 archive(...) 都必须算（b111 那次写成 archive(lint-staged): 被静默漏掉）",
+        is_archive_commit("archive: x")
+        and is_archive_commit("archive(lint-staged): x")
+        and not is_archive_commit("chore(archive): x")
+        and not is_archive_commit("WIP on main: x"),
+    )
+    expect(
+        "归档了但没登记 ⇒ 必须点名（基线不得长期比事实少而全绿）",
+        missing_archive_registrations({"a" * 40, "b" * 40}, {"a" * 40}) == {"b" * 40},
+        str(missing_archive_registrations({"a" * 40, "b" * 40}, {"a" * 40})),
+    )
+    expect(
+        "全部登记 ⇒ 不得误报（判据只判差额，不判枚数）",
+        missing_archive_registrations({"a" * 40}, {"a" * 40}) == set(),
+        str(missing_archive_registrations({"a" * 40}, {"a" * 40})),
     )
 
     # ---- 登记通道自己的双向（b88 收口自曝：--update-baseline 原先复用判定侧的红，
