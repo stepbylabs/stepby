@@ -1,8 +1,8 @@
 {
- "generatedAt": "2026-10-28T23:50:00+08:00",
- "source": "b118 增量轮（2026-10-28，最终字节 = pre-commit 钩子动作 eslint --fix + prettier --write 之后重建的嵌入产物 index-BPT76Jl7.js）：前端 vitest 179 文件 1803 例（EXIT=0，+1 文件/+7 例：接线守卫 5 + complete 重试 2）；vue-tsc 与 eslint EXIT=0；main 只跑受影响面 F141 12/12 + F53/57/65/68/128 = 74/74、a11y 三条受影响路由各 10/10 ⇒ main/deep/a11y 的 features/modules/checks 仍是 b110 全量轮基线（deep 注册表 96 模块，基线 pass 仍是 b110 的 95 模块口径；下一次全量轮排在 b120，本轮不把推算写成实测值）；后端本批零改动 ⇒ lib 基线仍是 b117 的 1808/1；门禁电池未增删，仍 80 把；逐条证据见台账 b118 §1–§7",
+ "generatedAt": "2026-10-29T00:31:00+08:00",
+ "source": "b119 增量轮（2026-10-29，最终字节 = pre-commit 钩子动作 eslint --fix + prettier --write 之后重建的嵌入产物 index-CYfvirxN.js）：前端 vitest 181 文件 1815 例（EXIT=0，+2 文件/+12 例 = latestRequest 单测 6 + 守卫 6）；vue-tsc 与 eslint EXIT=0；main 只跑受影响 22 功能 = 214 断言/0 失败/3 SKIP，另有新增 F145 在最终字节 6 判据全绿（+F0 自检 = 7/7）；deep 定点 M5/M22/M25/M35 = 81 ✅/0 ❌；a11y 全站 560/0（本批复跑）；⇒ main 的 features 取注册表 145（F145 于 b119 新增；checks 1266 仍是 b110 全量轮 144 功能的实测值，下一次全量轮 b120 重测）、deep modules 95（注册表 96）、a11y 560/0（本批实测同数）；后端本批零改动 ⇒ lib 基线仍是 b117 的 1808/1；门禁电池未增删，仍 80 把；backendlog/operlog 因部分轮窗口与最近全量轮不相交而诚实 UNRUN（EXIT=2）；逐条证据见台账 b119 §1–§7",
  "main": {
-  "features": 144,
+  "features": 145,
   "checks": 1266
  },
  "deep": {
@@ -19,8 +19,8 @@
   "ignored": 1
  },
  "frontend": {
-  "files": 179,
-  "cases": 1803
+  "files": 181,
+  "cases": 1815
  },
  "gates": {
   "freshSynth": 23,
