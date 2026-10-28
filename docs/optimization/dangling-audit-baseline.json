@@ -1,9 +1,17 @@
 {
-  "generatedAt": "2026-10-28T15:48:46Z",
+  "generatedAt": "2026-10-28T16:34:46Z",
   "repos": {
     "": [],
     "stepby-axum": [],
-    "stepby-vue": []
+    "stepby-vue": [
+      {
+        "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
+        "short": "b4cf85f",
+        "date": "2026-10-29T00:33:59+08:00",
+        "subject": "archive: 7d27dcb b119 lint-staged backup",
+        "ancestorOfHead": false
+      }
+    ]
   },
   "archived": {
     "stepby-vue": {
@@ -32,6 +40,7 @@
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
+        "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
@@ -123,6 +132,8 @@
     "846907a4f5dc33f026765cabd55177a154adecc4": "tree 与提交 8ec25b5 的 HEAD^{tree} 逐字符相同（ef9d29f2a6b74e3832f981e2b04fb9f76e1cbb8f），git diff --name-only 846907a HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；该枚为 stepby-vue 提交 8ec25b5 时 lint-staged 生成的 pre-commit 备份，已归档进 refs/archive/lint-staged-backups",
     "804084a614748d69d89cb00cb2bd8e9829022f2b": "b117 收口：提交前 lint-staged 备份（首次提交被 commitlint 拒时留下 804084a、成功提交 332aedd 时留下 2ae7a20）；两枚的 ^{tree} 均等于 stepby-vue HEAD^{tree} 6d95625d96fa1fab4653a802b220085799febe00（逐字符相同），且 `git diff --name-only <sha> HEAD` 为 0 文件 ⇒ 结构上未携带任何未提交内容；已用 git commit-tree 依次并入 refs/archive/lint-staged-backups（tip 68eb6ffe9222bdde1207847465054256d76f4229）",
     "2ae7a2036181cdc07bafb7715f21627101c69fe0": "b117 收口：提交前 lint-staged 备份（首次提交被 commitlint 拒时留下 804084a、成功提交 332aedd 时留下 2ae7a20）；两枚的 ^{tree} 均等于 stepby-vue HEAD^{tree} 6d95625d96fa1fab4653a802b220085799febe00（逐字符相同），且 `git diff --name-only <sha> HEAD` 为 0 文件 ⇒ 结构上未携带任何未提交内容；已用 git commit-tree 依次并入 refs/archive/lint-staged-backups（tip 68eb6ffe9222bdde1207847465054256d76f4229）",
-    "9a058baf91aa110a2b8d33fd3663fbb61b58fac1": "b118 收口：stepby-vue 提交 6d9c854 时 lint-staged 留下的备份（WIP on main: 332aedd，23:47:31 +08:00）；其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 7390127693dfae25f459fb0d411a3e664af89cfc），且 `git diff --name-only 9a058ba HEAD` 为 0 文件 ⇒ 结构上未携带任何未提交内容；已用 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip a5830b99a00d49409f0fba6de519484715780fd8）。"
+    "9a058baf91aa110a2b8d33fd3663fbb61b58fac1": "b118 收口：stepby-vue 提交 6d9c854 时 lint-staged 留下的备份（WIP on main: 332aedd，23:47:31 +08:00）；其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 7390127693dfae25f459fb0d411a3e664af89cfc），且 `git diff --name-only 9a058ba HEAD` 为 0 文件 ⇒ 结构上未携带任何未提交内容；已用 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip a5830b99a00d49409f0fba6de519484715780fd8）。",
+    "7d27dcb6797ade37e9e349bcfd516c85a2f4913f": "7d27dcb 的 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（cc5ddfa3481138814216685155da09e0ac89d07d），且 git diff --name-only 7d27dcb HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；由 lint-staged 在提交 37b72ba 时生成，已并入 refs/archive/lint-staged-backups（新 tip e8604f1a59f08af42b7711aaa17a1b9c696d7949）",
+    "b4cf85f26bb32d902918607f1c4f57d44ec86054": "b4cf85f 是归档过程中生成的第二枚中间 commit-tree（tree 与提交后 HEAD^{tree} 逐字符相同 cc5ddfa3481138814216685155da09e0ac89d07d，git diff --name-only b4cf85f HEAD 为 0 文件），已被 f8463901 取代；结构上未携带任何未提交内容"
   }
 }

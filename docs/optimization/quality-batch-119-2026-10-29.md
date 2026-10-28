@@ -189,7 +189,10 @@ if (nextPage !== queryParams.pageNum) {
 ## 7. 收口
 
 - 三仓提交：`stepby-vue` → 根仓 `stepby`（`stepby-axum` 零改动不提交）；提交前用 `git write-tree` 取树哈希，提交后取 `HEAD^{tree}` 逐字符比对（㊲）。
-- 悬挂审计：只读跑 `scripts/dangling_audit.py`（`--branches --tags`，不用 `--lost-found`），新出现的 lint-staged 备份按"树哈希与提交后 `HEAD^{tree}` 相同 ⇒ 未携带未提交内容"逐枚定性后归档进 `refs/archive/lint-staged-backups`，证据写进基线 `dispositions`；**不做任何 `git gc --prune`**。
+- 悬挂审计：只读跑 `scripts/dangling_audit.py`（`--branches --tags`，不用 `--lost-found`）。本轮判红 1 枚：`7d27dcb`（提交 `37b72ba` 时 lint-staged 生成的备份），其 `^{tree}` 与提交后 `HEAD^{tree}` **逐字符相同**（`cc5ddfa3481138814216685155da09e0ac89d07d`）且 `git diff --name-only 7d27dcb HEAD` 为 **0 文件** ⇒ 结构上未携带任何未提交内容；
+  `git commit-tree` 以旧归档 tip `a5830b9` 与该备份为父生成新 tip `f846390`，`refs/archive/lint-staged-backups` 前移，`archived` **54 → 55 枚**逐枚 `rev-list` 核对；证据写进基线 `dispositions`（56 条）后 `--update-baseline` 走登记通道落盘，复跑三仓 **0 枚新增**、`✅ 无新增不可达提交`。
+  **两次过程事故（按实登记）**：① 第一版归档提交用 `git commit-tree` 但**没给消息** ⇒ subject 为空，`archived_backup_tips` 只认以 `archive` 开头的 subject，归档事实没被登记（工具如实打"归档事实待登记 1 枚"）；② 证据键先写成了 7 位短号 ⇒ `dispositions` 被读成"证据为空"并拒绝落盘（b89 已记过这一课，本轮又踩一次）。两次都按提示改对：补 `archive:` 主题、键用**完整 40 位 SHA**。中间产物 `e8604f1`（第一枚无消息归档提交）已随新 tip 可达；`b4cf85f`（第二枚）仍是不可达对象，按"树哈希与 HEAD 逐字符相同 ⇒ 未携带内容"带完整 SHA 登记进 `dispositions`（工具判"无新增不可达提交"）。
+  **不做任何 `git gc --prune`**（不可逆，处置留人工裁定）。
 - 文档：本台账、`AGENTS.md`（前言 52 + 门禁表 b119 行）、`TESTING.md`（vitest 口径 + b119 增量轮小节）、`docs/optimization/current-baselines.json`、`stepby-vue/tests/e2e/RUN-RECIPE.md §3.116`。
 
 ## 4. 验证（增量轮，最终字节）
