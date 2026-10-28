@@ -207,9 +207,10 @@ print 失败说明内容已就绪但打印被拦（**不关窗**，用户仍可 
 
 | 仓 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 结论 |
 |---|---|---|---|---|
-| `stepby-vue` | `fb7e3ec` | `5702ca07432d66cfe7de61e24627dea43dcf968f` | `5702ca07432d66cfe7de61e24627dea43dcf968f` | 钩子一字未改 |
+| `stepby-vue` | `fb7e3ec362a3be0db04c63e3042f12eae61083c7` | `5702ca07432d66cfe7de61e24627dea43dcf968f` | `5702ca07432d66cfe7de61e24627dea43dcf968f` | 钩子一字未改 |
+| 根仓 | `44a5beea2f06bbe6b97a2ab1aea1cecaa2722022` | `3de47fb8e5001f2b81704f9f7f50f258e563af2b` | `3de47fb8e5001f2b81704f9f7f50f258e563af2b` | 根仓 `.git/hooks` 为空（无钩子）⇒ 结构上不可能改写 |
 
-26 文件 / +1294 −92；提交后 `git status` 干净。
+`stepby-vue` 那次是 26 文件 / +1294 −92；提交后 `git status` 干净。`stepby-axum` 本批零改动、无提交。
 
 ### 7.2 lint-staged 备份（钩子的副作用）
 
@@ -228,6 +229,7 @@ print 失败说明内容已就绪但打印被拦（**不关窗**，用户仍可 
 
 - `python scripts/dangling_audit.py` ⇒ 三仓 `不可达提交 0 枚`、`✅ 无新增不可达提交`，
   `ℹ 归档引用 refs/archive/lint-staged-backups 覆盖 archived 段登记的 46 枚提交`，EXIT=0；
+  根仓提交 `44a5bee` 之后复跑**同数**（三仓 0 枚 / 46 枚覆盖）；
 - `--selftest` ⇒ `SYNTH_OK …（43 条双向）`，EXIT=0（条数由脚本自打）；
 - `run-gates.py --only dangsynth --only dangaudit` ⇒ **PASS 2 / FAIL 0 / UNRUN 0**。
 
