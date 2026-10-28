@@ -138,12 +138,34 @@ channelProbe ok / methodsPatched=12=expected / overflow=false / totals 全 0`。
 
 ### 6.1 三仓提交与树哈希（AGENTS ㊲）
 
-（补记写入）
+| 仓 | 提交 | `HEAD^{tree}`（提交后） | 提交前 `git write-tree` | 结论 |
+|---|---|---|---|---|
+| stepby-axum | 本批无改动（未提交） | — | — | — |
+| stepby-vue | `e64f16eadef563ff86539b9fce0e43e4952662bd` | `1f17f07654d2f7b444f61f628af8253d8639afe4` | `1f17f07654d2f7b444f61f628af8253d8639afe4` | 逐字符相同 ⇒ 钩子（eslint --fix + prettier --write，20 文件）在提交时一字未改 |
+| 根仓 | `1102d8e10939fa2650863d5377b36ed04bfa00db` | `519ca65eeac6c46eb0e701932e5d8074c14c68e3` | `519ca65eeac6c46eb0e701932e5d8074c14c68e3` | 逐字符相同 |
+
+提交前已按 ㊲ 手跑 `eslint --fix` + `prettier --write`（首轮实际改写 6 个文件），随后在最终字节上
+重跑 vitest（147/1585）、vue-tsc、eslint 并重建嵌入产物，三轮浏览器面各自段首预检都读到同一枚
+`index-BV9IGIBj.js`（5,840,113 字节）——"权威轮测的字节"与"提交的字节"由上面这枚树哈希对上。
 
 ### 6.2 悬挂提交处置（AGENTS ㉙/㊲）
 
-（补记写入）
+本批 `stepby-vue` 提交 `e64f16e` 时 lint-staged 留下备份
+**`2356b0576144b24a6f5290920ab30b723c03e4f9`**（`WIP on main: 0d3e6be`）：
+
+- `git rev-parse 2356b05^{tree}` = `1f17f07654d2f7b444f61f628af8253d8639afe4`，与提交后
+  `HEAD^{tree}` 逐字符相同；`git diff --name-only 2356b05 HEAD` = **0 文件** ⇒ 未携带任何未提交内容。
+- `git commit-tree HEAD^{tree} -p e7b045fdc84f0cdabcffeb1a2ff08e416f51b83a -p 2356b05…`
+  生成新归档 tip **`2b17eb39916bebcf0ed0bcca950b6309d4d60427`**，`refs/archive/lint-staged-backups`
+  自 `e7b045fd` 前移，`archived` 41 → **42 枚**（逐枚 `rev-list` 核对）。
+- 证据写入 `dispositions`（完整 40 位 SHA ⇒ 自足证据），随后 `--update-baseline`：
+  **新增枚由 `merge_archived` 自动并入 `archived` 段（41 → 42）**——这正是 N-107-F 修复的
+  端到端验证（旧实现在"先归档后登记"时会把这一枚丢掉）。复跑审计：三仓 **0 枚**、
+  `✅ 无新增不可达提交`、`--selftest` **35 条双向**；未做任何不可逆清理（`git gc --prune` 禁止）。
 
 ### 6.3 收口后的状态
 
-（补记写入）
+- 三仓 `git status` 干净（`dist/` 与 `stepby-axum/frontend-dist/` 按 `.gitignore` 不入提交）。
+- 文档/基线锁（补记提交前复跑）：`docnum` 12 项一致、`mdtable` 86 文件 0 处、`docheading` 0、
+  `nclaim` 0、`pycons` 0；`build-freshness` 打"新鲜且服务即产物"。
+- 悬挂审计 0 枚、归档覆盖 42 枚；`current-baselines.json` 的 frontend 已更新为 147/1585。
