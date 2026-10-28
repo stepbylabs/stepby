@@ -104,7 +104,7 @@ src/api/upload.ts:180:      opts.onProgress(...)
 | Rust 静态面 | `cargo fmt --all -- --check` **EXIT=0**；`clippy -j 4 --all-targets -- -D warnings` **EXIT=0** | `/tmp/b117_fmt2.log`、`/tmp/b117_clippy.log` |
 | Rust 形状锁族 | `docgate` **PASS**（57.9s）；`placeholderbg` / `cfgparity` / `cfgparitygate` / `prodsynth` / `hygsynth` / `ifletsynth` / `hygqualified` / `rusthyg` **8 把 PASS** | `/tmp/b117_docgate.log`、`/tmp/b117_gates_rust.log` |
 | Rust 全量 lib | `cargo test -j 4 --lib` **EXIT=0，1808 passed / 0 failed / 1 ignored**，176.62s；`--list` **1809** = 1808 + 1 条 `#[ignore]` 活库方言 smoke；`integration_tests::` 唯一名 **361**（不变，本批无集成用例）；本批 **+3 / 消失 0** = `handler::ws_handler::tests::{production_code_never_uses_the_unscoped_broadcast, notice_pushes_stay_inside_the_tenant_boundary, unscoped_broadcast_lock_is_falsifiable}` | `/tmp/b117_libtest_r2.log`（START 11:17:31Z / END 11:20:31Z） |
-| 文档/静态门禁 | **11 把 PASS**（mdtable / headingsynth / heading / docnumsynth / docnum / recover / assertscan / flagdisc / nclaimsynth / nclaim / pcdisc），`PASS 11 / FAIL 0 / UNRUN 0`，**全部文档定稿之后**整组复跑 | `/tmp/b117_gates_static3.log`（中间定稿轮）、`/tmp/b117_gates_static4.log`（最终轮）、`/tmp/b117_gates_static.log` / `_static2.log`（前序轮） |
+| 文档/静态门禁 | **11 把 PASS**（mdtable / headingsynth / heading / docnumsynth / docnum / recover / assertscan / flagdisc / nclaimsynth / nclaim / pcdisc），`PASS 11 / FAIL 0 / UNRUN 0`；本表与 §7 落定后又整组跑一次（`_static6.log`）结论同 | `/tmp/b117_gates_static5.log`（§4/§7 落定轮）、`/tmp/b117_gates_static6.log`（最终字节上最后一跑）、`/tmp/b117_gates_static4.log`、`/tmp/b117_gates_static3.log`（前序定稿轮）、`/tmp/b117_gates_static.log` / `_static2.log`（更早轮） |
 | 产物新鲜度 | `build-freshness.mjs` **EXIT=0**：`✅ 产物新鲜且服务即产物`（入口 `/static/js/index-ClDN9Vge.js` / 5,850,208 字节） | `/tmp/b117_freshness3.log`（最终字节）、`/tmp/b117_freshness2.log`（重建前 `index-2CkGYG5h.js`，作对照） |
 | backendlog | **UNRUN（EXIT=2）**：窗口 11:00–11:40Z（覆盖本批全部浏览器流量 11:06–11:33Z）与最近全量轮（04:42–05:33Z）不相交；窗口内 **392** 条（INFO 386 / WARN 6，全文件 592 / 窗口外 200 不参与判定）/ WARN 扫描 6 / 已登记 6 / 未登记 0 / 非 tracing 0 / 允许表未命中 14（口径闸按设计跳过）/ 条件型豁免未触发但生产者仍在 6 / 整机停顿 0 | `/tmp/b117_backendlog2.log` |
 | operlog | **UNRUN（EXIT=2）**：同一口径闸与同一窗口；窗口内 **26** 条操作 / 失败 2 / 已登记 2 / 未登记 0 / 允许表未命中 82（口径闸按设计跳过） | `/tmp/b117_operlog2.log` |
@@ -131,6 +131,11 @@ src/api/upload.ts:180:      opts.onProgress(...)
 
 ## 7. 收口
 
-- 三仓提交按"`git write-tree` 写入提交信息 → 提交后 `HEAD^{tree}` 逐字符相同"作证；
-- 悬挂提交审计（`scripts/dangling_audit.py`，只读、`--branches --tags`）：新增 0 枚，归档集合逐枚核对；
-- 本批未做任何不可逆清理（`git gc --prune` 一律禁止）。
+- **三仓提交**（按"`git write-tree` 写入提交信息 → 提交后 `HEAD^{tree}` 逐字符相同"作证）：
+  - `stepby-axum` → `a839c283c3419599e16f571e0fe54e624c751290`，`HEAD^{tree}` = `c97349e3f989c423c54800ed32574372d57b6c61`（提交前 `write-tree` 同值）；
+  - `stepby-vue` → `332aedd29055adee15ec58083022453da8fa71bc`，`HEAD^{tree}` = `6d95625d96fa1fab4653a802b220085799febe00`（提交前 `write-tree` 同值）；
+  - 根仓 → `3bb37c1c2a2fcf3deed6c8742045b2c36843fc9d`，`HEAD^{tree}` = `9583b9bc2cb75e97e869f68185cc0bf8df004a6a`（提交前 `write-tree` 同值）。
+- **pre-commit 钩子实测**：`stepby-vue` 的 lint-staged 两次运行（首次提交被 commitlint 以 `subject-case` 拒绝、改标题后成功）都跑了 `eslint --fix` + `prettier --write`，**暂存树哈希一字未变**（失败那次与成功那次 `git write-tree` 均为 `6d95625…`，与提交后 `HEAD^{tree}` 相同）⇒ 被测字节 = 提交字节；首轮标题被拒是**流程事故**（大小写规则命中 `SW` 缩写），只影响提交信息、不影响任何产物或判据，两次各留下一枚 lint-staged 备份（见下）。
+- **悬挂提交审计**（`scripts/dangling_audit.py`，只读、`--branches --tags`）：提交后第一步判红 **2 枚新增**（`804084a` / `2ae7a20`，都是本轮 lint-staged 备份），逐枚定性——两枚 `^{tree}` 均等于 `332aedd` 的 `HEAD^{tree}` `6d95625…` 且 `git diff --name-only <sha> HEAD` 为 0 文件 ⇒ **结构上不可能携带未提交内容**；`git commit-tree` 依次并入 `refs/archive/lint-staged-backups`（`52a097aa` → `68eb6ffe`），`archived` 51 → **53 枚**逐枚 `rev-list` 核对，证据写进 `dispositions`（53 条）后 `--update-baseline` 走登记通道落盘，复跑三仓 **0 枚**、`✅ 无新增不可达提交`（`/tmp/b117_dang_post.log` → `_update.log` → `_final.log`）。
+- 本批未做任何不可逆清理（`git gc --prune` 一律禁止）；根仓无 remote，三仓均**未 push**。
+- 运行态留存：`:8080` 仍由本轮重建的 `target/debug/stepby-axum.exe`（PID 24100）承载，后端日志 `stepby-axum/logs/b117_r1.log` 继续按日轮转。
