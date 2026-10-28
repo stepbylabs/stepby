@@ -168,6 +168,10 @@ PWA 上限收紧后，单 chunk 时代那条 workaround 即使被重新加上也
 | `perfbudget` | 8/8：首屏 573.4/640KB + 52.3/60KB、单 chunk 258.4/300、总 JS 1841.6/1950、CSS 109.5/120、单图 126.4/140、字体 0/100、三方 0/0 |
 | `testdata` / `endpcov` / `dangaudit` / `tenant` / 静态面 11 把 | 全 PASS（见上表与 §6） |
 
+> 台账与 `AGENTS.md` / `TESTING.md` 在电池跑批期间仍在写入，因此**静态文档 6 把**
+> （`mdtable` / `heading` / `docnum` / `recover` / `nclaim` / `pcdisc`）在最终文档上**单独复跑一次**，
+> 全部 PASS；其余 76 把与文档字节无关。
+
 ### 4.5 已知的信息性差异（不判红、不登记豁免）
 
 - `actgate` 4 页「点击 8→9 / 11→12 / 14→15 / 17→18」：动作与覆盖均不变，只是采集到的点击次数 +1；
