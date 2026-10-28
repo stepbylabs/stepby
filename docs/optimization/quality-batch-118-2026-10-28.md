@@ -179,3 +179,20 @@ complete 之前，判据恒假；而末尾的上传残留清理又报"删除了 
 - 悬挂提交：提交后跑只读审计（`--branches --tags`，不 `--lost-found`、不 `git gc --prune`），
   新增的 lint-staged 备份按"树哈希 == 提交后 `HEAD^{tree}` ⇒ 未携带未提交内容"定性后归档进
   `refs/archive/lint-staged-backups`，证据写进基线 `dispositions`。提交 SHA、树哈希与审计读数见本文件补记。
+
+## 8. 收口补记（提交、树哈希与悬挂）
+
+- `stepby-vue`：**`6d9c854`**（subject 原文 `fix(frontend): 列出失败态接线与大文件分片入口，complete 只重试可重试失败（b118）`——
+  首字"列出"是"列表"的笔误，按"不 amend 已提交"的纪律保留原样，记在此处）；提交前 `git write-tree` =
+  `7390127693dfae25f459fb0d411a3e664af89cfc`，提交后 `HEAD^{tree}` **逐字符相同** ⇒ lint-staged
+  （`prettier --write` / `eslint --fix`）在提交时一字未改（8 文件 / +530 −28）。
+- 根仓：**`7911ec3`**（tree `127798c0879327372afbba7c1e46698167c430f4`，提交前后一致；5 文件 / +201 −13）。
+- `stepby-axum`：本批零改动，无提交。
+- 悬挂：提交后新增 1 枚 lint-staged 备份 `9a058baf91aa110a2b8d33fd3663fbb61b58fac1`（`WIP on main: 332aedd`，
+  23:47:31 +08:00）；其 `^{tree}` = `7390127…` = 提交后 `HEAD^{tree}`，且 `git diff --name-only 9a058ba HEAD`
+  为 **0 文件** ⇒ 结构上未携带任何未提交内容；用 `git commit-tree` 并入 `refs/archive/lint-staged-backups`
+  （tip `68eb6ffe` → `a5830b99`），基线 `archived` 53 → **54 枚**、`dispositions` **54 条**（逐条自足证据）；
+  复跑只读审计（`--branches --tags`，不 `--lost-found`）：三仓 **0 枚**、`✅ 无新增不可达提交`。
+  未做任何不可逆清理（不 `git gc --prune`，处置留人工裁定）。
+- 末轮文档门禁（文档改动之后复跑）：`mdtable` / `headingsynth` / `heading` / `docnumsynth` / `docnum` /
+  `recover` / `nclaimsynth` / `nclaim` **PASS 8 / FAIL 0**（`/tmp/b118_gates_static2.log`）。
