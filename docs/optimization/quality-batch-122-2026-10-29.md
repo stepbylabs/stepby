@@ -169,3 +169,7 @@
   vitest / F146 / 静态面 → `TB=$(git write-tree)` 与提交后 `HEAD^{tree}` 逐字符相同。
 - 悬挂提交：提交后跑 `scripts/dangling_audit.py`，新增 lint-staged 备份逐枚定性并归档，
   证据写进基线 `dispositions`；清理不可逆，处置留人工裁定。
+- 悬挂提交：`1c38f31`（lint-staged 备份）`^{tree}` 与 `HEAD^{tree}` 逐字符相同、与 HEAD 差异 0 文件
+  ⇒ 未携带任何未提交内容；`git commit-tree` 并入 `refs/archive/lint-staged-backups`（tip `1097f21`），
+  `archived` 57 → 58，证据写进基线 `dispositions` 后 `--update-baseline` 落盘，复跑三仓 0 新增
+  （`/tmp/b122_dang_final.log`）。清理不可逆，处置留人工裁定。
