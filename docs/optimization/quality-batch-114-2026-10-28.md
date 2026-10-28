@@ -227,3 +227,53 @@ keyup **不承载默认动作**：Enter 在 textarea 换行、候选词上屏都
    但**判据必须在新字节上重跑**：`keyboard*.test.ts` 17 例、`deep M35`（格式化后的脚本）13✅/0、
    `assertscan --strict` 0 处、`flagdisc` 94 个 `.mjs` 全绿、全量 `vitest` 171/1748。
    这正是 ㊲"钩子改写的不是工作树、是结论"的日常形态：**改写发生在提交前，重跑就必须发生在提交前**。
+
+## 7. 收口补记（提交、树哈希、归档与审计终值）
+
+### 7.1 三仓提交
+
+| 仓 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 结论 |
+|---|---|---|---|---|
+| `stepby-vue` | `6656cb8` | `8f42e6804b9020715fa828c8c811f0ba6894431c` | `8f42e6804b9020715fa828c8c811f0ba6894431c` | 逐字符相同 ⇒ lint-staged 钩子（`eslint --fix` + `prettier --write`，10 文件）在提交时一字未改（㊲） |
+| 根仓 | `2e371fd` | `6d8664a123e31e8a933a17f71766d1366cb2dec0` | `6d8664a123e31e8a933a17f71766d1366cb2dec0` | 逐字符相同 |
+| `stepby-axum` | — | — | — | **零改动**（`git -C stepby-axum status --porcelain` 为空），`:8080` 进程与 exe 未动 |
+
+### 7.2 悬挂提交处置
+
+前端提交留下的 lint-staged 备份 **`1c8997f92f9b221286c9ab95be59c5fa0ef54718`**（`WIP on main: 7f5487f`）：
+
+- `^{tree}` = `8f42e6804b9020715fa828c8c811f0ba6894431c`，与提交后 `HEAD^{tree}` **逐字符相同**；
+- `git diff --name-only 1c8997f HEAD` = **0 文件** ⇒ 结构上未携带任何未提交内容
+  （这条判定比 b86 §12 那套分层回查便宜得多，因为它比的是树不是行）；
+- `git commit-tree HEAD^{tree} -p 08384875 -p 1c8997f` ⇒ 新归档 tip **`249e4a9f`**，
+  `refs/archive/lint-staged-backups` 前移；基线 `archived` 47 → **48 枚**、`dispositions` 48 条
+  （逐枚证据自足，无"同上"指代）；
+- **未做任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。
+
+**审计终值**（`python scripts/dangling_audit.py`，只读）：
+
+```
+根仓：不可达提交 0 枚
+stepby-axum：不可达提交 0 枚
+stepby-vue：不可达提交 0 枚
+ℹ stepby-vue：归档引用 refs/archive/lint-staged-backups 覆盖 archived 段登记的 48 枚提交（逐枚 rev-list 核对）
+✅ 无新增不可达提交
+```
+
+### 7.3 最终字节上的复跑（提交前）
+
+| 判据 | 终值 | 日志 |
+|---|---|---|
+| `vitest run` | 171 文件 / 1748 例，27.45s，EXIT=0 | `/tmp/b114_vitest4.log` |
+| `keyboard*.test.ts` | 17 例，EXIT=0 | `/tmp/b114_kbd_tests2.log` |
+| `vue-tsc --noEmit` | 0 错误（修完 `keyup` 返回类型之后） | `/tmp/b114_tsc4.log` |
+| `eslint`（10 个改动文件） | 0 问题 | `/tmp/b114_eslint_check.log` |
+| `prettier --check`（同上） | 全部一致 | `/tmp/b114_prettier3.log` |
+| `deep M35`（格式化后的脚本） | 13✅ / ❌0 / 65.5s，EXIT=0 | `_logs/b114_deep_m35c.log` |
+| `e2e_assertion_scan --strict --baseline` | 16 个 `.mjs` / 0 处 / 基线 0 → 0 | `/tmp/b114_assertscan3.log` |
+| `e2e_flag_discipline` | 94 个 `.mjs` 全绿 | `/tmp/b114_flagdisc2.log` |
+| 文档门禁 12 把（mdtable / heading / docnum / recover / nclaim / pcdisc / flagdisc 及各 `--selftest`） | PASS 12 / FAIL 0 / UNRUN 0 | `/tmp/b114_docgates.out`、`/tmp/b114_docgates2.out` |
+
+**一句话**：本轮把"用户在输入框里打字 / 正在用输入法"从"三条链路各抢一次按键"变成
+"只有输入面与输入法自己消费这次按键"，并把这条口径做成**一处实现 + 三层接线 + 五条盘上变异**；
+移动端表格卡片那条立案被真机证伪后按纪律撤销，不留无前提的"更健壮"代码。
