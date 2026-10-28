@@ -136,3 +136,22 @@ reload"这种写法推断。读取一律走一次 `page.evaluate`（`locator.inn
 - 提交前悬挂审计（只读，`scripts/dangling_audit.py`）：三仓不可达提交 **0 / 0 / 0**，
   `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 **50** 枚，无新增备份。
 - 树哈希与提交号：见 §8（提交后补记）。
+
+## 8. 提交面（提交后补记）
+
+| 仓 | 提交 | 树 | write-tree == HEAD^{tree} |
+|---|---|---|---|
+| stepby-vue | `8ec25b5` fix(frontend): 公告实时推送驱动横幅跟随，事件刷新不再被复用吞掉（b116） | `ef9d29f2a6b74e3832f981e2b04fb9f76e1cbb8f` | ✅（提交前 `git write-tree` 同一值，lint-staged 一字未改） |
+| stepby-axum | 本批零改动 | — | — |
+| 根仓 | `c91a63c` docs(quality): 批一百一十六收口——公告实时推送浏览器判据、横幅跟随与事件刷新补轮（b116） | `543c77413462d5cc70de2b7c63ce72f4880ebaad` | ✅（同上） |
+
+**悬挂处置**（㉙/㊲ 流程）：stepby-vue 提交 `8ec25b5` 时 lint-staged 新增备份
+`846907a4f5dc33f026765cabd55177a154adecc4`，其 `^{tree}` 与提交后 `HEAD^{tree}` **逐字符相同**
+（`ef9d29f2…`）且 `git diff --name-only 846907a HEAD` 为 **0 文件** ⇒ 结构上未携带任何未提交内容；
+用 `git commit-tree HEAD^{tree} -p <旧归档 tip ef9f964> -p 846907a` 生成新归档 tip `b7da57f`，
+`refs/archive/lint-staged-backups` 前移（`rev-list` 共 492 枚），基线 `archived` 50 → **51**、
+`dispositions` 50 → **51**（逐枚自足证据，无"同上"）。复跑审计：三仓不可达提交 **0 / 0 / 0**、
+归档覆盖 51 枚、`✅ 无新增不可达提交`。清理（`git gc --prune`）不可逆，处置留人工裁定（b86 N-5）。
+
+**提交后回读**：`git -C stepby-vue rev-parse HEAD^{tree}` = `ef9d29f2a6b74e3832f981e2b04fb9f76e1cbb8f`、
+`git rev-parse HEAD^{tree}`（根仓）= `543c77413462d5cc70de2b7c63ce72f4880ebaad`，与上表逐字符相同。
