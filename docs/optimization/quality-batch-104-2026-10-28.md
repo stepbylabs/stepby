@@ -157,3 +157,16 @@ b104 前：
 - **N-104-4**：`revoke_credentials` 的默认方法没有 fake-store 单测（实现为 3 行 `?` 链）。
   它的正确性由 9 个真实调用点的集成用例 + 形状锁共同约束；引入一个 33 方法的测试替身
   收益低于其维护成本。
+
+## 7. 提交面闭环（树哈希 + 悬挂处置）
+
+| 仓 | 提交 | 钩子是否改写 | 证据 |
+|---|---|---|---|
+| stepby-axum | `9d00b76` | 否 | 提交前 `git write-tree` = `b362366f2bbf1e683cfcf8e3bec1aa5696939d8b`，提交后 `git rev-parse HEAD^{tree}` 逐字符相同；15 文件 |
+| stepby-vue | 无（零改动） | — | `git status --porcelain` 为空 ⇒ 不造空提交（空提交会把"本批动过前端"这一事实签反） |
+| 根仓 | `a9b3b98` | 否 | 提交前 `git write-tree` = `5bb378ee3f53fb93fa653aba1791ed27d278a7c3`，提交后 `HEAD^{tree}` 逐字符相同；5 文件（含 axum 指针） |
+
+悬挂审计（`python scripts/dangling_audit.py`，plain 模式即 `--gate`）：三仓不可达提交 **0 枚**，
+基线外新增 **0 枚** ⇒ 无内容回查、无归档动作；`stepby-vue` 的 `refs/archive/lint-staged-backups`
+仍覆盖 `archived` 段登记的全部 **37 枚**（逐枚 `rev-list` 核对），基线未改动。
+本轮不存在 lint-staged 备份：`stepby-axum` 无该钩子（提交前后树哈希相等即证），`stepby-vue` 零改动。
