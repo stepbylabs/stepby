@@ -184,7 +184,7 @@ node stepby-vue/tests/e2e/run-detached.mjs --log=<abs>/_logs/b110_gates3.log -- 
 
 | 门禁 | 红的内容 | 定性 | 处置与复验 |
 |---|---|---|---|
-| `recover` | 文档级悬挂未定性 1 条：`stepby-vue/main.mjs`（`AGENTS.md:689`） | **既有**：b106 记录"首启空跑"时写了一个**不存在的示范路径**；上次整跑电池是 b100（早于 b106）⇒ 这条从未被判过（正是"棘轮只在整跑时收紧"的正常后果） | 改写成"被按 Vue 子仓根解析成该根下的入口路径"（不写路径字面量）；复跑 `RECOVERY_GAP 通过（阻断 0 项）`，未定性 36→**0** |
+| `recover` | 文档级悬挂未定性 1 条：AGENTS 主套件行里写的**不存在的示范路径**（Vue 子仓根下的入口文件；`AGENTS.md:689`） | **既有**：b106 记录"首启空跑"时写了一个**不存在的示范路径**；上次整跑电池是 b100（早于 b106）⇒ 这条从未被判过（正是"棘轮只在整跑时收紧"的正常后果） | 改写成"被按 Vue 子仓根解析成该根下的入口路径"（不写路径字面量）；复跑 `RECOVERY_GAP 通过（阻断 0 项）`，未定性 36→**0** |
 | `cfgstruct` | `docs/optimization/quality-batch-106-2026-10-28.md`：文件名日期 2026-10-28，正文唯一日期却是 2026-10-27 | **既有**：正文只引用了"2026-10-27 福哥定的节奏"，缺本批完成日期；事实是该台账提交于 `2026-10-28 09:37:36 +0800`、浏览器面 UTC `01:23–01:31` | 在档位引用块补"完成日期：**2026-10-28**"并附两份日志锚点；复跑"无 FINDING" |
 
 > 两条都**没有登记豁免**：它们本身就是"文档里写了假路径/少了事实"，正确动作是改文本
@@ -200,13 +200,19 @@ node stepby-vue/tests/e2e/run-detached.mjs --log=<abs>/_logs/b110_gates3.log -- 
 |---|---|---|
 | `stepby-axum` | **无提交**（本批 Rust 零改动，`git status` 为空；`:8080` 仍是 b105 起的同一进程，前端产物由 `ServeDir` 直接读取） | — |
 | `stepby-vue` | `1a57374` `fix(frontend): 模板未定义标识符一族根修、strictTemplates 与 lint 双载体、ChartCard 取数身份拆分（b110）`，24 文件 | `c0ebccbb944faef344affb11837e2e9b32dd3362`（前后逐字符相同 ⇒ 钩子一字未改） |
-| 根仓 | 见本条补记（`docs(quality): 批一百一十收口补记`） | 见补记 |
+| 根仓 | `ddf1661` `docs(quality): 批一百一十收口——模板类型盲区补齐、取数身份拆分与全量回归（b110）`，6 文件 | `7c88b0a7a9acc3aff827e10d56e1d644733c5512`（前后逐字符相同） |
 
 未推送：根仓无 remote；两子仓本轮未 push（推送由福哥决定）。
 
 ### 5.2 悬挂提交审计与归档
 
-见本条补记（根仓提交后才有最终断面）。
+| 项 | 结果 |
+|---|---|
+| 本批新增不可达提交 | **1 枚**：`stepby-vue · a7b0271c5282f8cade66b00ff841ad047a78b979`（`WIP on main: 6460da9`，14:02:51 +08:00，由 `1a57374` 的 pre-commit 钩子生成） |
+| 内容回查（最便宜的强尺） | 该枚 `^{tree}` 与提交后 `HEAD^{tree}` **逐字符相同**（`c0ebccbb944faef344affb11837e2e9b32dd3362`），且 `git diff --name-only a7b0271 HEAD` = **0 文件** ⇒ 结构上不可能携带未提交内容（不必做 b86 §12 那套分层回查） |
+| 归档 | `git commit-tree HEAD^{tree} -p 741ce9c -p a7b0271` ⇒ 新 tip `25bdee74c4b7111f9bd1aea89d3347872b15bebd`；`refs/archive/lint-staged-backups` 前移，`archived` **43 → 44 枚**（逐枚 `rev-list` 核对） |
+| 登记 | 证据写进 `docs/optimization/dangling-audit-baseline.json` 的 `dispositions`（44 条，逐条自足、无"同上"指代）后走 `--update-baseline`；复跑审计：三仓 **0 枚**、`✅ 无新增不可达提交` |
+| 三条纪律 | 只读审计（不带 `--lost-found`）；`git gc --prune` 一律不做（清理不可逆，处置留人工裁定）；根仓 `--gate` 每批必跑，`ci.yml` 仍不接本体（新克隆不含这些不可达对象） |
 
 ### 5.3 遗留与边界
 
