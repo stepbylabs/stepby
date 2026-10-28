@@ -35,7 +35,7 @@ Symbol "defaults_default" in "...element-plus/es/defaults.mjs" should belong to 
 
 | 首屏块 | gzip | 成因 | 为什么不本批动 |
 |---|---|---|---|
-| `router-*.js` | **117.3KB** | Vite 为 423 个动态 import 生成的 `__vite__mapDeps` 依赖名表 | 属框架开销（chunk 数 × 依赖清单）。压它要么减少 chunk 数、要么改 preload 策略，两者都动分包口径本身；见 §5 已知边界 |
+| `router-*.js` | **117.3KB** | 主体是 `router/index.ts` **静态 import 的 Layout 树**（b122 在最终产物上实测：chunk 120.7KB(gzip) / 399.7KB(raw)，含 `app-wrapper` / `sidebar` / `navbar` / `tags-view` 等布局标记；`__vite__mapDeps` 定义只有 15.4KB(raw) / 5.6KB(gzip)） | 压它要动 Layout 的加载时机（懒加载 / 延迟挂载），属另立批次；见 §5 已知边界 |
 | `i18n-*.js` | **99.0KB** | `zh-CN`（180.6KB raw）+ `en-US`（184.0KB raw）**同时**进首屏 | 可把 `en-US` 改成按需 `import()`（切语言时 await）。但 `setLanguage` 要改成异步、`i18n-keys.test.ts` 的键集对账与 `localeFilesHaveIdenticalKeySets` 的装载面要跟着动，属独立批次（预期收益 ≈ 40KB gzip，需重测切语言全链） |
 | `vue.runtime.esm-bundler-*.js` | 47.5KB | 框架本体 | 无可压空间 |
 | `icon-*.js` | **42.1KB** | `src/components/SvgIcon/svgicon.ts` 的 `import * as components from '@element-plus/icons-vue'` 全量注册 | 模板里存在动态 `icon-class`（菜单/服务器配置可来自后端），改按需必须先建"名字→组件"的显式登记表并覆盖动态回退，漏一个 icon 就是空白图标；属独立批次 |
@@ -181,9 +181,12 @@ PWA 上限收紧后，单 chunk 时代那条 workaround 即使被重新加上也
 
 ## 5. 边界与已知限制
 
-- **首屏仍是 573.4KB(gzip)**：其中 router chunk 内的 Vite `__vite__mapDeps` 表约 118KB(gzip)
-  是动态 import 的框架开销（423 个 chunk × 依赖名清单），随 chunk 数增长；当前不单独设闸，
-  登记为已知边界。若将来要压，得减少 chunk 数或改 Vite 的 preload 策略，属另立批次。
+- **首屏仍是 573.4KB(gzip)**：其中 router chunk **120.7KB(gzip)**（b122 在最终产物上实测）。
+  本行原文写"router chunk 内的 Vite `__vite__mapDeps` 表约 118KB(gzip)"，**归因错误**：
+  实测 `__vite__mapDeps` 定义只有 15.4KB(raw) / 5.6KB(gzip)，chunk 主体是
+  `router/index.ts` 静态 import 的 Layout 树。当前不单独设闸，登记为已知边界；
+  若将来要压，得改 Layout 的加载时机（懒加载 / 延迟挂载），"减少 chunk 数"不能回收它，
+  属另立批次。
 - **预缓存全量 chunk**（576 条，后台下载）：保留"任意路由可离线"的能力；首次访问的
   SW 安装流量与改造前同量级（单 chunk 5.85MB → 分包合计约 6MB raw），但**渲染路径**
   从 5.85MB 降到 1.89MB raw / 573.4KB gzip。
