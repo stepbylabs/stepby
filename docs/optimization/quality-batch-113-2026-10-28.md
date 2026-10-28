@@ -195,7 +195,10 @@ M30 + a11y，其它模块的负路径本来就不会出现——属 AGENTS ⑯(c
 | 仓 | 提交 | 提交前 `git write-tree` | 提交后 `HEAD^{tree}` | 一致 |
 |---|---|---|---|---|
 | `stepby-vue` | `7f5487ff5a21f75c0e47e727003ce30e7c8fd52e` | `2290024550d4ca55ce946445ce9cc7226bcce422` | `2290024550d4ca55ce946445ce9cc7226bcce422` | ✅ |
-| 根仓 | 见本节补记 | — | — | 本批次补记提交另行记录 |
+| 根仓 | `693c8d3408c3935de66e5a8f295a586d3992e66d` | `cda9689a04e2f38a260aa98d153e6dbe1ed1f14e` | `cda9689a04e2f38a260aa98d153e6dbe1ed1f14e` | ✅ |
+
+（根仓这一枚覆盖：`AGENTS.md` / `TESTING.md` / `current-baselines.json` / 本台账 / `dangling-audit-baseline.json`
+/ `stepby-vue` 指针。提交前 `git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同 ⇒ 根仓钩子同样一字未改。）
 
 前端这一枚的含义要说清：**全量 vitest / vue-tsc / eslint / 构建 / 三路浏览器判据都跑在
 `2290024550…` 这棵树上**，钩子（`eslint --fix` + `prettier --write`）在提交时一字未改——
