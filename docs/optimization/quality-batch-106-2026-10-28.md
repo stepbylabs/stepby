@@ -220,16 +220,42 @@ i18n 键集对等守卫照常通过。
 
 ## 7. 提交面闭环（树哈希 + 悬挂处置）
 
-见本文件末尾的补记（根仓补记提交写入；主提交时三仓提交号尚不可得，按 b105 同一节奏）。
-
 ### 7.1 三仓提交与树哈希（AGENTS ㊲）
 
-（补记写入）
+提交顺序 `stepby-axum → stepby-vue → 根仓`；本批 `stepby-axum` **零改动**（`git status --porcelain`
+无输出）故无提交，只提交后两仓。每仓**先 `git add` 再 `git write-tree` 抢先取树**，
+提交后取 `git rev-parse HEAD^{tree}` 逐字符比对（"钩子在提交时一字未改"本身就是判据）：
+
+| 仓 | 提交 | `write-tree` == `HEAD^{tree}` | 树哈希 | 备注 |
+|---|---|---|---|---|
+| stepby-axum | （无提交） | — | — | 本批纯前端，工作树为空 |
+| stepby-vue | `1834714` | yes | `93141633caa0d5660217ed7cea34986a95b5dfcf` | 钩子跑了 eslint --fix + prettier --write，**字节未变**（内容已在提交前手跑过）；提交时留下 1 枚 lint-staged 备份（见 §7.2） |
+| 根仓 | `27e1814` | yes | `cfb5478c21cdd2b61df400d450cfd3993b33bd09` | 无钩子；含 1 枚 gitlink（指向 `stepby-vue` 的 `1834714`） |
+
+钩子前的准备按 ㊲ 三步执行：① 手跑 `eslint --fix` + `prettier --write`（只改写
+`useRowActionGuard.test.ts` 的格式）→ ② `npm run build:embedded` + `sync:embedded`
+（入口 `index-BqWKfeDL.css` / `index-CgBwJ9zm.js`，20 文件 / `.map=0`，`check:embedded` 通过）
+并在最终字节上重跑 vitest / vue-tsc / eslint / main 子集 / a11y 全站（见 §5）→ ③ 以树哈希作证。
 
 ### 7.2 悬挂提交处置（AGENTS ㉙/㊲）
 
-（补记写入）
+`git fsck --dangling --no-reflogs`（只用可读口径，不写 `--lost-found`）实测新增 **1 枚**
+（`stepby-vue`），内容定性后归档进 `refs/archive/lint-staged-backups`（39 → **40 枚**）：
+
+- `f71999f9e5ea2bcac120cbc41481fb2c20cef185`（09:35:46，提交 `1834714` 同一秒，lint-staged 生成）：
+  `^{tree}` 与提交后 `HEAD^{tree}` **逐字符相同**（`93141633…`）且
+  `git diff --name-only f71999f HEAD` 为 **0 文件** ⇒ 结构上不可能携带未提交内容
+  （b89 那条"比树不比行"的便宜尺）。
+
+归档实现：`git commit-tree HEAD^{tree} -p a56d679 -p f71999f` ⇒ 新 tip `7443b23`，
+`git update-ref` 前移；基线 `dispositions` 39 → 40 且**每枚都带自足证据**（无"同上"指代），
+`--update-baseline` 走登记通道（`ℹ 归档引用…覆盖 40 枚提交（逐枚 rev-list 核对）`）后
+复跑审计 `EXIT=0`：三仓不可达提交 **0 枚**。**未做任何不可逆清理**
+（`git gc --prune` 一律留待人工裁定，b86 N-5）。
 
 ### 7.3 收口后的状态
 
-（补记写入）
+- 三仓工作树干净（根仓只剩本补记提交本身）；
+- `docnum` / `mdtable` / `docheading` / `n_claim_check` / `py_console_discipline` /
+  `dangling_audit` 在最终字节上全部 EXIT=0（`/tmp/b106_docnum.log` 等与 §7.2 的审计输出）；
+- 本轮**未推送**任何远程（根仓无 remote；子仓推送需显式指示）。
