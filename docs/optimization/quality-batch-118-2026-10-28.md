@@ -196,3 +196,8 @@ complete 之前，判据恒假；而末尾的上传残留清理又报"删除了 
   未做任何不可逆清理（不 `git gc --prune`，处置留人工裁定）。
 - 末轮文档门禁（文档改动之后复跑）：`mdtable` / `headingsynth` / `heading` / `docnumsynth` / `docnum` /
   `recover` / `nclaimsynth` / `nclaim` **PASS 8 / FAIL 0**（`/tmp/b118_gates_static2.log`）。
+- 补记提交 **`fad2a7b`**：tree `d845febd49b54b911a1af581bbdcb2086e89d64c`（提交前后一致）。
+  ⚠ 其**提交信息正文**把 `tree=` 写成了未展开的命令文本（`tree=$(git rev-parse $(git write-tree))`）——
+  与 b117 `c3facc8` 的 `tree=<TBD>` 是同族的**第二例**（都是"先在消息里写占位、再在同一命令里算"），
+  按"不 amend 已提交"的纪律保留原样；**正确树哈希就是本行这个**，下一枚更正提交的树哈希见文末。
+- 更正提交（b118 最后一枚）：其 `tree=` 写在**提交信息正文**里（`tree=<其真实树哈希>`），提交后用 `git rev-parse HEAD^{tree}` 与之逐字符核对；台账正文不写自身提交的树哈希（自指不可能成立）。
