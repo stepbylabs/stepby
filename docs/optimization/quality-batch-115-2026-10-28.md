@@ -161,4 +161,29 @@ M96 的逐条读数（最终字节）：`96.1 state=activated / controller=true`
 
 ## 6. 收口
 
-见 §7（提交、树哈希、归档与审计终值；收口期补记）。
+提交、树哈希、归档与审计终值见 §7（收口期补记）。
+
+## 7. 提交面（树哈希与悬挂）
+
+三仓按 `stepby-vue → 根仓` 顺序提交，均不 push（根仓无 remote）。本批 `stepby-axum` 零改动，无提交。
+
+| 仓 | 提交 | 树哈希（提交后 `HEAD^{tree}`） |
+|---|---|---|
+| stepby-vue | `772ed56` | `37d1abce0036c0dbdf8301aa62a87d58c1670992` |
+| stepby-axum | —（本批零改动，最近提交仍为 `d1f65d5`） | — |
+| 根仓 | `7e870aa` | `1ffa08efe17e3777c8784839cb622304863642b4` |
+
+- 提交后三仓工作树均为 clean（`git status --short` 空）⇒ 提交的字节就是当前磁盘上的字节。
+  **如实说明**：两枚收口提交当时的 `git write-tree` 没有单独留档，本表记录的是提交事实值；
+  本次补记提交按 AGENTS ㊲ 全程留档——提交前的 `git write-tree` 值写进提交信息，
+  提交后用 `git rev-parse HEAD^{tree}` 逐字符比对相同。
+- 悬挂审计（补记前后各一次）：根仓 0 / stepby-axum 0 / stepby-vue 0 枚不可达提交；
+  归档引用 `refs/archive/lint-staged-backups` 覆盖 `archived` 段 **50 枚**（逐枚 `rev-list` 核对），
+  本轮提交未产生新的 lint-staged 备份。未做任何不可逆清理（`git gc --prune` 一律禁止）。
+- **收口后复验（当前 HEAD 实测，2026-10-28）**：
+  - `.map` 拒发族：`.map` / `.map.` / `.map..` / `.map%20` / `.map::$DATA` / `%2Emap` / `.MAP`
+    全部 **404**，同目录入口 chunk 仍 200（b101 的 Windows 打开名归一在当前构建上仍然生效）；
+  - WS 会话到期整链（真实登录 claims + 短 TTL 自签令牌 + Playwright）：收到真实
+    `sessionExpired` 帧 → Toast「无效的会话，或者会话已过期，请重新登录。」→ cookie 清空 →
+    落到 `/login?redirect=/index&reason=session-expired`（11.7s），未出现重复「重新登录？」对话框；
+  - `deep --module 9` **12✅ / ❌0**（51.9s）；`vitest` 全量 **173 文件 / 1764 例** EXIT=0。
