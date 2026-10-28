@@ -148,7 +148,12 @@ M1 首轮变异删错了位置（删的是 import 列表里的 `Folder,`，模�
 
 ## 7. 提交面
 
-- 三仓提交，根仓无 remote（不推送）；提交前手跑钩子动作（`eslint --fix` + `prettier --write`），
-  重建嵌入产物并重跑受影响判据；`git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同。
-- lint-staged 备份按 lug 流程归档进 `refs/archive/lint-staged-backups` 并登记 dispositions；
+- 三仓提交（`stepby-axum` 本批零改动、`frontend-dist` 为其 gitignore 产物，故实际两笔），根仓无 remote（不推送）；
+  提交前手跑钩子动作（`eslint --fix` + `prettier --write`），重建嵌入产物并重跑受影响判据。
+  `stepby-vue` 提交 `ca0b02d`：提交前 `git write-tree` = 提交后 `HEAD^{tree}` = `f6ff8e7ee95c52b1995dc7d2cd3cd5b158a1aedf`（钩子一字未改）；
+  根仓提交 `75a0995`：`8493745ecb2488eaf06644060e82697f5c4c95b8` 前后一致。
+- lint-staged 备份：`stepby-vue` 提交 `ca0b02d` 留下 `03a50785f4319427c68ee3fc98cb1dd705742dcf`，其 `^{tree}` 与提交后
+  `HEAD^{tree}` 逐字符相同（`f6ff8e7e…`）且 `git diff --name-only 03a5078 HEAD` 为 0 文件 ⇒ 未携带任何未提交内容；
+  归档为 `10df15d0…`（`refs/archive/lint-staged-backups`，`archived` 56 → 57），证据写进 dispositions 后
+  `--update-baseline` 落盘，复跑三仓审计 **0 枚新增**（仍剩的 1 枚 `b4cf85f` 是 b119/b120 已登记的归档提交）。
   不执行任何不可逆清理。
