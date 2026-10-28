@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-10-28T18:30:00+08:00",
- "source": "b116 增量轮（2026-10-28）：前端 vitest 174 文件 1775 例（本轮整跑，EXIT=0）；main 只跑受影响 4 个功能 7/21/35/113 = 54/54、deep 只跑 M25（公告实时推送，本批 18→25）+ M22 + M87 = 25+16+95 = 136✅/❌0、a11y 未跑（视图/路由/可访问名零改动，见台账 b116 §5） ⇒ main/deep 的 features/modules/pass/skip 仍是 b110 全量轮基线（deep 注册表已 96 模块，基线 pass 仍是 b110 的 95 模块口径；下一次全量轮预期 1394，本轮不把推算写成实测值）；backend/门禁电池沿用 b110 全量轮（本轮 axum 零改动、未增删门禁）；逐条证据见台账 b116 §1–§6",
+ "generatedAt": "2026-10-28T23:00:00+08:00",
+ "source": "b117 增量轮（2026-10-28，权威读数取在 pre-commit 格式化 + 重建嵌入产物之后的最终字节上）：前端 vitest 178 文件 1796 例（EXIT=0）；后端 cargo test --lib 1808 passed / 1 ignored（重跑取值：首跑因 Docker Desktop 停着导致 Redis 不可达，105 条 integration_tests 同因失败，作废轮不进数字）；main 只跑受影响 2 个功能 98/141 = 16/16、deep 只跑 M96（SW 缓存边界）= 9✅/❌0、a11y 全站复跑 560/0（App.vue 与 main.ts 改动影响每条路由） ⇒ main/deep 的 features/modules/pass/skip 仍是 b110 全量轮基线（deep 注册表已 96 模块，基线 pass 仍是 b110 的 95 模块口径；下一次全量轮预期 1394，本轮不把推算写成实测值）；门禁电池沿用 b110 全量轮（未增删门禁，仍 80 把）；逐条证据见台账 b117 §1–§7",
  "main": {
   "features": 144,
   "checks": 1266
@@ -15,12 +15,12 @@
   "fail": 0
  },
  "backend": {
-  "libPassed": 1805,
+  "libPassed": 1808,
   "ignored": 1
  },
  "frontend": {
-  "files": 174,
-  "cases": 1775
+  "files": 178,
+  "cases": 1796
  },
  "gates": {
   "freshSynth": 23,
