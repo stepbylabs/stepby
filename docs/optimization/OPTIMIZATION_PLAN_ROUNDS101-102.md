@@ -17,6 +17,12 @@
 > - **第二十批已落地而本文件状态行陈旧者**（回代码实证后订正为 ✅）：HTTP 缓存 15 项（nginx.conf + Helm ConfigMap 的 `/static/` immutable + index.html no-cache，第二十批修复）、modulepreload/关键 CSS 注入（Vite 构建自动，dist/index.html 实证 2 条 modulepreload）。
 >
 > 取证方式：PowerShell `Select-String` 全仓检索 + 构建产物实测（dist gzip 基线）。**未取证到者标"未能确证"**，未凭印象判定。
+>
+> **2026-10-29 更新（b120）**：本文件多处把 `codeSplitting: false`（单 chunk）当作**现状**来描述。
+> 该限制已解除——vite 升级到 8.3.5（rolldown 1.2.15）后同一份源码可正常分包，入口 chunk
+> 1705.8KB → 62KB(gzip)，首屏必须下载 573.4KB JS + 52.3KB CSS(gzip)。文中这些句子现在只应读作
+> **当时的历史结论**；现行口径见 `stepby-vue/docs/performance.md` 的「路由级分包」条与
+> `docs/optimization/quality-batch-120-2026-10-29.md`。
 
 ## 一、分析概览
 

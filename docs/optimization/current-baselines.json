@@ -1,13 +1,13 @@
 {
- "generatedAt": "2026-10-29T00:31:00+08:00",
- "source": "b119 增量轮（2026-10-29，最终字节 = pre-commit 钩子动作 eslint --fix + prettier --write 之后重建的嵌入产物 index-CYfvirxN.js）：前端 vitest 181 文件 1815 例（EXIT=0，+2 文件/+12 例 = latestRequest 单测 6 + 守卫 6）；vue-tsc 与 eslint EXIT=0；main 只跑受影响 22 功能 = 214 断言/0 失败/3 SKIP，另有新增 F145 在最终字节 6 判据全绿（+F0 自检 = 7/7）；deep 定点 M5/M22/M25/M35 = 81 ✅/0 ❌；a11y 全站 560/0（本批复跑）；⇒ main 的 features 取注册表 145（F145 于 b119 新增；checks 1266 仍是 b110 全量轮 144 功能的实测值，下一次全量轮 b120 重测）、deep modules 95（注册表 96）、a11y 560/0（本批实测同数）；后端本批零改动 ⇒ lib 基线仍是 b117 的 1808/1；门禁电池未增删，仍 80 把；backendlog/operlog 因部分轮窗口与最近全量轮不相交而诚实 UNRUN（EXIT=2）；逐条证据见台账 b119 §1–§7",
+ "generatedAt": "2026-10-29T03:55:00+08:00",
+ "source": "b120 全量轮（2026-10-29）：main 145 功能 = 1288 断言/1288 通过/0 失败/8 SKIP（浏览器会话 17:06–17:41Z，入口 index-viVoJY5u.js / 161,030 字节）；deep 96 模块 = 1410 ✅/0 ❌/32 SKIP（deep4 权威轮 18:58–19:48Z，数据集 full=true / 96 计划=入场 / 1442 判定行；首轮 round3 的 1 条 ❌ 为 Chromium 崩溃连带账，已根修 harness 并单跑 M81 复验 8/0，见台账 b120 §4.2）；a11y 全站 560/0（最终产物 index-CHPh1bj5.js，与 main F37–F44 71/71、deep M81 8/0 同读一份产物）；vitest 181 文件 / 1815 例、vue-tsc 与 eslint EXIT=0；后端 stepby-axum 零改动 ⇒ lib 仍 1808/1；门禁电池 80 → 82 把（新增 perfbudgetsynth + perfbudget），最终一轮 82 把全跑；backendlog/operlog 窗口 17:00–19:55Z 覆盖两轮 deep 与 main；逐条证据见台账 b120 §4。",
  "main": {
   "features": 145,
-  "checks": 1266
+  "checks": 1288
  },
  "deep": {
-  "modules": 95,
-  "pass": 1387,
+  "modules": 96,
+  "pass": 1410,
   "skip": 32
  },
  "a11y": {
@@ -25,6 +25,6 @@
  "gates": {
   "freshSynth": 23,
   "selftestCount": 47,
-  "batteryPassed": 80
+  "batteryPassed": 82
  }
 }

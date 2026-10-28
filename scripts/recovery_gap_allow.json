@@ -11,7 +11,7 @@
   },
   "docs/code-audit-2026-08-06.md": {
     "verdict": "正文丢失，引用已改指现存文档",
-    "reason": "审计正文在全部恢复通道（file-history 全文备份、WorkBuddy diff、会话转录、磁盘级 undelete 索引）里都没有副本，按\"不得凭记忆伪造正文\"的口径不复写。它登记过的已知限制（Rolldown/Vite 代码分割 bug 与 codeSplitting: false）现行说明在 docs/optimization/OPTIMIZATION_PLAN_ROUNDS101-102.md，vite.config.ts 的注释已改指该文档；剩余两处提及只是\"这份文档曾经存在\"的历史记录。",
+    "reason": "审计正文在全部恢复通道（file-history 全文备份、WorkBuddy diff、会话转录、磁盘级 undelete 索引）里都没有副本，按\"不得凭记忆伪造正文\"的口径不复写。它登记过的已知限制（Rolldown/Vite 代码分割 bug 与 codeSplitting: false）已于 b120 解除（升级 vite 8.3.5 后恢复路由级分包），现行口径见 stepby-vue/docs/performance.md 的「路由级分包」条与 batch-120 台账；剩余两处提及只是\"这份文档曾经存在\"的历史记录。",
     "refs": "docs/optimization/quality-batch-75-2026-10-18.md:94，stepby-vue/vite.config.ts:160"
   },
   "docs/migrations.md": {

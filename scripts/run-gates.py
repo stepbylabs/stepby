@@ -693,6 +693,14 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 把 `budgetIssues` 写成恒报 ⇒ 两条正控 ①/㉓ 红。
     ("perfthrottlesynth", VUE, ["{node}", "tests/e2e/perf-throttle-check.mjs", "--selftest"], "node"),
     ("perfthrottle", VUE, ["{node}", "tests/e2e/perf-throttle-check.mjs"], "node"),
+    # 构建产物体积预算（b120）：分包恢复后"首屏"与"全部 chunk 之和"是两个量 ——
+    # 旧口径把单 bundle 的 1800KB 同时当首屏与总量，分包后那条数字既拦不住首屏膨胀、
+    # 又会因懒加载 chunk 的必然增长误报。现由 index.html 的入口+静态依赖图实测首屏
+    # （initial JS/CSS 两栏），单 chunk 与总量各自成栏；判据本体读 dist/，缺产物或
+    # index.html 引用了不存在的文件一律 EXIT=2（"没测到"不得读成"没超限"）。
+    # 自检 14 组双向（含每栏"只有它红"的排他断言与预算充足的正控）。
+    ("perfbudgetsynth", VUE, ["{node}", "scripts/check-perf-budget.mjs", "--selftest"], "node"),
+    ("perfbudget", VUE, ["{node}", "scripts/check-perf-budget.mjs"], "node"),
     # 后端日志判据（b81）：WARN/ERROR 从"人工 grep"升级为"逐条登记 + 未登记即红"。
     # 日志路径由 `STEPBY_BACKEND_LOG` 显式给（与 start-backend.mjs 同源）；未给/文件不存在 ⇒
     # EXIT=2（UNRUN），不得读一份别的轮次日志冒充本轮。判据本身带 13 条双向自检。

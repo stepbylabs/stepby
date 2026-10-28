@@ -159,6 +159,10 @@ jobs:
 
       # 性能预算门禁（R102-PERF-011/012）：产物体积超 perf-budget.json 预算即失败；
       # 报告（dist/perf-budget-report.json）作为 artifact 留存，按时间序列观察体积趋势（BUNDLE-004）。
+      # b120 起预算分三栏（首屏 / 单 chunk / 总量），自检先于本体。
+      - name: Performance budget selftest
+        run: node scripts/check-perf-budget.mjs --selftest
+
       - name: Performance budget gate
         run: node scripts/check-perf-budget.mjs --dir dist
 
