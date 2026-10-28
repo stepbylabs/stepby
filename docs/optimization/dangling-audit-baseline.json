@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-28T01:36:45Z",
+  "generatedAt": "2026-10-28T02:02:30Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -41,14 +41,15 @@
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
+        "e3723ab865fa8bef76a868784d96eeed9e32e312",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
+        "f71999f9e5ea2bcac120cbc41481fb2c20cef185",
         "fae5f172349b71193dfd284e8cc7b508d298f078",
         "fea66fb5699b551d22e189ea91129181b23ff676",
-        "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "f71999f9e5ea2bcac120cbc41481fb2c20cef185"
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -95,6 +96,7 @@
     "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c": "b103 树哈希与 stepby-vue HEAD^{tree} 逐字符相同（989c4aee…）且 git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容",
     "656bdede139b6c759ab3d55191ba513935510829": "b105 提交 c0ec1df 时 lint-staged 生成的 pre-commit 备份：其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（88f3f3bf…）且 git diff --name-only 656bded HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容",
     "dcad94f7081e691be8ad467ca7e37e23e136352c": "b105 收口期本人执行 git stash create 留下的 pre-format 备份（08:56:49，早于 prettier --write 4 秒）：与 HEAD 的差异恰为 4 个被格式化视图（ReadUsers/authUser/selectUser/importTable），逐文件去空白后字符序列完全相等 ⇒ 内容已全部落地，差异仅为 prettier 的属性换行",
-    "f71999f9e5ea2bcac120cbc41481fb2c20cef185": "提交 1834714 时 lint-staged 生成的 pre-commit 备份（09:35:46，与提交同一秒）：`^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（93141633…）且 `git diff --name-only <备份> HEAD` 为 0 文件 ⇒ 结构上不可能携带未提交内容（b89 那条\"比树不比行\"的便宜尺）；已 `git commit-tree` 并入 `refs/archive/lint-staged-backups`（末 tip 7443b23）"
+    "f71999f9e5ea2bcac120cbc41481fb2c20cef185": "提交 1834714 时 lint-staged 生成的 pre-commit 备份（09:35:46，与提交同一秒）：`^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同（93141633…）且 `git diff --name-only <备份> HEAD` 为 0 文件 ⇒ 结构上不可能携带未提交内容（b89 那条\"比树不比行\"的便宜尺）；已 `git commit-tree` 并入 `refs/archive/lint-staged-backups`（末 tip 7443b23）",
+    "e3723ab865fa8bef76a868784d96eeed9e32e312": "树哈希 0a404fddf6743777d897e29b5a4b6458ad574263 与 stepby-vue 提交 0d3e6be 后 HEAD^{tree} 逐字符相同，且 git diff --name-only e3723ab HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已由 git commit-tree 并入 refs/archive/lint-staged-backups（b107 收口）"
   }
 }

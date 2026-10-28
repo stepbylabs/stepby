@@ -159,17 +159,48 @@ const { data, loading, loaded, loadError, load } = useWidgetLoad(fetcher, initia
   （失败时它隐藏图表而非保留旧图）。本批只补了重试；统一语义需要动图表组合子，属下一批。
 - **N-107-E**：deep/main 全量口径仍为 b100（93 模块 / 1366 / 32 SKIP；main 144/1265），
   b110 重生成前引用都要带批次口径。
+- **N-107-F**：`dangling_audit.py --update-baseline` 的 `archived` 段取自**旧基线**而不是当前引用
+  ⇒ 归档动作本身不会把新枚写进去（本轮先归档再登记，于是 repos 集合已空、`archived` 仍 40）。
+  处置是登记时人工把该枚补进 `archived.commits`（并保留逐枚 `dispositions` 证据），复跑审计
+  打"覆盖 41 枚"。工具侧的动作通道缺口按实登记，下一批若要收口应让 `baseline_payload` 用
+  `archive_commits()` 的结果与旧值取并集。
 
 ## 7. 提交面闭环（树哈希 + 悬挂处置）
 
 ### 7.1 三仓提交与树哈希（AGENTS ㊲）
 
-（补记写入）
+| 仓 | 提交 | `HEAD^{tree}`（提交后） | 提交前 `git write-tree` | 结论 |
+|---|---|---|---|---|
+| stepby-axum | 本批无改动（未提交） | — | — | — |
+| stepby-vue | `0d3e6be995b82502112a07209b498d566516d25e` | `0a404fddf6743777d897e29b5a4b6458ad574263` | `0a404fddf6743777d897e29b5a4b6458ad574263` | 逐字符相同 ⇒ 钩子（eslint --fix + prettier --write）在提交时一字未改 |
+| 根仓 | `cf8b69452a85bcd666e5090abef7428087affa46` | `2a4a35900c3d91c965e3ca4155417c2f9a32947a` | `2a4a35900c3d91c965e3ca4155417c2f9a32947a` | 逐字符相同 |
+
+提交前已按 ㊲ 手跑 `eslint --fix` + `prettier --write`（首轮实际改写 `widgetLoadWiring.guard.test.ts`
+与 `workbench/index.vue`），随后在最终字节上重跑 vitest / vue-tsc / eslint 并重建嵌入产物，
+三轮浏览器面各自段首预检都读到同一枚 `index-Ddps7JrA.js`（5,837,673 字节）——"权威轮测的字节"
+与"提交的字节"由上面这枚树哈希对上。
 
 ### 7.2 悬挂提交处置（AGENTS ㉙/㊲）
 
-（补记写入）
+本批 `stepby-vue` 提交 `0d3e6be` 时 lint-staged 留下备份
+**`e3723ab865fa8bef76a868784d96eeed9e32e312`**（`WIP on main: 1834714`）：
+
+- `git rev-parse e3723ab^{tree}` = `0a404fddf6743777d897e29b5a4b6458ad574263`，与提交后
+  `HEAD^{tree}` 逐字符相同；`git diff --name-only e3723ab HEAD` = **0 文件**
+  ⇒ 结构上未携带任何未提交内容（㊲ 的推论：树哈希相等时内容回查退化为一次哈希比对）。
+- `git commit-tree HEAD^{tree} -p 7443b233a7995edc9f0e06c89cf3b11ec26caed7 -p e3723ab…`
+  生成新归档 tip **`e7b045fdc84f0cdabcffeb1a2ff08e416f51b83a`**，
+  `refs/archive/lint-staged-backups` 自 `7443b23` 前移，`archived` 40 → **41 枚**
+  （逐枚 `rev-list` 核对覆盖）。
+- 证据写入基线 `dispositions`（完整 40 位 SHA ⇒ 自足证据），`--update-baseline` 走登记通道后
+  复跑审计：**根仓 0 / stepby-axum 0 / stepby-vue 0**，`✅ 无新增不可达提交`，
+  `--selftest` 保持 30 条双向；未做任何不可逆清理（`git gc --prune` 一律禁止，b86 N-5）。
+- 顺序教训（N-107-F）：归档先于登记会让 `--update-baseline` 的 `archived` 段停在旧值
+  （该段来自旧基线而非当前引用），必须人工补进 `archived.commits` 再复跑核对。
 
 ### 7.3 收口后的状态
 
-（补记写入）
+- 三仓 `git status` 干净（`dist/` 与 `stepby-axum/frontend-dist/` 按 `.gitignore` 不入提交）。
+- 文档/基线锁：`docnum` 12 项一致、`mdtable` 85 文件 0 处、`docheading` 0、`nclaim` 0、
+  `pycons` 0（补记提交前复跑，逐条 EXIT=0）。
+- 悬挂审计 0 枚、归档覆盖 41 枚；`current-baselines.json` 的 frontend 已更新为 144/1571。
