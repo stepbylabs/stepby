@@ -18,9 +18,12 @@ b86 §12 手工分层核对过它们的**内容**有没有着落（整树字节 
    基线里的消失 ⇒ 若全部落在**归档引用**里，打 ℹ 并逐枚用 `rev-list` 核对（b91 把
    lint-staged 备份合并进 `refs/archive/lint-staged-backups`，这是"消失"的合法成因）；
    否则仍打 ℹ（被 gc 掉了是好事，但清理不可逆、须由人裁定，本判据不代为确认）。
-2. **归档必须可核**：基线 `archived` 段登记过的引用必须仍存在、且 `rev-list` 覆盖其中每一枚
-   ——否则"已归档"只是一句话，不是事实。空悬挂集合只有在归档逐枚覆盖时才不得被判成
-   "采集面坏了"（本脚本不把"取不到"读成"干净"，见下条）。
+2. **归档必须可核，且"归档了但没登记"要有生效路径**：基线 `archived` 段登记过的引用必须仍存在、
+   且 `rev-list` 覆盖其中每一枚——否则"已归档"只是一句话，不是事实。反方向（引用里被识别到的备份
+   没进 `archived` 段）在门禁侧红、在登记侧由 `merge_archived` 自动并集写入——**两通道对同一件事
+   要不同结局**，否则按 b86 的"先归档、再登记"顺序走时登记动作会被自己拒绝（b112 实测：它原先
+   写在结构性红里，`--update-baseline` 打"比不了"而拒绝落盘）。空悬挂集合只有在归档逐枚覆盖时
+   才不得被判成"采集面坏了"（本脚本不把"取不到"读成"干净"，见下条）。
 3. **参考集合不得包含被审对象**（b86 §12 的正控自曝）：可达性一律用
    `git log --branches --tags`，**绝不**用 `--all`——`--all` 会把 `refs/stash` 也算进来，
    于是"从未提交过的备份"看起来"已着落"，判据恒绿。
@@ -296,19 +299,25 @@ def archived_integrity_failures(baseline: dict) -> tuple[list[str], list[str]]:
     return red, notes
 
 
-def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict]:
-    """返回 (结构性红, 提示, 本轮断面, 基线外的新增枚, 消失枚的分因)。
+def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict, dict]:
+    """返回 (结构性红, 提示, 本轮断面, 基线外的新增枚, 消失枚的分因, 已归档未登记枚)。
 
     "新增"不放进 `red` 而是单独返回：登记通道（`--update-baseline`）与判定通道（门禁本体）
     对同一件事要的是**两种**结局——门禁见新增即红（逼人回查），登记通道只拒绝**没写证据**的那几枚
     （b88 收口自曝：原先两路共用一份红，于是"先做回查再登记"这句话的登记动作 100% 被自己拒绝，
     是前言 ⑩/⑮ 的"提示没有动作通道 = 没提示"在审计工具自己身上的形状）。
+
+    "已归档未登记枚"同理单独返回（b112 实测的同一族第二个断面）：按 b86 的既定顺序
+    **先归档、再登记**时，它在 `red` 里会让 `--update-baseline` 以"结构性红"为由拒绝落盘，
+    而 `merge_archived` 正是修它的那条通道 ⇒ 登记通道 100% 打不中。门禁侧仍见它即红
+    （`archive_registration_reds`），登记侧只打 ℹ 并把它并进 archived 段。
     """
     red: list[str] = []
     notes: list[str] = []
     current: dict[str, list[dict]] = {}
     fresh_by_repo: dict[str, list[dict]] = {}
     gone_report: dict[str, dict] = {}
+    unregistered_archive: dict[str, set[str]] = {}
     for repo in REPOS:
         try:
             rows = dangling_commits(repo)
@@ -319,14 +328,15 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
 
     if baseline is None:
         notes.append("ℹ 没有基线（首次运行）⇒ 只报集合，不判新增；用 --update-baseline 落基线")
-        return red, notes, current, fresh_by_repo, gone_report
+        return red, notes, current, fresh_by_repo, gone_report, unregistered_archive
 
     arc_red, arc_notes = archived_integrity_failures(baseline)
     red.extend(arc_red)
     notes.extend(arc_notes)
 
     # 反方向也要判：归档引用里"被识别到的备份"必须都登记过（b111：写法不合约定时
-    # `--update-baseline` 会静默少记一枚，基线可以长期比事实少而全绿）
+    # `--update-baseline` 会静默少记一枚，基线可以长期比事实少而全绿）。
+    # 这一项**不进 `red`**：`merge_archived` 就是修它的通道，放进结构性红会让登记通道拒绝自己（b112）。
     for repo in ARCHIVE_REFS:
         tips = archived_backup_tips(repo)
         if tips is None:
@@ -334,11 +344,7 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
         known = set((((baseline.get("archived") or {}).get(repo) or {}).get("commits")) or [])
         missing = missing_archive_registrations(tips, known)
         if missing:
-            red.append(
-                f"{repo}：{len(missing)} 枚已归档的备份没有登记进 archived 段（首枚 {sorted(missing)[0][:9]}）"
-                " ⇒ 归档事实没有生效路径；先跑 --update-baseline 逐枚核对登记，"
-                "若仍缺则检查归档提交的 subject 是否以 archive 开头"
-            )
+            unregistered_archive[repo] = missing
 
     base_map = {k: [r["sha"] for r in v] for k, v in (baseline.get("repos") or {}).items()}
     probe_hits = 0
@@ -385,7 +391,7 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
                     f"本轮三仓悬挂集合为空，而基线记了 {sum(len(v) for v in base_map.values())} 枚 ⇒ "
                     "采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'"
                 )
-    return red, notes, current, fresh_by_repo, gone_report
+    return red, notes, current, fresh_by_repo, gone_report, unregistered_archive
 
 
 def fresh_red_messages(fresh_by_repo: dict[str, list[dict]]) -> list[str]:
@@ -419,6 +425,21 @@ def backed_fresh(baseline: dict | None, fresh_by_repo: dict[str, list[dict]]) ->
             if disposition_acceptable(why):
                 out.append(f"{repo or '根仓'} · {r['short']} ⇒ 已带证据登记（{why[:60]}…）")
     return out
+
+
+def archive_registration_reds(unregistered: dict[str, set[str]]) -> list[str]:
+    """把"已归档但没登记"写成判定侧那句话（登记通道由 `merge_archived` 解决 ⇒ 不进结构性红）。
+
+    两份通道对同一件事要不同结局（与 `fresh_red_messages` / `unbacked_fresh` 同族）：
+    门禁见它即红——基线不得长期比归档事实少；`--update-baseline` 见它只打 ℹ 并并入
+    archived 段——否则按 b86 的"先归档、再登记"顺序走时，登记动作会被自己拒绝（b112 实测）。
+    """
+    return [
+        f"{repo}：{len(tips)} 枚已归档的备份没有登记进 archived 段（首枚 {sorted(tips)[0][:9]}）"
+        " ⇒ 归档事实没有生效路径；先跑 --update-baseline 逐枚核对登记，"
+        "若仍缺则检查归档提交的 subject 是否以 archive 开头"
+        for repo, tips in unregistered.items()
+    ]
 
 
 def load_baseline() -> dict | None:
@@ -706,6 +727,35 @@ def run_selftest() -> int:
         str(missing_archive_registrations({"a" * 40}, {"a" * 40})),
     )
 
+    # ---- 两条通道对"已归档但没登记"要的是**不同结局**（b112 实测：按 b86 的"先归档、再登记"
+    #      顺序走时，这一项原先写在结构性红里 ⇒ `--update-baseline` 以"比不了"为由拒绝自己，
+    #      而 merge_archived 正是修它的动作 ⇒ 登记通道 100% 打不中）----
+    _pend = {"stepby-vue": {"b" * 40}}
+    expect(
+        "门禁侧：已归档但没登记 ⇒ 必须点名（基线不得长期比归档事实少）",
+        len(archive_registration_reds(_pend)) == 1 and "bbbbbbbbb" in archive_registration_reds(_pend)[0],
+        str(archive_registration_reds(_pend)),
+    )
+    expect(
+        "门禁侧：全部登记 ⇒ 不得误报（判据只判差额）",
+        archive_registration_reds({}) == [],
+        str(archive_registration_reds({})),
+    )
+    expect(
+        "登记侧：同一枚必须能被 merge_archived 并入 archived 段（否则门禁那句'先跑 --update-baseline'是空头支票）",
+        "b" * 40 in merge_archived({"stepby-vue": {"commits": ["a" * 40]}}, _pend, {})["stepby-vue"]["commits"],
+        str(merge_archived({"stepby-vue": {"commits": ["a" * 40]}}, _pend, {})),
+    )
+    # 变异 B 实测的第二个断面：下一句原先直接索引 `["stepby-vue"]["commits"]`，把并集摘掉时
+    # 它崩在 KeyError ⇒ EXIT=1 是对的但"红在哪条"丢了。取不到也要给名字（㉙ / ㊵ 同族）。
+    _merged_b = merge_archived({}, _pend, {}).get("stepby-vue") or {}
+    expect(
+        "两通道方向必须相反且互补：门禁红非空时，登记侧的并集恰好覆盖被点名的那些枚",
+        bool(archive_registration_reds(_pend))
+        and set(_pend["stepby-vue"]) <= set(_merged_b.get("commits") or []),
+        str(_merged_b),
+    )
+
     # ---- 登记通道自己的双向（b88 收口自曝：--update-baseline 原先复用判定侧的红，
     #      于是"先做回查再登记"这句话的登记动作被自己 100% 拒绝；证据写在 dispositions 里也没用）----
     two_fresh = {
@@ -771,12 +821,25 @@ def run_selftest() -> int:
                 )
                 # 自动并集依赖"归档提交的 message 以 archive: 开头"这一命名约定（b108 / N-108-F）：
                 # 命名一改，`archived_backup_tips` 会静默返回空集，并集退化成"只保留旧值"。
-                # 用真仓做正控：引用存在时 tips 必须非空且全部已在 archived 段里。
+                # 用真仓做正控：引用存在时 tips 必须非空。
+                # b112 订正：这条原先还要求 `tips <= commits`，而按 b86 的"先归档、再登记"顺序走时
+                # 它就是红——那是**登记状态**，不是命名约定；两者混在一条里会让登记通道的
+                # 正控在需要登记的那一刻失效（红线把人堵在门口）。登记状态由
+                # `archive_registration_reds`（门禁侧）与 `merge_archived`（登记侧）各自判。
                 tips = archived_backup_tips("stepby-vue")
                 expect(
-                    "归档提交的命名约定必须仍然产出非空 tips，且逐枚落在 archived 段内（改名会让自动并集静默失效）",
-                    tips is not None and len(tips) > 0 and tips <= set(commits),
+                    "归档提交的命名约定必须仍然产出非空 tips（改名会让自动并集静默失效）",
+                    tips is not None and len(tips) > 0,
                     f"tips={0 if tips is None else len(tips)} 枚；段内 {len(commits)} 枚",
+                )
+                # b112：登记通道的可达性。真实仓此刻恰好可能处于"已归档、还没登记"的中间态
+                # （b86 的既定顺序），`audit()` 必须把它交给独立通道，否则 `--update-baseline`
+                # 以"结构性红"拒绝自己 ⇒ 那句"先跑 --update-baseline 逐枚核对登记"永远走不通。
+                _structural, *_rest = audit(base)
+                expect(
+                    "audit() 不得把'已归档未登记'放进结构性红（否则登记动作被自己拒绝）",
+                    not any("没有登记进 archived 段" in r for r in _structural),
+                    str(_structural)[:160],
                 )
         else:
             expect(
@@ -822,9 +885,16 @@ def main() -> int:
 
     if args.update_baseline:
         base = load_baseline()
-        structural, upd_notes, _, fresh_by_repo, gone_report = audit(base)
+        structural, upd_notes, _, fresh_by_repo, gone_report, pending_archive = audit(base)
         for n in upd_notes:
             print(n.replace("\n", "\n  "))
+        # "已归档但没登记"对登记通道不是红：`merge_archived` 就是修它的动作（b112）。打 ℹ 是因为
+        # 登记不得静默——下面会把它逐枚并入 archived 段，落盘后门禁不再看见它。
+        for repo, tips in pending_archive.items():
+            print(
+                f"ℹ 归档事实待登记：{repo} {len(tips)} 枚（首枚 {sorted(tips)[0][:9]}）"
+                " ⇒ 本轮由 archived 段的自动并集写入"
+            )
         unbacked = unbacked_fresh(base, fresh_by_repo)
         if structural or unbacked:
             if structural:
@@ -871,9 +941,10 @@ def main() -> int:
         return 0
 
     base = load_baseline()
-    structural, notes, current, fresh_by_repo, _ = audit(base)
-    # 门禁本体：基线外的任何新增都算红，与登记通道（只拒绝没证据的）刻意不同——见 audit() 的文档串
-    red = structural + fresh_red_messages(fresh_by_repo)
+    structural, notes, current, fresh_by_repo, _, pending_archive = audit(base)
+    # 门禁本体：基线外的任何新增都算红，与登记通道（只拒绝没证据的）刻意不同——见 audit() 的文档串。
+    # "已归档但没登记"在门禁侧同样是红（基线不得长期比归档事实少），登记侧则由并集写入。
+    red = structural + archive_registration_reds(pending_archive) + fresh_red_messages(fresh_by_repo)
     total = sum(len(v) for v in current.values())
     if args.json:
         print(json.dumps({"repos": {k: v for k, v in current.items()}, "red": red}, ensure_ascii=False, indent=2))
