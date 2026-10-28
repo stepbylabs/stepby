@@ -104,7 +104,7 @@ M1 首轮变异删错了位置（删的是 import 列表里的 `Folder,`，模�
   `IconsDialog-C43wAIzI.js` / 171.87KB raw（44.36KB gzip）；首屏 **499.2KB**、CSS 52.3KB、
   全 JS 1856.6KB、单 chunk 258.4KB、全 CSS 109.5KB、单图 126.4KB、字体 0、第三方 0、
   图标首屏命中 **0**；`perf-budget` 9/9，自检 **19/19**。
-- 单测：`vitest` **183 文件 / 1832 例** EXIT=0（31.01s；相对 b120 的 181/1815 净 **+2 文件 / +17 例**
+- 单测：`vitest` **183 文件 / 1832 例** EXIT=0（33.39s；相对 b120 的 181/1815 净 **+2 文件 / +17 例**
   = 新增 8 + 11、`i18n/index.test.ts` 7 → 5；`/tmp/b121_vitest_final.log`）；`vue-tsc` EXIT=0；`eslint`（src / scripts / tests/e2e 的 main.mjs 与 deep-e2e.mjs）EXIT=0（`/tmp/b121_eslint_final.log`）。
 - 浏览器（最终产物，`:8080` PID 24100，`build-freshness` 预检"入口 `index-BUlLfuY3.js` / 161,007 字节 —
   新鲜且与服务一致"）：
