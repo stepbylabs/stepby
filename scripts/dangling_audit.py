@@ -111,6 +111,75 @@ def archive_commits(repo: str, ref: str | None = None) -> set[str] | None:
     return set(git(repo, "rev-list", name).split())
 
 
+def archived_backup_tips(repo: str) -> set[str] | None:
+    """归档提交**直接并入**的备份提交：每条 `archive:` 提交的末位父。
+
+    本仓的归档形状是 `git commit-tree <tree> -p <旧tip> -p <备份>`，备份永远是最后一个父。
+    刻意不从 `rev-list <ref>` 取全集：那会把整条 main 历史算进来（实测 453 枚），
+    也会顺着备份提交自己的父继续走；而只取 `archive:` 提交则能精确拿到"这一轮归档了什么"。
+    b91 首枚归档一次挂了 20 个父，它的末位父只是其中一枚，余下的已在当时人工登记进基线，
+    并集里保留。引用不存在/取不到 ⇒ **None**（不得返回空集冒充"没有归档"）。
+    """
+    ref = ARCHIVE_REFS.get(repo)
+    if not ref:
+        return None
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", ref],
+        cwd=repo_dir(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    log = git(repo, "log", "--format=%H%x00%P%x00%s", ref)
+    tips: set[str] = set()
+    for line in log.splitlines():
+        parts = line.split("\x00")
+        if len(parts) != 3:
+            continue
+        _sha, parents, subject = parts
+        if not subject.startswith("archive:"):
+            continue
+        ps = parents.split()
+        if len(ps) >= 2:
+            tips.add(ps[-1])
+    return tips
+
+
+def merge_archived(
+    old_archived: dict | None,
+    coverage: dict[str, set[str] | None],
+    gone_report: dict,
+) -> dict:
+    """合并 archived 段：旧登记 ∪ 本轮引用里新归档的备份 ∪ 消失枚的解释。
+
+    `--update-baseline` 原先只从 `gone_report` 反推 ⇒ **先归档后登记**时 gone_report 为空，
+    归档事实根本写不进去（b107 实测：引用覆盖 40→41，基线 `archived` 段停在 40，N-107-F）。
+    取不到引用（None）一律按"没有新信息"处理——不得把取不到读成"没有归档"。
+    没有引用名的仓不凭空造条目（`ARCHIVE_REFS` 之外的仓不该出现归档段）。
+    """
+    archived = {k: dict(v) for k, v in (old_archived or {}).items()}
+    for repo in sorted(set(coverage) | set(gone_report)):
+        explained = set((gone_report.get(repo) or {}).get("explained") or [])
+        covered = coverage.get(repo)
+        ref = str((gone_report.get(repo) or {}).get("ref") or ARCHIVE_REFS.get(repo) or "")
+        if not ref:
+            continue
+        new = set(covered or set()) | explained
+        if not new:
+            continue
+        entry = archived.setdefault(
+            repo,
+            {"ref": ref, "commits": [], "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"},
+        )
+        entry["ref"] = ref
+        entry["commits"] = sorted(set(entry.get("commits") or []) | new)
+        entry.setdefault("note", "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记")
+    return archived
+
+
 def commit_object_exists_at(dir_path: str, sha: str) -> bool:
     """该提交对象是否还在指定仓（`cat-file -e` 只读；缺失/类型不符都算不存在）。"""
     proc = subprocess.run(
@@ -551,6 +620,34 @@ def run_selftest() -> int:
         str(missing_archive_evidence(arc_ok)),
     )
 
+    # ---- 归档动作自己必须能进 archived 段（b108 / N-107-F：b107 实测先归档后登记时，
+    #      引用覆盖 40→41 而 archived 段停在 40，因为旧实现只从"消失枚"反推）----
+    old_arc = {"stepby-vue": {"ref": "refs/archive/x", "commits": ["a" * 40], "note": "n"}}
+    _merged = merge_archived(old_arc, {"stepby-vue": {"a" * 40, "b" * 40}}, {})
+    expect(
+        "引用里新归档的备份必须自动并入 archived 段（旧值保留、按 SHA 排序）",
+        _merged["stepby-vue"]["commits"] == sorted(["a" * 40, "b" * 40]),
+        str(_merged),
+    )
+    expect(
+        "取不到归档引用（None）⇒ 旧登记一字不动（'取不到'不得读成'没有归档'）",
+        merge_archived(old_arc, {"stepby-vue": None}, {})["stepby-vue"]["commits"] == ["a" * 40],
+        str(merge_archived(old_arc, {"stepby-vue": None}, {})),
+    )
+    expect(
+        "消失枚解释通道仍然有效（与自动并集共存，不是替换）",
+        merge_archived({}, {}, {"stepby-vue": {"ref": "refs/archive/y", "explained": ["c" * 40]}})[
+            "stepby-vue"
+        ]["commits"]
+        == ["c" * 40],
+        str(merge_archived({}, {}, {"stepby-vue": {"ref": "refs/archive/y", "explained": ["c" * 40]}})),
+    )
+    expect(
+        "没有引用名的仓不得凭空造出 archived 条目",
+        merge_archived({}, {"unknown-repo": {"d" * 40}}, {}) == {},
+        str(merge_archived({}, {"unknown-repo": {"d" * 40}}, {})),
+    )
+
     # ---- 登记通道自己的双向（b88 收口自曝：--update-baseline 原先复用判定侧的红，
     #      于是"先做回查再登记"这句话的登记动作被自己 100% 拒绝；证据写在 dispositions 里也没用）----
     two_fresh = {
@@ -613,6 +710,15 @@ def run_selftest() -> int:
                     "归档引用必须逐枚覆盖 archived 段登记的提交 ⇒ '已归档'是事实而非一句话",
                     bool(commits) and covered is not None and all(s in covered for s in commits),
                     f"登记 {len(commits)} 枚，缺 {len([s for s in commits if covered is None or s not in covered])} 枚",
+                )
+                # 自动并集依赖"归档提交的 message 以 archive: 开头"这一命名约定（b108 / N-108-F）：
+                # 命名一改，`archived_backup_tips` 会静默返回空集，并集退化成"只保留旧值"。
+                # 用真仓做正控：引用存在时 tips 必须非空且全部已在 archived 段里。
+                tips = archived_backup_tips("stepby-vue")
+                expect(
+                    "归档提交的命名约定必须仍然产出非空 tips，且逐枚落在 archived 段内（改名会让自动并集静默失效）",
+                    tips is not None and len(tips) > 0 and tips <= set(commits),
+                    f"tips={0 if tips is None else len(tips)} 枚；段内 {len(commits)} 枚",
                 )
         else:
             expect(
@@ -678,20 +784,11 @@ def main() -> int:
             return 1
         for line in backed_fresh(base, fresh_by_repo):
             print("ℹ 本轮登记新增枚：" + line)
-        # 消失枚里由归档引用解释的那部分进 `archived` 段：它是"空集合"的来路，
-        # 每轮由 archived_integrity_failures 逐枚核对（引用没了/不覆盖 ⇒ 红）。
-        archived = {k: dict(v) for k, v in ((base or {}).get("archived") or {}).items()}
-        for repo, g in gone_report.items():
-            explained = g.get("explained") or []
-            ref = g.get("ref")
-            if not explained or not ref:
-                continue
-            entry = archived.setdefault(
-                repo,
-                {"ref": ref, "commits": [], "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"},
-            )
-            entry["ref"] = ref
-            entry["commits"] = sorted(set(entry.get("commits") or []) | set(explained))
+        # `archived` 段 = 旧登记 ∪ 本轮引用里新归档的备份 ∪ 消失枚的解释。
+        # 三个来源缺一都会让"空集合的来路"失真：只从消失枚反推时，先归档后登记就写不进去（N-107-F）；
+        # 每轮仍由 archived_integrity_failures 逐枚核对（引用没了/不覆盖 ⇒ 红）。
+        coverage = {repo: archived_backup_tips(repo) for repo in REPOS}
+        archived = merge_archived((base or {}).get("archived"), coverage, gone_report)
         payload = baseline_payload(rows_by_repo, base, archived)
         # **登记必须带逐枚证据**：没有证据的条目一律不落盘，否则"更新基线"退化成
         # "把本轮集合抄一遍"，下一批看见的就是一个没有来路的 SHA。

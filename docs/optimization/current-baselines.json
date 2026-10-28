@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T10:00:27+08:00",
-  "source": "b107 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态面）：本批是**纯前端**批次（stepby-axum 零改动，Rust 未重跑）——主题 = 首页/工作台小组件的\"取数失败必须有结局\"。① 新组合子 `useWidgetLoad`（loaded/loadError/后发先回丢弃旧响应/load 不抛）成为这一族的单一实现；8 处接入点迁移：`StatCardsWidget` / `RecentOperLogWidget` / `FlowTodoWidget`（失败不再显示成\"全是 0 / 空表 / 整块隐藏\"，首载失败给失败态 + 重试，成功过再失败保留旧值并标注 `common.staleDataHint`）、三张图表补重试按钮、`workbench/index.vue` 三项统计（失败值显示 `—` + 页级\"部分统计加载失败\" + 一键重试；未读通知区块同口径）、`ai/panel` 历史与白名单表范围（失败不再扮成\"暂无\"，各自给重试）。② 判据四层：`useWidgetLoad.test.ts` 行为 6 例 + `widgetLoadWiring.guard.test.ts` 派生采集面/承诺面/合成双向 2 例 + `widgetsLoadFailure.test.ts` 组件失败态 3 例 + `workbenchRender.test.ts` 模板完整性与全失败渲染 2 例；四条盘上变异（首载失败分支短路 / 移除重试 / 组合子吞失败 / 还原旧变量名）各自独立转红并逐字节还原，其中变异 D 复现真机同句 `TypeError: Cannot read properties of undefined (reading 'length')`。③ 浏览器面抓到并修掉一处**真缺陷**：首轮 main 子集（产物 `index-BFpaXL8g.js`）43/46 —— 工作台模板仍引用已删除的 `unreadNotices`，`ErrorBoundary` 整页卸载（`vue-tsc` 未开 `strictTemplates` 未拦住）；修复后 main 33/34/36/86 = **46/46**（`_logs/b107_main_subset2.log`）、deep **M5 = 27✅/❌0**（`_logs/b107_deep_m5.log`）、a11y **56 路由 / PASS=560 / FAIL=0**（`_logs/b107_a11y.log`）——三轮段首预检同读入口 `index-Ddps7JrA.js` / 5,837,673 字节。前端 vitest **144 文件 / 1571 例** 全绿（相对 b106 +4 文件 / +13 例）；`vue-tsc --noEmit` 与 `eslint src --max-warnings 0` EXIT=0。全量口径仍是 b100（main 144/1265、deep 93/1366/32，deep 注册表已到 95 模块不得混用）；两把日志判据本轮未跑（部分轮窗口与最近全量轮不相交 ⇒ 按前言 ㊱ 会判 UNRUN，不是\"通过\"），允许表未改动。台账 docs/optimization/quality-batch-107-2026-10-28.md。",
+  "generatedAt": "2026-10-28T10:26:13+08:00",
+  "source": "b108 增量轮实测（**非十的倍数轮次，未跑全量**，只跑变化链路 + 影响面 + 静态面）：本批是**纯前端 + 判据工具**批次（stepby-axum 零改动，Rust 未重跑）——主题 = 图表与陈旧数据的\"结局真实性\"第二断面，收口 b107 登记的 N-107-C/D/F。① 图表族：`useEchartsWidget` 失败不再把已渲染的图换成\"加载失败\"（首载失败才用失败态；成功过再失败保留旧图 + 陈旧横幅 + 重试），新增 `loaded`/`lastSuccessAt` 与 `seq` 守卫（自动刷新与手动重试重叠时后发先回，迟到方不摘 loading/不置 error）；三张图表小组件模板同口径。② 陈旧数据一律带截止时刻：`useWidgetLoad` 增 `lastSuccessAt`、新增 `formatClockTime`（本地 HH:mm:ss，取不到给 `—`）与 `common.staleDataHintAt`，10 处接入面（三个看板小组件 / 工作台三块统计与未读 / AI 历史 / 日志查看页 / 服务器监控）横幅显示\"几点几分的数据\"；工作台页级横幅在三块里取最旧时刻，只要有一块从未成功过就退回\"部分统计加载失败\"（不谎称某时刻）。③ 日志查看页：换文件/级别/关键字/行数时先丢弃旧快照再发请求（原实现会把上一个文件的日志留在屏上并挂\"陈旧\"横幅）。④ 工具：`dangling_audit.py` 新增 `archived_backup_tips` + `merge_archived`，`--update-baseline` 的 `archived` 段改为\"旧登记 ∪ 本轮引用里新归档的 ∪ 消失枚解释\"（N-107-F），自检 30 → 35 条双向（含真仓命名正控）。⑤ 判据：新增 `useEchartsWidget.test.ts` 5 例、`echartsWidgetFailure.test.ts` 4 例、`logtailFilterReset.test.ts` 2 例、`useWidgetLoad.test.ts` +1、`utils/index.test.ts` +2；五条盘上变异（失败隐藏画布 / 失败打回 loaded / 横幅退回无时刻 / 换查询不清快照 / 归档并集丢覆盖）各自独立转红并逐字节还原。浏览器面三轮同读一枚产物 `index-BV9IGIBj.js` / 5,840,113 字节：main 受影响功能 22/33/34/36/47/86 = **73/73**（`_logs/b108_main_subset2.log`，clickfail full=false / planned=attempted=6 / envAbort=0 / probe ok / totals 全 0）、deep **M5 27✅/❌0**（`_logs/b108_deep_m5.log`）、a11y **56 路由 / PASS=560 / FAIL=0**（`_logs/b108_a11y.log`，逐路由 560 行求和 == 汇总行）。前端 vitest **147 文件 / 1585 例** 全绿（相对 b107 +3 文件 / +14 例）；vue-tsc 与 eslint 均 EXIT=0；`dangsynth`/`dangaudit` 各 PASS。全量口径仍是 b100（main 144/1265、deep 93/1366/32，deep 注册表已到 95 模块不得混用）；两把日志判据本轮未跑（部分轮窗口与最近全量轮不相交 ⇒ 按前言 ㊱ 会判 UNRUN，不是\"通过\"），允许表未改动。台账 docs/optimization/quality-batch-108-2026-10-28.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -19,8 +19,8 @@
     "ignored": 1
   },
   "frontend": {
-    "files": 144,
-    "cases": 1571
+    "files": 147,
+    "cases": 1585
   },
   "gates": {
     "freshSynth": 23,
