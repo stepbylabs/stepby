@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T13:55:00+08:00",
-  "source": "b110 全量轮（2026-10-28）：main 1266 断言 / deep 95 模块 1387 通过 32 SKIP / a11y 560 检查 / 门禁电池 80 把 / 前端 vitest 155 文件 1618 例（逐条证据见台账 b110 §4）",
+  "generatedAt": "2026-10-28T14:45:00+08:00",
+  "source": "b111 增量轮（2026-10-28）：前端 vitest 158 文件 1651 例（本轮整跑）；main/deep/a11y/backend/门禁电池沿用 b110 全量轮基线（本轮未整跑，主套件只跑受影响 13 个功能）；逐条证据见台账 b111 与 b110 §4",
   "main": {
     "features": 144,
     "checks": 1266
@@ -19,8 +19,8 @@
     "ignored": 1
   },
   "frontend": {
-    "files": 155,
-    "cases": 1618
+    "files": 158,
+    "cases": 1651
   },
   "gates": {
     "freshSynth": 23,
