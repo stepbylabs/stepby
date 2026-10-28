@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T08:10:00+08:00",
-  "source": "b104 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：本批是**纯后端**批次（stepby-vue 零改动），主题 = 凭据撤权（pwd_ver + SSO 令牌）的单一事实源与失败不静默。① `SharedStore` 新增 `pwd_ver_read`（登录签发必须读**闸门同一事实源**：redis 档 `pwd_ver:{uid}`、local 档 `sys_user.password_version`）与 `revoke_credentials`（pwd_ver 递增 + SSO 全量吊销的唯一出口）；redis 档 `pwd_ver_incr` 的 DB 列由 `+1` 改为**收敛到实时值**（原先一次双写失败即永久落后 ⇒ 登录令牌被自己的闸门拒绝、该账号此后每次登录 401）；`finalize_login` 读取失败改 fail-closed 503。② 停用/重置/改密/删除/匿名化/SCIM deprovision/编辑表单停用/批量导入停用共 **9 个入口**全部改为撤权失败上抛（原四处 WARN 静默），删除与匿名化把撤权**前移到破坏性写入之前**（原先是\"错误已报出、用户已删除、重试 404、旧令牌仍可用\"），SCIM 三条写路径补撤权，SSO `end_session` 的全量吊销同样 fail-closed。③ 新增形状锁（`revoke_credentials` 单一出口 + 失败分支必须上抛；两腿各自盘上变异转红）与 5 条新测试（登录同源 / DB 收敛 / 编辑停用 / SCIM deprovision / 形状锁），三次盘上变异各自复现原缺陷。后端 lib **1804 passed / 1 ignored**（最终字节 `cargo test -j 4 --lib` EXIT=0，144.95s；`--list` 1805；`integration_tests::` 唯一名 361 = 360 执行 + 1 ignored；`-p governance` 24 / `-p migration` 12；cargo doc -D warnings EXIT=0）。前端与浏览器面：stepby-vue 本批**零改动**（`git status` 为空），vitest 140 文件 / 1546 例与 main 144/1265、deep 93/1366/32、a11y 560/0 均为 b100/b103 的实测值**未重跑**（全量重跑排在 b110；deep 注册表已到 95 模块，不得把 93 的结论套到 95 上）。数据面两把日志判据本轮**未跑**（无浏览器轮次，窗口内无 deep/main 流量 ⇒ 按前言 ㊱ 会判 UNRUN），允许表未改动。静态面：fmt / clippy -D warnings / docgate / governance / migration 全 EXIT=0。台账 docs/optimization/quality-batch-104-2026-10-28.md。",
+  "generatedAt": "2026-10-28T08:58:00+08:00",
+  "source": "b105 增量轮实测（**非十的倍数轮次，未跑全量**，按 2026-10-27 轮次节奏只跑变化链路 + 影响面 + 静态/数据面）：本批主题 = 「结局真实性」——三类\"点了、界面说成功/说没有数据，但系统里什么也没发生\"的形态。① 后端：`SysConfigService::refresh_cache` 原先是\"scan/del 失败只 WARN 后 `Ok(())`\" ⇒ `DELETE /system/config/refreshCache` 恒 200「刷新成功」而 Redis 里一个键都没删（与同族字典刷新端点的 fail-closed 语义相反，且 handler 文档写着\"无 Redis 缓存层\"，与 H-4 两层缓存实现相反）——现拆两档：显式端点走严格档（失败 500，返回真实删除数），写路径旁路走 `refresh_cache_best_effort(who)`（主写已提交，失败只 WARN）；调用面 = AI/上传配置三处写路径改旁路，handler 文档与 utoipa（429/500）订正。② 前端：8 个手写列表页把取数失败吞成「暂无数据」（其中 tenant/scimGroup 连 catch 都没有 ⇒ 拒绝逸出到全局）统一接 `ListEmpty`（`loadError` + 重试，失败清陈旧行，`MySessionPanel.silentRefresh` 静默轮询失败不清屏）；`useCrudTable` 的 submit/delete 在「校验/确认框」异步窗口内可被连点两次 ⇒ 入口**同步**置位 `submitBusy`/`deleteBusy`（四条出口全释放）；告警页下拉失败改为弹窗内 `el-alert`+重试（i18n `alert.form.optionsLoadFailed`），行内启停改用 `useRowActionGuard` 按行互斥（原 `switchLoading` 是全局单值，锁的是整张表），并让 `guarded` 返回执行结局以区分「执行了但失败」与「被挡掉/取消」。③ 判据：`listEmptyLoadError.guard.test.ts` 新增真实树腿（采集面由事实派生：`getList` + `el-table` + 非组合子，实测 13 页 / 违规 0，低于 8 页即拒绝判据）与合成双向腿；四处盘上变异（tenant 页改回 `el-empty` / 判据恒 false / 删 `if (submitBusy) return` / `refresh_cache` 恢复 Ok(0)）各自独立转红并逐字节还原。后端 lib **1805 passed / 1 ignored**（最终字节 `cargo test -j 4 --lib` EXIT=0，163.19s；`--list` 1806；`integration_tests::` 唯一名 361 不变；`-p governance` 24 / `-p migration` 12；fmt/clippy -D warnings/docgate 全 EXIT=0）。前端 vitest **140 文件 / 1555 例** 全绿（23.79s，`_logs/b105_vitest.log`；+9 例 = useCrudTable +5 / useRowActionGuard +2 / listEmptyLoadError.guard +2）。浏览器面按影响面跑，且**权威轮取在最终字节上**（pre-commit 钩子 eslint --fix + prettier --write 实测改写 4 个被改视图 → 重建嵌入产物 → 重跑）：main 受影响功能 21/35/64/66/69/92/104/118/126 = **100 检查 / 0 失败 / 2 SKIP**（`_logs/b105_main_affected2.log`，入口 `index-D3069AGm.js` / 5,831,508 字节，两 SKIP 为功能 118 的 SCIM 前置，与 b103 同因）；a11y 全站 **56 路由 / PASS=560 / FAIL=0 / EXIT=0**（`_logs/b105_a11y2.log`，与 main 权威轮同一枚入口 chunk ⇒ 两路跑在同一份产物上，逐路由求和 == 汇总行）；钩子前同一子集与同一全量另各有一轮（`b105_main_affected.log` / `b105_a11y.log`，入口 `index-Bu-N5aYp.js`），逐数相同 ⇒ 产物换名不是行为变化。主套件与 deep 的**全量**口径仍是 b100 的 144/1265 与 93/1366/32（deep 注册表已到 95 模块，不得把 93 的结论套到 95 上）；两把日志判据本轮未跑（只有分段主套件、无全量轮数据集 ⇒ 按前言 ㊱ 的窗口相交闸会判 UNRUN，不是\"通过\"），允许表未改动。台账 docs/optimization/quality-batch-105-2026-10-28.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 1804,
+    "libPassed": 1805,
     "ignored": 1
   },
   "frontend": {
     "files": 140,
-    "cases": 1546
+    "cases": 1555
   },
   "gates": {
     "freshSynth": 23,
