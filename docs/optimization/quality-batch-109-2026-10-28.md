@@ -110,4 +110,26 @@ i18n 新增三键（zh/en 各一）：`reportBoard.staleSnapshot`、`rp.chartLoa
 
 ## 6. 提交面闭环（树哈希 + 悬挂处置，AGENTS ㊲/㉙）
 
-（补记写入）
+### 6.1 两仓提交与树哈希
+
+| 仓 | 提交 | 树哈希 |
+|---|---|---|
+| `stepby-vue` | `6460da9` | `git write-tree`（提交前）= `f9c823dc2b4c07d3e1ce501c7bef4b1581312ca9` = `git rev-parse HEAD^{tree}`（提交后） |
+| 根仓 | `a878000` | `git write-tree`（提交前）= `6a774dc79409468a6f3f5f7b689c14090a0186fa` = `git rev-parse HEAD^{tree}`（提交后） |
+
+- **顺序不可换**：先手跑 `eslint --fix` + `prettier --write`（18 个改动文件）再 `git add`，然后才跑
+  vitest / 构建 / 浏览器判据 —— 因此钩子在提交时**一字未改**，两枚树哈希逐字符相同即是判据
+  （不是仪式的复述：钩子若改写了任何 staged 文件，`HEAD^{tree}` 必然与提交前那枚不同）。
+- `stepby-axum` 本批零改动，无提交；`build-freshness` 的后端腿由三套件段首预检自证。
+
+### 6.2 悬挂提交处置（AGENTS ㉙/㊲）
+
+- 提交时 lint-staged 备份：**`6c11ed041047d71ca62115e9f064f8d4d626a995`**（`WIP on main: e64f16e`）。
+- **内容定性（比树不比行）**：其 `^{tree}` = `f9c823dc2b4c07d3e1ce501c7bef4b1581312ca9`，与提交后
+  `HEAD^{tree}` **逐字符相同**；`git diff --name-only 6c11ed0 HEAD` = **0 文件** ⇒ 结构上不可能携带未提交内容。
+- **归档**：`git commit-tree HEAD^{tree} -p 2b17eb3 -p 6c11ed0 -m "archive: b109 lint-staged backup 6c11ed0"`
+  ⇒ 新归档 tip `741ce9c540df91648364988838ae4b8c55096f43`，`refs/archive/lint-staged-backups` 前移。
+- **基线**：`dispositions` 写入上面这句逐枚证据后 `--update-baseline`（工具按 `archived_backup_tips`
+  把新归档枚并入 `archived.commits`）⇒ `archived 42 → 43`；复跑审计
+  **三仓不可达提交 0 枚**、`✅ 无新增不可达提交`，`--selftest` 35 条双向保持通过。
+- 全程只读取证（`git fsck` 不带 `--lost-found`），**未执行任何 `git gc --prune`**；清理不可逆，处置留人工裁定。
