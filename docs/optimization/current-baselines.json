@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T10:26:13+08:00",
-  "source": "b108 增量轮实测（**非十的倍数轮次，未跑全量**，只跑变化链路 + 影响面 + 静态面）：本批是**纯前端 + 判据工具**批次（stepby-axum 零改动，Rust 未重跑）——主题 = 图表与陈旧数据的\"结局真实性\"第二断面，收口 b107 登记的 N-107-C/D/F。① 图表族：`useEchartsWidget` 失败不再把已渲染的图换成\"加载失败\"（首载失败才用失败态；成功过再失败保留旧图 + 陈旧横幅 + 重试），新增 `loaded`/`lastSuccessAt` 与 `seq` 守卫（自动刷新与手动重试重叠时后发先回，迟到方不摘 loading/不置 error）；三张图表小组件模板同口径。② 陈旧数据一律带截止时刻：`useWidgetLoad` 增 `lastSuccessAt`、新增 `formatClockTime`（本地 HH:mm:ss，取不到给 `—`）与 `common.staleDataHintAt`，10 处接入面（三个看板小组件 / 工作台三块统计与未读 / AI 历史 / 日志查看页 / 服务器监控）横幅显示\"几点几分的数据\"；工作台页级横幅在三块里取最旧时刻，只要有一块从未成功过就退回\"部分统计加载失败\"（不谎称某时刻）。③ 日志查看页：换文件/级别/关键字/行数时先丢弃旧快照再发请求（原实现会把上一个文件的日志留在屏上并挂\"陈旧\"横幅）。④ 工具：`dangling_audit.py` 新增 `archived_backup_tips` + `merge_archived`，`--update-baseline` 的 `archived` 段改为\"旧登记 ∪ 本轮引用里新归档的 ∪ 消失枚解释\"（N-107-F），自检 30 → 35 条双向（含真仓命名正控）。⑤ 判据：新增 `useEchartsWidget.test.ts` 5 例、`echartsWidgetFailure.test.ts` 4 例、`logtailFilterReset.test.ts` 2 例、`useWidgetLoad.test.ts` +1、`utils/index.test.ts` +2；五条盘上变异（失败隐藏画布 / 失败打回 loaded / 横幅退回无时刻 / 换查询不清快照 / 归档并集丢覆盖）各自独立转红并逐字节还原。浏览器面三轮同读一枚产物 `index-BV9IGIBj.js` / 5,840,113 字节：main 受影响功能 22/33/34/36/47/86 = **73/73**（`_logs/b108_main_subset2.log`，clickfail full=false / planned=attempted=6 / envAbort=0 / probe ok / totals 全 0）、deep **M5 27✅/❌0**（`_logs/b108_deep_m5.log`）、a11y **56 路由 / PASS=560 / FAIL=0**（`_logs/b108_a11y.log`，逐路由 560 行求和 == 汇总行）。前端 vitest **147 文件 / 1585 例** 全绿（相对 b107 +3 文件 / +14 例）；vue-tsc 与 eslint 均 EXIT=0；`dangsynth`/`dangaudit` 各 PASS。全量口径仍是 b100（main 144/1265、deep 93/1366/32，deep 注册表已到 95 模块不得混用）；两把日志判据本轮未跑（部分轮窗口与最近全量轮不相交 ⇒ 按前言 ㊱ 会判 UNRUN，不是\"通过\"），允许表未改动。台账 docs/optimization/quality-batch-108-2026-10-28.md。",
+  "generatedAt": "2026-10-28T11:05:00+08:00",
+  "source": "b109 增量轮实测（**非十的倍数轮次，未跑全量**，只跑变化链路 + 影响面 + 静态面；下一次全量为 b110）：纯前端批次（stepby-axum 零改动）——把 b107/b108 的失败语义（失败保留旧值 + 陈旧横幅带截止时刻 + 后发先回 + 换查询身份先丢快照）收口到五个此前漏掉的面：① 报表看板每数据源记 `sourceLoadedAt`、失败保留旧图 + HH:mm:ss 徽标 + 重试，换看板/换范围先清快照，`refreshSeq` 守卫；② 报表 `ChartCard` 的 `loadError` 从只写不读变为真实失败态（`rp.chartLoadFail`），失败不再清空旧表格/旧图/旧统计值，换 `datasetId` 先丢快照；③ 审计大屏告警失败由「暂无数据」改为显式错误条（`auditDashboard.alarm.loadFail`）+ 重试，成功过再失败旧状态 + 时刻；六块图表文案按 `statsLoaded` 区分，换 7/14/30 天先 `clearAllCharts()` 清画布与旧汇总，`statsSeq`/`alarmSeq` 守卫，两聚合接口并行且整次成败；④ 缓存概览初次失败不再冒充「Redis 未连接」；⑤ 经典首页登录统计补截止时刻与序号守卫。新增 5 个测试文件 / 19 例，16 条盘上变异各自只红自己的腿（含「整页文本断言被时钟数字洗绿」的自曝与修正）。浏览器面三套件同读一枚产物 `index-C4OFiACz.js` / 5,844,694 字节：main 受影响功能 4/11/22/32/38/111 = **55/55**（`_logs/b109_main_subset.log`，clickfail full=false / planned=attempted=6 / envAbort=0 / probe ok / totals 全 0）、deep **M2/M17/M28/M30/M38/M45/M47/M82/M95 = 9 模块 / 133✅ / ❌0**（`_logs/b109_deep_modules.log`）、a11y **56 路由 / PASS=560 / FAIL=0**（`_logs/b109_a11y2.log`，逐路由 560 行求和 == 汇总行；无凭据首轮按空跑记档）。前端 vitest **152 文件 / 1604 例** 全绿；vue-tsc 与 eslint EXIT=0；build/sync/check-embedded 三者 EXIT=0（20 文件、.map=0）。全量口径仍是 b100（main 144/1265、deep 93/1366/32，deep 注册表已到 95 模块不得混用）；两把日志判据与点击落地 `--gate` 本轮未跑（部分轮窗口与全量轮不相交/非全量轮 ⇒ 按前言 ㊱ 会判 UNRUN，不是通过），允许表未改动。台账 docs/optimization/quality-batch-109-2026-10-28.md。",
   "main": {
     "features": 144,
     "checks": 1265
@@ -19,8 +19,8 @@
     "ignored": 1
   },
   "frontend": {
-    "files": 147,
-    "cases": 1585
+    "files": 152,
+    "cases": 1604
   },
   "gates": {
     "freshSynth": 23,
