@@ -196,8 +196,12 @@ cargo 会复用变异体的旧二进制）。
 | main 受影响面 | 5 功能（F16 dept 页 / F48 PAT 链 / F58 四表单空提交 / F79 AK-SK 全链 / F112 PAT 页）= **47 断言 / 47 通过 / 0 失败**，EXIT=0 | `/tmp/b129_main_subset.log` |
 | deep 定点 | **M88 = 63 ✅ / 0 ❌**（26.1s），含部门 PUT 改名读回、部门排序、消息 `retry` 单条与 `retryPending` 批次；租户导航写接口按既有设计记 ℹ 跳过（由 `integration_tests/tenant_nav_mount.rs` 覆盖） | `/tmp/b129_deep_m88.log` |
 | 后端重建与重启 | `cargo build` 成功后重启 `:8080`（`BACKEND_UP pid=31864 after=2s`，日志 `logs/b129_r1.log`）；`start-backend.mjs` 的镜像身份核对通过 | 启动器输出 |
+| 后端日志判据 | **诚实 UNRUN（EXIT=2）**：判定窗口 `2026-10-29T13:00:00Z → 13:20:00Z` 与最近一次 deep 全量轮自证窗口（`2026-10-28T18:58:06Z → 19:48:24Z`）**不相交** ⇒ 本轮不作数（增量轮没有浏览器全量断面）；窗口内 185 条记录 / WARN 9 / ERROR 1 / **未登记 0** / 非 tracing 行 0 / 停顿 0 | `/tmp/b129_backendlog.log` |
+| 失败操作判据 | **诚实 UNRUN（EXIT=2）**：同一口径闸（同一对窗口）；窗口内 81 条操作 / 失败 15 / 已登记 14 / **未登记 1** / `允许表未命中 69` 按口径闸跳过。那 1 条已逐条定位：`2026-10-29 13:00:44.853 PUT /system/dept → HTTP 400`，是**本批自证的冒烟探针**（部门名 1 字 ⇒ 400「长度不能少于 2」，用于证明公开入口校验在抢锁之前生效），**不登记进允许表**——允许表只收浏览器套件的负路径 witness，把手工探针写进去等于给一次性动作配永久豁免 | `/tmp/b129_operlog.log` |
 
 档位说明：本轮是**增量轮**，未整跑 82 把电池、main/deep/a11y 全量（下一次 b130）。
+两条日志判据按 `dataset-window.mjs` 的口径闸判 **EXIT=2（诚实 UNRUN）**而不是通过：增量轮只跑 deep M88 与 main 受影响 5 功能，
+判定窗口里没有"全量轮"自证，允许表里 browser witness 那些条目结构上不可能出现 ⇒ "未命中 69"是**窗口选错**、不是豁免该撤销。
 不跑的那部分为何不受影响：前端 `stepby-vue` 零改动 ⇒ vitest（200 文件 / 1949 例）、a11y（560/0）、
 main/deep 全量断面与产物均不变；`stepby-axum` 有改动 ⇒ 后端族（libtest / fmt / clippy / docgate）已按影响面整跑。
 
@@ -218,16 +222,17 @@ main/deep 全量断面与产物均不变；`stepby-axum` 有改动 ⇒ 后端族
 
 ### 6.2 三仓提交
 
-| 仓 | 提交 | 内容 |
+| 仓 | 提交 | 树哈希（`TB` → `HEAD^{tree}`） |
 |---|---|---|
-| `stepby-axum` | `6990849` | 13 文件（新建 `common/write_guard.rs` + `integration_tests/write_guards.rs`），1048 insertions / 27 deletions |
-| `stepby`（根） | 见 §6.3 补记 | AGENTS 规则与基线行、`current-baselines.json`、本台账 |
+| `stepby-axum` | `6990849` | `4ebf5677a6115284fc7ebbf533642f1f7c69ecee` → `4ebf5677a6115284fc7ebbf533642f1f7c69ecee`（逐字符相同 ⇒ 无钩子改写） |
+| `stepby`（根） | `fcacb6f` | `84fd8fef25c27323090b725d24e5fab54903f7d4` → `84fd8fef25c27323090b725d24e5fab54903f7d4`（逐字符相同） |
 | `stepby-vue` | **无提交** | 本批前端零改动（`git status` 干净） |
 
-### 6.3 树哈希（㊲：被测字节 = 提交字节）
+### 6.3 提交后悬挂审计
 
-`stepby-axum`：`git add` 之后取 `TB=4ebf5677a6115284fc7ebbf533642f1f7c69ecee`，
-提交后 `HEAD^{tree}` 同为 `4ebf5677…`（逐字符相同）⇒ 该仓无钩子改写。根仓的对应两枚见补记。
+复跑 `python scripts/dangling_audit.py`：三仓 **0 枚新增**（根仓 0 / `stepby-axum` 0 / `stepby-vue` 1 枚已登记的
+`archive:` 归档提交 `b4cf85f`；归档引用仍覆盖 64 枚）。两个有改动的仓都没有钩子，因此没有新的 `git stash create` 备份。
+
 
 ## 7. 待处置（登记，不在本批动）
 
