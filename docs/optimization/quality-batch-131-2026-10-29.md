@@ -223,6 +223,10 @@ A2 PUT    /system/role/authUser/selectAll?roleId=2&userIds=4783,4783 → 400（�
 | perf-budget | **10/10**（首屏 432.1/480KB、CSS 34.9/40、两枚哨兵 0） | `/tmp/b131_perf.log` |
 | backendlog | **诚实 UNRUN（EXIT=2）**：窗口 17:49–17:55:30Z 与最近全量轮 14:45:56–15:32:09Z 不相交；窗口内 84 条 / WARN 3 全部已登记 / 未登记 0 / 非 tracing 0 / 停顿 0 | `/tmp/b131_backendlog.log` |
 | operlog | **诚实 UNRUN（EXIT=2）**：同上口径；窗口内 49 条操作 / 失败 1 / 已登记 1 / 未登记 0 | `/tmp/b131_operlog.log` |
+| 静态 / 文档面 | **11 项 PASS**（mdtable / headingsynth / heading / docnumsynth / docnum / recover / assertscan / flagdisc / nclaimsynth / nclaim / pcdisc） | `/tmp/b131_static_final2.log`（6s）；含 §3.5 两条本批自曝的修正 |
+| `cargo fmt --check` / `clippy -j 4 --all-targets -D warnings` | EXIT=0 | `/tmp/b131_fmt_final.log`、`/tmp/b131_clippy_final.log`（24.84s） |
+| 悬挂提交审计 | **0 枚新增**（三仓复跑 EXIT=0） | 提交 `29c1420` 留下 lint-staged 备份 `35fd7fd`：`^{tree}` 与提交前 `write-tree` / 提交后 `HEAD^{tree}` **逐字符相同**、`git diff --name-only` **0 文件** ⇒ 结构上未携带未提交内容；归档为 `fa4e91dc`（`refs/archive/lint-staged-backups` 前移）、证据进 `dispositions`；`/tmp/b131_dang_final.log` |
+| 三仓树哈希 | 提交前 `write-tree` == 提交后 `HEAD^{tree}`（axum `24cd786d` / vue `2c7a139a` / root `02080ccf`） | 钩子一字未改 ⇒ 被测字节 = 提交字节；`/tmp/b131_*_commit.log` |
 
 main / deep / a11y 的**全量断面**仍是 b130 那一轮（1322 / 1410 / 560）；本轮为增量轮，不重跑全量。
 下一次全量轮的预期值：main **1338**（1322 + F152 9 + F153 6 + F52 +1）、deep 96 模块不变、a11y 56 路由不变。
