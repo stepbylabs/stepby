@@ -118,6 +118,50 @@ def classify(max_value: datetime, now_utc: datetime, now_local: datetime) -> str
     return "unknown"
 
 
+# 未来语义列（b130）：这些列的 `max(col)` **设计上就不在当下附近**，而本脚本的分类器
+# 前提是"max ≈ 最后一次写入时刻"——直接喂进去必然误判。实测（b130 全量轮）：
+# `sys_pat.expires_at` = `create_time` + 1 天，离 local_now 13.2h、离 utc_now 21.2h ⇒
+# 被判成"会话时区"，而它与 create_time 的小数秒逐位相同、差值恰是整数天 ⇒ 明显由
+# **同一个 `now`** 派生（`resolve_expiry(now, …)` 与 `create_time: Set(Some(now))` 同源）。
+#
+# 故这些列的判据**不看远近**，只看派生关系是否成立（逐行）：
+#   ① 与配对列的小数秒完全一致 ⇒ 同一个 now 的两个投影；
+#   ② 差值为**正整数天** ⇒ TTL 口径未变。
+# 成立 ⇒ 继承配对列的档位；任一行不成立 ⇒ `local`（说明有第二条写入路径用了别的时钟，
+# 或 TTL 不再是整数天——两种都必须人来确认，不得静默放过）。
+# 未登记的列一律走原分类器：本表是"前提被证伪"的登记，不是"未来列一律放行"的豁免。
+FUTURE_DERIVED = {
+    "sys_pat.expires_at": "sys_pat.create_time",
+}
+
+
+def derived_verdict(
+    con: sqlite3.Connection, key: str, ref_key: str, ref_verdict: str
+) -> tuple[str | None, str | None]:
+    """future-derived 列的档位；`None` ⇒ 读不出结论（交 unknown）。"""
+    table, col = key.split(".", 1)
+    _ref_table, ref_col = ref_key.split(".", 1)
+    try:
+        pairs = con.execute(
+            f"SELECT {col}, {ref_col} FROM {table} "
+            f"WHERE {col} IS NOT NULL AND {ref_col} IS NOT NULL"
+        ).fetchall()
+    except sqlite3.Error as e:
+        return None, f"读派生列失败：{e}"
+    if not pairs:
+        return None, "派生列没有可与配对列比对的行"
+    for value, ref in pairs:
+        a, b = parse_ts(value), parse_ts(ref)
+        if a is None or b is None:
+            return "local", "派生列或配对列解析不了 ⇒ 无法证明同源"
+        if a.microsecond != b.microsecond:
+            return "local", "与配对列的小数秒不同 ⇒ 不是同一个 now 派生"
+        delta = (a - b).total_seconds()
+        if delta <= 0 or delta % 86400 != 0:
+            return "local", f"与配对列差值 {delta:g}s 不是正整数天 ⇒ TTL 口径变了"
+    return ref_verdict, f"派生自 {ref_key}（{len(pairs)} 行逐行核对小数秒与整数天）"
+
+
 def audit(db: Path) -> tuple[list[dict], dict]:
     """逐表逐列实测。返回 (条目, 元信息)。"""
     con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
@@ -157,6 +201,18 @@ def audit(db: Path) -> tuple[list[dict], dict]:
                     else None,
                 }
             )
+    # 第二趟：未来语义列（FUTURE_DERIVED）改按派生关系判档——见该常量的注释
+    by_col = {r["column"]: r for r in rows}
+    for key, ref_key in FUTURE_DERIVED.items():
+        row = by_col.get(key)
+        if row is None:
+            # 该列本轮没数据（空列不进表）；与其它列同口径，不单独造结论
+            continue
+        ref_verdict = by_col[ref_key]["verdict"] if ref_key in by_col else "unknown"
+        verdict, reason = derived_verdict(con, key, ref_key, ref_verdict)
+        row["verdict"] = verdict or "unknown"
+        row["reason"] = reason
+        row["derivedFrom"] = ref_key
     con.close()
     meta = {
         "nowUtc": now_utc.isoformat(sep=" "),
@@ -265,6 +321,50 @@ def selftest() -> int:
         fails.append("全 NULL 列进了表（COUNT 先行这道闸没生效）")
     if by.get("a_weird.create_time") != "unknown":
         fails.append(f"畸形文本被判成 {by.get('a_weird.create_time')}（解析失败必须 unknown）")
+    # 未来派生列（b130）：分类器的前提"max ≈ 最后一次写入时刻"对**未来语义列**不成立
+    # （到期时间＝创建时间＋TTL，离 local_now 反而更近 ⇒ 必被判成会话时区）。
+    # 判据换成"派生关系"：小数秒逐位相同 + 整数天。三条各自可证伪：
+    #   ① 成立 ⇒ 继承配对列（utc），不得误报；
+    #   ② 差值多 8h（会话时区签名）⇒ 必须判 local；
+    #   ③ 没登记的同类列 ⇒ 保持原分类（unknown），证明这不是"未来列一律放行"的豁免。
+    con = sqlite3.connect(db)
+    for name in ("f_ok", "f_bad", "f_unreg"):
+        con.execute(
+            f"CREATE TABLE {name} (id INTEGER PRIMARY KEY, create_time DATETIME, expires_at DATETIME)"
+        )
+    base = now_utc - timedelta(minutes=5)
+    con.execute(
+        "INSERT INTO f_ok VALUES (1, ?, ?)",
+        (base.isoformat(sep=" "), (base + timedelta(days=30)).isoformat(sep=" ")),
+    )
+    con.execute(
+        "INSERT INTO f_bad VALUES (1, ?, ?)",
+        (base.isoformat(sep=" "), (base + timedelta(days=30, hours=8)).isoformat(sep=" ")),
+    )
+    con.execute(
+        "INSERT INTO f_unreg VALUES (1, ?, ?)",
+        (base.isoformat(sep=" "), (base + timedelta(days=30)).isoformat(sep=" ")),
+    )
+    con.commit()
+    con.close()
+    saved = dict(FUTURE_DERIVED)
+    FUTURE_DERIVED.clear()
+    FUTURE_DERIVED.update(
+        {"f_ok.expires_at": "f_ok.create_time", "f_bad.expires_at": "f_bad.create_time"}
+    )
+    try:
+        rows_fd, _ = audit(db)
+    finally:
+        FUTURE_DERIVED.clear()
+        FUTURE_DERIVED.update(saved)
+    by_fd = {r["column"]: r["verdict"] for r in rows_fd}
+    if by_fd.get("f_ok.expires_at") != "utc":
+        fails.append(f"派生的未来列（小数秒相同、整数天）被判成 {by_fd.get('f_ok.expires_at')}")
+    if by_fd.get("f_bad.expires_at") != "local":
+        fails.append(f"差 8h 的未来派生列被判成 {by_fd.get('f_bad.expires_at')}（会话时区签名必须判红）")
+    if by_fd.get("f_unreg.expires_at") != "unknown":
+        fails.append(f"未登记的未来列被判成 {by_fd.get('f_unreg.expires_at')}（不得借这张表放行）")
+
     # 门禁方向：新出现的 local 必须算退步；基线里已是 local 的不算
     synth_base = {"columns": {"a_local.update_time": "local", "a_utc.create_time": "utc"}}
     probs = regressions(rows, synth_base)
@@ -294,7 +394,12 @@ def selftest() -> int:
         for f in fails:
             print("  -", f)
         return 1
-    print(f"SYNTH_OK：{len(rows)} 条合成列双向通过（判档 3 条 + 不冒充干净 3 条 + 门禁方向 2 条 + parse 双向）")
+    # 条数一律由事实派生（本次实测集合），不写"3 条 + 3 条 + 2 条"这类记在脑子里的数字
+    fd_cols = [c for c in by_fd if c.endswith(".expires_at")]
+    print(
+        f"SYNTH_OK：合成列 {len(rows)} 条 + 未来派生 {len(fd_cols)} 条双向通过"
+        "（判档 / 不冒充干净 / 门禁方向 / parse / 未来派生）"
+    )
     return 0
 
 

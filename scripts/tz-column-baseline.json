@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-10-21T10:53:17+00:00",
-  "source": "2026-10-21 10:53:17.105356",
+  "generatedAt": "2026-10-29T15:58:50+00:00",
+  "source": "2026-10-29 15:58:49.821871",
   "separationHours": 8.0,
   "counts": {
-    "unknown": 25,
-    "utc": 18
+    "unknown": 28,
+    "utc": 19
   },
   "columns": {
     "gen_table_column.create_time": "utc",
@@ -12,6 +12,7 @@
     "sys_audit_change.operated_at": "utc",
     "sys_backup_log.create_time": "utc",
     "sys_config.update_time": "utc",
+    "sys_dept.update_time": "utc",
     "sys_frontend_error.create_time": "utc",
     "sys_job.update_time": "utc",
     "sys_log_archive_anchor.deleted_at": "utc",
@@ -30,6 +31,8 @@
     "flow_definition.create_time",
     "gen_table.create_time",
     "gen_table.update_time",
+    "report_dashboard.create_time",
+    "report_dashboard.update_time",
     "sys_config.create_time",
     "sys_data_rule.create_time",
     "sys_dept.create_time",
@@ -50,6 +53,7 @@
     "sys_role.create_time",
     "sys_tenant_package.create_time",
     "sys_user.create_time",
+    "sys_user.pwd_update_time",
     "sys_webhook_event.created_at",
     "sys_webhook_event.updated_at"
   ]
