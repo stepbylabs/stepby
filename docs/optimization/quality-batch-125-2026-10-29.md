@@ -132,11 +132,13 @@ F149 的 toast 观测在变异轮里自曝过一处判据缺陷：第一版在 1
 
 ## 4. 最终字节上的权威读数
 
-先跑提交前钩子要做的同等动作（`eslint --fix` + `prettier --write`，本批改动文件实际被
-prettier 改写 3 个：`download.test.ts` / `download.ts` / `request.download.test.ts`，
-其余 11 个 `(unchanged)`），再 `npm run build:embedded` 重建并 `scripts/sync-embedded.mjs`
+先跑提交前钩子要做的同等动作（`eslint --fix` + `prettier --write`）：第一次对 14 个改动文件运行，
+`prettier` 实际改写 **3 个**（`download.test.ts` / `download.ts` / `request.download.test.ts`，
+其余 11 个 `(unchanged)`）；随后 `npm run build:embedded` 重建并 `scripts/sync-embedded.mjs`
 镜像到 `stepby-axum/frontend-dist`（入口 **`index-K_rR_yOT.js` / 161,886 字节**，
-1021 个文件 / 0 个 `.map`）。下列判据读同一枚入口：
+1021 个文件 / 0 个 `.map`）。提交前又对**全部**改动文件跑了一遍同等动作（含 `tests/e2e/main.mjs`
+与 `tests/e2e/RUN-RECIPE.md`）：`main.mjs` 被 prettier 重排，`RUN-RECIPE.md` 与全部 `src/**`
+均 `(unchanged)`；`main.mjs` 在 `tests/` 下、不进包，因此无需重建，复跑 F149 与 vitest 后数字与上一步相同。下列判据读同一枚入口：
 
 - **F149 = 8/8（+F0 注册表自检 = 总计 9/9）EXIT=0**，段首预检"新鲜且与服务一致"：
   ① 页面可达 · ② 有可下载行（20 行）· ③ 行内下载按钮可定位 ·
@@ -200,9 +202,10 @@ prettier 改写 3 个：`download.test.ts` / `download.ts` / `request.download.t
 - **`stepby-vue`：`e389124`**（生产码 + 两个新 util（`apiError` / `blobError`）+ 四个新测试文件 +
   `download`/`request` 接线 + 构建告警表 + F149 + RUN-RECIPE §3.122，**16 文件 / +940 −92**）。
   提交前 `git write-tree` = `b98ba3876e730ecc9e2fff4f9fb486231502132b`，提交后 `HEAD^{tree}` =
-  **同一枚**（钩子一字未改；本批的格式化动作在提交之前就手工跑过一遍——`prettier` 实际改写
-  `download.test.ts` / `download.ts` / `request.download.test.ts` / `main.mjs` 四个文件，
-  改写后重跑 vitest 同数 199/1934、重建产物得 `index-K_rR_yOT.js`）。
+  **同一枚**（钩子一字未改；格式化动作在提交之前就手工跑过：`prettier` 改写
+  `download.test.ts` / `download.ts` / `request.download.test.ts` / `main.mjs`，**`src/**` 全部
+  `(unchanged)`** ⇒ 产物仍是同一份源码构建的 `index-K_rR_yOT.js`，改写后复跑 F149 9/9、
+  vitest 同数 199/1934）。
 - **根仓：`1f62595`**（本台账 + AGENTS（新前言 58 + 三行基线）+ TESTING + `current-baselines.json` +
   `dangling-audit-baseline.json` + `stepby-vue` gitlink，**6 文件 / +249 −13**）；提交前后树哈希同为
   `9262cfeb1c63fe102341162f884b22bedf42d820`（根仓无钩子）。其后的补记提交只改本台账 §7 的提交哈希，
