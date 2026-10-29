@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T03:46:39Z",
+  "generatedAt": "2026-10-29T05:37:25Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -34,6 +34,7 @@
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
         "50f634a21a903fec00ffffd3169200d2004d1133",
+        "5668a55a05df02143afac925c2c22a09696fb21c",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
@@ -142,6 +143,7 @@
     "8123d1395d734b110dc221e1bb3162710bc6e1fb": "b120 提交 stepby-vue ce7b502 时 lint-staged 留下的备份（8123d13）；其 ^{tree} 与提交后 HEAD^{tree} 逐字符相同（7052f78cef5f75222d19bb59c1f7e5ec387107b5）且 git diff --name-only 8123d13 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip 2a1101de，512 枚）",
     "03a50785f4319427c68ee3fc98cb1dd705742dcf": "b121 提交 ca0b02d 时 lint-staged 留下的 pre-commit 备份；^{tree}=f6ff8e7…（与提交后 HEAD^{tree} 逐字符相同），git diff --name-only 03a5078 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（10df15d）",
     "1c38f317a552d2934d27ba86ac0934309d3c03ce": "b122 提交 f4ce062 时 lint-staged 留下的 pre-commit 备份（1c38f31）；其 ^{tree} = 27fdcc7f98497657ee12cf433b45e7476f405c08 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 1c38f31 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip 1097f21），清理不可逆、处置留人工裁定",
-    "d061f13880a84a0e6485973c0979d4b310fe24fb": "b123 提交 911a47d 时 lint-staged 留下的 pre-commit 备份（d061f13）；其 ^{tree} = 82e6bb25fbe92a5fac83290630b2b37d365629ea 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only d061f13 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip 84acc43），清理不可逆、处置留人工裁定"
+    "d061f13880a84a0e6485973c0979d4b310fe24fb": "b123 提交 911a47d 时 lint-staged 留下的 pre-commit 备份（d061f13）；其 ^{tree} = 82e6bb25fbe92a5fac83290630b2b37d365629ea 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only d061f13 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip 84acc43），清理不可逆、处置留人工裁定",
+    "5668a55a05df02143afac925c2c22a09696fb21c": "5668a55 的 ^{tree}=8dcf5ccf0d9a058bb0a928b5e3de4ccc405881cf，正是提交前 git write-tree 的被测树；与提交后 HEAD^{tree}=458b62fb01350882e81bb55240c3965c8a4c0aee 的差异只有 tests/e2e/RUN-RECIPE.md 一个文件的 prettier 规整（3 增 2 删），git diff --stat <两棵树> -- src vite vite.config.ts vitest.config.ts tsconfig.json tests/e2e/main.mjs 为空 ⇒ 进包源码与测试脚本一字未改、内容已全部落地；已归档到 refs/archive/lint-staged-backups（tip 7b386cfecf9bd55d068113223ab35b5eedfba68e）。"
   }
 }

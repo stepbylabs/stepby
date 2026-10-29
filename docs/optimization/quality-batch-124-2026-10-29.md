@@ -144,7 +144,8 @@ export function createBuildWarningHandler(): BuildWarnHandler
 
 ## 4. 最终字节上的权威读数
 
-先跑提交前钩子要做的动作（`eslint --fix` + `prettier --write` 本批 31 个文件，**零改写**），
+先跑提交前钩子要做的动作（`eslint --fix` + `prettier --write` 本批改动文件，**进包源码零改写**；
+`RUN-RECIPE.md` 的 §3.121 是在这次格式化之后追加的，提交时被钩子重排 3 行，见 §7），
 再重建嵌入产物并覆盖 `stepby-axum/frontend-dist`（入口 `index-Cd_aFXc6.js` / **161,886 字节**，
 1021 个文件 / 0 个 `.map`），下列判据全部读同一枚入口：
 
@@ -204,18 +205,24 @@ export function createBuildWarningHandler(): BuildWarnHandler
 
 ## 7. 提交与悬挂
 
-- `stepby-vue`：一次提交（生产码 + 三个新 util + 六个测试文件 + e2e + 构建配置）。
-  提交前 `git write-tree` 与提交后 `HEAD^{tree}` **不相等**：钩子只把 `tests/e2e/RUN-RECIPE.md`
-  重排了 3 行（prettier 列表规整），`git diff --stat <提交前树> HEAD^{tree} -- src vite
-  vite.config.ts vitest.config.ts tsconfig.json tests/e2e/main.mjs` **为空** ⇒ 进包源码与
-  测试脚本的字节与权威轮完全一致，产物无需重建（这与 b88 §11 的"钩子改写的不是工作树，
-  是结论"同一把尺：这里钩子改的是不进包的文档，所以结论仍成立，但**必须用 diff 证明**而不是默认）。
-- 根仓：本台账 + AGENTS/TESTING/current-baselines 的同步提交（含 `stepby-vue` gitlink）；
+- **`stepby-vue`：`c611018`**（生产码 + 三个新 util + 六个测试文件 + e2e + 构建配置 + RUN-RECIPE §3.121，
+  32 文件 / +1358 −140）。提交前 `git write-tree` = `8dcf5ccf0d9a058bb0a928b5e3de4ccc405881cf`，
+  提交后 `HEAD^{tree}` = `458b62fb01350882e81bb55240c3965c8a4c0aee`——**两枚不相等**，
+  原因是钩子把 `tests/e2e/RUN-RECIPE.md` 重排了 3 行（prettier 列表规整）：
+  `git diff --stat 8dcf5ccf 458b62fb -- src vite vite.config.ts vitest.config.ts tsconfig.json
+  tests/e2e/main.mjs` **为空** ⇒ 进包源码与测试脚本的字节与权威轮完全一致，产物无需重建。
+  **这条差异必须用 diff 证明，不能默认"钩子只会改格式"**（b88 §11 的同一把尺）。
+- **根仓：`c2c9528`**（本台账 + AGENTS/TESTING/current-baselines + `stepby-vue` gitlink）；
+  提交前后树哈希同为 `aab772c619fb3bfd293ee2983999a201b0eab742`（根仓无钩子）。
   `stepby-axum` 零改动不提交（`frontend-dist` 被 gitignore）。
-- 悬挂提交：本轮 lint-staged 留下备份（钩子输出 `Backing up original state (5668a55)`），
-  按"`^{tree}` 与提交后 `HEAD^{tree}` 的关系 + 逐文件差异"定性后归档登记；
-  审计只读（`--branches --tags`，不写 `.git/lost-found`），清理不可逆、处置留人工裁定。
-  具体 SHA、归档 tip 与审计读数见本批**补记**。
+- **悬挂提交**：本轮 lint-staged 备份 `5668a55a05df02143afac925c2c22a09696fb21c`，
+  其 `^{tree}` = `8dcf5ccf…`（**正是提交前 `git write-tree` 的被测树**），与 `HEAD^{tree}` 的差异
+  只有 `RUN-RECIPE.md` 一个文件（3 增 2 删）；`git commit-tree HEAD^{tree} -p 84acc434 -p 5668a55`
+  生成新归档 tip `7b386cfecf9bd55d068113223ab35b5eedfba68e`，`refs/archive/lint-staged-backups` 前移，
+  `archived` **59 → 60 枚**逐枚 `rev-list` 核对；证据写进 `dispositions`（61 条）后
+  `--update-baseline` 走登记通道落盘，复跑三仓审计 **0 枚新增**、`✅ 无新增不可达提交`
+  （`/tmp/b124_dang_update.log`、`/tmp/b124_dang_final.log`）。仍剩的 1 枚 `b4cf85f`
+  是已登记的归档提交；清理不可逆、处置留人工裁定。
 
 ## 8. 状态
 
