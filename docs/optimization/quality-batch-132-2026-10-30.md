@@ -186,7 +186,7 @@ F155 判据：①页面可达 ②新增按钮可见 ③对话框打开 ④空表
 |----|------|------------------------|---------------------|------|
 | stepby-vue | `e855484` | `4c8bd7e06123234d1a14917cf980609da2910eb9` | `4c8bd7e06123234d1a14917cf980609da2910eb9` | ✅ |
 | stepby-axum | `6903737` | `ff5a1271c8c060afab1f53802e1a13a82bcf4f67` | `ff5a1271c8c060afab1f53802e1a13a82bcf4f67` | ✅ |
-| 根仓 | 见 §7.1 补记 | 见 §7.1 | 见 §7.1 | ✅ |
+| 根仓 | `eefdc36` | `ccced0dfb2e2bf95c84f50c353a683e5887b54e0` | `ccced0dfb2e2bf95c84f50c353a683e5887b54e0` | ✅ |
 
 - **lint-staged 新增 1 枚备份 `e1a5d32295e70827f2979173844d2fe1b88b1901`**（`WIP on main: 29c1420`）：
   其 `^{tree}` = `4c8bd7e06123234d1a14917cf980609da2910eb9`，与**提交前 `git write-tree` 和提交后 `HEAD^{tree}` 三者逐字符相同**，
@@ -201,7 +201,15 @@ F155 判据：①页面可达 ②新增按钮可见 ③对话框打开 ④空表
 
 ### 7.1 补记（根仓提交）
 
-- 根仓提交 SHA 与 tree 哈希见本条所在提交的下一行；补记提交自身同样做"提交前 `write-tree` == 提交后 `HEAD^{tree}`"核对。
+- 根仓提交 **`eefdc36`**：提交前 `git write-tree` = 提交后 `HEAD^{tree}` = **`ccced0dfb2e2bf95c84f50c353a683e5887b54e0`**（✅ 一致）。
+  该提交含 8 个路径：`AGENTS.md` / `TESTING.md` / `current-baselines.json` / `dangling-audit-baseline.json` / 本台账（新增）/
+  `tenant-audit-allow.json` / 两个子模块指针（`stepby-axum → 6903737`、`stepby-vue → e855484`）。
+- **本补记提交**：同样做"提交前 `write-tree` == 提交后 `HEAD^{tree}`"核对（凭证见收口报告）；SHA 由 `git log --oneline -1` 现取，
+  不在文件里自我引用（自我引用会改变 tree、使那行立刻失效）。
+- **补记内容**：`scripts/tenant-audit-allow.json` 上一笔提交把三处新增的**同时**顺带删掉了 5 处数组内空行
+  （`_doc:` 分段标签前的空行，纯排版噪声）。已用 `git checkout HEAD~1 --` 取回原文后**重新只加三条**（queries / callSites / notes），
+  `git diff HEAD~1` 现在恰是 3 条新增 + 3 行仅为补尾逗号的改写、**0 行内容删除**；复跑 `node scripts/tenant-audit.mjs --full --gate` ⇒ **PASS**（538 文件 / 候选 8 条 / 基线差集 0，
+  "结论未变，报告保持原样"）。教训同 §7 的 `mdtable` 一条：**排版不是语义，但排版噪声会让下一次 review 读不出真实改动**。
 
 ## 8. 遗留与负结论
 
