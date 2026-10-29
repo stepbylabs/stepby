@@ -146,9 +146,16 @@ chunk）各自只在自己那条链上转红——只加预算是"数字变了"�
 
 ## 7. 提交与悬挂
 
-- `stepby-vue`：一次提交（生产码 + 守卫 + e2e + 预算 + 配置）。提交前树哈希
-  `git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同才写台账（钩子在提交时未再改写）。
-- 根仓：本台账 + AGENTS/TESTING/RUN-RECIPE/current-baselines 的同步提交；`stepby-axum`
-  零改动不提交（`frontend-dist` 被 gitignore）。
-- 悬挂提交：提交后跑 `scripts/dangling_audit.py`，本轮 lint-staged 新备份按
-  "`^{tree}` == 提交后 `HEAD^{tree}`" 定性并归档登记（只读审计，不做清理）。
+- `stepby-vue`：`911a47d`（生产码 + 守卫 + e2e + 预算 + 配置）。提交前
+  `git write-tree` = `82e6bb25fbe92a5fac83290630b2b37d365629ea`，提交后 `HEAD^{tree}` **逐字符相同**
+  ⇒ 钩子在提交时一字未改。
+- 根仓：`7dcf8c2`（本台账 + AGENTS/TESTING/current-baselines + `stepby-vue` gitlink）；
+  提交前后树哈希同为 `5390b4d92d2ba94ee1c2ac3cbf4046ca4eeee88b`。`stepby-axum` 零改动不提交
+  （`frontend-dist` 被 gitignore）。
+- 悬挂提交：本轮 lint-staged 新备份 `d061f13880a84a0e6485973c0979d4b310fe24fb`（`d061f13`），
+  其 `^{tree}` = `82e6bb25…`（与提交后 `HEAD^{tree}` 逐字符相同）、`git diff --name-only d061f13 HEAD`
+  = **0 文件** ⇒ 结构上未携带任何未提交内容；以 `git commit-tree HEAD^{tree} -p 1097f21 -p d061f13`
+  并入 `refs/archive/lint-staged-backups`（新 tip `84acc4343f9115a9e43ffdc593e2c5ca786b794f`），
+  `archived` **58 → 59 枚**逐枚 `rev-list` 核对；证据写进 `dispositions`（60 条）后
+  `--update-baseline` 走登记通道落盘，复跑三仓审计 **0 枚新增**、`✅ 无新增不可达提交`
+  （`/tmp/b123_dang2.log`）。仍剩的 1 枚 `b4cf85f` 是已登记的归档提交；清理不可逆、处置留人工裁定。
