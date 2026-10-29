@@ -195,8 +195,8 @@ A2 PUT    /system/role/authUser/selectAll?roleId=2&userIds=4783,4783 → 400（�
 
 处置按项目纪律**改写法、不加豁免**：② 改成对**首行标题**的实测
 （`rowTitle.length > 0`，`if (!rowTitle) return`），于是它同时充当"深链目标可构造"与
-"列序假设仍成立"两条前置；复跑 F153 **7/7**（`rows=6, title=温馨提醒…`），
-`assertscan` 转 **PASS（0 处，基线 0 → 0）**。
+"列序假设仍成立"两条前置；复跑 F153 **6/6**（+F0 注册表自检 = 7/7；
+`rows=6, title=温馨提醒…`），`assertscan` 转 **PASS（0 处，基线 0 → 0）**。
 
 同轮第二枚同族：清理临时探针之后，`recover --strict-docs` 报**文档级悬挂未定性 1 条**——
 正是本台账 §1 里那句"真机取证（`…/_tmp/probe-b131-backend.mjs`）"指向了已删除的探针文件。
@@ -217,7 +217,7 @@ A2 PUT    /system/role/authUser/selectAll?roleId=2&userIds=4783,4783 → 400（�
 | main（受影响 9 功能） | **117/117、❌0** | `/tmp/b131_main_subset2.log`（F1/21/23/36/52/61/104/152/153；入口 `index-Do31jOq2.js` / 161,886 字节，段首预检"新鲜且与服务一致"） |
 | main F52 单跑 | **20/20** | `/tmp/b131_f52c.log` |
 | main F152/153 | **16/16** | 提交前格式化（pre-commit 钩子动作手跑：`eslint --fix` + `prettier --write` 实际改写 `main.mjs` / `RUN-RECIPE.md`）之后的**最终字节**：`/tmp/b131_main_152_153_final.log`（EXIT=0） |
-| main F153（② 改写后复跑） | **7/7**（`rows=6, title=温馨提醒…`） | `/tmp/b131_f153_final.log`；同批 `assertscan` 由 FAIL（literal-true=1）转 **PASS（0 处）** |
+| main F153（② 改写后复跑） | **6/6**（+F0 自检 = 7/7；`rows=6, title=温馨提醒…`） | `/tmp/b131_f153_final.log`（EXIT=0）；同批 `assertscan` 由 FAIL（literal-true=1）转 **PASS（0 处）** |
 | deep 定点 | **M36 9✅ / M22 16✅，❌0** | `/tmp/b131_deep_m36.log`、`/tmp/b131_deep_m22.log` |
 | a11y 受影响路由 | `/system/post` **10/10**、`/system/notice-center` **10/10** | `/tmp/b131_a11y_post.log`、`/tmp/b131_a11y_notice.log` |
 | perf-budget | **10/10**（首屏 432.1/480KB、CSS 34.9/40、两枚哨兵 0） | `/tmp/b131_perf.log` |
