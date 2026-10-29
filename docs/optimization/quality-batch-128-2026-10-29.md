@@ -197,7 +197,31 @@ F94（覆盖数据集建→删→同名重建的 UI 链：新增落库、试跑�
 
 ## 6. 悬挂审计与提交面
 
-（提交后回填）
+### 6.1 三仓提交与树哈希（㊲）
+
+| 仓 | 提交 | `git write-tree`（提交前） | `HEAD^{tree}`（提交后） | 结论 |
+|---|---|---|---|---|
+| `stepby-axum` | `ed2524d` | `64494b0f66a5089c1179e3af02be34db66aa40ae` | `64494b0f66a5089c1179e3af02be34db66aa40ae` | **逐字符相同 ⇒ 钩子未改写任何一个字节，权威轮测的就是提交的树** |
+| `stepby`（根） | `7d6434a` | `e487b092face53efa49c0afb3000dedf8c9f23a6` | `e487b092face53efa49c0afb3000dedf8c9f23a6` | 同上（根仓无钩子） |
+| `stepby-vue` | 无（工作树 `git status` 为空，本批前端零改动） | — | — | 不产生提交 ⇒ 不产生 lint-staged 备份 |
+
+`stepby-axum` 22 个文件（20 改 + 2 新增）/ +1519 −96；根仓 7 个文件（AGENTS / TESTING / 基线 / 租户审计报告与 JSON / 台账 / `stepby-axum` gitlink）。
+
+### 6.2 悬挂审计（只读，本体即判定）
+
+```
+根仓：不可达提交 0 枚
+stepby-axum：不可达提交 0 枚
+stepby-vue：不可达提交 1 枚
+  · b4cf85f 2026-10-29T00:33:59+08:00 archive: 7d27dcb b119 lint-staged backup
+ℹ stepby-vue：归档引用 refs/archive/lint-staged-backups 覆盖 archived 段登记的 64 枚提交（逐枚 rev-list 核对）
+合计 1 枚；基线=有
+✅ 无新增不可达提交 ⇒ 不需要重做 b86 §12 那套内容回查
+```
+
+- 本轮**三仓都没有走 pre-commit 钩子**（axum 与根仓无钩子；vue 零改动不提交），所以没有新的 `git stash create` 备份；
+- 剩的 1 枚是 b119 已登记并归档的 `b4cf85f`（`archived` 64 枚不变），不是"新出现却当成老账"；
+- 未做任何不可逆清理（`git gc --prune` 一律不做，处置留人工裁定）。
 
 ## 7. 待处置
 
