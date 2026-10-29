@@ -160,11 +160,29 @@ total 1
 
 ## 6. 悬挂审计与提交面
 
-- `dangsynth` / `dangaudit`：**待提交后回填**（顺序：提交前先跑一次记录截面 → 三仓提交 → 处理
-  `stepby-vue` lint-staged 新备份 → `refs/archive/lint-staged-backups` 前移 → `dispositions` 写证据 →
-  `--update-baseline` 走登记通道 → 复跑三仓 0 新增）。
-- 三仓树哈希：`stepby-vue` / `stepby-axum` / 根仓各自的 `TB=$(git write-tree)`（`git add` 之后取）
-  必须与提交后 `HEAD^{tree}` 逐字符相同。
+- **提交前截面**：`dangsynth` PASS（6.7s）/ `dangaudit` PASS（6.1s，`✅ 无新增不可达提交`，
+  归档段 63 枚逐枚 `rev-list` 核对）；`/tmp/b127_dang_pre.log`。
+- **三仓提交与树哈希**（㊲：`git add` 之后 `TB=$(git write-tree)`，提交后取 `HEAD^{tree}` 逐字符比）：
+
+  | 仓 | 提交 | `TB` = `HEAD^{tree}` |
+  |---|---|---|
+  | `stepby-axum` | `c838c4c` | `23e38d6be285ea7639be5057804654f4a9e6f95d` ✔ |
+  | `stepby-vue` | `dc18341` | `19ca69afc31a5c1ed849c8ea95bca52c5eb0cb97` ✔ |
+  | 根仓 | `3a12b22` | `585759a9727fbb4b89ebb95a26b41f048a7ae4e4` ✔ |
+
+  `stepby-vue` 的钩子在提交里打出了 `✔ prettier --write` / `✔ Done staging changes from tasks!`，
+  而树哈希一字未变 ⇒ **钩子这一轮没有改写已暂存字节**（不是靠"我先手跑过格式化"推断）。
+- **悬挂备份处置**：钩子留下 `f1d2d818a68268ac77c7dc877b43914042f61bc1`（`WIP on main: a336c2b`，
+  双父 = HEAD + index，`git stash create` 形状）。定性用的是最便宜且最强的那把尺：
+  `^{tree}` = `19ca69a…` = 提交前 `write-tree` = 提交后 `HEAD^{tree}`，`git diff --name-only f1d2d81 HEAD`
+  **0 文件** ⇒ 结构上不可能携带未提交内容。
+  `git commit-tree HEAD^{tree} -p 3b51c74 -p f1d2d81` ⇒ 归档 tip `af7a40f`，
+  `refs/archive/lint-staged-backups` 前移，`archived` **63 → 64 枚**逐枚核对。
+- **登记通道**：证据写进 `dispositions`（64 → 65 条）后 `--update-baseline` 打印
+  「ℹ 归档事实待登记：stepby-vue 1 枚（首枚 f1d2d818a）⇒ 本轮由 archived 段的自动并集写入」并落盘；
+  复跑三仓 **0 枚新增**、`✅ 无新增不可达提交`（`/tmp/b127_dang_final.log`）。
+  仍剩的 1 枚 `b4cf85f` 是 b119/b120 已登记的归档提交（`archive: 7d27dcb …`），非本批新增。
+- 基线文件与本节自身的改动随**补记提交**（根仓第二笔）落盘，`TB` 与 `HEAD^{tree}` 同样逐字符比对。
 
 ## 7. 待处置 / 已知限制
 
