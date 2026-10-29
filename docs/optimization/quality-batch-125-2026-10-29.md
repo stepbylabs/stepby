@@ -208,8 +208,8 @@ F149 的 toast 观测在变异轮里自曝过一处判据缺陷：第一版在 1
   vitest 同数 199/1934）。
 - **根仓：`1f62595`**（本台账 + AGENTS（新前言 58 + 三行基线）+ TESTING + `current-baselines.json` +
   `dangling-audit-baseline.json` + `stepby-vue` gitlink，**6 文件 / +249 −13**）；提交前后树哈希同为
-  `9262cfeb1c63fe102341162f884b22bedf42d820`（根仓无钩子）。其后的补记提交只改本台账 §7 的提交哈希，
-  不改变任何被引用的判据与数字。
+  `9262cfeb1c63fe102341162f884b22bedf42d820`（根仓无钩子）。其后的补记提交只动本台账正文
+  （补记提交哈希、订正格式化时序与补记范围描述），**不改变任何被引用的判据与数字**。
 - **`stepby-axum` 零改动不提交**（`frontend-dist` 被 gitignore，只作为 `:8080` 的运行产物）。
 - **悬挂提交**：本轮 lint-staged 备份 `1c8bd41cbbbc8465465ce0a73f9fc43059e7cfa2`，
   其 `^{tree}` = `b98ba387…` **正是提交前 `git write-tree` 的被测树**，与 `HEAD^{tree}` 逐字符相同、
