@@ -218,9 +218,21 @@ F150 另外两处**判据自身的时序错误**（都由实测暴露，不是�
   提交后 `HEAD^{tree}` **同一枚**（钩子一字未改；格式化动作在提交之前已手工跑过，
   `prettier` 只改写 `tests/e2e/main.mjs`，`src/**` 全部 `(unchanged)` ⇒ 产物仍是
   `index-Cs51KBsA.js` / 161,886 字节，改写后复跑 F150 同数 8/8）。
-- **根仓：见下方补记**（本台账 + AGENTS（新前言 59 + 六行基线）+ TESTING + `current-baselines.json` +
-  `dangling-audit-baseline.json` + 两个 gitlink）。
-- **悬挂提交**：见下方补记。
+- **根仓：`97da5dc`**（本台账 + AGENTS（新前言 59 + 六行基线）+ TESTING + `current-baselines.json` +
+  两个 gitlink，**6 文件 +256 −16**）；无钩子，提交前 `git write-tree` = 提交后 `HEAD^{tree}` =
+  `2e5d9181bff4642d4de9af8052a7482f12b0877a`。其后的补记提交只动本台账正文（补记提交哈希与悬挂记录），
+  **不改变任何被引用的判据与数字**。
+- **悬挂提交**：本轮 `stepby-vue` 的 lint-staged 生成备份
+  **`5cedd3e8fe18910553ac2c9a5c56fc8b219de041`**（提交 `707c18f` 时，16:34:39），其
+  `^{tree}` = **`4bf0284d194ee4f1320113c8bb58fc97e41722dc`** —— 与提交前 `git write-tree` 及提交后
+  `HEAD^{tree}` **逐字符相同**，`git diff --name-only 5cedd3e HEAD` 文件数 **0**
+  ⇒ 结构上未携带任何未提交内容（b89 §19 那条"树哈希成立则分级回查退化成一次哈希比对"）。
+  `git commit-tree HEAD^{tree} -p 48c7dcad1dd569421c4eb162287d8cb1a480c220 -p 5cedd3e` 生成新归档 tip
+  **`31cb4a1871eec181decf06e10b03eadac5771dc8`**，`refs/archive/lint-staged-backups` 前移，
+  `archived` **61 → 62 枚**逐枚 `rev-list` 核对；证据写进 `dispositions`（62 → 63 条）后
+  `--update-baseline` 走登记通道落盘（工具先打「归档事实待登记：stepby-vue 1 枚 ⇒ 由 archived 段的自动并集写入」），
+  复跑三仓审计 **0 枚新增**、`✅ 无新增不可达提交`（`/tmp/b126_dang_update.log`、`/tmp/b126_dang_final.log`）。
+  仍剩的 1 枚 `b4cf85f` 是已登记的归档提交；**清理不可逆、处置留人工裁定**（N-126-B）。
 - **观察项（不是本批引入，未处置）**：`stepby-vue/stepby-vue/` 嵌套目录仍在（被 gitignore），
   删除属破坏性动作，留人工裁定；本批未动它，也未让任何判据读它。
 

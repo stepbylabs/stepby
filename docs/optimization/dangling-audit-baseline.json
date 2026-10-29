@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T06:19:51Z",
+  "generatedAt": "2026-10-29T08:35:57Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -36,6 +36,7 @@
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
         "50f634a21a903fec00ffffd3169200d2004d1133",
         "5668a55a05df02143afac925c2c22a09696fb21c",
+        "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
@@ -146,6 +147,7 @@
     "1c38f317a552d2934d27ba86ac0934309d3c03ce": "b122 提交 f4ce062 时 lint-staged 留下的 pre-commit 备份（1c38f31）；其 ^{tree} = 27fdcc7f98497657ee12cf433b45e7476f405c08 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 1c38f31 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip 1097f21），清理不可逆、处置留人工裁定",
     "d061f13880a84a0e6485973c0979d4b310fe24fb": "b123 提交 911a47d 时 lint-staged 留下的 pre-commit 备份（d061f13）；其 ^{tree} = 82e6bb25fbe92a5fac83290630b2b37d365629ea 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only d061f13 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip 84acc43），清理不可逆、处置留人工裁定",
     "5668a55a05df02143afac925c2c22a09696fb21c": "5668a55 的 ^{tree}=8dcf5ccf0d9a058bb0a928b5e3de4ccc405881cf，正是提交前 git write-tree 的被测树；与提交后 HEAD^{tree}=458b62fb01350882e81bb55240c3965c8a4c0aee 的差异只有 tests/e2e/RUN-RECIPE.md 一个文件的 prettier 规整（3 增 2 删），git diff --stat <两棵树> -- src vite vite.config.ts vitest.config.ts tsconfig.json tests/e2e/main.mjs 为空 ⇒ 进包源码与测试脚本一字未改、内容已全部落地；已归档到 refs/archive/lint-staged-backups（tip 7b386cfecf9bd55d068113223ab35b5eedfba68e）。",
-    "1c8bd41cbbbc8465465ce0a73f9fc43059e7cfa2": "b125 提交 stepby-vue（e389124）时 lint-staged 留下的备份：git rev-parse 1c8bd41^{tree} 与提交后 HEAD^{tree} 逐字符相同（b98ba3876e730ecc9e2fff4f9fb486231502132b），且 git diff --name-only 1c8bd41 HEAD 文件数为 0 ⇒ 备份未携带任何未提交内容（b88 §11 的树哈希纪律）；已并入归档 tip 48c7dca（父 7b386cf + 本备份）"
+    "1c8bd41cbbbc8465465ce0a73f9fc43059e7cfa2": "b125 提交 stepby-vue（e389124）时 lint-staged 留下的备份：git rev-parse 1c8bd41^{tree} 与提交后 HEAD^{tree} 逐字符相同（b98ba3876e730ecc9e2fff4f9fb486231502132b），且 git diff --name-only 1c8bd41 HEAD 文件数为 0 ⇒ 备份未携带任何未提交内容（b88 §11 的树哈希纪律）；已并入归档 tip 48c7dca（父 7b386cf + 本备份）",
+    "5cedd3e8fe18910553ac2c9a5c56fc8b219de041": "b126 提交 707c18f 时 lint-staged 生成的备份；其 ^{tree} = 4bf0284d194ee4f1320113c8bb58fc97e41722dc 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 5cedd3e HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（新 tip 31cb4a1871eec181decf06e10b03eadac5771dc8）。"
   }
 }
