@@ -125,3 +125,4 @@
 - **提交后重跑**：`vitest run` 在最终字节上 **209 文件 / 2018 例 EXIT=0**（`/tmp/b133_vitest_aftercommit.log`）。
 - **lint-staged 备份**：`stepby-vue` 提交 `5317eeb` 留下 `2b24400a6c73d2981c47db24a5f6851edae68974`，其 `^{tree}` = `19fe9866…`（**正是提交前的被测树**），与 `HEAD^{tree}` 只差该 Markdown 一个文件 ⇒ 结构上未携带任何未提交内容；已 `git commit-tree HEAD^{tree} -p 32255fb -p 2b24400` 归档为 `7bf0084fa960d28d292e26b7cdb009508b7fceb0`（`refs/archive/lint-staged-backups` 前移），基线 `archived` 67 → **68 枚**、`dispositions` 69 条逐枚带证据。
 - **悬挂审计**：三仓 **0 枚新增**（根仓 0 / axum 0 / vue 仅剩已登记的归档提交 `b4cf85f`），`dangling_audit.py` EXIT=0（`/tmp/b133_dang2.log`）。
+- **三仓落点**：`stepby-vue` = `5317eeb`（树 `42131051…`）；根仓 = `f7e0dc0`（提交前 `git write-tree` 与提交后 `HEAD^{tree}` **均为 `c080fb93…`**，根仓钩子一字未改）；`stepby-axum` 零改动（仍是 b132 的 `6903737`，gitlink 未变）；`npm run check:embedded` 复核"入口 chunk=static/js/index-DTlHMo3z.js，.map=0，1021 个文件"（`/tmp/b133_check_embed.log`）。
