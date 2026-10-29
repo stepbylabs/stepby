@@ -233,6 +233,19 @@ F150 另外两处**判据自身的时序错误**（都由实测暴露，不是�
   `--update-baseline` 走登记通道落盘（工具先打「归档事实待登记：stepby-vue 1 枚 ⇒ 由 archived 段的自动并集写入」），
   复跑三仓审计 **0 枚新增**、`✅ 无新增不可达提交`（`/tmp/b126_dang_update.log`、`/tmp/b126_dang_final.log`）。
   仍剩的 1 枚 `b4cf85f` 是已登记的归档提交；**清理不可逆、处置留人工裁定**（N-126-B）。
+
+### 7.1 补记（第二次提交的文档补记与第二枚备份）
+
+- **`stepby-vue` 补记：`a336c2b`**（`docs(e2e)`，`tests/e2e/RUN-RECIPE.md` **+31**，新增 §3.123
+  "结局类浏览器判据的三条实测陷阱"）。提交前 `git write-tree` = 提交后 `HEAD^{tree}` =
+  `85dd6cd8300a36ef3a0effebcc6756f8663a5feb`（钩子一字未改）。
+- **第二枚 lint-staged 备份 `fdfe59e655eb241f292aed6814ce6a87a6e2d66a`**（16:36:49，来自这次补记提交）：
+  其 `^{tree}` = `85dd6cd8…` **与提交后 `HEAD^{tree}` 逐字符相同**，`git diff --name-only fdfe59e HEAD`
+  文件数 **0**（与 `707c18f` 的 1 个文件差异正是那次补记的 `RUN-RECIPE.md`，已落地）
+  ⇒ 结构上未携带任何未提交内容。归档为 tip **`3b51c74a0ab6ca60599a7b53388cf259f8637b96`**
+  （父 `31cb4a18` + 本备份），`archived` **62 → 63 枚**，`dispositions` **63 → 64 条**；
+  `--update-baseline` 落盘后复跑 **0 枚新增**、`✅ 无新增不可达提交`（`/tmp/b126_dang_final2.log`）。
+- **根仓补记二**：本段文字 + `stepby-vue` gitlink 前移到 `a336c2b` + 悬挂基线。
 - **观察项（不是本批引入，未处置）**：`stepby-vue/stepby-vue/` 嵌套目录仍在（被 gitignore），
   删除属破坏性动作，留人工裁定；本批未动它，也未让任何判据读它。
 
