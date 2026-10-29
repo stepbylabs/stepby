@@ -16,7 +16,6 @@
     "stepby-axum/src/repository/sys_pat.rs::find_page_by_user",
     "stepby-axum/src/repository/sys_user.rs::find_active_by_user_id",
     "stepby-axum/src/repository/sys_logininfor.rs::find_failed_group_by_ip",
-
     "_doc: '第十批 MT-2 复核（2026-09-26）：R1 剩余 60 条 medium 逐条复核后的按类接受清单；逐条理由见 notes-R1'",
     "stepby-axum/src/repository/sys_backup_log.rs::find_page_filtered",
     "stepby-axum/src/repository/sys_backup_log.rs::find_by_ids",
@@ -69,7 +68,6 @@
     "stepby-axum/src/repository/sys_tenant_domain.rs::find_by_id",
     "stepby-axum/src/repository/sys_tenant_domain.rs::find_by_domain_any",
     "stepby-axum/src/repository/sys_tenant_domain.rs::find_active_by_domain",
-
     "_doc: '批次 3（2026-09-26，L3 租户自建导航）：按主键精确定位（调用方 load_scoped_row/ensure_parent_valid 已做 tenant 归属校验）+ 全局 ID 分配（l3_id 为跨租户全局主键，MAX 聚合不返回业务行）；理由见 notes-R1 类 1/类 5'",
     "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id",
     "stepby-axum/src/repository/sys_tenant_menu.rs::next_l3_id",
@@ -84,7 +82,6 @@
     "stepby-axum/src/repository/sys_web_hook_log.rs::find_failed_by_ids",
     "stepby-axum/src/repository/sys_web_hook.rs::find_by_id",
     "stepby-axum/src/repository/sys_web_hook.rs::find_by_ids",
-
     "_doc: '批七十四 B5（2026-10-18）：审计器基线停在 2026-09-28、其后各批按增量口径跑 ⇒ 19 条 R1 候选积压未定性。逐条回代码复核后按既有分类登记（类 1 主体键 / 类 2 主键批查 / 类 4 平台专属 / 类 C 后台任务 / 类 E 过滤经调用方注入）；理由见 notes-R1 与下表逐项证据。唯一真缺陷 `sys_oper_log.rs::find_chain_rows_in_range` 已**改代码修复**（service `delete_oper_logs` 先把请求集收敛为授权集，锚点段与 DELETE 共用 `apply_tenant_scope` 同源谓词；回归锁 `integration_tests::sys_oper_log::it_opl_delete_anchor_follows_tenant_scope` 四支判据 + 两次变异证伪），函数本体与 `find_prev_chain_hash` 等链兄弟同类（哈希链跨租户全局串联）按类登记，其唯一调用点由 R9 补偿锁覆盖'",
     "stepby-axum/src/repository/flow_demo_doc.rs::find_statuses_by_ids",
     "stepby-axum/src/repository/sys_flow_task.rs::find_pending_biz_ids",
@@ -107,7 +104,8 @@
     "stepby-axum/src/repository/sys_report_board.rs::name_exists",
     "stepby-axum/src/repository/sys_task.rs::find_by_ids",
     "stepby-axum/src/repository/sys_user.rs::find_active_by_user_names",
-    "stepby-axum/src/service/scim_group_service.rs::build_resources_batch"
+    "stepby-axum/src/service/scim_group_service.rs::build_resources_batch",
+    "stepby-axum/src/repository/sys_config.rs::find_by_ids_conn"
   ],
   "writes": [
     "_doc: 'file::函数名'，命中即跳过 R2 候选",
@@ -147,7 +145,6 @@
   ],
   "callSites": [
     "_doc: 'R9 调用点复核锁白名单，键 = \"<calleeFile>::<calleeFn> => <callerFile>::<callerFn>\"，命中即跳过 R9 候选；理由见 notes-R9。R9 是 R1 函数级白名单的补偿规则：新增调用点 = 新键 = CI 门禁失败。'",
-
     "_doc: '类 A · 主体键 = 当前登录用户 / 该用户自身（语义等价租户隔离，无跨租户面）'",
     "stepby-axum/src/repository/sys_user.rs::find_by_user_name => stepby-axum/src/service/sys_user_service.rs::get_user_by_username",
     "stepby-axum/src/repository/sys_user.rs::find_by_user_name => stepby-axum/src/service/sys_oauth_service.rs::find_available_username",
@@ -182,7 +179,6 @@
     "stepby-axum/src/repository/sys_flow_task.rs::find_todo_page => stepby-axum/src/service/sys_flow_service.rs::todo_page",
     "stepby-axum/src/repository/sys_flow_task.rs::count_pending => stepby-axum/src/service/sys_flow_service.rs::pending_count",
     "stepby-axum/src/repository/flow_demo_doc.rs::find_mine_page => stepby-axum/src/service/sys_flow_service.rs::mine_page",
-
     "_doc: '类 B · 无操作者上下文的 OIDC 协议端点（client_id 全局唯一，按 F-9/原则 A）'",
     "_doc: '第十五批（2026-09-27，WebAuthn）：get_passkey 是认证器断言校验前的凭据装载（PasskeyStore 协议方法，认证时**尚无操作者上下文**），按全局唯一认证面键 credential_id 精确定位；返回行随后由 finish 阶段的用户可用性 + 租户闸门收窄 ⇒ 无跨租户数据面'",
     "stepby-axum/src/repository/sys_user_credential.rs::find_by_credential_id => stepby-axum/src/service/webauthn_service.rs::get_passkey",
@@ -193,23 +189,18 @@
     "stepby-axum/src/repository/sys_oauth_client.rs::find_by_client_id => stepby-axum/src/service/sso_service.rs::verify_id_token_hint",
     "stepby-axum/src/repository/sys_oauth_client.rs::find_all_enabled => stepby-axum/src/service/sso_service.rs::jwks",
     "stepby-axum/src/repository/sys_oauth_client.rs::find_by_client_id => stepby-axum/src/service/sso_service.rs::client_logo_source",
-
     "_doc: '类 C · 后台任务（无操作者上下文，跨租户全量为设计正确）'",
     "stepby-axum/src/repository/flow_demo_doc.rs::find_page_by_status => stepby-axum/src/service/sys_flow_service.rs::inspect_consistency",
     "stepby-axum/src/repository/sys_flow_task.rs::find_pending_page => stepby-axum/src/service/sys_flow_service.rs::inspect_consistency",
-
     "_doc: '类 D · 平台专属路由（platform_only_guard 拦截，租户不可达）'",
     "stepby-axum/src/repository/sys_backup_log.rs::find_page_filtered => stepby-axum/src/service/sys_backup_service.rs::get_backup_log_page",
     "stepby-axum/src/repository/sys_backup_log.rs::find_by_ids => stepby-axum/src/service/sys_backup_service.rs::delete_backups",
-
     "_doc: '类 E · 同文件纯构造器（过滤条件由调用方追加，见 notes-R1 类 4）'",
     "stepby-axum/src/repository/sys_config.rs::build_filter_query => stepby-axum/src/repository/sys_config.rs::find_page_filtered",
     "stepby-axum/src/repository/sys_config.rs::build_filter_query => stepby-axum/src/repository/sys_config.rs::find_all_filtered",
-
     "_doc: '类 F · 名称碰撞误配（2026-09-26 批次 3，2 条）：`find_by_id` 同名但**并非** sys_tenant_menu 仓储方法，见 notes-R9 类 F'",
     "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id => stepby-axum/src/repository/sys_tenant_menu.rs::insert",
     "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id => stepby-axum/src/service/sys_tenant_nav_service.rs::load_ref_menu",
-
     "_doc: '批七十四 B5（2026-10-18）· 新增 18 条 R1 白名单的**调用点复核锁**登记（17 条），逐条回代码核过；同时订正两条历史登记的归类'",
     "_doc: '类 F 订正（批七十四）：下面两条 `sys_role.rs::find_by_user_id => get_role_ids_by_user_id / get_post_ids_by_user_id` 并非真实调用关系——两函数实际调 `self.user_role_repo` / `self.user_post_repo`（`sys_user_service.rs:3106 / :3113`，sys_user_role、sys_user_post 均非租户表）。因 R9 的模块引用判定是**文件级**（同文件别处确有 `crate::repository::sys_role`），同名方法仍会被配上 ⇒ 保留抑制但归类改为类 F（名称碰撞），不是类 A 的「已复核安全调用点」'",
     "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pk_conn => stepby-axum/src/repository/sys_oauth_client.rs::find_by_pk",
@@ -234,7 +225,8 @@
     "stepby-axum/src/repository/sys_web_hook.rs::count_enabled => stepby-axum/src/service/sys_web_hook_service.rs::count_enabled_hooks",
     "stepby-axum/src/repository/sys_web_hook_log.rs::count_by_status_since => stepby-axum/src/service/sys_web_hook_service.rs::count_failed_deliveries_since",
     "_doc: 'b102（W-4 离岗自动转办）：find_pending_by_assignee 按 assignee_id 精确收窄（user_id 全局唯一，跨租户不重复）；改派逐行走 transfer_pending_atomic，在事务内以 task.tenant_id 写任务行与流水，租户归属由行携带而不靠调用方拼参数；本分支重构后调用方函数体里不再出现 tenant 字样（证据收进了被调函数），R9 因此按新调用点提示复核——复核结论为安全，登记而非改码。'",
-    "stepby-axum/src/repository/sys_flow_task.rs::find_pending_by_assignee => stepby-axum/src/service/sys_flow_service.rs::handle_user_disabled"
+    "stepby-axum/src/repository/sys_flow_task.rs::find_pending_by_assignee => stepby-axum/src/service/sys_flow_service.rs::handle_user_disabled",
+    "stepby-axum/src/repository/sys_config.rs::find_by_ids_conn => stepby-axum/src/service/sys_config_service.rs::delete_configs"
   ],
   "roleKeyAdmin": [
     "_doc: 'file(相对仓库根)'，命中即跳过 R8.6 候选；仅限『数据级 role_key 引用』（如流程审批策略默认审批人），不得用于放行提权短路判定"
@@ -257,7 +249,6 @@
     "  · sys_flow_task.rs::find_pending_page：仅被 inspect_consistency（W-9 后台巡检）调用，同 find_page_by_status；",
     "  · sys_flow_log.rs::find_done_page：按 operator_id（当前登录用户）+ 裁决类动作过滤，语义即『我审批过的』（W-8）。",
     "  注：管理视图 all_page / find_all_page 走**租户 + data_scope 双层过滤**（W-5），不在本白名单内（有 tenant 证据，规则自然不会命中）。",
-
     "notes-R1（第十批 MT-2 复核，2026-09-26，R1 剩余 60 条 medium 的按类接受理由）：",
     "【复核方法（可复现）】① 机械扫描：对 61 条候选对应的**全部调用点**（handler/service/middleware/scheduler/initialize，共 24+23+75 = 122 处）抽取 ±12 行窗口，检索",
     "  tenant_allowed / tenant_scope / ensure_*access / operator_tid / tenant_scope_of 五类租户关键词；② 窗口内无关键词者**逐处人工读码**定性。",
@@ -272,11 +263,9 @@
     "  · 类 3『全局唯一命名空间的管理面键（决策 4 / 原则 A）』：sys_tenant.rs::find_by_code_any / find_active_by_code / find_active_by_name（租户短码/名称在全平台唯一，且登录页与域名链路**无操作者上下文**）、sys_tenant_domain.rs::find_by_domain_any / find_active_by_domain / find_by_id（域名→租户解析，域名全局唯一已列 R5 白名单）、sys_oauth_client.rs::find_by_client_id / find_all_enabled / exists_by_client_id / find_by_pk（client_id 全局唯一，OIDC 端点无租户上下文）、sys_oauth_provider.rs::exists_by_code（第三方登录按 code 定位）、sys_msg_template.rs / sys_msg_channel.rs / sys_report.rs::exists_by_code、sys_job.rs::find_by_name_and_group（其唯一索引 uk_sys_job_name_group 为全局，注释已声明；存在性检查不返回数据行）；",
     "  · 类 4『平台专属面（租户不可达）』：sys_backup_log.rs::find_page_filtered / find_by_ids（`system:backup:` 属 PLATFORM_ONLY_PERM_PREFIXES + Tier2 三重拦截）、sys_dept.rs::find_by_name_like（唯一调用方 import_users 在 :2346 按解析出的 row_tenant_id 做 tenant_allowed）、sys_config.rs::build_filter_query（纯构造器，调用方 find_effective_page 追加租户过滤）、sys_report.rs::find_all_enabled（报表订阅调度，后台跨租户）。",
     "【遗留裁定】R1 候选**清零**（61 → 0：1 条死代码删除 + 60 条按上述四类接受）；R3 见 notes-R3。",
-
     "notes-R2（2026-09-26 批次 4，SSO 授权审计的硬编码 tenant_id=0）：",
     "  · sso_handler.rs::hardcoded0 —— `authorize` 成功（直通 / NeedConsent）时写一条操作日志（client_id / redirect_uri / scope / peer），用于开源场景下『谁在何时授权了哪个 RP』的审计可追溯。该端点是**认证前**的 OIDC 协议端点：用户尚未建立本系统会话，无租户上下文；RP 客户端（sys_oauth_client）为平台级资源、无 tenant_id 列。故 `tenant_id: 0`（平台层）+ `oper_name: \"anonymous\"`，与既有 `auth_handler.rs::hardcoded0`（登录日志同族）口径一致。",
     "  · 写入为 best-effort（失败仅 WARN，不阻断授权流程），且不携带任何租户数据行，仅记录协议交互元信息；关闭态（[sso].enabled=false）该路由不存在，无副作用。",
-
     "notes-R3（第十批，2026-09-26，Redis key 命名空间 10 个前缀的接受理由）：",
     "  · online:：OnlineSession **已带 tenant_id**，列表为分层视图（平台全量/租户仅本租户，服务端强制），键名（token_hash）全局唯一，无跨租户枚举面；",
     "  · blacklist:：会话吊销黑名单，键为 token_hash（全局唯一），无租户语义；",
@@ -285,7 +274,6 @@
     "  · captcha: / login_fail:：user_name 全局唯一（决策 4/F-1）⇒ 计数键无需租户维度；",
     "  · rate_limit:：限流中间件在**租户解析之前**执行（sys_rate_limit 无 tenant_id 列）⇒ 本质无租户维度，且已收敛为平台专属；",
     "  · backup: / scim:：备份为平台专属；SCIM 同步锁按 group_id（组本身带 tenant_id 且读写已过滤）。",
-
     "notes-R9（第十一批，2026-09-26，R9 调用点复核锁的 43 条接受理由）：",
     "【动机】R1 按 `file::fn` **函数级**豁免（tenant-audit.mjs 的 ruleQueryFilter）⇒ 白名单里的 60 个仓储方法**永久不再产生 R1 候选**；若将来新增一个忘记 `tenant_allowed` 的调用方，R1 不会报 ⇒「R1=0」有变**假绿**的风险。R9 把这些函数的**调用点**重新纳入门禁：调用方函数体内无 tenant 证据即产出 low 候选，键含调用方 `file::fn` ⇒ **新增调用点 = 新键 = CI 基线差集 FAIL**。",
     "【精度】R9 要求调用方文件必须引用被调方法的模块（`crate::repository::<stem>`）——否则同名函数会跨模块误配（首版无此过滤时 357 条噪声，加上后为 43 条真实调用点）。",
@@ -298,7 +286,6 @@
     "【批次 4 增补 1 条（2026-09-26，SSO logo 反代）】归入**类 B（协议端点）**：`sys_oauth_client.rs::find_by_client_id => sso_service.rs::client_logo_source` —— `GET /sso/client-logo/{clientId}` 是 OIDC 客户端 logo 反代端点（供 consent 页展示 RP 图标），**无操作者上下文**，按 `client_id`（全局唯一，F-9）定位客户端；且仅当客户端 enabled、`logo_uri` 非空并通过 `ssrf::validate_url` + `validate_host_resolution` 双校验后才缓存回源（仅 image/*、限体积、不跟随重定向），读取面不返回任何租户业务数据。",
     "  ⇒ 44 条**零真缺口**；登记后 R9=0，同时保留『新增调用点必被门禁拦下』的能力。",
     "（2026-09-27 第十五批 / WebAuthn 清账：新增 `sys_user_credential` 表触发 5 条候选，处理口径 = **2 条真缺口修复 + 3 条按类登记**。① 修复：`list_by_user` / `exists_name` 并列 `tenant_id` 过滤（纵深防御）；② 登记：`find_by_credential_id`（R1）与 `sys_user_credential.credential_id`（R5）属**认证面全局唯一键**——登录时尚未解析租户，与 `sys_pat.rs::find_by_hash` / `sys_user.user_name` 同类；`sys_user.rs::find_active_by_user_id => webauthn_service::load_active_user`（R9）属**类 A**——该函数即『用户可用性闸门』，其后所有凭据读写均以 `user_id + tenant_id` 收窄。登记后 R1/R5/R9 全部归零，门禁 PASS。）",
-
     "（2026-09-25 本轮清账：R1 high 32 条 → 31 项代码修复 + 6 项本体白名单 + 9 项死代码删除；R5 high 11 条 → 2 项新迁移租户化（m20260925_000005）+ 3 项实体属性根因修正 + 6 项白名单。本轮后报告：R2/R4/R5/R7=0，R1=69（全 medium），R8.1–R8.5 全 PASS。）",
     "（2026-09-26 第十批 MT-2 清账：R1 61 → 0（1 死代码删除 + 60 按类接受）；R3 10 条按类接受并登记理由；新发现并修复 2 处跨租户写入缺口（authRole 角色归属 / post_ids 岗位归属）+ 1 处死代码；报告：R1=0 / R3=0 / R2=R4=R5=R7=0，R8.1–R8.7 全 PASS。）",
     "（2026-09-26 批次 3 增补 2 条：`sys_tenant_menu.rs::find_by_id` 属类 1/类 2——主键精确收窄，唯一调用点 `SysTenantNavService::{load_scoped_row（写/删前按 NavScope 校验行归属，跨租户 403）, ensure_parent_valid（filter tenant_id == 目标租户）}`，无集合读面；`sys_tenant_menu.rs::next_l3_id` 属类 5『跨租户全局 ID 分配』——`l3_id` 是 `sys_tenant_menu` 的全局主键（`auto_increment = false`），`MAX(l3_id)+1` 仅取聚合标量、不返回任何业务行，且调用点 `add` 先经 `resolve_write_scope` + `effective_write_tenant` 定租户、写入行自带 `tenant_id`；二者均无跨租户数据面。）",
@@ -310,6 +297,7 @@
     "【19 条 R1 积压的逐条结论】真缺陷 1 条：`sys_oper_log.rs::find_chain_rows_in_range`（**已改代码修复**：service `delete_oper_logs` 先经 `filter_ids_in_scope` 收敛授权集再切锚点段，与 `delete_by_ids_conn` 共用 `apply_tenant_scope` 同源谓词；回归锁 `it_opl_delete_anchor_follows_tenant_scope` ①纯越权 0 锚点 ②混合请求只登记本租段 ③平台删他租照常生效（对照组）④代管行可删；两次变异证伪：跳过收敛 ⇒ ①红、恒不可删 ⇒ ②红。函数本体按『哈希链全局串联』类登记，与下列 3 条同类）；按主体键 6 条：`sys_oauth_client.rs::find_by_pk_conn`（主键 + 调用方 `sso_service.rs:2352 tenant_allowed`）、`sys_report_board.rs::{find_by_user_id, find_by_id_and_user, name_exists}`（`user_id` 恒为 `operator.user_id()`，唯一域即 `(user_id, name)`）、`sys_task.rs::find_by_ids`（批量主键，调用方 `:356 tenant_allowed` 任一越权整体 403）、`sys_user.rs::find_active_by_user_names`（user_name 全平台唯一 + `import_users` 逐行 `tenant_allowed`）；平台级/后台 9 条：`flow_demo_doc.rs::find_statuses_by_ids` 与 `sys_flow_task.rs::find_pending_biz_ids`（与已登记的 `inspect_consistency` 巡检同源同调用方）、`sys_backup_log.rs::{find_excess_success_ids, find_stale_running}`（备份轮转 / 启动收敛，创建与恢复面不在 `TENANT_VISIBLE_ROUTES`）、`sys_oper_log.rs::{find_prev_chain_hash, exists_later_chained, find_chained_ascending}`（哈希链必须全局串联，`verify_chain` 入口另有 `tenant_id != 0 ⇒ 403` + `monitor:operlogArchive:` ∈ PLATFORM_ONLY）、`sys_web_hook{,_log}.rs::{count_enabled, count_by_status_since}`（`/health` 外部探活，只 COUNT 且数值不进响应体，`[health].external_probes` 默认 off）；类 E『过滤经调用方注入的 Condition』3 条：`sys_oper_log.rs::{delete_window_stats, fetch_archive_batch}`（`cond` 由 `range_condition/cutoff_condition(…, tenant_scope)` 构造，`tenant_scope` 源自 `sys_oper_log_handler.rs:136 tenant_scope(operator.tenant_id())`）、`scim_group_service.rs::build_resources_batch`（入参 `gids` 来自同文件 `list_groups`，其 `where_clause` 含 `tenant_id = ?`）。",
     "【历史归类订正】`sys_role.rs::find_by_user_id => get_role_ids_by_user_id / get_post_ids_by_user_id` 两条此前记作类 A，实为**类 F 名称碰撞**：两函数调的是 `self.user_role_repo` / `self.user_post_repo`（`sys_user_service.rs:3106 / :3113`，`sys_user_role`、`sys_user_post` 均非租户表）。保留抑制（R9 的模块引用判定是文件级，同文件别处确有 `crate::repository::sys_role`，同名仍会配上），但归类必须写清——否则『类 A 已复核』的账上挂着两笔不存在的调用关系。",
     "【批七十四 B5 清账结果】`--full` 候选 38 → 9（R1=1 为待修真实缺陷，其余 R6/R8 为 info）；R3 1 → 0、R4 1 → 0（且首次真正跑起来：迁移 ↔ 兜底 27 张表对账零差异）、R9 9 → 0（先 17 条调用点逐条复核登记，再靠命名空间限定消掉 8 条误配）。",
-    "【遗留（不得静默）】① `find_chain_rows_in_range` 的跨租户**写副作用**修复与回归锁；② `sys_report_board` 有菜单面（4130/4131）却未进 `TENANT_FILTER_MATRIX`，现只靠文档兜底；③ `entity/{sys_oauth_client,flow_demo_doc,sys_flow_task,sys_flow_log,sys_scim_group}.rs` 的『预留列不参与过滤』注释与仓储实现（已带 `tenant_scope`）不符；`entity/sys_oauth_user.rs` 有 `tenant_id` 列却全文零引用，属「有列无口径」。"
+    "【遗留（不得静默）】① `find_chain_rows_in_range` 的跨租户**写副作用**修复与回归锁；② `sys_report_board` 有菜单面（4130/4131）却未进 `TENANT_FILTER_MATRIX`，现只靠文档兜底；③ `entity/{sys_oauth_client,flow_demo_doc,sys_flow_task,sys_flow_log,sys_scim_group}.rs` 的『预留列不参与过滤』注释与仓储实现（已带 `tenant_scope`）不符；`entity/sys_oauth_user.rs` 有 `tenant_id` 列却全文零引用，属「有列无口径」。",
+    "· b132 登记（承接 b131 遗留）：sys_config.rs::find_by_ids_conn 是 find_by_ids 的**事务连接变体**（批量删除的「先读后删+留痕」原子窗口）。查询本身**刻意不带 tenant 过滤**——租户归属必须由调用方在同一事务内**读后判定**（operator_tid != 0 且任一行 tenant_id=0 ⇒ 403；任一行 tenant_allowed 不成立 ⇒ 403）再执行 delete_by_ids_conn；若在查询里先按 tenant 过滤，跨租户行会变成「不存在」而不是既有的 403，语义反而退化。调用点复核：sys_config_service.rs::delete_configs（有 tenant 判定，无其它调用点）。"
   ]
 }

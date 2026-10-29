@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T18:24:39Z",
+  "generatedAt": "2026-10-29T20:17:54Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -71,6 +71,7 @@
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
+        "e1a5d32295e70827f2979173844d2fe1b88b1901",
         "e3723ab865fa8bef76a868784d96eeed9e32e312",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
@@ -156,6 +157,7 @@
     "fdfe59e655eb241f292aed6814ce6a87a6e2d66a": "b126 第二次提交（a336c2b，RUN-RECIPE 补记）时 lint-staged 生成的备份；其 ^{tree} = 85dd6cd8300a36ef3a0effebcc6756f8663a5feb 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only fdfe59e HEAD 为 0 文件（与 707c18f 的 1 个文件差异就是那次补记本身，已落地） ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（新 tip 见台账 §7）。",
     "f1d2d818a68268ac77c7dc877b43914042f61bc1": "b127 提交（dc18341，多选表格稳定引用 + F151）时 lint-staged 生成的备份；其 ^{tree} = 19ca69afc31a5c1ed849c8ea95bca52c5eb0cb97 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only f1d2d81 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容，同时也独立证明钩子未改写已暂存字节；已并入 refs/archive/lint-staged-backups（新 tip af7a40f）。",
     "c90aab3a6a4d4d44632244fe8d80dce9f8823740": "b130 提交 771f8a1（vue e2e 基线重生成）时 lint-staged 留下的备份：其 ^{tree} = 005c0ebfbb79202bdca0ce30f187493509a1ebc8，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 05f6aac1）",
-    "35fd7fd35470e9d56a5c46e079bf9809074f0034": "b131：stepby-vue 提交 29c1420 时 lint-staged 生成的备份；其 ^{tree}=2c7a139a（与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同），git diff --name-only 35fd7fd HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已归档为 fa4e91dc48ff1b0239c0db256e67b523ed6c9b6f（refs/archive/lint-staged-backups 前移）"
+    "35fd7fd35470e9d56a5c46e079bf9809074f0034": "b131：stepby-vue 提交 29c1420 时 lint-staged 生成的备份；其 ^{tree}=2c7a139a（与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同），git diff --name-only 35fd7fd HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已归档为 fa4e91dc48ff1b0239c0db256e67b523ed6c9b6f（refs/archive/lint-staged-backups 前移）",
+    "e1a5d32295e70827f2979173844d2fe1b88b1901": "b132：stepby-vue 提交 e855484 时 lint-staged 生成的备份；git rev-parse e1a5d32^{tree} 与提交前 git write-tree（4c8bd7e0…）及提交后 HEAD^{tree} 逐字符相同，git diff --name-only e1a5d32 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容"
   }
 }
