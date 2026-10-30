@@ -260,9 +260,20 @@ PASS 21 / FAIL 1 / UNRUN 0（共 22，33s）—— 唯一红的是 mdtable
 
 | 仓 | 提交 | `git write-tree`（提交前） | `HEAD^{tree}`（提交后） | 结论 |
 | --- | --- | --- | --- | --- |
-| `stepby-axum` | TBD | TBD | TBD | TBD |
-| `stepby-vue` | TBD | TBD | TBD | TBD |
-| 根仓 | TBD | TBD | TBD | TBD |
+| `stepby-axum` | `0fec63a` | `21d9887e3e240925863be09d480b25b6c755d0b6` | `21d9887e3e240925863be09d480b25b6c755d0b6` | **逐字符相同** ⇒ 11 文件 / +635 −154（Rust 仓无 lint-staged 钩子） |
+| `stepby-vue` | `e525b21` | `6b18d27827ec710760b15e5e4d9958f2c3777a8e` | `6b18d27827ec710760b15e5e4d9958f2c3777a8e` | **逐字符相同** ⇒ 钩子跑了 `eslint --fix` + `prettier --write`（10 文件）但**一字未改**，与第 1 步手跑结果一致 |
+| 根仓 | `fe84777` | `e3d0515162901b41ff8cf749c0b1757787215f30` | `e3d0515162901b41ff8cf749c0b1757787215f30` | **逐字符相同** ⇒ 8 文件（台账 / AGENTS / TESTING / 基线 / 两个 tenant-audit 产物 / 两个子仓指针） |
+
+钩子留下的一枚 `git stash create` 备份 **`baa7e18`**（`stepby-vue` 对象库）按 AGENTS ㉙ 处置：
+其 `^{tree}` = `6b18d27…`（与提交前后**逐字符相同**）、`git diff --name-only baa7e18 HEAD` = **0 文件**
+⇒ 结构上未携带任何未提交内容，不需要做 b86 §12 那套分层内容回查。已并入
+`refs/archive/lint-staged-backups`（归档 tip `1b444bf`，父为旧 tip `dd1e95d` 与该备份），
+证据写进 `dispositions`（74 → **75** 条）后 `--update-baseline` 落盘；复跑三仓审计：
+根仓 0 / axum 0 / vue 1（`b4cf85f`，历史归档提交）⇒ **无新增不可达提交**（归档覆盖逐枚 `rev-list` 核对 73 → **74** 枚）。
+清理一律不做（`git gc --prune` 不可逆，处置留人工裁定）。
+
+> 本节的树哈希、归档 tip 与 dispositions 条数由随后的**补记提交**落盘（提交后才知道自己的 tree），
+> 与 b138 的"补记 1 / 补记 2"同一做法；补记只改台账与悬挂基线，不改任何生产码。
 
 ## §7 已知边界与待处置
 
