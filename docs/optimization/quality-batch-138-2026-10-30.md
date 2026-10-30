@@ -311,6 +311,20 @@ loading 配对）。重写中保留了两处既有语义：
 3. **用树哈希作证**：`git add` 之后、`git commit` 之前取 `TB=$(git write-tree)`，提交后取
    `git rev-parse HEAD^{tree}`，两枚逐字符相同才算"钩子在提交时一字未改"。
 
+本批实测：
+
+| 仓 | 提交 | `git write-tree`（提交前） | `HEAD^{tree}`（提交后） | 结论 |
+| --- | --- | --- | --- | --- |
+| `stepby-axum` | `9ecc145` | 未取（Rust 仓无 lint-staged 钩子，`git commit` 不改写工作树） | 未取 | 6 文件 / +219 −19 |
+| `stepby-vue` | `d5360bd` | `6c1dfdd548a99286e293a5e2194d5bf296f159f3` | `6c1dfdd548a99286e293a5e2194d5bf296f159f3` | **逐字符相同** ⇒ 钩子（29 文件 eslint --fix + prettier --write）一字未改 |
+| 根仓 | `58a2858` | `0927f0d2f6facc8e2638b0fe9e0e63fef812efbe` | `0927f0d2f6facc8e2638b0fe9e0e63fef812efbe` | **逐字符相同** ⇒ 6 文件（台账 / AGENTS / TESTING / 基线 / 两个子仓指针） |
+
+钩子留下的一枚 `git stash create` 备份 `2e56462`（`stepby-vue` 对象库）按 AGENTS ㉙ 处置：其
+`^{tree}` = `6c1dfdd…`（与提交前后逐字符相同）、`git diff --name-only 2e56462 HEAD` = **0 文件**
+⇒ 结构上未携带任何未提交内容；已并入 `refs/archive/lint-staged-backups`（归档 tip `dd1e95d`，父为
+该备份与旧 tip `79992c2`），证据写进 `dispositions`（74 条）后 `--update-baseline` 落盘。复跑三仓审计：
+根仓 0 / axum 0 / vue 1（`b4cf85f`，历史归档提交）⇒ **无新增不可达提交**，不需要重做内容回查。
+
 命令（前端仓根）：
 
 ```

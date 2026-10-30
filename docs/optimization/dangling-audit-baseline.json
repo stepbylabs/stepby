@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-30T14:16:42Z",
+  "generatedAt": "2026-10-30T16:10:37Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -33,6 +33,7 @@
         "2b24400a6c73d2981c47db24a5f6851edae68974",
         "2b636a8cf29d32976340d5f78ddf18947eb24165",
         "2de8f49fdfa443ef50ae86a62ea6d36431899dfc",
+        "2e56462fe2d288264c510eedd8f53afbe8d11235",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
         "426d29156c75f71f7f95de764f7aee1a54e180fe",
         "45285dceaad24993ad62514f85c3336948948ece",
@@ -168,6 +169,7 @@
     "e710a84b7b3ab89194126b1fde13ec4947b4da5d": "b134 提交 73a48c1 时 lint-staged 留下的备份：^{tree}=889b45a914d05c398813dad11b178ed2d7f3f8e3 正是提交前 git write-tree 的被测树（TB），与提交后 HEAD^{tree}=42d0f252bff50521fd82b6e35f4224bd05d7dbcd 的差异只有 tests/e2e/RUN-RECIPE.md 的 prettier 表格对齐（10+/11-）；git diff --stat <TB> <HEAD^{tree}> -- src vite.config.ts vitest.config.ts package.json tests/e2e/*.mjs 为空 ⇒ 生产码与判据码两树逐字节相同，结构上未携带任何未提交内容",
     "d36a04b8d0b82264ed16ef850660651f348d8e29": "b135 提交 37ed6e5 时 lint-staged 留下的备份；^{tree}=9e9b6052c63f48c0ae3fb94325c0aae64ac136db 与提交前后 HEAD^{tree} 逐字符相同、git diff --name-only 0 文件 ⇒ 结构上未携带任何未提交内容；已归档进 refs/archive/lint-staged-backups",
     "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4": "stepby-vue 提交 d65367b 时 lint-staged 留下的备份（WIP on main: 37ed6e5）：其 ^{tree} = 04c64c35e28263ee5b051dc76ab47bbec22cc1b2，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only bba1d6b HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups",
-    "16b2d35ed686d719bf699e3fafa7ce942e233eb0": "b137 提交 stepby-vue 1a0a6a6 时 lint-staged 留下的备份；其 ^{tree}=b7358e8375807755ebd975fb8fc19308634c276e 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容，内容已全部落地"
+    "16b2d35ed686d719bf699e3fafa7ce942e233eb0": "b137 提交 stepby-vue 1a0a6a6 时 lint-staged 留下的备份；其 ^{tree}=b7358e8375807755ebd975fb8fc19308634c276e 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容，内容已全部落地",
+    "2e56462fe2d288264c510eedd8f53afbe8d11235": "b138 提交 stepby-vue d5360bd 时 lint-staged 留下的备份；其 ^{tree}=6c1dfdd548a99286e293a5e2194d5bf296f159f3 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip dd1e95d，父为该备份与旧 tip 79992c2）"
   }
 }
