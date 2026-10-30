@@ -157,6 +157,15 @@ i18n（zh/en 对等）：新增 `common.optionsTruncated`、`dict.detail.loadFai
 - `stepby-vue/tests/e2e/RUN-RECIPE.md`：新增 `§3.127`（本批判据配方 + 七条变异 + "接线表要计数不要存在"的教训）。
 - `deploy/README.md` 无需改动（无新增配置项、无新增开关）。
 
+## §6 提交面闭环（AGENTS ㊲）
+
+- **提交前 `git write-tree`**（`stepby-vue`）：`889b45a914d05c398813dad11b178ed2d7f3f8e3`；**提交后 `HEAD^{tree}`**：`42d0f252bff50521fd82b6e35f4224bd05d7dbcd` —— **不相等**。
+- **差异唯一且只在文档**：`git diff --name-only <TB> <HEAD^{tree}>` = 仅 `tests/e2e/RUN-RECIPE.md`（10 增 / 11 删 = prettier 把 `§3.127` 的变异表列宽对齐、行内注释双空格折成单空格、删末尾空行）。`git diff --stat <TB> <HEAD^{tree}> -- src vite.config.ts vitest.config.ts package.json tsconfig.json tests/e2e/main.mjs tests/e2e/deep-e2e.mjs tests/e2e/backend-log-audit.mjs tests/e2e/oper-log-audit.mjs tests/e2e/dataset-window.mjs` **为空** ⇒ §4 的全部浏览器/单测读数在**提交字节**上成立，无需重建产物（入口仍 `index-vgNuEZzp.js` / 162,757 字节，`check:embedded` 收口复跑同数）。
+- **根仓**：提交前 `git write-tree` 与提交后 `HEAD^{tree}` **均为 `ae86a9e9f06d4a68ec638d58b333520829dfa693`**（根仓无任何实际钩子，`.git/hooks` 全是 `.sample`）。
+- **lint-staged 备份**：`stepby-vue` 提交 `73a48c1` 留下 `e710a84b7b3ab89194126b1fde13ec4947b4da5d`，其 `^{tree}` = `889b45a9…` —— **正是提交前的被测树**；与 `HEAD^{tree}` 的差异只有上述 `RUN-RECIPE.md` 一个文件 ⇒ 结构上未携带任何未提交内容。已 `git commit-tree HEAD^{tree} -p 7bf0084 -p e710a84` 归档为 `71a1bcc42edd080d3779639a9bf5bde89e698a9d`（`refs/archive/lint-staged-backups` 前移，归档下共 564 个提交），基线 `archived` **68 → 69 枚**、`dispositions` **69 → 70 条**逐枚带证据。
+- **悬挂审计**：三仓 **0 枚新增**（根仓 0 / axum 0 / vue 仅剩既有的归档提交 `b4cf85f`），`dangling_audit.py` EXIT=0（`/tmp/b134_dang_final.log`）。
+- **三仓落点**：`stepby-vue` = `73a48c1`（树 `42d0f252…`）；根仓 = `69a9fcf`（树 `ae86a9e9…`）；`stepby-axum` 零改动（仍 `6903737`，gitlink 未变，工作树 0 改动）；三仓工作树均干净。
+
 ## §7 已知边界与后续
 
 - **N-134-A**：`fetchAllPages` 的硬上限 `FETCH_ALL_MAX_ROWS = 1000` 是前端选择（不是服务端契约）。超过 1000 行的候选源会标 `truncated` 并显示提示，但**不会**阻止用户选择；若将来确有 >1000 的必要（如超大租户的部门树），应改为"服务端搜索 + 分页"而不是继续抬高上限。
