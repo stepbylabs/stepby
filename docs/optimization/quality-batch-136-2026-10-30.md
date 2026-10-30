@@ -136,7 +136,11 @@ const { beforeClose: beforeEditClose, cancel: cancelEdit } = useDialogDirtyGuard
 
 ## §6 提交面闭环（AGENTS ㊲）
 
-（提交后回填：三仓 `TB` 与 `HEAD^{tree}` 逐字符比对、pre-commit 钩子是否改写、产物是否需重建、悬挂审计结论。）
+- **钩子先手跑**：提交前对 10 个改动 / 新增文件手跑 `eslint --fix` 与 `prettier --write`（两把 EXIT=0），前后两次 `git diff` 的 sha256 均为 `6f4bbe4e17620fc161b99ec48b1e249b7a5d933a307ed0cffe94d507ded00a69` ⇒ **钩子对这批字节一字未改**，无需重建产物。
+- **树哈希**：`stepby-vue` 提交前 `TB=04c64c35e28263ee5b051dc76ab47bbec22cc1b2`，提交 **`d65367b`** 后 `HEAD^{tree}` 同为 `04c64c35…`；根仓 `TB=eb5478ed935dbdc87acc1d091e83f222abb7144b`，提交 **`8f77a79`** 后 `HEAD^{tree}` 同为 `eb5478ed…`（根仓无钩子）。
+- **产物**：源码字节未变 ⇒ 产物仍是浏览器三路读到的那一枚；`build-freshness` 复跑 **EXIT=0**（入口 `/static/js/index--BTYWZT1.js` / 162,722 字节 — 新鲜且与服务一致）。
+- **悬挂提交**：本次提交新留下 1 枚 lint-staged 备份 **`bba1d6b`**——其 `^{tree}` = `04c64c35…`（与提交前 `git write-tree` 及提交后 `HEAD^{tree}` 逐字符相同）且 `git diff --name-only bba1d6b HEAD` 为 **0 文件** ⇒ 结构上未携带任何未提交内容；已用 `git commit-tree HEAD^{tree} -p <旧 tip> -p bba1d6b` 并入 `refs/archive/lint-staged-backups`（archived **70 → 71** 枚），证据写进 `dispositions`（72 条）后走 `--update-baseline` 登记通道落盘，复跑审计 **0 枚新增**（`/tmp/b136_dang2.log`）。
+- **stepby-axum 零改动**（`git status` 干净，本批未触碰后端与嵌入产物）。
 
 ## §7 已知边界与待处置
 
