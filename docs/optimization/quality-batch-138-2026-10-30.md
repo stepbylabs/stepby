@@ -267,8 +267,8 @@ loading 配对）。重写中保留了两处既有语义：
 
 | 判据 | 结论 | 说明 |
 | --- | --- | --- |
-| `backendlog --gate` | **EXIT=2（诚实 UNRUN）** | 窗口 `14:50→15:25Z` 与最近一次 deep **全量**轮（2026-10-29 14:45–15:32Z）不相交，窗口内只有分段轮流量 ⇒ 按 ㊱ 判"本轮不作数"；窗口内 **277 条 / WARN 6 全部已登记 / 未登记 0 / 非 tracing 行 0 / 整机停顿 0**（`/tmp/b138_backendlog.log`） |
-| `operlog --gate` | **EXIT=2（诚实 UNRUN）** | 同口径；窗口内 **12 条操作 / 失败 0 / 未登记 0**（`/tmp/b138_operlog.log`） |
+| `backendlog --gate` | **EXIT=2（诚实 UNRUN）** | 窗口 `14:50→16:10Z`（覆盖到最终权威轮结束）与最近一次 deep **全量**轮（2026-10-29 14:45–15:32Z）不相交，窗口内只有分段轮流量 ⇒ 按 ㊱ 判"本轮不作数"；判据照常扫描：**958 条**（INFO 949 + WARN 9；全文件 959、窗口外 1 条不参与判定）/ 扫描 9 / 已登记 9 / **未登记 0** / 非 tracing 行 0 / 整机停顿 0（`/tmp/b138_backendlog_final.log`；早一轮窗口 14:50→15:25Z 的 277 条 / WARN 6 同结论，`/tmp/b138_backendlog.log`） |
+| `operlog --gate` | **EXIT=2（诚实 UNRUN）** | 同口径（窗口 `14:50→16:10Z`）；窗口内 **68 条操作 / 失败 0 / 未登记 0**，允许表 83 条（`/tmp/b138_operlog_final.log`；早一轮窗口 12 条 / 失败 0，`/tmp/b138_operlog.log`） |
 | `clickfail --gate` | **EXIT=0**（读 b130 全量断面：deep 9 失败 / 1 未救回 / 已登记 1 类；main 0；两路跨度 1.6h < 8h 闸） | 本轮增量数据集（`*-clickfails.incremental.json`）自证 `full=false / planned=attempted / envAbort=0 / 探针 OK / failures 0 / unrecovered 0 / shapes 0`。**不把 b130 断面当本批证据**（b114 先例），本批的结论是"没有产生新形状" |
 | `actgate`（action-inventory） | **EXIT=0**（最终产物上）：56 页 / **404 动作 / 覆盖 404（100.0%）/ 点击证据 342（84.7%）/ 行内 59/59**；`backlog 44 → 40`、`stateLocked 22 → 22`；56/56 页落定（最慢 `/monitor/server` 3639ms、通道=请求静默 56、时间兜底 0）；`ℹ 逐页明细与基线有 4 处差异`（`/system/file` 点击 8→9、`/system/notice` 11→12、`/system/role` 14→15、`/system/user` 17→18，动作数与覆盖数逐页不变 ⇒ 差异全在"点击证据 +1"，正是本批把四个 `el-upload` 从 EP 内部 XHR 改走请求层之后点击通道能记到账的直接结果） | `/tmp/b138_final_actgate.log` |
 
