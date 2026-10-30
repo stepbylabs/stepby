@@ -318,6 +318,8 @@ loading 配对）。重写中保留了两处既有语义：
 | `stepby-axum` | `9ecc145` | 未取（Rust 仓无 lint-staged 钩子，`git commit` 不改写工作树） | 未取 | 6 文件 / +219 −19 |
 | `stepby-vue` | `d5360bd` | `6c1dfdd548a99286e293a5e2194d5bf296f159f3` | `6c1dfdd548a99286e293a5e2194d5bf296f159f3` | **逐字符相同** ⇒ 钩子（29 文件 eslint --fix + prettier --write）一字未改 |
 | 根仓 | `58a2858` | `0927f0d2f6facc8e2638b0fe9e0e63fef812efbe` | `0927f0d2f6facc8e2638b0fe9e0e63fef812efbe` | **逐字符相同** ⇒ 6 文件（台账 / AGENTS / TESTING / 基线 / 两个子仓指针） |
+| 根仓（补记 1） | `005c1a5` | `fbf64f6aa85145b0a5fa5dfc288a306d6ddb24fb` | `fbf64f6aa85145b0a5fa5dfc288a306d6ddb24fb` | **逐字符相同** ⇒ 台账 §6 + 悬挂基线 |
+| 根仓（补记 2） | `221a308` | `02f123fbac81351880fb9c834d4514e8a37147d2` | `02f123fbac81351880fb9c834d4514e8a37147d2` | **逐字符相同** ⇒ 台账 §4.5 + AGENTS 数据面数字 |
 
 钩子留下的一枚 `git stash create` 备份 `2e56462`（`stepby-vue` 对象库）按 AGENTS ㉙ 处置：其
 `^{tree}` = `6c1dfdd…`（与提交前后逐字符相同）、`git diff --name-only 2e56462 HEAD` = **0 文件**
