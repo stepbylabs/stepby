@@ -138,8 +138,10 @@ B 的自曝值得记下来：**第一版变异全绿时，先怀疑判据没有�
 ## §6 提交面闭环（AGENTS ㊲）
 
 1. 先手跑钩子要做的事（`prettier --write` + `eslint --fix`），再重建产物（`build:embedded` + `sync:embedded`），再在**最终字节**上跑整轮判据。
-2. 提交前 `TB=$(git write-tree)`，提交后 `git rev-parse HEAD^{tree}` 逐字符比对。
-3. lint-staged 备份定性后归档进 `refs/archive/lint-staged-backups`，`dangaudit` 复核"基线外新增 0 枚"。
+2. 提交前 `TB=$(git write-tree)` = **`9e9b6052c63f48c0ae3fb94325c0aae64ac136db`**，提交后 `git rev-parse HEAD^{tree}` **逐字符相同** ⇒ lint-staged（本次实际跑了 31 个 `*.{ts,tsx,vue,js,mjs,cjs}` + 1 个 `*.md`，`eslint --fix` / `prettier --write` 全绿）**一字未改**，"被测的树"就是"提交的树"；提交后工作树干净。
+3. lint-staged 备份 **`d36a04b`** 定性：`^{tree}` = `9e9b6052…`（与提交前后 `HEAD^{tree}` 逐字符相同）、`git diff --name-only d36a04b HEAD` = **0 文件** ⇒ 结构上未携带任何未提交内容；`git commit-tree HEAD^{tree} -p 71a1bcc -p d36a04b` 生成新归档 tip **`f2ea967`**，`refs/archive/lint-staged-backups` 前移（`rev-list` 覆盖 **70** 枚），证据写进 `dispositions`（71 条）后 `--update-baseline` 落盘，复跑 `dangling_audit.py` ⇒ **三仓均无新增不可达提交**（剩余 1 枚 `b4cf85f` 是基线内已登记的归档提交）。
+4. 三仓提交：`stepby-vue` **`37ed6e5`**（32 文件 / +1343 −51）；根仓 **`5e66c76`**（台账 + AGENTS + TESTING + 基线）、**`368ae8a`**（前移 `stepby-vue` 指针）、**`ec0d435`**（悬挂基线）；`stepby-axum` 零改动、无提交。根仓 `TB` 与各自 `HEAD^{tree}` 亦逐字符相同（`20e34833…` / `04fff4a5…` / `adda07f7…`）。
+
 
 ## §7 已知边界与待处置
 
