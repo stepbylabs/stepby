@@ -263,6 +263,7 @@ PASS 21 / FAIL 1 / UNRUN 0（共 22，33s）—— 唯一红的是 mdtable
 | `stepby-axum` | `0fec63a` | `21d9887e3e240925863be09d480b25b6c755d0b6` | `21d9887e3e240925863be09d480b25b6c755d0b6` | **逐字符相同** ⇒ 11 文件 / +635 −154（Rust 仓无 lint-staged 钩子） |
 | `stepby-vue` | `e525b21` | `6b18d27827ec710760b15e5e4d9958f2c3777a8e` | `6b18d27827ec710760b15e5e4d9958f2c3777a8e` | **逐字符相同** ⇒ 钩子跑了 `eslint --fix` + `prettier --write`（10 文件）但**一字未改**，与第 1 步手跑结果一致 |
 | 根仓 | `fe84777` | `e3d0515162901b41ff8cf749c0b1757787215f30` | `e3d0515162901b41ff8cf749c0b1757787215f30` | **逐字符相同** ⇒ 8 文件（台账 / AGENTS / TESTING / 基线 / 两个 tenant-audit 产物 / 两个子仓指针） |
+| 根仓（补记 1） | `1347c7e` | `1448ba714bbc56ea1afe915fd4699ce97d507fc0` | `1448ba714bbc56ea1afe915fd4699ce97d507fc0` | **逐字符相同** ⇒ 台账 §5/§6 + 悬挂审计基线 |
 
 钩子留下的一枚 `git stash create` 备份 **`baa7e18`**（`stepby-vue` 对象库）按 AGENTS ㉙ 处置：
 其 `^{tree}` = `6b18d27…`（与提交前后**逐字符相同**）、`git diff --name-only baa7e18 HEAD` = **0 文件**
