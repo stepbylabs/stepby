@@ -147,6 +147,8 @@ i18n（zh/en 对等）：新增 `common.optionsTruncated`、`dict.detail.loadFai
 | a11y 受影响 8 条路由（`/system/dept` `/system/menu` `/system/dict` `/system/dict-data/index/1` `/system/report/index` `/system/report/sub` `/system/webHook/index` `/system/flow/todo`） | 各 **10/10**，合计 **80 检查 / 0 FAIL / `A11Y_EXIT=0`** | `/tmp/b134_a11y_system_dept.log` 等 8 份 |
 | `backendlog --selftest` / `operlog --selftest` | **101 条** / **48 条** 双向 SYNTH_OK（b133 的 94 / 46，**+7 / +2**） | `/tmp/b134_blwa_selftest2.log` / `/tmp/b134_ola_selftest2.log` |
 | backendlog / operlog 本体 | **诚实 UNRUN（EXIT=2）**：窗口 `2026-10-29T22:40:00Z → 22:50:00Z` 与最近一次全量轮自证窗口（`14:45:56Z → 15:32:09Z`）不相交、但与分段轮（1 模块 / `22:44:49Z → 22:45:05Z`）相交 ⇒ 文案点名"跑一轮**全量** deep-e2e（分段轮不算）"；backend 窗口内 0 条记录 / WARN 0 / 未登记 0 / 非 tracing 0 / 停顿 0；oper 窗口内 57 条操作 / 失败 5 / 已登记 5 / 未登记 0；两张"未命中"清单（15 / 79 条）按口径闸跳过 | `/tmp/b134_real_blwa.log` / `/tmp/b134_real_ola.log` |
+| 静态/文档面门禁 | **11 项 PASS**（`mdtable` / `headingsynth` / `heading` / `docnumsynth` / `docnum` / `recover` / `assertscan` / `flagdisc` / `nclaimsynth` / `nclaim` / `pcdisc`）；台账补写后复跑 9 项仍 PASS | `/tmp/b134_gates_static2.log` / `/tmp/b134_gates_static3.log` |
+| `tenant --full --gate` | PASS：全量扫 **538 文件** / 候选 8 条（R6=1、R8=7）/ 基线差集 0（`stepby-axum` 零改动，按影响面复核；结论未变，报告保持原样） | `/tmp/b134_tenant.log` |
 | 真机钳制取证 | `pageSize=500` ⇒ `rows=100 / total=15247` | `/tmp/b134_clamp.json` |
 
 ## §5 文档与基线
