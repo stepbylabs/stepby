@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-30T09:35:22Z",
+  "generatedAt": "2026-10-30T11:59:45Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -67,6 +67,7 @@
         "c7e839131a682517a26d440faf69b89144833042",
         "c90aab3a6a4d4d44632244fe8d80dce9f8823740",
         "d061f13880a84a0e6485973c0979d4b310fe24fb",
+        "d36a04b8d0b82264ed16ef850660651f348d8e29",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
         "dcad94f7081e691be8ad467ca7e37e23e136352c",
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
@@ -162,6 +163,7 @@
     "35fd7fd35470e9d56a5c46e079bf9809074f0034": "b131：stepby-vue 提交 29c1420 时 lint-staged 生成的备份；其 ^{tree}=2c7a139a（与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同），git diff --name-only 35fd7fd HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已归档为 fa4e91dc48ff1b0239c0db256e67b523ed6c9b6f（refs/archive/lint-staged-backups 前移）",
     "e1a5d32295e70827f2979173844d2fe1b88b1901": "b132：stepby-vue 提交 e855484 时 lint-staged 生成的备份；git rev-parse e1a5d32^{tree} 与提交前 git write-tree（4c8bd7e0…）及提交后 HEAD^{tree} 逐字符相同，git diff --name-only e1a5d32 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容",
     "2b24400a6c73d2981c47db24a5f6851edae68974": "b133 提交 5317eeb 的 lint-staged 备份：^{tree}=19fe9866…（=提交前 git write-tree 的被测树），与 HEAD^{tree} 42131051… 仅差 tests/e2e/RUN-RECIPE.md 一个文件的 prettier 表格对齐与折行（6+/6-，逐行同源），src 与测试脚本逐字节相同 ⇒ 未携带任何未提交内容",
-    "e710a84b7b3ab89194126b1fde13ec4947b4da5d": "b134 提交 73a48c1 时 lint-staged 留下的备份：^{tree}=889b45a914d05c398813dad11b178ed2d7f3f8e3 正是提交前 git write-tree 的被测树（TB），与提交后 HEAD^{tree}=42d0f252bff50521fd82b6e35f4224bd05d7dbcd 的差异只有 tests/e2e/RUN-RECIPE.md 的 prettier 表格对齐（10+/11-）；git diff --stat <TB> <HEAD^{tree}> -- src vite.config.ts vitest.config.ts package.json tests/e2e/*.mjs 为空 ⇒ 生产码与判据码两树逐字节相同，结构上未携带任何未提交内容"
+    "e710a84b7b3ab89194126b1fde13ec4947b4da5d": "b134 提交 73a48c1 时 lint-staged 留下的备份：^{tree}=889b45a914d05c398813dad11b178ed2d7f3f8e3 正是提交前 git write-tree 的被测树（TB），与提交后 HEAD^{tree}=42d0f252bff50521fd82b6e35f4224bd05d7dbcd 的差异只有 tests/e2e/RUN-RECIPE.md 的 prettier 表格对齐（10+/11-）；git diff --stat <TB> <HEAD^{tree}> -- src vite.config.ts vitest.config.ts package.json tests/e2e/*.mjs 为空 ⇒ 生产码与判据码两树逐字节相同，结构上未携带任何未提交内容",
+    "d36a04b8d0b82264ed16ef850660651f348d8e29": "b135 提交 37ed6e5 时 lint-staged 留下的备份；^{tree}=9e9b6052c63f48c0ae3fb94325c0aae64ac136db 与提交前后 HEAD^{tree} 逐字符相同、git diff --name-only 0 文件 ⇒ 结构上未携带任何未提交内容；已归档进 refs/archive/lint-staged-backups"
   }
 }
