@@ -123,7 +123,15 @@ M6 的读数值得单独记：**计数类断言（`toastCount === 1`）抓不住
 
 ## §6 提交面闭环（AGENTS ㊲）
 
-三仓分别 `git write-tree` 取树哈希 → 提交 → `git rev-parse HEAD^{tree}` 逐字符比对；lint-staged 备份按 ㉙ 归档进 `refs/archive/lint-staged-backups` 并写 `dispositions`。
+三仓分别 `git write-tree` 取树哈希 → 提交 → `git rev-parse HEAD^{tree}` 逐字符比对：
+
+| 仓 | 提交 | 提交前 `write-tree` == 提交后 `HEAD^{tree}` |
+|---|---|---|
+| `stepby-axum` | `ace5d80` | `0d27210e396e04d9f5990e95c3b13085ff3c6824`（无钩子） |
+| `stepby-vue` | `1a0a6a6` | `b7358e8375807755ebd975fb8fc19308634c276e`（lint-staged 实跑 eslint --fix + prettier --write，**一字未改**） |
+| `stepby`（根） | `4f92c48` | `447d11fbfcd7583c8b6f3dd546c76e004ab9a146`（无钩子） |
+
+lint-staged 在 vue 提交时留下的备份 `16b2d35ed686d719bf699e3fafa7ce942e233eb0`：`^{tree}` 与提交前 `git write-tree` 及提交后 `HEAD^{tree}` **逐字符相同**，`git diff --name-only 16b2d35 HEAD` = **0 文件** ⇒ 结构上未携带任何未提交内容；`git commit-tree HEAD^{tree} -p 244f074 -p 16b2d35` 生成新归档 tip `79992c2f`，`refs/archive/lint-staged-backups` 前移，`archived` 71 → **72 枚**（逐枚 `rev-list` 核对），证据写进 `dispositions`（73 条）后 `--update-baseline` 走登记通道落盘；复跑 `dangsynth`/`dangaudit` **2 项 PASS**。
 
 ## §7 已知边界与待处置
 
