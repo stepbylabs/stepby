@@ -148,7 +148,7 @@
 
 ## §5 提交面闭环（㊲）
 
-起点：axum `8d09e2d` / vue `bc2bbde` / 根仓 `b41f0ff`（均为 b141 收口后的断面）。每仓提交前跑
+起点：axum `8d09e2d` / vue `bc2bbde` / 根仓 `d24b4ba`（均为 b141 收口后的断面）。每仓提交前跑
 `TB=$(git write-tree)`，提交后用 `git rev-parse HEAD^{tree}` 与 `TB` 逐字符对账：
 
 | 仓库 | 提交 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` | 结论 |
