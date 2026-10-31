@@ -159,6 +159,7 @@
   `eslint --fix` + `prettier --write` 预跑后树哈希前后一致 ⇒ 钩子一字未改，§4 浏览器断言的最终产物
   `index-Brp9OOhN.js` 就是本轮提交的字节；提交后复跑 `build-freshness` 仍为 `✅ 产物新鲜且服务即产物` |
 | 根仓（文档 + 子仓指针） | `fd5e49b` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | **逐字符相同** ⇒ 6 文件（AGENTS / TESTING / 基线 JSON / 新台账 + axum/vue 两个指针 `3ea2461` / `26f49d0`） |
+| 根仓（补记 1） | `8139e65` | `840e62b5402803684a74104447c4ab6cccc94dfe` | `840e62b5402803684a74104447c4ab6cccc94dfe` | **逐字符相同** ⇒ 台账 §5/§6 + 悬挂审计基线（`dispositions` 81 条、`archived` 80 枚） |
 
 `stepby-vue` 的勾子在暂存前已手工跑过（`prettier --write` 全量改动文件 + `eslint .`），实测 lint-staged
 跑完后暂存树哈希不变（`4e0ee47…` → `4e0ee47…`）。本批补记提交（含台账 §5/§6 与悬挂审计基线）
@@ -179,7 +180,7 @@
 - 最终审计：根仓 0 / `stepby-axum` 0 / `stepby-vue` 1（`b4cf85f` = 已登记的归档提交），
   `✅ 无新增不可达提交`（`/tmp/b142_dang_final.log`）。全程只读（不带 `--lost-found`），
   **未做任何不可逆清理**（`git gc --prune` 禁止，b86 N-5 留人工裁定）。
-- 补记提交：`（见下一次提交记录）`。
+- 补记提交：`8139e65`（树哈希 `840e62b…`，与提交前 `git write-tree` 逐字符相同）。
 
 ## §7 待处置 / 已知局限
 
