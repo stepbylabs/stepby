@@ -163,18 +163,38 @@ HEAD 断面按 `.vue` / `.ts` 实测（`grep` + 逐个读实现，先量后写�
 
 ## §5 提交面闭环（㊲）
 
-本轮三仓（`stepby-axum` → `stepby-vue` → 根仓）的提交哈希与树哈希在**补记提交**中落盘：
-每仓在提交前跑 `TB=$(git write-tree)`，提交后用 `git rev-parse HEAD^{tree}` 与 `TB` 逐字符对账，
-相等才证明 pre-commit 钩子（`stepby-vue` 的 lint-staged）在提交时一字未改。
-钩子动作（`eslint --fix` + `prettier --write`）在暂存前已手工跑过（`prettier --check` 全绿），
-故浏览器面所测的最终字节 = 提交字节。
+每仓在提交前跑 `TB=$(git write-tree)`，提交后用 `git rev-parse HEAD^{tree}` 与 `TB` 逐字符对账：
+
+| 仓库 | 提交 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` | 结论 |
+| --- | --- | --- | --- | --- |
+| `stepby-axum` | `8d09e2d` | `564aadd79d85c6eee8791ab622736d93ddf4e819` | `564aadd79d85c6eee8791ab622736d93ddf4e819` | **逐字符相同** ⇒ 5 文件 / +266 −22（Rust 仓无钩子） |
+| `stepby-vue` | `bc2bbde` | `928dd1e6dcee61be491a866c73129b8ced79b3ae` | `928dd1e6dcee61be491a866c73129b8ced79b3ae` | **逐字符相同** ⇒ 18 文件 / 4 个新测试文件（`eslint --fix` + `prettier --write` 预跑后树哈希 `928dd1e6…` **前后一致** ⇒ 钩子一字未改） |
+| 根仓（文档） | `c43d76b` | `399f9334f477b7610e1aff84c9ccb73f7f7eee71` | `399f9334f477b7610e1aff84c9ccb73f7f7eee71` | **逐字符相同** ⇒ 6 文件（台账 / AGENTS / TESTING / 基线 / 两个 tenant-audit 产物） |
+| 根仓（子仓指针） | `0dbc58d` | `3330f4133c7656f7d32a2d3c7e701a6b931218c8` | `3330f4133c7656f7d32a2d3c7e701a6b931218c8` | **逐字符相同** ⇒ axum `8d09e2d` / vue `bc2bbde` |
+
+`stepby-vue` 的钩子动作在暂存前已手工跑过（`prettier --check` 全绿），实测 lint-staged 跑完后
+**暂存树哈希不变**（`928dd1e6…` → `928dd1e6…`），因此 §4 三套浏览器断言的最终字节
+（`index-Dsbry7jF.js` / 162,183 字节）就是本轮提交的字节；提交后复跑 `build-freshness`
+仍为 `✅ 产物新鲜且服务即产物`。本轮补记提交（含台账 §5/§6 与悬挂审计基线）的树哈希见下一行记录。
 
 ## §6 悬挂提交审计
 
-提交前的 `dangsynth` / `dangaudit` 为 PASS（三仓无新增不可达提交，归档引用覆盖 77 枚）。
-提交后复跑审计，`stepby-vue` 的 lint-staged 会留下本轮备份；逐枚按「树哈希 == 提交后 `HEAD^{tree}`」
-定性、并入 `refs/archive/lint-staged-backups` 并写进基线 `dispositions`，处置证据在**补记提交**中落盘。
-全程只读审计（`--lost-found` 会写盘），**不做任何不可逆清理**（`git gc --prune` 禁止，留人工裁定）。
+- 提交前：`dangsynth` / `dangaudit` PASS（三仓无新增不可达提交，归档引用覆盖 77 枚）。
+- `stepby-vue` 提交 `bc2bbde` 后，pre-commit 钩子留下 **2 枚** `git stash create` 备份
+  `9610e5511884f0237e133bbdb135d956133af32f` / `c847a88410b4a297963673619b7ac4a18af77d2e`：
+  两枚的 `^{tree}` 均为 `928dd1e6dcee61be491a866c73129b8ced79b3ae`（与提交后 `HEAD^{tree}` 逐字符相同），
+  `git diff --name-only <sha> HEAD` 均为 **0 文件** ⇒ 结构上未携带任何未提交内容。
+- 归档：`git commit-tree HEAD^{tree} -p <旧tip> -p <备份>` 逐枚并入
+  `refs/archive/lint-staged-backups`（新 tip `ef3150d7bb3516d3e73fe3067b34b0af6bcebc6c`）。
+  **收口自曝**：第一次归档的节点用 `git commit-tree` 默认空提交信息，而 `archived_backup_tips`
+  只认 `is_archive_commit(subject)`（`archive:` / `archive(…)` 前缀）⇒ 引用覆盖已 79 枚、
+  `archived` 段仍停在 77，`--update-baseline` 打"并入 0 枚"（N-111-C 的同一形态：归档了但判据看不见）。
+  补两枚带 `archive: b141 lint-staged backup <short>` 主题的节点后，`--update-baseline` 打
+  `ℹ 归档事实待登记：stepby-vue 2 枚`，`archived` 77 → **79**。
+- 证据写进基线 `dispositions`（78 → **80** 条，每条自足、无跨条目指代）。
+- 最终审计：根仓 0 / `stepby-axum` 0 / `stepby-vue` 1（`b4cf85f` = 已登记的归档提交），
+  归档引用覆盖 `archived` 段 **79 枚**（逐枚 `rev-list` 核对），`✅ 无新增不可达提交`。
+- 全程只读审计（不带 `--lost-found`），**未做任何不可逆清理**（`git gc --prune` 禁止，留人工裁定）。
 
 ## §7 待处置 / 已知局限
 
