@@ -148,15 +148,38 @@
 
 ## §5 提交面闭环（㊲）
 
-本批三仓提交顺序与树哈希对账（提交前 `TB=$(git write-tree)`，提交后取 `HEAD^{tree}`，两枚必须逐字符相同）：
+起点：axum `baca8d5`（b140）/ vue `e389124`（b141）/ 根仓 `b41f0ff`（b141 补记）。每仓提交前跑
+`TB=$(git write-tree)`，提交后用 `git rev-parse HEAD^{tree}` 与 `TB` 逐字符对账：
 
-| 仓 | 提交 | 树哈希 | 结论 |
-| --- | --- | --- | --- |
-| （待补记） | | | |
+| 仓库 | 提交 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` | 结论 |
+| --- | --- | --- | --- | --- |
+| `stepby-axum` | `3ea2461` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | **逐字符相同** ⇒ 6 文件（5 改 1 新）/ +573 −52；
+  Rust 仓无钩子。提交后重建 exe（源码 mtime 因变异还原变新）并重启 `:8080`（PID 7700），`build-freshness` 通过 |
+| `stepby-vue` | `26f49d0` | `4e0ee47f935c687112aa10d3f1985919263e8535` | `4e0ee47f935c687112aa10d3f1985919263e8535` | **逐字符相同** ⇒ 16 文件（3 新）/ +807 −10；
+  `eslint --fix` + `prettier --write` 预跑后树哈希前后一致 ⇒ 钩子一字未改，§4 浏览器断言的最终产物
+  `index-Brp9OOhN.js` 就是本轮提交的字节；提交后复跑 `build-freshness` 仍为 `✅ 产物新鲜且服务即产物` |
+| 根仓（文档 + 子仓指针） | `fd5e49b` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | **逐字符相同** ⇒ 6 文件（AGENTS / TESTING / 基线 JSON / 新台账 + axum/vue 两个指针 `3ea2461` / `26f49d0`） |
+
+`stepby-vue` 的勾子在暂存前已手工跑过（`prettier --write` 全量改动文件 + `eslint .`），实测 lint-staged
+跑完后暂存树哈希不变（`4e0ee47…` → `4e0ee47…`）。本批补记提交（含台账 §5/§6 与悬挂审计基线）
+的树哈希见 §6 末行。
 
 ## §6 悬挂提交审计
 
-（待补记：提交后按 `dangling_audit.py` 复跑三仓，新备份逐枚定性后归档进 `refs/archive/lint-staged-backups`。）
+- 提交后复跑 `dangling_audit.py`：根仓 0 / `stepby-axum` 0 / `stepby-vue` **2 枚**——一枚是已登记的
+  归档提交 `b4cf85f`，另一枚是 `stepby-vue` 提交 `26f49d0` 时 pre-commit 钩子留下的备份
+  `e46ac21aaf9b2c57edc0ff4b2512606fa765b2a8`（`WIP on main` 形状）。
+- 定性：`^{tree}` = `4e0ee47f935c687112aa10d3f1985919263e8535` 与提交后 `HEAD^{tree}` **逐字符相同**，
+  `git diff --name-only e46ac21 HEAD` = **0 文件** ⇒ 结构上未携带任何未提交内容（比 b86 §12 的分层回查
+  便宜得多，因为它比的是树不是行）。
+- 归档：`git commit-tree HEAD^{tree} -p ef3150d -p e46ac21 -m "archive: e46ac21 b142 lint-staged backup"`，
+  新 tip `2925b191f417ed2ad151f8c96bdd2748a641bebe`，`refs/archive/lint-staged-backups` 前移。
+- 证据写进 `dispositions`（80 → **81** 条，自足、无跨条目指代）；`--update-baseline` 打
+  `ℹ 归档事实待登记：stepby-vue 1 枚 ⇒ 由 archived 段的自动并集写入`，`archived` 79 → **80**。
+- 最终审计：根仓 0 / `stepby-axum` 0 / `stepby-vue` 1（`b4cf85f` = 已登记的归档提交），
+  `✅ 无新增不可达提交`（`/tmp/b142_dang_final.log`）。全程只读（不带 `--lost-found`），
+  **未做任何不可逆清理**（`git gc --prune` 禁止，b86 N-5 留人工裁定）。
+- 补记提交：`（见下一次提交记录）`。
 
 ## §7 待处置 / 已知局限
 
