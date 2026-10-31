@@ -934,7 +934,10 @@ def main() -> int:
             for b in bad:
                 print("  · " + b, file=sys.stderr)
             return 1
-        with open(BASELINE_PATH, "w", encoding="utf-8") as f:
+        # newline="\n" 不是可选：Windows 的文本模式会把每个 "\n" 折成 "\r\n"，落盘后工作树与
+        # `.gitattributes` 的 `* text=auto eol=lf` 声明相反 ⇒ eolcheck 判红在这份产物上，
+        # 而人照着提示去"归一字节"下一轮又被同一句写入打回去（b140 实测）。
+        with open(BASELINE_PATH, "w", encoding="utf-8", newline="\n") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
             f.write("\n")
         print(f"✅ 基线已更新：{BASELINE_PATH}")

@@ -131,6 +131,28 @@ def derived_prefixes() -> list[str]:
     return [dpath for _label, dpath, _cmd in DERIVED]
 
 
+#: 连续空格下限。正常文档里代码/表格对齐只有几格（b140 实测现值最长串：AGENTS.md 3、
+#: TESTING.md 35）；把表格**按最宽单元格补齐**的格式化器会造出成千上万格。b140 实测
+#: AGENTS.md 因此膨胀到 1,277,565 字符（70.3% 是空格、最长行 55,254 字符），11 条 `^\|`
+#: 锚定的现行行**全部结构性失配** —— 只报"现行行未匹配"就等于把人支使去改数字，
+#: 而那 11 条数字当时一个都没错（AGENTS ⑨「错误提示把人支使去把事实签反」）。
+PADDING_RUN = 200
+
+
+def padding_diagnostic(texts: dict) -> list[str]:
+    """这两份文档里出现量级空格膨胀就报（不依赖"是否已经把现行行打失配"——那只是症状之一）。"""
+    out = []
+    for doc, text in texts.items():
+        run = max((len(m.group(0)) for m in re.finditer(r" {2,}", text)), default=0)
+        if run >= PADDING_RUN:
+            out.append(
+                f"{doc} 含 {run} 个连续空格 ⇒ 该文档被 markdown 格式化器按最宽单元格对齐过"
+                "（`^\\|` 锚定的现行行会因此结构性失配，diff 也不再可读）——"
+                "处置：把空白归一，或从索引恢复该文档后重做编辑"
+            )
+    return out
+
+
 def is_derived(path: str) -> bool:
     """这一项的期望值**来自工具**而不是 JSON（JSON 里不该有它，也不该由 compare() 判）。"""
     return any(path == p or path.startswith(p) for p in derived_prefixes())
@@ -183,7 +205,7 @@ def run_gate() -> int:
         print("[FATAL] current-baselines.json 必须带 source（这批数字从哪轮实测来）")
         return 2
     found, missing = extract(texts)
-    problems = compare(found, expected, missing)
+    problems = compare(found, expected, missing) + padding_diagnostic(texts)
     # 派生项：期望值来自工具，不来自 JSON
     for label, dpath, cmd in DERIVED:
         want, why = derived_value(cmd, sys.executable)
@@ -300,7 +322,36 @@ def run_selftest() -> int:
     if not broken2_missing:
         print("SYNTH_FAIL 破坏 TESTING.md 现行组数行后仍报全绿")
         return 1
-    print(f"SYNTH_OK 文档现行基线锁 {len(PATTERNS)} 项（两份文档），逐项 +1 变异均被抓到，缺行响亮失败")
+    # 空白膨胀诊断（b140）三条腿：干净文档必须一个字都不说（否则下限就成了每轮噪声源），
+    # 量级膨胀必须报，而阈值之下必须不报。插入锚点行不存在时自检先红在"夹具没造出来"，
+    # 不得退化成"没报 ⇒ 通过"（AGENTS ⑥「否定面必须先证明 X 那行真在采集面里」）。
+    pad_now = padding_diagnostic(texts)
+    if pad_now:
+        print(f"SYNTH_FAIL 现行文档本该没有量级空格膨胀，却报了出来：{pad_now}")
+        return 1
+    anchor = "| 门禁 | 基线 | 说明 |"
+    for total, name in ((PADDING_RUN, "bloated"), (PADDING_RUN - 1, "near")):
+        # 锚点前面那个 `| ` 的单空格会和补齐**连成一串**，所以插入量 = 目标 run - 1；
+        # 更要紧的是别信算术、信实测：造完直接量最长串，与预期不符就先红在夹具上
+        # （第一次写这里就是按"插入 N 格"理解的，实测 199 格那一支被报成膨胀 —— 差的就是那 1 格）
+        probe = dict(texts)
+        probe["AGENTS"] = texts["AGENTS"].replace(anchor, "| " + " " * (total - 1) + "| 基线 | 说明 |", 1)
+        if probe["AGENTS"] == texts["AGENTS"]:
+            print(f"SYNTH_FAIL 夹具没往 AGENTS.md 插入空格串（锚点行 {anchor!r} 不在文档里 ⇒ 自检输入坏了）")
+            return 1
+        made = max((len(m.group(0)) for m in re.finditer(r" {2,}", probe["AGENTS"])), default=0)
+        if made != total:
+            print(f"SYNTH_FAIL 夹具造出的最长空格串是 {made}，预期 {total} ⇒ 锚点形状变了，这两条用例判的不是设计的那样")
+            return 1
+        got = [x for x in padding_diagnostic(probe) if "AGENTS" in x]
+        if name == "bloated" and not got:
+            print(f"SYNTH_FAIL 造出的 {total} 格空格膨胀没被抓到（诊断恒绿的形状）")
+            return 1
+        if name == "near" and got:
+            print(f"SYNTH_FAIL 阈值以下（{total} 格）竟然报了 —— 这条下限会变成每轮噪声")
+            return 1
+    print(f"SYNTH_OK 文档现行基线锁 {len(PATTERNS)} 项（两份文档），逐项 +1 变异均被抓到，缺行响亮失败，"
+          f"空白膨胀双向 {PADDING_RUN}/{PADDING_RUN - 1} 格各归其位")
     return 0
 
 

@@ -666,6 +666,14 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 现在两种写法都认，并保留"一份含非 ASCII 的脚本都扫不到 ⇒ FATAL"这条反脆弱（S8）。
     ("pcdsynth",    REPO, ["{py}", "scripts/py_console_discipline.py", "--selftest"], "py"),
     ("pcdisc",      REPO, ["{py}", "scripts/py_console_discipline.py"], "py"),
+    # 工作树行尾对账（b140）：三仓 `.gitattributes` 都写着 `* text=auto eol=lf`，但**策略没有
+    # 任何载体** ⇒ 工作树可以漂成 CRLF 而 `git status` 一字不显（blob 一直是 LF，autocrlf 的
+    # 清洗语义把差异抹平）。本批实测根仓 16 个文件这么漂着，其中 8 个是判据脚本本体；同批
+    # `src/api/tool/gen.test.ts` 的跨行哨兵在 CRLF 工作树上永不成立 ⇒ 全量 vitest 一条假红。
+    # 判据只问"工作树/索引是否等于**声明的**行尾"，豁免通道就是 .gitattributes 自己
+    # （`*.bat text eol=crlf`），不建第二张表——同一件事写两份必然漂。
+    ("eolsynth",    REPO, ["{py}", "scripts/eol_discipline.py", "--selftest"], "py"),
+    ("eolcheck",    REPO, ["{py}", "scripts/eol_discipline.py"], "py"),
     # 悬挂提交审计（b87）：b86 §12 那次"13 枚不可达备份有没有落下内容"是**一次人工分层取证**，
     # 没有可复跑的载体 ⇒ 下一批要回答"有没有新悬挂"只能把同一套人工动作再做一遍。
     # 本脚本只判集合差（新增一枚必须重做回查），可达性一律 --branches --tags（用 --all 会把
@@ -954,7 +962,12 @@ def main() -> int:
     # errors="replace" 兜住其余不可编码字符，保证**判据结果永远打得出来**。
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+            # line_buffering=True 不是风格：电池跑 12 分钟，stdout 接在管道/重定向上时 Python
+            # 默认**块缓冲**（8KB），于是"当前跑到哪一把"整轮看不见，只能事后读日志文件。
+            # 长任务的观察通道必须是实时的——b140 实测靠读 %TEMP%\stepby-gates.log 才判断
+            # 这一把是在跑还是卡住（前言 ⑫ 那条"通知的退出码不是结论"讲的是同一件事的另一半：
+            # 拿不到实时进度，就只能拿一个更迟、且不属于这个进程的信号）。
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)  # type: ignore[union-attr]
         except (AttributeError, OSError):
             pass
 

@@ -119,11 +119,20 @@ function* walk(dir, keep) {
 function parseRoutes(code, file) {
   const routes = []
   const skipped = []
+  const literal = literalOffsets(code)
   for (let i = code.indexOf('.route(', 0); i >= 0; i = code.indexOf('.route(', i + 1)) {
+    // 落在字符串里的 `.route(` 是**别人写的代码文本**（判据的 needle 就长这样：
+    // `rest.find(".route(")`），不是路由注册。把它计进"审计面破洞"会让扫描器抓到自己的源码，
+    // 于是每加一个路由解析器就多一条 permanent 红。b85 用 `concat!` 拆模式串只保得住一个文件，
+    // 掩码保的是整张采集面。
+    if (literal[i]) continue
     const open = i + '.route('.length - 1
     const close = matchParen(code, open)
     if (close === -1) continue
     const body = code.slice(open + 1, close)
+    // **空实参**的 `route()` 是名为 route 的方法调用（`kind.route()` / `self.route()`），
+    // axum 的注册必须带路径实参 ⇒ 它不是注册，也不是破洞。
+    if (body.trim() === '') continue
     const pathLit = body.match(/^\s*"((?:[^"\\]|\\.)*)"/u)
     if (!pathLit) {
       skipped.push({ pos: i, file, snippet: firstLine(body) })
@@ -275,13 +284,17 @@ function matchParen(src, openIdx) {
 }
 
 function skipString(src, i) {
-  if (src[i - 1] === 'r') {
-    let hashes = 0
-    let k = i - 2
-    while (k >= 0 && src[k] === '#') {
-      hashes++
-      k--
-    }
+  // 原始串的真实形态是 `r"…"`、`r#"…"#`、`r##"…"##`：`r` 与引号之间**只允许一串 `#`**。
+  // 旧实现写的是 `src[i - 1] === 'r'` 再向**更前**数 `#`，于是只认 `r"…"`（hashes 恒 0），
+  // `r#"…"#` 会被当成普通串——串里的 `.route("…", get(h))` 因此被解析成一条**不存在的路由**。
+  // 这不是假想形状：判据源码里就有 `r#"(?P<boundary>…)"#` 这类正则（common/redact.rs）。
+  let hashes = 0
+  let k = i - 1
+  while (k >= 0 && src[k] === '#') {
+    hashes++
+    k--
+  }
+  if (k >= 0 && src[k] === 'r') {
     const closer = '"' + '#'.repeat(hashes)
     const end = src.indexOf(closer, i + 1)
     return end === -1 ? src.length : end + closer.length - 1
@@ -301,6 +314,42 @@ function skipCharLiteral(src, i) {
   if (src[j] === '\\') j += 2
   else j += 1
   return src[j] === "'" ? j : i
+}
+
+/**
+ * 标记「处于字符串 / 字符字面量内部」的偏移，供 parseRoutes 判"这个 `.route(` 是不是代码"。
+ * 走法与 matchParen **共用** skipString / skipCharLiteral（两份实现必漂）：
+ * 原始串 `r#"…"#` 与字符字面量里的 `'"'` 都按同一把尺处理，不会把内部引号当成新串的起点。
+ */
+function literalOffsets(code) {
+  const inside = new Uint8Array(code.length)
+  let i = 0
+  while (i < code.length) {
+    const c = code[i]
+    if (c === '"') {
+      const j = skipString(code, i)
+      for (let k = i; k < Math.min(j + 1, code.length); k++) inside[k] = 1
+      i = j + 1
+      continue
+    }
+    if (c === "'") {
+      const j = skipCharLiteral(code, i)
+      if (j > i) {
+        for (let k = i; k <= j; k++) inside[k] = 1
+        i = j + 1
+        continue
+      }
+      i += 1
+      continue
+    }
+    // 行注释在入参前已由 blankComments 清掉，这一支只是兜底（不把注释里的 `"` 当串起点）
+    if (c === '/' && code[i + 1] === '/') {
+      while (i < code.length && code[i] !== '\n') i++
+      continue
+    }
+    i += 1
+  }
+  return inside
 }
 
 // ───────────────────────────── 前端 api 层 ─────────────────────────────
@@ -953,6 +1002,22 @@ function selftest() {
   ok('routes: 同一路径不同方法都留', pr('.route("/a", get(g)).route("/a", post(p))').routes.length === 2)
   ok('routes: 字符串内括号不破坏配平', pr('.route("/a/{b}", get(h))\n.route("/c", post(h))').routes.length === 2)
   ok('routes: 偏移指向 .route( 起点', pr('.route("/a", get(h))').routes[0].pos === 0)
+  // b140 全量轮实测的两类假破洞：9 处"路径无法静态判定"里 8 处是 `kind.route()` 这类**方法调用**、
+  // 1 处是路由解析器自己的 needle `".route("`。它们都不是注册，计进破洞 = 扫描器抓到自己的源码，
+  // 于是每写一个路由解析器就多一条永久红（而红的读法是"审计面有洞"，把人支使去查不存在的路由）。
+  ok('routes: 空实参的 route() 方法调用既不是注册也不算破洞', pr('let m = kind.route();\nlet q = self.route();').routes.length === 0 && pr('let m = kind.route();').skipped.length === 0)
+  ok('routes: 字符串字面量里的 .route( 不算破洞', pr('let n = rest.find(".route(");\nlet x = n + ".route(".length;').routes.length === 0 && pr('let n = rest.find(".route(");').skipped.length === 0)
+  // 上一条只在"括号配平失败"那一支顺手成立（摘掉掩码也不红，b140 盘上变异实测），
+  // 所以这里补一条**只有掩码生效才不产出幽灵路由**的形状：原始串里写着完整的注册文本。
+  ok('routes: 原始串 r#"…"# 里的注册文本不得成形（掩码承重）', pr('let re = r#"(?P<x>a)"#;\nlet synth = r#".route("/phantom", get(h))"#;').routes.length === 0)
+  // 上一条只证"藏得住"，这一条证"不能多藏"：原始串里含裸引号时，把 `r#"` 当普通串扫描会
+  // 在串**内部**就找到闭合引号，于是掩码一路吞到下一条真实注册的引号 ⇒ 真注册被静默藏掉。
+  // 方向必须是这个（假阴比假阳更坏：假阳会红，假阴让审计面悄悄缩小）。
+  ok('routes: 原始串内含裸引号时，后面的真实注册不得被一起藏掉', pr('let re = r#"a"b"#;\nRouter::new().route("/real", get(h))').routes.map((r) => r.path).join() === '/real')
+  // 对照组（掩码不得反过来把真注册藏掉）：needle 之后照样写着的路由必须照常计入
+  ok('routes: 掩码之后同文件的真实注册照常进面', pr('let n = rest.find(".route(");\nRouter::new().route("/real", get(h))').routes.map((r) => r.path).join() === '/real')
+  // 反向对照（掩码不得把真洞洗白）：变量路径仍然必须进 skipped
+  ok('routes: 变量路径在掩码之后仍然计破洞', pr('.route(p, get(h))').skipped.length === 1)
 
   // cfg(test) 区间剔除：中间件测试里也用 .route( 造路由，算进生产面就是虚高
   const withTests = 'pub fn real(s: &str) { Router::new().route("/real", get(h)); }\n#[cfg(test)]\nmod tests {\n  fn t() { Router::new().route("/fake", get(h2)); }\n}\n'
