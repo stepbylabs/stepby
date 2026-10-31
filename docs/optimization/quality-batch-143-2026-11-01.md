@@ -183,6 +183,10 @@ HEAD 的 `Query` / `Path` / `Json` / `Form` / `Multipart` 拒绝没有统一出�
   已按 ㉙ 归档：`git commit-tree 77ee13ed… -p 2925b191… -p 24941b1…` 生成归档 tip
   `c10620f57029befb4f6ea63fa932431595c3cfdc`，`refs/archive/lint-staged-backups` 前移，
   `archived` 80 → **81 枚**（逐枚 `rev-list` 核对）。
+- 本补记提交 `5ac43b8` 的提交前 `write-tree` 与提交后 `HEAD^{tree}` 同为
+  `fecaa787fc0d406eb0273caebd1a1dc156969971`。补记自身的树哈希无法写进自身，故此处只作校验、
+  不再回填——**收口链的终点是"最后一次提交的树哈希已由提交前后两次计算证明相等"**，
+  而不是把数字无限追写下去。
 
 ## §6 悬挂提交审计
 
