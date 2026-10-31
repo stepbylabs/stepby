@@ -614,6 +614,45 @@ L1 的规则 3 在 L2 在位时对当前 15 页**没有浏览器可及的触发�
 | EOL / 悬挂 / 租户面 | `eolcheck` 三仓 **205 / 705 / 1080** 个跟踪文件行尾全部等于声明（不判行尾 2 / 0 / 116 已计数留痕）；`dangaudit` **0 枚新增**（新备份已归档 + 登记）；`tenant --full --gate` PASS（541 文件 / 候选 8 条 / 差集 0）                                              |
 | 体积预算         | `perfbudget` **10/10**：首屏 **432.7/480KB(gzip)**、CSS **34.9/40**、全部 JS **1887.3/1950**、单 chunk **258.4/300**、单图 126.4/140，两枚哨兵命中 **0**                                                                                                          |
 
+## §5 提交面闭环（㊲：被测字节 = 提交字节）
+
+### 5.1 提交前的"钩子动作"先手跑一遍
+
+`stepby-vue` 的 pre-commit 是 lint-staged（`eslint --fix` + `prettier --write`），它会**改写已 staged 的文件再提交**。按 ㊲ 的顺序，先手动执行同一动作再提交：
+
+- `npx lint-staged --verbose` 在全部 53 个 staged 文件上跑完，**逐条打印 `(unchanged)`**（日志 `/tmp/b140_lintstaged.log`），`git status` 在前后同为 `A 6 / M 47`、无第二列改动 ⇒ 工作树已经是钩子的最终形状（b140 的分析链在收口前已经格式化过一次，本轮没有新的未格式化改动）。
+- 被测产物与工作树同源：`node tests/e2e/build-freshness.mjs --base-url=http://localhost:8080` ⇒ `✅ 产物新鲜且服务即产物：…rontend-dist（入口 /static/js/index-BPbrVPwx.js / 162183 字节）`——这正是 main #5 / deep / a11y 三段段首预检读到的那一枚入口，**提交前没有任何 `src/**` 晚于产物**。
+
+### 5.2 三仓的树哈希（提交前 `git write-tree` == 提交后 `HEAD^{tree}`）
+
+按 `stepby-axum → stepby-vue → 根仓` 的顺序提交；每仓提交前先把 `git write-tree` 的结果写进变量，提交后取 `HEAD^{tree}` 逐字符比对：
+
+| 仓 | 提交 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` | 相等 |
+|---|---|---|---|---|
+| `stepby-axum` | `98b883a` fix(backend): b140 传输层超时分档、重资源闸补齐与采集面按事实派生 | `a674f950043104138a8d92f0b8e1ee174cae21b0` | `a674f950043104138a8d92f0b8e1ee174cae21b0` | ✅ |
+| `stepby-vue` | `e4f961d` fix(frontend): b140 占闸先于 await、失败态可见可重试、表头排序方向由页面参数派生 | `01c1741dc85eac85d53f869575619dfe95a32baa` | `01c1741dc85eac85d53f869575619dfe95a32baa` | ✅ |
+| 根仓 | `03f967e` docs(quality): b140 传输层超时分档、背压扩员与采集面派生（全量轮 84 把通过） | `85b00ea8deb7b22850017a3b1cd7d8fcc9c6a0f0` | `85b00ea8deb7b22850017a3b1cd7d8fcc9c6a0f0` | ✅ |
+
+三仓的钩子在提交时**一字未改**（`stepby-vue` 的两个钩子 `pre-commit` / `commit-msg` 都跑了：lint-staged 无改写、commitlint 通过）。根仓无 remote ⇒ 不推送。
+
+### 5.3 lint-staged 备份的两枚新悬挂（按 ㉙ / ㉚ 定性并归档）
+
+两次 lint-staged 执行（5.1 的手工预跑、`git commit` 时的 pre-commit）各留下 `git stash create` 备份，提交后审计报"新增 2 枚"。两枚都用**比树更便宜的尺**定性——树哈希逐字符等于提交树，差异文件为 0 ⇒ 结构上不可能携带未提交内容：
+
+| 备份 | 产生时刻 | `^{tree}` | 与 `HEAD^{tree}` | `git diff --name-only <sha> HEAD` |
+|---|---|---|---|---|
+| `7f8664c8f65bdab295c08150dc4f103316ab6459` | 2026-10-31T16:52:48+08:00（5.1 手工预跑） | `01c1741d…` | 相同 | 0 文件 |
+| `3db68c923a18d5901810edf9ae4224f82c10d496` | 2026-10-31T16:53:29+08:00（`git commit` 钩子） | `01c1741d…` | 相同 | 0 文件 |
+
+处置：`git commit-tree HEAD^{tree} -p <旧tip> -p <备份>` 依次并入 `refs/archive/lint-staged-backups`（旧 tip `42c0bf8` → 新 tip `**351def9**`，`rev-list` 核对覆盖 **77** 枚），两枚证据写进基线 `dispositions`（**76 → 78**，逐条自足），`--update-baseline` 走登记通道落盘（工具先打「ℹ 归档事实待登记：2 枚（首枚 3db68c923）⇒ 由 archived 段的自动并集写入」），复跑 **0 枚新增**、`✅ 无新增不可达提交`；仍剩的 1 枚 `b4cf85f` 是 b119 已登记的归档提交。全程只读/可逆，**未做任何 `git gc --prune`**（清理不可逆，处置留人工裁定）。
+
+### 5.4 提交后的接线复核
+
+- 提交后重跑文档/格式面 **11 把**（`mdtable` / `heading` / `headingsynth` / `docnum` / `docnumsynth` / `recover` / `flagdisc` / `nclaim` / `nclaimsynth` / `pcdisc` / `eolcheck`）⇒ `PASS 11 / FAIL 0 / UNRUN 0`（`/tmp/b140_docgates2.log`）；提交前的 13 把（同一组再加 `assertscan` / `eolsynth`）同样全绿（`/tmp/b140_docgates.log`）；`dangling_audit.py` 三仓 0 枚新增。
+- 基线 JSON 由 `json.dump(..., newline="
+")` 写出，`eolcheck` 对三仓跟踪文件 **205 / 705 / 1080** 的判定仍为全绿（写入器此前会把 LF 折成 CRLF，本轮已在 `dangling_audit.py` 里按根修，见 §6）。
+- 本节的哈希与提交号都是**已发生的事实**；补记提交自身只追加这一节，不改任何生产码与判据（其自身树哈希记录在紧随其后的补记行）。
+
 ## §6 门禁与文档增量
 
 | 增量                                       | 落地与自证                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

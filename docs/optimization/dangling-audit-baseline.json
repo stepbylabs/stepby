@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-31T07:45:57Z",
+  "generatedAt": "2026-10-31T08:56:32Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -36,6 +36,7 @@
         "2e56462fe2d288264c510eedd8f53afbe8d11235",
         "2e60fb56d9fea0ce465191d17263f9b5b24f9816",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
+        "3db68c923a18d5901810edf9ae4224f82c10d496",
         "426d29156c75f71f7f95de764f7aee1a54e180fe",
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
@@ -51,6 +52,7 @@
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
+        "7f8664c8f65bdab295c08150dc4f103316ab6459",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
         "8123d1395d734b110dc221e1bb3162710bc6e1fb",
         "846907a4f5dc33f026765cabd55177a154adecc4",
@@ -174,6 +176,8 @@
     "16b2d35ed686d719bf699e3fafa7ce942e233eb0": "b137 提交 stepby-vue 1a0a6a6 时 lint-staged 留下的备份；其 ^{tree}=b7358e8375807755ebd975fb8fc19308634c276e 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容，内容已全部落地",
     "2e56462fe2d288264c510eedd8f53afbe8d11235": "b138 提交 stepby-vue d5360bd 时 lint-staged 留下的备份；其 ^{tree}=6c1dfdd548a99286e293a5e2194d5bf296f159f3 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档 tip dd1e95d，父为该备份与旧 tip 79992c2）",
     "baa7e18c2d3f48a9f589a6ce84eb520428044022": "baa7e18：lint-staged 在 e525b21 提交时留下的备份，其 ^{tree} = 6b18d278… 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only baa7e18 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容",
-    "2e60fb56d9fea0ce465191d17263f9b5b24f9816": "b140 提交前手工跑 lint-staged（52 个 Vue 文件）时留下的 pre-commit 备份，两父 = HEAD(e525b21) + index；内容回查用两条硬尺：两文件与现工作树逐字节不同，但① RUN-RECIPE.md 去空白后 230105 字符是现文件 231586 字符的子序列（纯追加）、② deep-e2e.mjs 去空白后前后同为 661094 字符且为子序列 ⇒ 逐字符相同，差异全是 prettier 折行。归档为 commit-tree(HEAD^{tree}, -p 旧tip, -p 本枚) = 42c0bf8"
+    "2e60fb56d9fea0ce465191d17263f9b5b24f9816": "b140 提交前手工跑 lint-staged（52 个 Vue 文件）时留下的 pre-commit 备份，两父 = HEAD(e525b21) + index；内容回查用两条硬尺：两文件与现工作树逐字节不同，但① RUN-RECIPE.md 去空白后 230105 字符是现文件 231586 字符的子序列（纯追加）、② deep-e2e.mjs 去空白后前后同为 661094 字符且为子序列 ⇒ 逐字符相同，差异全是 prettier 折行。归档为 commit-tree(HEAD^{tree}, -p 旧tip, -p 本枚) = 42c0bf8",
+    "7f8664c8f65bdab295c08150dc4f103316ab6459": "b140 提交 stepby-vue e4f961d 之前手工复跑 lint-staged（预检钩子动作）留下的备份：^{tree}=01c1741dc85eac85d53f869575619dfe95a32baa 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 7f8664c HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入归档 ref（tip 351def9）",
+    "3db68c923a18d5901810edf9ae4224f82c10d496": "b140 提交 stepby-vue e4f961d 时 pre-commit 钩子（lint-staged）留下的备份：^{tree}=01c1741dc85eac85d53f869575619dfe95a32baa 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 3db68c9 HEAD = 0 文件 ⇒ 结构上未携带任何未提交内容；已并入归档 ref（tip 351def9）"
   }
 }
