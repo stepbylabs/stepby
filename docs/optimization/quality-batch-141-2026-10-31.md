@@ -171,6 +171,7 @@ HEAD 断面按 `.vue` / `.ts` 实测（`grep` + 逐个读实现，先量后写�
 | `stepby-vue` | `bc2bbde` | `928dd1e6dcee61be491a866c73129b8ced79b3ae` | `928dd1e6dcee61be491a866c73129b8ced79b3ae` | **逐字符相同** ⇒ 18 文件 / 4 个新测试文件（`eslint --fix` + `prettier --write` 预跑后树哈希 `928dd1e6…` **前后一致** ⇒ 钩子一字未改） |
 | 根仓（文档） | `c43d76b` | `399f9334f477b7610e1aff84c9ccb73f7f7eee71` | `399f9334f477b7610e1aff84c9ccb73f7f7eee71` | **逐字符相同** ⇒ 6 文件（台账 / AGENTS / TESTING / 基线 / 两个 tenant-audit 产物） |
 | 根仓（子仓指针） | `0dbc58d` | `3330f4133c7656f7d32a2d3c7e701a6b931218c8` | `3330f4133c7656f7d32a2d3c7e701a6b931218c8` | **逐字符相同** ⇒ axum `8d09e2d` / vue `bc2bbde` |
+| 根仓（补记 1） | `d4185b1` | `cb996e694c5c8b203e006f17dfc6fc2121bb8656` | `cb996e694c5c8b203e006f17dfc6fc2121bb8656` | **逐字符相同** ⇒ 台账 §5/§6 + 悬挂审计基线（`dispositions` 80 条、`archived` 79 枚） |
 
 `stepby-vue` 的钩子动作在暂存前已手工跑过（`prettier --check` 全绿），实测 lint-staged 跑完后
 **暂存树哈希不变**（`928dd1e6…` → `928dd1e6…`），因此 §4 三套浏览器断言的最终字节
