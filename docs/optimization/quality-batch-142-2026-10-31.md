@@ -153,13 +153,11 @@
 
 | 仓库 | 提交 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` | 结论 |
 | --- | --- | --- | --- | --- |
-| `stepby-axum` | `3ea2461` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | **逐字符相同** ⇒ 6 文件（5 改 1 新）/ +573 −52；
-  Rust 仓无钩子。提交后重建 exe（源码 mtime 因变异还原变新）并重启 `:8080`（PID 7700），`build-freshness` 通过 |
-| `stepby-vue` | `26f49d0` | `4e0ee47f935c687112aa10d3f1985919263e8535` | `4e0ee47f935c687112aa10d3f1985919263e8535` | **逐字符相同** ⇒ 16 文件（3 新）/ +807 −10；
-  `eslint --fix` + `prettier --write` 预跑后树哈希前后一致 ⇒ 钩子一字未改，§4 浏览器断言的最终产物
-  `index-Brp9OOhN.js` 就是本轮提交的字节；提交后复跑 `build-freshness` 仍为 `✅ 产物新鲜且服务即产物` |
+| `stepby-axum` | `3ea2461` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | `cccb2f510183d30fd8e6fb456f893c7d62cbea7f` | **逐字符相同** ⇒ 6 文件（5 改 1 新）/ +573 −52；Rust 仓无钩子。提交后重建 exe（源码 mtime 因变异还原变新）并重启 `:8080`（PID 7700），`build-freshness` 通过 |
+| `stepby-vue` | `26f49d0` | `4e0ee47f935c687112aa10d3f1985919263e8535` | `4e0ee47f935c687112aa10d3f1985919263e8535` | **逐字符相同** ⇒ 16 文件（3 新）/ +807 −10；`eslint --fix` + `prettier --write` 预跑后树哈希前后一致 ⇒ 钩子一字未改，§4 浏览器断言的最终产物 `index-Brp9OOhN.js` 就是本轮提交的字节；提交后复跑 `build-freshness` 仍为 `✅ 产物新鲜且服务即产物` |
 | 根仓（文档 + 子仓指针） | `fd5e49b` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | `1781023a83a9b9efed016f50d7f16e44e0751e44` | **逐字符相同** ⇒ 6 文件（AGENTS / TESTING / 基线 JSON / 新台账 + axum/vue 两个指针 `3ea2461` / `26f49d0`） |
 | 根仓（补记 1） | `8139e65` | `840e62b5402803684a74104447c4ab6cccc94dfe` | `840e62b5402803684a74104447c4ab6cccc94dfe` | **逐字符相同** ⇒ 台账 §5/§6 + 悬挂审计基线（`dispositions` 81 条、`archived` 80 枚） |
+| 根仓（补记 2） | `2f8cf01` | `f365c5961beaf01e92dd9eb7d9402fd361e9d1b6` | `f365c5961beaf01e92dd9eb7d9402fd361e9d1b6` | **逐字符相同** ⇒ 台账 §5 补记 1 的树哈希行 |
 
 `stepby-vue` 的勾子在暂存前已手工跑过（`prettier --write` 全量改动文件 + `eslint .`），实测 lint-staged
 跑完后暂存树哈希不变（`4e0ee47…` → `4e0ee47…`）。本批补记提交（含台账 §5/§6 与悬挂审计基线）
