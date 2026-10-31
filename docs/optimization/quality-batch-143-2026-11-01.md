@@ -145,7 +145,8 @@ HEAD 的 `Query` / `Path` / `Json` / `Form` / `Multipart` 拒绝没有统一出�
 | deep 定点 M97 | **10✅ / ❌0 / SKIP 0**，16.7s | `/tmp/b143_deep_m97.log`；97.6 读数 `增量=1 / 失败态=true / 无空态=true / 提示命中=true / 页面存活=true` |
 | 产物新鲜度 | 通过 | `index-CCrtSjnA.js` / 162,183 字节 — 新鲜且与服务一致（重启后复跑） |
 | `perf-budget` | **10/10**（自检 23/23） | 首屏 JS **433.1/480KB(gzip)**、CSS **34.9/40**、全部 JS **1889.1/1950**、单 chunk **258.4/300**、全部 CSS **111.6/120**、单图 **126.4/140**、两枚哨兵 0 |
-| 静态门禁（15 把） | PASS 15 / FAIL 0 / UNRUN 0 | `assertscan` / `placeholderbg` / `flagdisc` / `eolcheck` / `dangsynth` / `dangaudit` / `perfbudgetsynth` / `perfbudget` / `prodsynth` / `hygsynth` / `ifletsynth` / `hygqualified` / `rusthyg` / `iflet` / `tenant`（**543 文件 / 候选 8 / 基线差集 0**） |
+| 静态门禁（15 把） | PASS 15 / FAIL 0 / UNRUN 0 | `assertscan` / `placeholderbg` / `flagdisc` / `eolcheck` / `dangsynth` / `dangaudit` / `perfbudgetsynth` / `perfbudget` / `prodsynth` / `hygsynth` / `ifletsynth` / `hygqualified` / `rusthyg` / `iflet` / `tenant`（**543 文件 / 候选 8 / 基线差集 0**，本轮 `extractor_contract.rs` / `http_contract.rs` 进采集面） |
+| 文档面门禁（11 把） | PASS 11 / FAIL 0 / UNRUN 0 | `mdtable` / `headingsynth` / `heading` / `docnumsynth` / `docnum` / `recover` / `assertscan` / `flagdisc` / `nclaimsynth` / `nclaim` / `pcdisc`；**`mdtable` 首轮红在本批自己写的表格上**——AGENTS 的 deep 行里失败注入三档的竖线少转义一处（单元格内裸竖线撑破列），补转义后复跑 PASS |
 | 数据面门禁（4 把） | PASS 4 / FAIL 0 / UNRUN 0 | `tzaudit` / `testdatasynth` / `dbstate` / `testdata` |
 | `backendlog` | **诚实 UNRUN（EXIT=2）** | 窗口 `16:33–16:40Z`；窗口内 144 条（INFO 138 / WARN 6）、WARN/ERROR 扫描 6 / 已登记 6 / **未登记 0** / 非 tracing 行 0 / 停顿 0；与最近全量 deep 窗口不相交 ⇒ 按 ㊱ 本轮不作数（未命中 14 条属窗口选错，不得退役） |
 | `operlog` | **诚实 UNRUN（EXIT=2）** | 同窗口 7 条操作 / 失败 1 / 已登记 1 / **未登记 0**；同样因窗口不相交不作数（允许表未命中 82 属窗口选错） |
@@ -164,15 +165,33 @@ HEAD 的 `Query` / `Path` / `Json` / `Form` / `Multipart` 拒绝没有统一出�
 
 ## §5 提交面闭环（㊲）
 
-- 提交前先跑 `prettier --write` 与 `eslint --fix`（本批两端均未改写正文，输出 `unchanged`），
-  再重建前端产物并同步、重建后端 exe 并重启，随后跑 §4 的权威读数。
-- 三仓 `git write-tree`（提交前）与提交后 `HEAD^{tree}` 必须逐字符相同；结果见本节补记。
+- 提交前先跑钩子要做的事：`stepby-vue` 对 6 个改动文件跑 `eslint --fix` + `prettier --write`
+  （输出全部 `unchanged`），随后提交时钩子又真跑了一遍 lint-staged（`eslint --fix` /
+  `prettier --write` 均成功），**树哈希证明它一字未改**；`stepby-axum` 无活动钩子，
+  `cargo fmt --all -- --check` EXIT=0；根仓无钩子。前端产物 `index-CCrtSjnA.js` / 162,183 字节、
+  后端 exe 均在提交前的最终字节上跑完 §4 权威读数。
+- 三仓 `git write-tree`（提交前）与提交后 `HEAD^{tree}` 逐字符相同：
 
-（补记待提交后回填：三仓提交号、树哈希、入口 chunk 与 lint-staged 备份。）
+| 仓 | 提交 | 提交信息 | 提交前 `write-tree` | 提交后 `HEAD^{tree}` |
+| --- | --- | --- | --- | --- |
+| stepby-axum | `0e426a0` | fix(backend): b143 边界层拒绝统一 JSON 契约，嵌入兜底按导航分派 | `4dd40b9ea91bd8768c584fe2bb537f95603609d5` | `4dd40b9ea91bd8768c584fe2bb537f95603609d5` |
+| stepby-vue | `9f2c2e2` | fix(frontend): b143 HTML 200 不得冒充成功，未知路径 XHR 必须拿到 JSON 404 | `77ee13ed66a015c51b101e8b30480a44ff6b09f4` | `77ee13ed66a015c51b101e8b30480a44ff6b09f4` |
+| 根仓 | `687b621` | docs(quality): b143 边界层错误契约与 HTML 200 拒收（台账 + 基线） | `bb399a61a7881ad2463781f9bff95bc322cdfc75` | `bb399a61a7881ad2463781f9bff95bc322cdfc75` |
+
+- lint-staged 备份 `24941b1bb43a608c1486d02be41310b4ec380dfe` 的 `^{tree}` 与提交前后树哈希
+  **逐字符相同**，`git diff --name-only 24941b1 HEAD` 为 **0 文件** ⇒ 结构上未携带任何未提交内容。
+  已按 ㉙ 归档：`git commit-tree 77ee13ed… -p 2925b191… -p 24941b1…` 生成归档 tip
+  `c10620f57029befb4f6ea63fa932431595c3cfdc`，`refs/archive/lint-staged-backups` 前移，
+  `archived` 80 → **81 枚**（逐枚 `rev-list` 核对）。
 
 ## §6 悬挂提交审计
 
-（补记待提交后回填：三仓 `dangling_audit` 结果、lint-staged 备份定性、归档 tip。）
+- `python scripts/dangling_audit.py`（三仓只读）终值：根仓 **0 枚**、axum **0 枚**、
+  vue **1 枚**（`b4cf85f`，已登记的 `archive: 7d27dcb b119 lint-staged backup`）；
+  `✅ 无新增不可达提交 ⇒ 不需要重做 b86 §12 那套内容回查`。
+- 本轮新增备份的定性证据写进 `docs/optimization/dangling-audit-baseline.json` 的
+  `dispositions`（81 → **82 条**，键为完整 40 位 SHA），`--update-baseline` 走归档事实自动并集
+  落入 `archived` 段后复跑 EXIT=0。全程只读（未用 `--lost-found`），未做任何不可逆清理。
 
 ## §7 待处置 / 已知局限
 
