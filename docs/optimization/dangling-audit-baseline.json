@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T09:18:31Z",
+  "generatedAt": "2026-11-01T12:23:44Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -71,6 +71,7 @@
         "b0e23ea296596637740b2fb62633a07d3c9df024",
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "baa7e18c2d3f48a9f589a6ce84eb520428044022",
+        "bb578a98df819e86ab1eda896114e0c672784526",
         "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4",
         "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242",
         "bf374f7f69b9b0c082d4c1fab58d7ee37f106c59",
@@ -192,6 +193,7 @@
     "24941b1bb43a608c1486d02be41310b4ec380dfe": "b143：lint-staged 备份 24941b1 的 ^{tree} = 77ee13ed…，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同；git diff --name-only 24941b1 HEAD 为 0 文件 ⇒ 未携带任何未提交内容（钩子只格式化、未改写）。",
     "5ff3450c344894a8634e39232d08ad272c5a11e2": "b144 提交 stepby-vue 6c85e7b 时 pre-commit 钩子（lint-staged）留下的备份 5ff3450：^{tree}=69609684efe71eec903cdb845b97b84130194dd7 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 5ff3450 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（本批 vue 侧 eslint / prettier 皆 EXIT=0，钩子一字未改）；已归档为 e7fbe47（archive: b144 lint-staged backup 5ff3450，父=c10620f + 5ff3450，tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "d02e273fab438088f277da1cd7c9a82476642966": "b145 提交 stepby-vue bc40afe 时 pre-commit 钩子（lint-staged）留下的备份 d02e273：^{tree}=071bf09b336306be5223fbaae89b082943a7145d 等于提交前 git write-tree，而提交后 HEAD^{tree}=b3d0b3b43639f44936c5b59e8433a1f7b7146465，两棵树 `git diff --name-only` 只差 tests/e2e/RUN-RECIPE.md 一个文件（10 增 9 删），逐块核对为 prettier 把我新写那段 ①/② 悬挂缩降压平、并吃掉反引号与中文之间的空格；去空白后按字符序列对齐共 16 个差异块，全部是同一句的改写或换行位置，没有任何一行内容只存在于备份里。同批 c5086ca 又把该段改成两个并列小段（prettier 恒等）⇒ 内容已全部落地，该备份未携带任何未提交工作。",
-    "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242": "b145 提交 stepby-vue c5086ca 时 pre-commit 钩子留下的备份 be76113：^{tree}=b3b0cf813ea9690375365994b266219554ae25f6，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only be76113 HEAD 为 0 文件 ⇒ 结构上不可能携带未提交内容（钩子一字未改）。"
+    "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242": "b145 提交 stepby-vue c5086ca 时 pre-commit 钩子留下的备份 be76113：^{tree}=b3b0cf813ea9690375365994b266219554ae25f6，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only be76113 HEAD 为 0 文件 ⇒ 结构上不可能携带未提交内容（钩子一字未改）。",
+    "bb578a98df819e86ab1eda896114e0c672784526": "b147 收口定性：本枚是 lint-staged 在提交 a2f8ccd 时为保护未暂存改动而建的 stash 备份（形状 = 两父 stash commit，第一父为提交前 HEAD c5086ca）。树级核对：其 ^{tree}=5b9e20d，`git diff bb578a9`（对当前工作区）只剩 3 个文件的差异——src/api/tool/recording.ts / src/views/tool/recording/index.vue / tests/e2e/main.mjs，逐条看均为 prettier 重排（去尾逗号、按 printWidth 合并行），无一条内容增删；其余文件逐字节相同 ⇒ 内容 100% 已在提交与工作区里落地。已按本仓惯例并入 refs/archive/lint-staged-backups（tip 4df575a，第一父为旧 tip fb57552、第二父为本枚）。"
   }
 }

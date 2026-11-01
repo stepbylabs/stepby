@@ -113,7 +113,7 @@
 | e2e 新增 F158 | **15 断言 / 15 通过 / 0 失败**（11.3s；`--feature=158`） | `/tmp/b147_e2e158f.log` |
 | 数据面自清理 | 三张表 0 行、`sys_dict_type` 无 `e2e_b147%` 残留 | 直接查库 |
 | 文档面 | `mdtable` / `heading` / `docnum` / `nclaim` + 两把自检 = **PASS 7 / FAIL 0**；`--only doc` 三把（docgate / docnumsynth / docnum）修完缺陷 12 后 **PASS 3 / FAIL 0** | `/tmp/b147_docgates2.log`、`target/b147patch/doc.log` |
-| 悬挂提交 | 三仓不可达提交 **0 枚新增**（1 枚为已登记的 lint-staged 备份） | `/tmp/b147_dangling.log` |
+| 悬挂提交 | 三仓不可达提交 **0 枚新增**；本批提交 `stepby-vue` `a2f8ccd` 时 lint-staged 留下一枚 stash 备份 `bb578a9`（树级定性：对工作区仅 3 文件 prettier 重排、无内容增删）⇒ 并入 `refs/archive/lint-staged-backups`（tip `4df575a`），`archived` 84 → **85 枚**、`dispositions` 85 → **86 条** | `/tmp/b147_dangling.log`、`docs/optimization/dangling-audit-baseline.json` |
 | **提交树自证（后端）** | `HEAD + 索引` 单独检出后 `cargo check -j 4 --all-targets` **EXIT=0**（2m39s） | `target/b147patch/check2.log` |
 | **提交树自证（前端）** | 同一手法检出后 `vue-tsc --noEmit`：**首跑 EXIT=2**（缺陷 11），修后 **EXIT=0**（15s） | `node_modules/.cache/b147patch/tsc.log` / `tsc2.log` |
 
