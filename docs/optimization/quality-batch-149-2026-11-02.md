@@ -559,3 +559,35 @@ b146 台账的订正已经写在该批 §8 末尾（含方法与逐档结果）�
 | `doc_baseline_check` | 现行行数字 ↔ 基线对账 | "同一事实被复制成两份现行行"（上一行归 `dup` 管） |
 | `nclaim` | 台账"未开工"断言可证伪 | 代码注释自述的登记号是否同义（→ N-149-B） |
 | `recover` | 文档/脚本里的仓库路径引用是否真存在 | — |
+
+## 10. 提交面闭环（三仓提交、树哈希对账、悬挂留痕）
+
+| 仓 | 提交 | `HEAD^{tree}` | 提交前 `git write-tree` | 结论 |
+| --- | --- | --- | --- | --- |
+| `stepby-axum` | `5620f70` | `e19942fdb720f9b98ad17fdb1aa81d3690a17d42` | 同一枚 | 逐字符相同 ⇒ 钩子一字未改（该仓无 pre-commit 钩子） |
+| `stepby-vue` | `23f02d6` | `a6e01e827a68e8a13904e937ef8763339242dce8` | 同一枚 | 逐字符相同 ⇒ **lint-staged 在提交时一字未改**（㊲ 三步的第一次"零改写"达成，成因见下） |
+| 根仓 | `ec74dac` | `85e269f703ac7abbcbdb22cf7a189939a51a11b2`（父 `ff397be`） | 同一枚 | 逐字符相同；gitlink 两枚同批前移（`stepby-axum` → `5620f70`、`stepby-vue` → `23f02d6`） |
+
+**为什么这一批的钩子无事可做**：㊲ 那三步的第 ① 步（先手跑钩子要做的事）本批做到位了——
+`git add -A` 之后把 31 个暂存文件按 `lint-staged` 的同一配置（`*.{ts,tsx,vue,js,mjs,cjs}` 走
+`eslint --fix` + `prettier --write`，其余 `css/scss/json/md` 走 `prettier --write`）先跑一遍，
+prettier 对 **31/31 只报告 `unchanged`**（`/tmp/b149_vue_hook_prettier.log` 的 `unchanged` 行数 === 暂存文件数，
+这一条是当场数的而不是推断），`eslint --fix` EXIT=0 且工作树零改动 ⇒ 钩子再跑时没有可改的东西。
+前两批（b147/b148）那次备份与 `HEAD` 还差 3 个文件，本批差 **0** 个——
+于是"权威轮测的字节 = 最终提交的字节"这条结论不再依赖"差异只是格式"的逐文件定性，而由一枚树哈希直接给出。
+副作用是必然的：钩子仍会留下一枚 `git stash create` 备份（形状与内容无关，它保护的是**未暂存**改动），
+处置见下表。
+
+| 项 | 实测 |
+| --- | --- |
+| 备份枚 | `2ed201b650fa9e2095d593c2fa4a82dba7f234f0`（两父：第一父＝提交前 HEAD `6c64534`，第二父＝其 index） |
+| 定性尺 | `2ed201b` 的 `^{tree}` **逐字符等于** 提交后 `HEAD^{tree}`，且 `git diff --name-only 2ed201b HEAD` = **0 文件** ⇒ 结构上不可能携带未提交内容 |
+| 归档 | `git commit-tree HEAD^{tree} -p 7ae7a5e -p 2ed201b` ⇒ 新 tip `72959f0`；`refs/archive/lint-staged-backups` 前移；`git merge-base --is-ancestor 2ed201b refs/archive/lint-staged-backups` 通过 |
+| 基线 | `archived` **86 → 87 枚**、`dispositions` **87 → 88 条**（逐枚自足证据）；`--update-baseline` 先打「ℹ 归档事实待登记：stepby-vue 1 枚 ⇒ 本轮由 archived 段的自动并集写入」再落盘，RC=0 |
+| 复跑 | `dangsynth` / `dangaudit` / `eolsynth` / `eolcheck` ⇒ **PASS 4 / FAIL 0 / UNRUN 0**（`/tmp/b149_dang_final.log`），三仓**新增 0 枚** |
+| 不可逆动作 | **零**——未跑 `git gc --prune`，未删任何对象（b86 N-5 持续有效） |
+
+**这一节自己要被怎么读**：树哈希相等证明的是"提交时钩子没改东西"，不证明"权威轮跑在这枚树上"——
+后者由 §8 那批读数里的段首预检凭证行承担（入口 chunk 名 + 字节数 + "新鲜且与服务一致"）。
+两件事各有载体，缺一条都只是推断。
+
