@@ -591,3 +591,32 @@ prettier 对 **31/31 只报告 `unchanged`**（`/tmp/b149_vue_hook_prettier.log`
 后者由 §8 那批读数里的段首预检凭证行承担（入口 chunk 名 + 字节数 + "新鲜且与服务一致"）。
 两件事各有载体，缺一条都只是推断。
 
+
+## 11. 推送远程（本批收口的最后一步）
+
+| 仓 | 远程 | 推送前服务器 `refs/heads/main` | 推送后 | 退出码 |
+| --- | --- | --- | --- | --- |
+| `stepby-axum` | `github`（stepbylabs） | `f9e21a1`（b71） | **`5620f70`** | 0 |
+| `stepby-axum` | `gitee`（stepbylabs） | `f9e21a1`（b71） | **`5620f70`** | 0 |
+| `stepby-axum` | `labs`（gitcode/stepbylabs） | `f9e21a1`（b71） | **`5620f70`** | 0 |
+| `stepby-axum` | `origin`（gitcode/bmate） | `f9e21a1`（b71） | **`5620f70`** | 0 |
+| `stepby-vue` | `github` / `gitee` / `labs` / `origin` | `697de33`（b71） | **`23f02d6`** ×4 | 0 ×4 |
+
+三条按实的边界：
+
+1. **全部是 fast-forward，没有一次强推**。落法是先 `git push --dry-run` 把八条通道逐条量一遍
+   （八条全部打印 `旧..新 main -> main` 而没有 `+` 强制标记），再落真推；
+   服务器侧另用 `git ls-remote` 独立复核两枚代表（github 与 gitee 各一枚），
+   读回的 SHA 与本地 `HEAD` 逐字符相同 ⇒ "推送成功"由服务器作证，不由本地 tracking ref 作证。
+2. **根仓没有 remote，所以根仓的台账与判据脚本只在本地**（`git remote -v` 为空，八条批次以来一直如此）。
+   这一条的实际含义写在 b146 起就立的纪律里：**批次提交不能省**——远程不是备份，
+   `data/`、`_scratch/`、根仓 `docs/` 这三处从来没有第二份副本。
+3. **推送前做过一次"要公开出去的东西"扫描**：`git ls-files` 的敏感形态命中逐条看过——
+   命中的是功能名（`sys_user_credential`、`ipCredentialState`、`WebauthnCredentialVo`）与
+   `.env.example` / `config.toml.example` 里的**占位串**（`JWT_SECRET=CHANGE_ME_…`、
+   `CONFIG_ENC_KEY=please-set-a-strong-random-key-…`），另按真密钥形态抽样 grep
+   （PEM 私钥块、`ghp_…`、`AKIA…`）在在册文件里 **0 命中**；`data/*.db`、`logs/`、`frontend-dist/`
+   均不在版本库内。这一步不是仪式：一旦推上去，撤销要重写历史。
+
+**发布 0.4 未做**：本轮明确只做到"推送到远程"。打 tag 与版本号变更属对外可见的不可逆动作，
+等福哥单独点头再做（`deploy/scripts/preflight-check.sh --strict` 那一趟也排在那一批）。
