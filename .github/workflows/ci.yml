@@ -490,6 +490,35 @@ jobs:
       - name: doc heading uniqueness (现行文档内编号不得重复)
         run: python scripts/doc_heading_guard.py
 
+      # 编号条目标题粘连（b149）：`AGENTS.md` 里条目 69 的 (f) 段与条目 70 的标题挤在同一行，
+      # 于是条目 70 既不是列表项、也不在任何按行首取数的判据视野里——本对条目把它做成判据。
+      - name: numbered entry header glue selftest (粘连必抓、散文枚举与围栏不误报)
+        run: python scripts/doc_entry_glue_scan.py --selftest
+
+      - name: numbered entry header glue (每条纪律必须独占一行)
+        run: python scripts/doc_entry_glue_scan.py --gate
+
+      # 文档整篇重复（b149）：本批一次 `replace` 的替换串里 `$`+反引号被当成 `$\``（匹配点之前的
+      # 整段原文）展开，AGENTS.md 的前缀被整块复制进文档。既有文档族对这一维**实测**过：
+      # mdtable 0 处、heading 0 处（AGENTS.md 没有 `§x.y` 式标题，结构上打不中）、
+      # entryglue 只报样本自带的既有粘连；docnum 则红在错方向——它取第一个现行行，抽到的是
+      # 被复制进来的旧断面，提示语读起来像"文档忘了刷新"（见台账 b149 §9.1）。
+      - name: document duplication selftest (首行/长行两腿、短行不误报、阈值边界、活体语料正控)
+        run: python scripts/doc_dup_guard.py --selftest
+
+      - name: document duplication (一份文档不得有第二份开头)
+        run: python scripts/doc_dup_guard.py --gate
+
+      # Markdown 采集面单源（b149）：`md_table_guard` 那份枚举清单与 `doc_entry_glue_scan` 那份
+      # walk 面差 34 个文件（其中 25 个是嵌套仓的真文档，扩面当天抓回一处真表格缺陷），
+      # 而 walk 面又把 gitignored 的取证件算进来。现收成一份派生面，并由 `mdsurfface`
+      # 钉住"三把消费者实际取到的是同一个集合"。
+      - name: markdown surface selftest (按所属仓问 git、gitignored 不进面、下限与活性双向)
+        run: python scripts/md_surface.py --selftest
+
+      - name: markdown surface single source (三把文档门禁必须取到同一份面)
+        run: python scripts/md_surface.py --consistency
+
       # 文档现行基线对账（b81 立、b82 接进 CI——此前只挂在 `run-gates.py`，AGENTS 里写的"已接线"
       # 对 CI 而言是不成立的，属"写了没载体"）。纯静态：AGENTS 门禁表现行行 ↔ current-baselines.json。
       - name: doc baseline consistency selftest (逐项 +1 变异、缺行响亮失败)

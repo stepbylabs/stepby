@@ -1,10 +1,11 @@
 # 全链路逐表审计 1a：数据库实体表 → 后端 → 前端界面
 
 > 生成：2026-10-03 ／ 方式：**真实取证**——`node:sqlite` 读 `stepby-axum/data/stepby.db`（PRAGMA table_info/index_list）+ 逐文件回读 `src/entity|repository|service|handler|router` 与 `stepby-vue/src/api|views` 源码。
-> 基线：复跑 `node scripts/verify/link-audit.mjs` → **tables=65 / routes=426 / apis=344 / pages=133**（2026-10-19 批七十六实测重算，起因见 §六）。
+> 基线：**现行计数不在本文抄**——只由工具给：`node scripts/verify/link-audit.mjs --gate` 的 PASS 行打印四个计数，`--selftest` 的 OK 行打印判据条数，落盘基线在 `scripts/link-audit-baseline.json`（由 `--baseline` 生成，不是手抄）。
+> 为什么改成"不抄"（2026-11-02 批一百四十九）：这一行原先抄着 `tables=65 / routes=426 / apis=344 / pages=133`，而**基线早已是 427**（b140 那批重生成过），自检条数原先抄 58 而工具现打 **68**——两处抄本各漂若干个批次，且没有任何一把锁看得见（`docnum` 只管 AGENTS/TESTING 的行）。同一句纪律本仓已写过多次（"条数一律由脚本自打，文档不抄数"），这次把它落到这份文档上：**抄本要么由锁管，要么删掉**，留着一份没人对的抄比"没有抄本"更坏。
 > 原记录 54/319/282/114 是 2026-10-03 的快照，其后本仓继续长了表、路由、接口与页面，计数随之上移；
 > 具体口径（含为什么 routes 是"方法级端点去重"而不是 `.route()` 出现次数）与双向对账（L0 审计面破洞 / L1 前端打不通的后端路径 / L2 实体层外无人使用的表 / L3 页面不走 api 层 / L4 端点无前端调用方）写在脚本头注释里，
-> 基线文件 `scripts/link-audit-baseline.json`，门禁 `--gate`（L0/L1/L2 非空即失败，不许基线化消化），自检 `--selftest`（58 类判据，含假阳性与假阴性双向控制）。
+> 基线文件 `scripts/link-audit-baseline.json`，门禁 `--gate`（L0/L1/L2 非空即失败，不许基线化消化；四个计数与基线不等 ⇒ 红，确认合理后 `--baseline` 重生成并在台账写明增量归因），自检 `--selftest`（含假阳性与假阴性双向控制）。
 > （矩阵见 `TENANT-LINK-AUDIT-2026-09-29.md`，本轮在其上逐表深挖。）
 > 沿用历史定性（不重复报告）：gen_table/gen_table_column 路由为 /tool/gen/*（取证噪声）；seaql_migrations 为迁移内部表；关联表经主表接口间接操作；22 张"有租户列但前端无租户感知"的表为设计如此。
 

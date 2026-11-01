@@ -59,6 +59,10 @@ config:
   # 共享态存储档位：auto | local | redis（CACHE_MODE）
   sharedStore: auto
   # 限流存储档位：auto | local | redis（RATE_LIMIT_MODE）
+  # auto = 跟随 CACHE_MODE 的裁决（b146 起为后端正式档位）。本 chart `replicaCount` 默认 2，
+  # 而进程内令牌桶在多副本下会把配额放大 N 倍；此前 auto 不在后端值域里，被静默折成 local，
+  # 只剩一句启动 WARN —— 现在它是真档：Redis 配了就用共享桶（命令失败 fail-closed 503），
+  # 没配则回进程内桶。刻意不想依赖 Redis 的多副本部署请显式写 local。
   rateLimitMode: auto
   # 系统日志保留天数（LOG_RETENTION_DAYS）
   logRetentionDays: 90

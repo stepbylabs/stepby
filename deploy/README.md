@@ -401,15 +401,22 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       另请**显式声明副本数** `[scheduler].replicas`（默认 `1`）：仅用于启动日志与
       **误配自检** —— `replicas > 1` 且 `cluster_mode = "auto"` 时启动打 **WARN**
       （提示"多副本 + auto 可能重复扫描"），不改变任何调度行为。
-- [ ] **多实例限流（M-8 收口）**：后端多副本时**必须**置 `[rate_limit].mode = "redis"`
-      （或环境变量 `RATE_LIMIT_MODE=redis`）。取值为**模式**而非裸 bool：`local | redis`。
-      - `local`（默认）= 进程内令牌桶，**单实例**精确；多副本时各实例独立计数，
+- [ ] **多实例限流（M-8 收口）**：后端多副本时**必须**把 `[rate_limit].mode` 置为 `redis` 或 `auto`
+      （或环境变量 `RATE_LIMIT_MODE=redis|auto`）。取值为**模式**而非裸 bool：`local | redis | auto`。
+      - `local`（默认 = 现状）= 进程内令牌桶，**单实例**精确；多副本时各实例独立计数，
         攻击者轮询不同副本即可把配额放大 N 倍（这是长期登记的 M-8 限制）；
-      - **启动期自检（2026-10-13 新增）**：`[scheduler].replicas > 1` 且 `[rate_limit].mode = "local"`
+      - **启动期自检（2026-10-13 新增）**：`[scheduler].replicas > 1` 且裁决结果为 `local`
         时启动打 **WARN**（拒绝静默放大，与 WF-2 同族）——上线后**确认日志中无该 WARN**；
         默认 `replicas = 1` 不触发，对存量单实例部署零行为变更。
       - `redis` = Redis 分布式令牌桶（Lua 原子执行），多副本**共享同一配额**；
         Redis 命令失败时 **fail-closed 返回 503**（限流器不可用却放行 = 攻击者获准）。
+      - `auto`（**b146 新增**）= 跟随 `[cache].mode` 的同一裁决（`CacheConfig::resolve_mode`）：
+        Redis 配了就用共享桶，没配则回进程内桶。**判档与共享态同源**，所以不会出现
+        "共享态在 Redis、限流在进程内"这种两处配置各说各话的组合。
+        ⚠ 这一档是 **2026-11-01 才补上的**：Helm chart 的 `values.yaml` 此前就写着
+        `rateLimitMode: auto`，而后端只认两档 ⇒ 被静默折成 `local`，默认 2 副本的 chart
+        正好把 M-8 的放大问题重新打开（发布面判据 `scripts/helm_values_audit.py` 的 V 判据
+        现在会把"chart 写的档位不在后端注册常量里"直接判红，见 §7）。
       - `key_ttl_secs`（默认 300，夹在 60..=86400）为桶键 TTL；实际生效值还会与
         「桶自然补满秒数 × 2」取大，避免提前过期把限流悄悄放宽。
       - 合法取值外的配置会**回落 `local` 并打 WARN**（fail-safe，不拒绝启动）。
@@ -687,6 +694,35 @@ b90 扩员的三个口径值得单独说明：
 > ⚠ 按实登记（b89 N-B）：这一族的上限**目前不可配置**。是否要走 `[heavy].*` 配置段，
 > 取决于"有没有真实部署因 1/2/4 的档位被打爆"——先观测 `decisions_total{outcome="rejected"}`，
 > 有证据再立项；不得先建一个没人调的配置段充数（占位开关 = 假功能）。
+
+**共享态与加密列的结局指标（b149）**——这两族补的是同一件事：**"依赖坏了"与"一切正常"必须可区分**。
+
+- `stepby_shared_store_read_total{site,outcome}`（`outcome ∈ hit|miss|unavailable`）：
+  `unavailable` 是**唯一**能看见"Redis 抖动过"的通道。`miss` 是正常态，`unavailable` 不是——
+  把两者并成一档（或折成 `miss`）后，症状会变成"SLO Logo 偶发不显示，但没有任何数前进"。
+  采集面 = `Site::ALL`（`src/common/store_outcome.rs`），**新增站点不改渲染代码就被覆盖**；
+  接线由 `every_site_variant_is_wired_in_production_code` 反查生产码里确有 `Site::<变体>` 的调用点
+  （注意：指标标签是 `label()`，而源码写的是**枚举变体**——拿 label 当锚点结构上永远打不中）。
+- `stepby_shared_store_window_total{site,outcome}`（`acquired|contended|unavailable`）：
+  跨实例互斥窗（流程提醒/升级提醒）。`contended` = 别的实例做了（正常），
+  `unavailable` = **没人做且没人知道**；调度器在非零时留一条 WARN（`scheduler/mod.rs`）。
+- `stepby_shared_store_write_total{site,outcome}`（`done|failed`）：尽力写键的结局，
+  `failed` 非零即"这条双写曾经丢过"的可归因证据（此前是 `let _: Result<..> = ..` 静默丢弃）。
+- `stepby_field_seal_total{outcome}` / `stepby_field_unseal_total{outcome}`：敏感列（`EncryptedString`）
+  写侧 5 档 / 读侧 4 档。运维真正要看的是两个**具体档**：
+  `seal{outcome="no_master_key"}` ⇒ 配 `CONFIG_ENC_KEY` 后重启，启动回填会补上这些行；
+  `seal{outcome="degraded_plaintext"}` ⇒ **加密失败但降级继续写**（明文可能永久落库），
+  两档各自留一条首告 WARN（**每一档只告一次**，`SEAL_WARNED` 按结局分档记忆），文案点名整改动作而不是点名失败。
+  读侧看 `unseal{outcome="undecryptable"}` ⇒ 换过密钥或有坏行；此时**保存不受影响**，
+  清空走显式入口（不会因一次无关保存把还能救的密文冲掉）。
+- ⚠ 这两族的计数器数组**必须是 `static` 而不是 `const`**：`const` 在每个使用点各生成一份新值，
+  `fetch_add` 落在临时副本上、渲染读的是另一份全零副本 ⇒ 指标恒 0，而"每站点只告警一次"
+  退化成"每次调用都告警"（日志洪水）。这一条由 clippy `-D warnings` 的
+  `declare_interior_mutable_const` 逼出，并由 `counters_accumulate_across_calls` /
+  `counters_are_shared_across_calls` / `warn_once_remembers_that_it_already_spoke` 三条运行时锁钉住
+  （判"同一档连记两次必须严格前进"，不判"总量前后差"——后者在并行用例下可被别人的写入满足）。
+- 挂载点：`src/handler/health.rs` 的 `metrics()` 内 `resource_gate` / `encrypted_value` / `store_outcome`
+  三段 `push_str(&…::render_prometheus())`，摘掉任何一段都有对应锁红（写了没接线 = 没写）。
 
 **上线核对**：
 

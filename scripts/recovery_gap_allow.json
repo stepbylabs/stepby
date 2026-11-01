@@ -36,7 +36,7 @@
   },
   "stepby-vue/dist/perf-budget-report.json": {
     "verdict": "门禁产物（运行时生成，不入版本库）",
-    "reason": "`.github/workflows/ci.yml` 的 `Performance budget gate` 步骤跑 `node scripts/check-perf-budget.mjs --dir dist`（**不是** npm 脚本——`package.json` 里没有 `perf:budget` 这一项，只有 `perf:throttle`），紧接其后的 `Upload perf budget report (trend data)` 把 `stepby-vue/dist/perf-budget-report.json` 当 CI artifact 上传（趋势数据）。该报告由上述脚本在**跑过该门禁的**工作树里生成，`vite build` 不产出它 ⇒ 干净克隆或只重建产物时它必然不存在。b102 收口重建 `frontend-dist` 后本路径从『存在⇒不报』翻回『不在⇒报出』，是产物生命周期而非恢复缺文件（同族登记见 `stepby-axum/.mig-verify.mjs`）。",
+    "reason": "`.github/workflows/ci.yml` 的 `Performance budget gate` 步骤跑 `node scripts/check-perf-budget.mjs --dir dist`（**不是** npm 脚本——`package.json` 里没有 `perf:budget` 这一项，只有 `perf:throttle`），紧接其后的 `Upload perf budget report (trend data)` 把 `stepby-vue/dist/perf-budget-report.json` 当 CI artifact 上传（趋势数据）。该报告由上述脚本在**跑过该门禁的**工作树里生成，`vite build` 不产出它 ⇒ 干净克隆或只重建产物时它必然不存在。b102 收口重建 `frontend-dist` 后本路径从『存在⇒不报』翻回『不在⇒报出』，是产物生命周期而非恢复缺文件（同族登记见 `stepby-axum/.mig-verify.mjs`）。**⚠ b149 追加：本条不得因『本轮没出现 ⇒ 可退役』那句提示而删除**——它本轮没出现的唯一原因是我刚跑过 `check-perf-budget.mjs`（`dist/perf-budget-report.json` 当场生成），而这条定性保护的是**干净检出/CI 新克隆**那一侧：那里没有 `dist/`，删了条目 `recover` 立刻红在一个人无法创建的产物上。判据的『未命中』信号只对**永久豁免**有撤销含义，对**产物生命周期类**定性没有（b144 §6(f) 同一条，第二次复发）。",
     "refs": ".github/workflows/ci.yml:166、.github/workflows/ci.yml:174"
   },
   "stepby-vue/dist/static/js/index-BAE7_ZfO.js": {

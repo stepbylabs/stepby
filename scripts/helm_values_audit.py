@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Helm values ↔ 模板 ↔ 后端 env 三方同源核对（防"假旋钮"）。
 
-三条判据，方向各不相同：
+四条判据，方向各不相同：
   U 未被消费：values.yaml 里写了、模板从不读的键 ⇒ 运营照着 README 改了就以为生效，
      实际不起作用（最坏的一类配置：看起来有开关）。
   D 悬空引用：模板里写了 `.Values.a.b` 但 values.yaml 没有 ⇒ Go 模板解成 <no value>/空串，
@@ -10,6 +10,11 @@
   E 后端不认：chart 给容器设的环境变量名，在 `settings.rs` 的 `apply_env_overrides()` 里
      没有对应 `std::env::var("NAME")` ⇒ 这个旋钮在应用侧根本不存在（首轮实测抓到
      prod compose 设 `STEPBY_METRICS_TOKEN`，而真实名是 `MONITOR_METRICS_TOKEN`）。
+  V 值不在档：env 名对了、**值**却是后端不认识的档位 ⇒ 后端静默回落默认档（fail-safe），
+     于是"chart 写着 open、应用跑着 closed"，而 E 判据一条都不报（b146 实测：values.yaml
+     写 `rateLimitMode: auto` 而后端只有 `local|redis` 两档 ⇒ 默认 2 副本的 chart 被折成
+     进程内令牌桶，只剩一句启动 WARN）。V 判据把"档位取值集合"跨语言对账回
+     `settings.rs` 的注册常量，**不建第二份清单**（两处实现必漂，AGENTS ㉘）。
 
 用法：python scripts/helm_values_audit.py [--selftest] [--gate]
 """
@@ -37,6 +42,20 @@ HELM_BUILTIN = {"nameOverride", "fullnameOverride"}
 # 后端确实读取、但当前 chart 没用的 env（不作为判据方向，仅供人工参考）
 RE_VALUES_REF = re.compile(r"\.Values\.([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)")
 RE_ENV_SET = re.compile(r"^- name:\s*([A-Z0-9_]+)\s*$", re.M)
+# env 名 → settings.rs 里"该档位的合法取值"注册常量名。
+# 只收**后端已有注册常量**的 env：给没有注册表的键硬抄一份合法值清单，等于造第二事实源
+# （前端 EP 图标全集、`sideTheme` 值域都是走"读对方那份常量"的同一条路子）。
+VALUE_DOMAIN_ENVS = {
+    "CACHE_MODE": "CACHE_MODES",
+    "RATE_LIMIT_MODE": "RATE_LIMIT_MODES",
+}
+# 只认"env 值 = 单个 values.yaml 标量"这一种形状：`join`/`printf`/`include`/`default`/条件块
+# 的取值不是标量字面量，判它要么误报一片要么写一堆特例 ⇒ 记为"不可判定"留痕，不冒充核对过。
+RE_SCALAR_ENV_VALUE = re.compile(
+    r"^[ \t]*- name:\s*([A-Z0-9_]+)\s*\n^[ \t]+value:\s*\{\{-?\s*\.Values\.([A-Za-z0-9_.]+)"
+    r"\s*\|\s*quote\s*-?\}\}[ \t]*$",
+    re.M,
+)
 
 
 def _leaf_paths(node, prefix=""):
@@ -75,18 +94,25 @@ def consumed(refs: set[str], leaves: set[str]) -> set[str]:
 SETTINGS_REL = os.path.join("stepby-axum", "src", "config", "settings.rs")
 
 
+def settings_text(root: str):
+    """settings.rs 原文；找不到返回 None（E/V 两条判据共用同一条"核对源在哪儿"的规则）。"""
+    for base in (root, os.path.dirname(root.rstrip(os.sep))):
+        p = os.path.join(base, SETTINGS_REL)
+        if os.path.exists(p):
+            return io.open(p, encoding="utf-8", errors="replace").read()
+    return None
+
+
 def backend_envs(root: str):
     """settings.rs apply_env_overrides 里真实读取的环境变量名；找不到源文件返回 None。
 
     返回空集合与返回 None 必须区分：None 表示**没法核对**。早先版本把"找不到"当成空集合，
     于是 E 判据静默退化成"一条不报"——少报比报错危险得多（判据看似在跑，实则已断电）。
     """
-    for base in (root, os.path.dirname(root.rstrip(os.sep))):
-        p = os.path.join(base, SETTINGS_REL)
-        if os.path.exists(p):
-            text = io.open(p, encoding="utf-8", errors="replace").read()
-            return set(re.findall(r'std::env::var\("([A-Z0-9_]+)"\)', text))
-    return None
+    text = settings_text(root)
+    if text is None:
+        return None
+    return set(re.findall(r'std::env::var\("([A-Z0-9_]+)"\)', text))
 
 
 def chart_envs(chart_dir: str) -> set[str]:
@@ -99,14 +125,134 @@ def chart_envs(chart_dir: str) -> set[str]:
     return out
 
 
-def audit(root: str, settings_root: str | None = None) -> tuple[set, set, set]:
+def parse_str_const(text: str, name: str):
+    """读 `pub const NAME: &[&str] = &["a", "b"];` 的**字面量集合**（语义读，不读字节）。
+
+    跨行 / 折行 / 尾逗号都参与（b85 ⑰ 那条：把工具链的排版决定当成事实，判据每次提交后必红）。
+    解析不出任何一项 ⇒ None，由调用方转成"无法核对"哨兵——常量改名后按空集合判"取值不合法"
+    会把三条正常档位一起报成缺陷，而按空集合判"全通过"则等于这条腿断电。
+    """
+    m = re.search(
+        r"pub const %s\s*:\s*&\[[^\]]*\]\s*=\s*&\[(.*?)\]\s*;" % re.escape(name),
+        text,
+        re.S,
+    )
+    if not m:
+        return None
+    items = re.findall(r'"([^"]*)"', m.group(1))
+    return items or None
+
+
+def chart_scalar_values(chart_dir: str) -> dict[str, str]:
+    """env 名 → 它取的 values.yaml 路径（只收"单个标量 + | quote"这一种形状）。"""
+    out: dict[str, str] = {}
+    for name in ("_helpers.tpl", "deployment.yaml", "frontend-deployment.yaml"):
+        p = os.path.join(chart_dir, "templates", name)
+        if not os.path.exists(p):
+            continue
+        for env, path in RE_SCALAR_ENV_VALUE.findall(
+            io.open(p, encoding="utf-8", errors="replace").read()
+        ):
+            out.setdefault(env, path)
+    return out
+
+
+_MISSING = object()
+
+
+def _values_at(values, dotted: str):
+    """按点分路径取值；任一段不存在 ⇒ 哨兵（不得与"值真的是 null"混成一类）。"""
+    node = values
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return _MISSING
+        node = node[part]
+    return node
+
+
+# 后端解档位一律 `trim().to_ascii_lowercase()`（settings.rs 的 CacheMode/RateLimitMode::resolve），
+# 所以判据必须按同一口径比，否则 ` Redis ` 这种合法写法会被判红——
+# "顺手把非法值也当合法"和"为安全把合法值也挡掉"都是缺陷。
+def _normalize(v) -> str:
+    return str(v).strip().lower()
+
+
+def value_domain_audit(root: str, settings_root: str | None = None):
+    """V 判据：chart 写的档位**取值**必须在后端注册常量里。
+
+    返回 (findings, evidence)；evidence = {"judged": [...], "undecidable": [...]}。
+    `judged` 是"这条腿今天真的核对了哪几项"的凭证 ⇒ 采集面为空与结论干净必须可区分
+    （AGENTS ⑥：反脆弱必须配期望成功的正控；本仓同款：允许表的"未命中"要打在筛选前的原始集合上）。
+    """
+    findings: set[str] = set()
+    judged: list[str] = []
+    undecidable: list[str] = []
+    empty = {"judged": judged, "undecidable": undecidable}
+    text = settings_text(settings_root or root)
+    if text is None:
+        return {"<无法核对：找不到 stepby-axum/src/config/settings.rs（V 判据断电）>"}, empty
+    chart_dir = os.path.join(root, CHART_REL)
+    vp = os.path.join(chart_dir, "values.yaml")
+    if not os.path.exists(vp):
+        return {"<无法核对：chart 没有 values.yaml（V 判据断电）>"}, empty
+    values = _yaml.safe_load(io.open(vp, encoding="utf-8")) or {}
+    scalars = chart_scalar_values(chart_dir)
+    injected = chart_envs(chart_dir)
+    for env, const_name in sorted(VALUE_DOMAIN_ENVS.items()):
+        domain = parse_str_const(text, const_name)
+        if domain is None:
+            findings.add(
+                "<无法核对：settings.rs 里解析不到 `pub const %s` ⇒ %s 的值域对账断电，"
+                "不得据此判 chart 取值合法>" % (const_name, env)
+            )
+            continue
+        low = {_normalize(x) for x in domain}
+        if env not in injected:
+            # 登记了却没有站点 ⇒ 条目腐化：这条判据管的是不存在的旋钮（同"未命中的豁免必须报撤销"）
+            findings.add(
+                "登记的值域条目 `%s` 在 chart 里已无 env 站点 ⇒ 要么把旋钮补回来，要么撤下这条登记" % env
+            )
+            continue
+        path = scalars.get(env)
+        if path is None:
+            undecidable.append(
+                "%s（取值不是单个 values.yaml 标量：来自 secret / join / default / 条件块"
+                " ⇒ V 判据不判）" % env
+            )
+            continue
+        raw = _values_at(values, path)
+        if raw is _MISSING:
+            # values.yaml 缺这一项由 D 判据（悬空引用）点名，这里不重复报：
+            # 同一成因两条红，会把人支使去查已经对的那一条
+            undecidable.append("%s（.Values.%s 在 values.yaml 里不存在 ⇒ 由 D 判据点名）" % (env, path))
+            continue
+        if isinstance(raw, (dict, list)):
+            undecidable.append(
+                "%s（.Values.%s 是%s、不是档位标量 ⇒ V 判据不判）"
+                % (env, path, "表" if isinstance(raw, dict) else "列表")
+            )
+            continue
+        got = _normalize(raw)
+        if got not in low:
+            findings.add(
+                "%s = %r（取自 .Values.%s）不在后端注册档位 %s = %s 内 ⇒ "
+                "应用侧 fail-safe 静默回落默认档：chart 显示的开关与实际行为分裂"
+                % (env, raw, path, const_name, sorted(domain))
+            )
+        else:
+            judged.append("%s = %s（∈ %s，共 %d 档）" % (env, got, const_name, len(domain)))
+    return findings, {"judged": judged, "undecidable": undecidable}
+
+
+def audit(root: str, settings_root: str | None = None):
+    """返回 (未消费, 悬空引用, 假 env 名, 值域外, V 侧凭证)。"""
     chart_dir = os.path.join(root, CHART_REL)
     # 判据源缺失必须**响亮失败**：返回空集合会让 --gate 打印 OK，
     # 与"根本没跑"不可区分（本轮实测踩过的假绿形态，见 b77 台账 §10）。
     if _yaml is None:
-        return set(), {"<无法核对：未安装 pyyaml（A/D 判据断电）>"}, set()
+        return set(), {"<无法核对：未安装 pyyaml（U/D/V 判据断电）>"}, set(), set(), _empty_ev()
     if not os.path.isdir(chart_dir):
-        return {"<chart 目录不存在：%s>" % chart_dir}, set(), set()
+        return {"<chart 目录不存在：%s>" % chart_dir}, set(), set(), set(), _empty_ev()
     values = _yaml.safe_load(io.open(os.path.join(chart_dir, "values.yaml"), encoding="utf-8"))
     leaves = _leaf_paths(values or {})
     refs = template_refs(chart_dir)
@@ -121,8 +267,38 @@ def audit(root: str, settings_root: str | None = None) -> tuple[set, set, set]:
     else:
         ignore = {"TZ", "RUST_LOG", "SERVER_HOST", "SERVER_PORT", "PATH", "HOME"}
         bogus_env = {e for e in injected - known if e not in ignore and "_" in e}
-    return unused, dangling, bogus_env
+    values_bad, v_evidence = value_domain_audit(root, settings_root)
+    return unused, dangling, bogus_env, values_bad, v_evidence
 
+
+def _empty_ev():
+    return {"judged": [], "undecidable": []}
+
+
+
+def _fresh_chart(tmp: str, name: str, root: str) -> str:
+    """独立场景根目录：一份只带本场景那一处损坏的 chart 副本。
+
+    三个以上损坏挤在同一棵树里，A 的副作用会替 B 说话（例如删掉 env 站点之后值域判据
+    本来就取不到值，于是"值域外必须被抓"这条其实是空跑）。
+    """
+    dst_root = os.path.join(tmp, name)
+    os.makedirs(dst_root, exist_ok=True)
+    shutil.copytree(
+        os.path.join(root, CHART_REL), os.path.join(dst_root, *CHART_REL.split(SEP))
+    )
+    return dst_root
+
+
+def _write_values_rate_limit(chart_root: str, mode: str) -> bool:
+    """把夹具的 `rateLimitMode: auto` 换成指定写法；换不动 ⇒ 返回 False（夹具失效必须响亮，
+    不能让"改坏了的夹具"退化成一条恒不匹配的注入 ⇒ 用例空跑还报绿（AGENTS ⑥）。"""
+    vp = os.path.join(chart_root, *CHART_REL.split(SEP), "values.yaml")
+    text = io.open(vp, encoding="utf-8").read()
+    if "rateLimitMode: auto" not in text:
+        return False
+    io.open(vp, "w", encoding="utf-8").write(text.replace("rateLimitMode: auto", "rateLimitMode: " + mode))
+    return True
 
 
 def selftest(root: str) -> int:
@@ -130,12 +306,13 @@ def selftest(root: str) -> int:
         print("✘ SELFTEST 无法执行：未安装 pyyaml（自检不得静默跳过）")
         return 1
     tmp = tempfile.mkdtemp(prefix="helmvalues-")
+    misses: list[str] = []
+    v_scen = 0
     try:
-        chart_src = os.path.join(root, CHART_REL)
-        chart_dst = os.path.join(tmp, *CHART_REL.split(SEP))
-        shutil.copytree(chart_src, chart_dst)
-        # E 判据的核对源永远是真实仓库（chart 副本被搬到临时目录，旁边没有 settings.rs）
-        base_unused, base_dangle, base_bogus = audit(tmp, settings_root=root)
+        base_root = _fresh_chart(tmp, "baseline", root)
+        chart_dst = os.path.join(base_root, *CHART_REL.split(SEP))
+        # E/V 判据的核对源永远是真实仓库（chart 副本被搬到临时目录，旁边没有 settings.rs）
+        base_unused, base_dangle, base_bogus, base_values, base_ev = audit(base_root, settings_root=root)
         if base_bogus and all("无法核对" in x for x in base_bogus):
             print("✘ SELFTEST：chart 副本旁边找不到 settings.rs ⇒ E 判据无法自证，测试无效")
             return 1
@@ -146,7 +323,18 @@ def selftest(root: str) -> int:
             for x in sorted(base_dangle)[:8]:
                 print("   悬空引用 " + x)
             return 1
-        # 注入三类损坏
+        # 正控：值域这条腿必须**真的核对过**登记的每一项，"一条都没取到"不得读成"干净"
+        if base_values or len(base_ev["judged"]) != len(VALUE_DOMAIN_ENVS):
+            misses.append(
+                "干净基线的值域对账没跑满采集面：判 %d/%d 项，红 %d 条（%s）"
+                % (
+                    len(base_ev["judged"]),
+                    len(VALUE_DOMAIN_ENVS),
+                    len(base_values),
+                    "；".join(sorted(base_values))[:160],
+                )
+            )
+        # 注入三类损坏（同一棵树：这三族的判据方向互不相干）
         vp = os.path.join(chart_dst, "values.yaml")
         io.open(vp, "a", encoding="utf-8").write("\nzz_dead_knob:\n  depth: 1\n")
         tp = os.path.join(chart_dst, "templates", "deployment.yaml")
@@ -157,19 +345,111 @@ def selftest(root: str) -> int:
         h = io.open(hp, encoding="utf-8").read()
         io.open(hp, "w", encoding="utf-8").write(
             h.replace("- name: LOG_RETENTION_DAYS", "- name: STEPBY_LOG_RETENTION_DAYS"))
-        u, d, b = audit(tmp, settings_root=root)
-        misses = []
+        u, d, b, _vb, _ev = audit(base_root, settings_root=root)
         if "zz_dead_knob.depth" not in u:
             misses.append("未注入未消费键没被抓到")
         if "image.pullPolicyTypo" not in d:
             misses.append("悬空引用没被抓到")
         if not any("LOG_RETENTION" in x for x in b):
             misses.append("后端不认的 env 名没被抓到")
+
+        # ---- V 判据五条独立场景（分开建树：一处损坏会顶掉另一处的输入）----
+        # ① 非法档位必须被抓（这正是 b146 立项形状：chart 写 auto、后端只认 local|redis）
+        s1 = _fresh_chart(tmp, "illegal", root)
+        if not _write_values_rate_limit(s1, "cluster"):
+            misses.append("值域①夹具失效：values.yaml 里没有 `rateLimitMode: auto` 可改")
+        else:
+            v1, _ev1 = value_domain_audit(s1, settings_root=root)
+            if not any("RATE_LIMIT_MODE" in x and "cluster" in x for x in v1):
+                misses.append("值域①：chart 写非法档位 cluster 没被抓到（红=%s）" % sorted(v1)[:2])
+            v_scen += 1
+
+        # ② 大小写 / 首尾空格是后端 resolve 里就吃掉的合法写法 ⇒ 不得判红
+        #    （"为安全把合法值也挡掉"同样是缺陷：红了之后人的动作是放宽判据）
+        s2 = _fresh_chart(tmp, "normalized", root)
+        if not _write_values_rate_limit(s2, '" REDIS "'):
+            misses.append("值域②夹具失效：values.yaml 里没有 `rateLimitMode: auto` 可改")
+        else:
+            v2, ev2 = value_domain_audit(s2, settings_root=root)
+            if any("RATE_LIMIT_MODE" in x for x in v2):
+                misses.append("值域②：合法值 ' REDIS ' 被误判红（后端 trim+lowercase 后 = redis）："
+                              "%s" % sorted(v2)[:1])
+            if not any("RATE_LIMIT_MODE" in x for x in ev2["judged"]):
+                misses.append("值域②：归一化通过的取值没有落进凭证（judged=%s）" % ev2["judged"])
+            v_scen += 1
+
+        # ③ 常量读不到 ⇒ 响亮"无法核对"，而且不得连带把另一条登记的判据洗成空跑
+        s3 = _fresh_chart(tmp, "noconst", root)
+        fake = os.path.join(tmp, "fake_repo")
+        real_settings = os.path.join(root, SETTINGS_REL)
+        if not os.path.exists(real_settings):
+            misses.append("值域③夹具失效：读不到 %s" % real_settings)
+        else:
+            broken = io.open(real_settings, encoding="utf-8").read().replace(
+                "pub const RATE_LIMIT_MODES", "pub const RATE_LIMIT_MODES_RENAMED"
+            )
+            if "RATE_LIMIT_MODES_RENAMED" not in broken:
+                misses.append("值域③夹具失效：改不动 `pub const RATE_LIMIT_MODES` 这个名字")
+            else:
+                fake_settings = os.path.join(fake, SETTINGS_REL)
+                os.makedirs(os.path.dirname(fake_settings), exist_ok=True)
+                io.open(fake_settings, "w", encoding="utf-8").write(broken)
+                v3, ev3 = value_domain_audit(s3, settings_root=fake)
+                if not any("无法核对" in x and "RATE_LIMIT_MODES" in x for x in v3):
+                    misses.append("值域③：解析不到注册常量时没有报'无法核对'（红=%s）" % sorted(v3)[:2])
+                if not any("CACHE_MODE" in x for x in ev3["judged"]):
+                    misses.append("值域③：一条登记断电，另一条仍应照常核对（judged=%s）" % ev3["judged"])
+                v_scen += 1
+
+        # ④ 登记了但 chart 已无站点 ⇒ 条目腐化必须点名（否则这条判据管的是不存在的旋钮）
+        s4 = _fresh_chart(tmp, "rotten", root)
+        hp4 = os.path.join(s4, *CHART_REL.split(SEP), "templates", "_helpers.tpl")
+        h4 = io.open(hp4, encoding="utf-8").read()
+        if "- name: RATE_LIMIT_MODE" not in h4:
+            misses.append("值域④夹具失效：chart 里没有 `- name: RATE_LIMIT_MODE` 站点")
+        else:
+            # 换成一个别的名字：站点没了、值也读不到，只有"条目腐化"这一支该报
+            io.open(hp4, "w", encoding="utf-8").write(
+                h4.replace("- name: RATE_LIMIT_MODE", "- name: RATE_LIMIT_BACKEND")
+            )
+            v4, _ev4 = value_domain_audit(s4, settings_root=root)
+            if not any("RATE_LIMIT_MODE" in x and "已无 env 站点" in x for x in v4):
+                misses.append("值域④：登记条目失去站点后没有被报'条目腐化'（红=%s）" % sorted(v4)[:2])
+            v_scen += 1
+
+        # ⑤ 取值形状不是"单个标量"时**必须落进不可判定并留痕**，既不判红也不冒充核对过。
+        #    这一支原先没有任何用例输入（"第四种结局必须有自己的输入"）：摘掉标量判据
+        #    退化成一堆特例时，只有这条会红。
+        s5 = _fresh_chart(tmp, "wrapped", root)
+        hp5 = os.path.join(s5, *CHART_REL.split(SEP), "templates", "_helpers.tpl")
+        h5 = io.open(hp5, encoding="utf-8").read()
+        if "value: {{ .Values.config.rateLimitMode | quote }}" not in h5:
+            misses.append("值域⑤夹具失效：RATE_LIMIT_MODE 的取值行不是 `| quote` 标量形状")
+        else:
+            io.open(hp5, "w", encoding="utf-8").write(
+                h5.replace("value: {{ .Values.config.rateLimitMode | quote }}",
+                           'value: {{ .Values.config.rateLimitMode | default "cluster" | quote }}')
+            )
+            v5, ev5 = value_domain_audit(s5, settings_root=root)
+            if any("RATE_LIMIT_MODE" in x for x in v5):
+                misses.append("值域⑤：非直接标量的取值被硬判红（应记不可判定）：%s" % sorted(v5)[:1])
+            if not any("RATE_LIMIT_MODE" in x for x in ev5["undecidable"]):
+                misses.append("值域⑤：跳过判定却没留痕（undecidable=%s）——'没判'与'判了且干净'必须可区分"
+                              % ev5["undecidable"])
+            if not any("CACHE_MODE" in x for x in ev5["judged"]):
+                misses.append("值域⑤：另一条登记仍应照常核对（judged=%s）" % ev5["judged"])
+            v_scen += 1
+
         if misses:
             for m in misses:
                 print("✘ SELFTEST：" + m)
             return 1
-        print("SELFTEST OK：未消费键 / 悬空引用 / 假 env 名 三类注入全部被抓到，干净基线不误报")
+        print(
+            "SELFTEST OK：未消费键 / 悬空引用 / 假 env 名 / 档位值域 四类注入全部按预期；"
+            "值域独立场景 %d 条（非法值被抓、归一化不误报、常量缺失响亮失败、"
+            "登记条目腐化点名、非标的量记不可判定）；干净基线值域核对 %d/%d 项"
+            % (v_scen, len(base_ev["judged"]), len(VALUE_DOMAIN_ENVS))
+        )
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -184,18 +464,23 @@ def main() -> int:
     args = ap.parse_args()
     if args.selftest:
         return selftest(args.root)
-    unused, dangling, bogus = audit(args.root)
+    unused, dangling, bogus, values_bad, ev = audit(args.root)
     print("=" * 70)
     print("HELM values 同源核对：" + os.path.join(args.root, CHART_REL))
     for label, rows in (("未被模板消费的键", unused), ("模板引用但 values.yaml 没有的键", dangling),
-                       ("后端 settings.rs 不读的 env 名", bogus)):
+                       ("后端 settings.rs 不读的 env 名", bogus),
+                       ("chart 档位取值不在后端注册值域内", values_bad)):
         if rows:
             print(f"  ✘ {label}：{len(rows)} 条")
             for x in sorted(rows):
                 print("     - " + x)
         else:
             print(f"  ✔ {label}：0 条")
-    bad = bool(unused or dangling or bogus)
+    # 凭证行：判了多少、判不了多少，两条都打——只打"0 条"就把"没取到值"洗成"没问题"
+    print("  ℹ 值域已核对 %d 项：%s" % (len(ev["judged"]), "；".join(ev["judged"]) or "无"))
+    if ev["undecidable"]:
+        print("  ℹ 值域不可判定 %d 项：%s" % (len(ev["undecidable"]), "；".join(ev["undecidable"])))
+    bad = bool(unused or dangling or bogus or values_bad)
     print("-" * 70)
     print("HELM_VALUES_AUDIT " + ("FAIL" if bad else "OK"))
     return 1 if (bad and args.gate) else 0

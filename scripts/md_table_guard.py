@@ -19,7 +19,6 @@ r"""md_table_guard.py —— Markdown 表格"单元格内不得出现字面竖�
 from __future__ import annotations
 
 import argparse
-import glob
 import io
 import os
 import re
@@ -114,18 +113,20 @@ def _clip(row: str, n: int = 110) -> str:
 
 
 def default_targets(root: str) -> list[str]:
-    out = []
-    for pat in (
-        os.path.join(root, "AGENTS.md"),
-        os.path.join(root, "TESTING.md"),
-        os.path.join(root, "SECURITY.md"),
-        os.path.join(root, "CHANGELOG.md"),
-        os.path.join(root, "README.md"),
-        os.path.join(root, "deploy", "README.md"),
-        os.path.join(root, "docs", "optimization", "*.md"),
-    ):
-        out.extend(sorted(glob.glob(pat)) or ([pat] if os.path.isfile(pat) else []))
-    return [p for p in out if os.path.isfile(p)]
+    """采集面 = 仓内**会被提交**的全部 `.md`（`md_surface` 单源，b149 起）。
+
+    原先这是一份**枚举**清单（5 份根文档 + `deploy/README.md` + `docs/optimization/*.md`
+    = 断面 127 份）。b149 把它换成派生面，是量出来的而不是想出来的：与 `doc_entry_glue_scan`
+    那份 walk 面差 **34** 个文件，其中 **25** 个是 `stepby-axum/docs/*.md` 这类真文档，
+    而枚举面一个都没扫过——其中 `stepby-axum/docs/service-spec.md:62` 就带着一处真缺陷
+    （2 列表格里未转义的 `|txn|` 把该行撑成 4 列）。这是 b81"扩面当天就抓回缺陷"的复发形状。
+    反向的差集也要处理：walk 面会把 gitignored 的取证件（`_scratch/AGENTS.orig.md`、
+    `_tmp_*.md`）算进来，于是"判现行文档"的锁红在永远不会被提交的文件上（⑯(c)）。
+    """
+    sys.path.insert(0, os.path.join(root, "scripts"))
+    import md_surface  # noqa: E402
+
+    return md_surface.markdown_files(root)
 
 
 def selftest() -> int:

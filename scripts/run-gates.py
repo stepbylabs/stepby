@@ -616,6 +616,36 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 其中 `main.mjs` 那句"分片跑法见 §3.7"指的其实是第二个 3.7（已重编号并按引用改掉）。
     ("headingsynth", REPO, ["{py}", "scripts/doc_heading_guard.py", "--selftest"], "py"),
     ("heading",      REPO, ["{py}", "scripts/doc_heading_guard.py"], "py"),
+    # b149 新增（编号条目粘连）：`AGENTS.md` 里条目 69 的 (f) 段与条目 70 的标题挤在同一行，
+    # 于是条目 70 既不是列表项、也不在任何按行首取数的判据视野里——与前言 ②「判据源缺失
+    # 必须响亮失败」同族，只是这次坏的是**纪律本身**而不是脚本输入。第一版按 `N. **` 找行中
+    # 命中，全树 3 处全是散文枚举（`1. …；4. **对照组**：…`），按 ⑯(c) 收紧到条目头真实形状。
+    ("entrygluesynth", REPO, ["{py}", "scripts/doc_entry_glue_scan.py", "--selftest"], "py"),
+    ("entryglue",      REPO, ["{py}", "scripts/doc_entry_glue_scan.py", "--gate"], "py"),
+    # b149 新增（文档整篇重复）：本批在 node 里用 `String.prototype.replace(锚点, 新文本)` 往 AGENTS.md
+    # 插入一段文本，替换串里 `$` 紧跟反引号被当成 **`$\``（= "匹配点之前的整段原文"）** 展开 ⇒ 文档前缀
+    # 被注入多份、973 行变 3896 行。既有文档族对这一维的实测结论（用同一形状重建样本逐把跑，
+    # 见台账 b149 §9）：mdtable **0 处**（只比同表列数）、heading **0 处**（`any_headings(损坏样本)=0`
+    # ⇒ AGENTS.md 本就没有 `§x.y` 式标题，结构上打不中）、entryglue 只报样本自带的既有粘连；
+    # 而 docnum **不是绿，是红在错方向**——它按 `re.search` 取第一个现行行，抽到的是被复制进来的
+    # 旧断面（85 / 2078），提示语读起来像"文档忘了刷新"，照做就是把上一批的断面签回现行行（前言 ⑨）。
+    # 所以这条判据排在 docnum **之前**：先命名"文档有第二份开头"，再谈数字对不对。
+    ("dupsynth",       REPO, ["{py}", "scripts/doc_dup_guard.py", "--selftest"], "py"),
+    ("dupdoc",         REPO, ["{py}", "scripts/doc_dup_guard.py", "--gate"], "py"),
+    # b149 新增（Markdown 采集面单源）：`md_table_guard.default_targets` 原先是一份**枚举**清单
+    # （5 份根文档 + `deploy/README.md` + `docs/optimization/*.md` = 127 份），而
+    # `doc_entry_glue_scan` 另写了一份 walk + 名字黑名单（161 份）。两份的差集不是理论问题：
+    # 34 个文件里 25 个是 `stepby-axum/docs/*.md` 这类真文档，枚举面一个都没扫过，
+    # 扩面当天就抓回一处真缺陷（`service-spec.md:62` 未转义的 `|txn|` 把 2 列表格撑成 4 列）；
+    # 反向 walk 面又把 gitignored 的取证件（`_scratch/AGENTS.orig.md`、`_tmp_*.md`）算进来，
+    # 于是"判现行文档"的锁红在永远不会被提交的文件上（⑯(c)）。现收成一份派生面
+    # = `walk ∖ gitignored ∖ 产物目录`，并按**所属仓**分别问 `git check-ignore`——
+    # `stepby-axum`/`stepby-vue` 是 submodule，向 root 问它们里面的路径 git 直接 rc=128
+    # （第一版探针还把那次 128 读成"未被忽略"，据此写下过一句错的"实测"，见台账 b149 §9.2）。
+    # `mdsurfface` 那把是"单源"这件事自身的判据：三把消费者**实际取到**的集合必须逐文件相同
+    # （注释里写"同源"不算，前言 ⑮），且差异比对 `face_diff` 由真判据与反脆弱腿共用一份。
+    ("mdsurfsynth", REPO, ["{py}", "scripts/md_surface.py", "--selftest"], "py"),
+    ("mdsurfface",  REPO, ["{py}", "scripts/md_surface.py", "--consistency"], "py"),
     # 文档现行基线对账（§10 N-5）：AGENTS 现行行的数字必须与 current-baselines.json 一致；
     # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
     ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
