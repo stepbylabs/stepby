@@ -283,7 +283,7 @@ b144 §3.9 那次事故：一句注释落盘 ⇒ `build-freshness` 正确地把�
   再以它为父并入 `be76113` ⇒ `fb57552de21f5572bc0f7c15b6be76f2835ae339`；`refs/archive/lint-staged-backups` 前移到后者，两枚归档提交的 tree 均 = `HEAD^{tree}`（`b3b0cf81…`）。
 - 证据逐枚写进 `dangling-audit-baseline.json` 的 `dispositions`（83 → **85** 条，键取**完整 40 位 SHA**——短号会被读成"证据为空"，b89 踩过），`--update-baseline` 走登记通道落盘：先打「ℹ 归档事实待登记：stepby-vue 2 枚（首枚 `be761132a`）⇒ 本轮由 archived 段的自动并集写入」，`archived` **82 → 84 枚**（逐枚 `rev-list` 核对，`/tmp/b145_dang_upd.log`）。
 - 复跑两把门禁 ⇒ **`dangsynth` / `dangaudit` PASS 2 / FAIL 0 / UNRUN 0**（`/tmp/b145_dang2.log`，13s），三仓"基线之外的新增不可达提交"归 0。
-- ⚠ 本轮**根仓尚未提交**，所以 `dangaudit` 看到的根仓 0 枚是"提交前"的断面；根仓那两笔提交（本节所在这一笔 + 带 gitlink 的那一笔）产生的对象在 §8 的收口复跑里一并核对（根仓没有 pre-commit 改写钩子，预期仍为 0）。
+- ⚠ 本节落笔时**根仓尚未提交**，所以那把 `dangaudit` 看到的根仓 0 枚是"提交前"的断面；根仓本批的两笔提交（含 docs 与两枚 gitlink 的收口笔 + 把根仓树哈希入表的补记笔）产生的对象在 §8 的收口复跑里一并核对——根仓无 pre-commit 改写钩子（§8 给了探针读数），实测仍为 0。
 
 ---
 
@@ -325,9 +325,9 @@ b144 §3.9 那次事故：一句注释落盘 ⇒ `build-freshness` 正确地把�
 | `stepby-axum` | `93bf70c8853793e880c200cfab3a81cfac4e7fab`（b144） | `b88dadd0e26a25954cf54b383718e4f406b0f1b4`（b145） |
 | `stepby-vue` | `6c85e7be0c1a79e2d123bc2a64fc6d402e1ab54d`（b144） | `c5086caf499ff9f49a6cbe93cd13edc88ba7b59a`（b145，含 §5 末行那条补记） |
 
-**根仓提交断面（本节落笔时实测）**：`TB=$(git write-tree)` = `_ROOT_WRITE_TREE_`；提交后 `HEAD^{tree}` = `_ROOT_HEAD_TREE_`；两者逐字符 `_ROOT_TREE_VERDICT_`。提交后复跑 `python scripts/dangling_audit.py` ⇒ `_ROOT_DANG_READING_`。
+**根仓提交断面（实测）**：`git write-tree`（提交前）= `4b49f538bf1e2139412b0fe462f6beb6a32fd24c`；提交后 `HEAD^{tree}`（提交 `bbcd007`，10 文件 / +374 / −31，含两枚 gitlink）= `4b49f538bf1e2139412b0fe462f6beb6a32fd24c`；两者**逐字符相同** ⇒ 钩子一字未改，"跑批读的字节"就是"仓库里落的字节"（㊲）。提交后复跑 `python scripts/dangling_audit.py` ⇒ **根仓 0 枚 / `stepby-axum` 0 枚 / `stepby-vue` 1 枚**（那一枚是基线内已登记的归档提交 `b4cf85f`），`✅ 无新增不可达提交`，归档引用逐枚 `rev-list` 覆盖 `archived` 段的 **84** 枚（`/tmp/b145_dang_post.log`）——这一条把 §6 末尾那句"预期仍为 0"从推断换成实测。
 
 **文档定稿后的静态批**（本节把 §6 引用的 `§7` / `§8` 补成真实标题之后重跑，因为"引用一个不存在的节号"正是 `heading` R2 管的那一族，而我这两处引用是我自己在 §4.2 与 §6 里写下的）：
 
-`python scripts/run-gates.py` 取 16 把（`mdtable` `headingsynth` `heading` `docnumsynth` `docnum` `recover` `assertscan` `flagdisc` `nclaimsynth` `nclaim` `pcdisc` `eolsynth` `eolcheck` `dangsynth` `dangaudit` `linkaudit`）⇒ **PASS 16 / FAIL 0 / UNRUN 0**（`/tmp/b145_docs_final.log`，22s）。其中 `docnum` 一项同时核对 `AGENTS.md` 行首与 `current-baselines.json`（§5 那两处"现行值停在历史断面"改完之后必须重跑它，否则改的就是抄本而不是尺）；`dangsynth` / `dangaudit` 两把在本节落笔前各跑一次，读数是 §6 末尾那两行的断面。
+`python scripts/run-gates.py` 取 16 把（`mdtable` `headingsynth` `heading` `docnumsynth` `docnum` `recover` `assertscan` `flagdisc` `nclaimsynth` `nclaim` `pcdisc` `eolsynth` `eolcheck` `dangsynth` `dangaudit` `linkaudit`）⇒ **PASS 16 / FAIL 0 / UNRUN 0**。两把都要记，因为它们证的是两个断面：`/tmp/b145_docs_final.log`（22s）跑在"§7/§8 标题补上、但根仓树哈希尚未填"的那一份字节上；`/tmp/b145_docs_final5.log` 跑在**本节全部文字定稿之后、提交之前**的那一份字节上（顺序就按这个来：先把文字写完，再跑批，再提交 ⇒ 最后这一把覆盖的就是提交的那一份字节，这也是根仓无改写钩子才能这样断言的原因）。只留后一把会把前一次运行抹掉，只留前一把则等于"文档改完之后没再跑"——这条纪律对文档同样适用（⑩"基线必须与产生它的那一轮同批"的文档面）。其中 `docnum` 一项同时核对 `AGENTS.md` 行首与 `current-baselines.json`（§5 那两处"现行值停在历史断面"改完之后必须重跑它，否则改的就是抄本而不是尺）；`dangsynth` / `dangaudit` 两把在本节落笔前各跑一次，读数是 §6 末尾那两行的断面。
 
