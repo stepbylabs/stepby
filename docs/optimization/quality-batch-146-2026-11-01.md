@@ -206,4 +206,39 @@ fn menus_allowed_by_scope(scope: Option<&TenantMenuScope>, targets: &[i64]) -> S
 
 ## 8. 收口复跑（提交后对账）
 
-（本节在提交后填写：树哈希、提交形状、提交后 `dangaudit` 复跑读数。）
+**根仓无改写钩子的实测**（不是推断）：
+
+| 探针 | 读数 |
+|---|---|
+| `git config core.hooksPath`（根仓） | 未设置（退出码 1，无输出） |
+| `ls .git/hooks \| grep -v sample` | 空 ⇒ 只有 `*.sample` 十四枚，全部不可执行 ⇒ 无 `pre-commit` |
+
+**提交形状**（根仓两笔 + 子仓一笔）：
+
+| 提交 | 范围 | 断面 |
+|---|---|---|
+| `aab6c28`（`stepby-axum`） | `src/initialize/tenant.rs` `src/initialize/tests.rs` | **+493 / −23** |
+| `64ae29a`（根仓） | `deploy/scripts/preflight-check.sh` `scripts/run-gates.py` | **+487 / −36**（同批发布预检线产出，收口时一并落库） |
+| `722b230`（根仓） | `AGENTS.md` `TESTING.md` 台账 `stepby-axum`(gitlink) | **+214 / −5**（4 文件） |
+
+**树哈希**：`git write-tree`（提交前）= `7509db27ec7decb185e10363181763f99aa35ae2`；提交后 `HEAD^{tree}` = **同值** ⇒ 钩子一字未改，"权威轮测读的字节"就是"仓库里落的字节"（㊲）。
+
+**gitlink 前移**：
+
+| 子仓 | 上一批收口指针 | 本批 |
+|---|---|---|
+| `stepby-axum` | `b88dadd`（b145） | **`aab6c28`**（b146） |
+| `stepby-vue` | `c5086ca`（b145） | **未动**——该子仓本批有另一条线的未提交改动（前端导出/下载/备份十余文件），不替它落库 |
+
+**提交后复跑**：
+
+- `python scripts/dangling_audit.py` ⇒ 根仓 **0** / `stepby-axum` **0** / `stepby-vue` **1**（基线内已登记的归档提交 `b4cf85f`），`✅ 无新增不可达提交`，归档引用逐枚 `rev-list` 覆盖 `archived` 段 **84** 枚。
+- 文档与门禁族 **9 把** ⇒ **PASS 9 / FAIL 0 / UNRUN 0**（5s，`/tmp/b146_gates_final.log`）：`mdtable` `headingsynth` `heading` `docnumsynth` `docnum` `linkaudit` `nclaimsynth` `nclaim` `preflightsynth`。这一把跑在**提交后的工作树**上，因此同时证明三件事：① 台账的表格/标题/引用合法；② `docnum` 的两处派生数（门禁 85 / libtest 2024）与工具现打一致；③ 新增的 `preflightsynth` 在提交后的字节上仍绿。
+
+**并行工作线的处置（按实记录，供下一个读到这里的人对齐）**：本批有另一条线同时改 `deploy/scripts/preflight-check.sh`、`scripts/run-gates.py` 与前端十余个文件。处置三条：
+
+1. **各自独立成提交**：`64ae29a` 只带预检脚本与门禁清单，`722b230` 只带后端收口的文档与 gitlink；两笔都不碰对方的执行面。
+2. **未完成的一条不冻进仓库**：前端那条线留在工作树（`gitlink stepby-vue` 不动），避免"提交了半成品而被当成已验证"。
+3. **数字必须与产生它的那一笔同批**：门禁条数 85 由 `preflightsynth` 决定，所以它与 `64ae29a` 同轮落库——只改文档会让 `docnum` 在干净检出上红（"文档说 85、HEAD 的工具还是 84"），只改工具会让文档漂。
+
+**一处未收口的事实（不下结论、只登记）**：`stepby-vue` 工作树仍有未提交改动，因此本批**不能**声称"根仓三仓全部干净"。这一点与 b145 §8 的差别是刻意的：那一批是单线作业，这一批不是。
