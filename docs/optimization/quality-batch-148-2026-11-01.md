@@ -109,7 +109,8 @@ b147 §5.2 挂了四笔账（全量测试、deep 模块、步骤行内编辑、�
 | e2e F159（新增） | **9 条判据 / 9 通过 / 0 失败**（单跑 10 = 9 + 注册表自检） | `/tmp/b148_e2e159c.log` |
 | e2e 最终字节 F158+F159 | **24 条 / 24 通过 / 0 失败**（F158 14 + F159 9 + 注册表 1） | `/tmp/b148_e2e_final.log` |
 | e2e 受影响回归 F6 / F84 / F158 | **28 条 / 28 通过 / 0 失败** | `/tmp/b148_e2e_reg.log` |
-| 前端产物 | 入口 `static/js/index-BDvQ34_d.js`，1028 文件、`.map` 0 | `/tmp/b148_sync2.log` |
+| 前端产物 | 入口 `static/js/index-Cm4CfmaD.js`（162,183 字节），1028 文件、`.map` 0 | `/tmp/b148_sync3.log`、`/tmp/b148_fresh2.log`（`build-freshness` EXIT=0） |
+| 产物新鲜度（收口期一次真拦截） | 提交时 lint-staged 的 prettier 重写了 4 个前端源码文件 ⇒ 产物 mtime 落后 21 分钟，`build-freshness` **EXIT=2** 拦下本次 e2e；按 RUN-RECIPE 重建后 EXIT=0、F158+F159 复跑 **24/24** | `/tmp/b148_fresh.log`（拦）→ `/tmp/b148_fresh2.log`（过）、`/tmp/b148_e2e_final3.log` |
 
 **F159 ④ 是本批的存在性证明**：把导出的 JSON 导入成**另一条**录制后真跑一遍，2/2 步通过，且作为
 "草稿箱"的那条录制跑完仍是 **0 步**——说明导入的不是一份"看起来对"的壳，而是连同变量链一起能执行的
