@@ -629,14 +629,24 @@ function isTestFile(relPath) {
  * `#[cfg(test)]` 模块体的字符区间（大括号配平）。
  * 必要性：`src/middleware/request_id.rs`、`security_headers.rs` 的测试里也用
  * `.route("/", get(handler))` 造路由，不剔除就会把测试端点算进生产链路面（实测虚高 8 条）。
+ *
+ * 配平**不得**读字面量里的括号（与 parseRoutes 共用 `literalOffsets`，两份实现必漂）：
+ * b144 实测 `src/middleware/extractor_contract.rs` 的测试里有一句 `"{bad"`（故意喂给 Json
+ * 提取器的畸形体），那一枚不成对的 `{` 让深度永不归零 ⇒ 整段 `#[cfg(test)]` 一个区间都产不出，
+ * 六个测试端点被当成"生产端点注册在非 router 文件"判红——红在判据自己的输入上，产品码一字未错。
+ * 同一把尺还管属性本身：写在字符串里的 `#[cfg(test)]`（判据源码里就有这种字面量）不得成为截断点。
  */
 function cfgTestRanges(code) {
   const ranges = []
+  const inside = literalOffsets(code)
   for (const m of code.matchAll(/#\[cfg\(test\)\]/gu)) {
-    const brace = code.indexOf('{', m.index)
-    if (brace === -1) continue
+    if (inside[m.index]) continue
+    let brace = m.index
+    while (brace < code.length && !(code[brace] === '{' && !inside[brace])) brace++
+    if (brace >= code.length) continue
     let depth = 0
     for (let i = brace; i < code.length; i++) {
+      if (inside[i]) continue
       const c = code[i]
       if (c === '{') depth++
       else if (c === '}') {
@@ -1027,6 +1037,28 @@ function selftest() {
   ok('cfgTest: 测试端点被剔除', all.filter((r) => inRanges(r.pos, ranges)).map((r) => r.path).join() === '/fake')
   ok('cfgTest: 测试文件判定', isTestFile('stepby-axum/src/initialize/tests.rs') && isTestFile('stepby-axum/src/integration_tests/data_rule.rs') && isTestFile('stepby-axum/src/service/x_tests.rs'))
   ok('cfgTest: 生产文件不被误判为测试面', !isTestFile('stepby-axum/src/router/sys_post_router.rs') && !isTestFile('stepby-axum/src/audit/router.rs'))
+  // b144 立的两条：配平只数代码里的括号，属性只在代码里才算截断点。
+  // 第一条的夹具**就是事故形状**（`"{bad"` 出自 extractor_contract.rs 的畸形体用例），
+  // 少了它，`code.indexOf('{')` + 全量计数照样能过前三条。
+  const unbalancedLiteral =
+    'pub fn real(s: &str) { Router::new().route("/real", get(h)); }\n#[cfg(test)]\nmod tests {\n' +
+    '  fn t() { let body = "{bad"; Router::new().route("/fake", get(h2)); }\n}\n'
+  const uRanges = cfgTestRanges(unbalancedLiteral)
+  const uAll = parseRoutes(unbalancedLiteral, 'x.rs').routes
+  ok('cfgTest: 字面量里不成对的 { 不得让整段测试面漏剔除', uRanges.length === 1 && uAll.filter((r) => inRanges(r.pos, uRanges)).map((r) => r.path).join() === '/fake')
+  ok('cfgTest: 同夹具的生产端点仍须保留', uAll.filter((r) => !inRanges(r.pos, uRanges)).map((r) => r.path).join() === '/real')
+  const attrInLiteral = 'let needle = "#[cfg(test)]";\npub fn real(s: &str) { Router::new().route("/real", get(h)); }\n'
+  ok('cfgTest: 写在字符串里的属性不得成为截断点', cfgTestRanges(attrInLiteral).length === 0 && parseRoutes(attrInLiteral, 'x.rs').routes.length === 1)
+  // 真实文件正控（⑬「锁的输入非空且形状对」）：判据的结论对，不代表它读到的区间对。
+  {
+    const rel = 'src/middleware/extractor_contract.rs'
+    const code = blankComments(read(path.join(BACKEND, rel)))
+    const rr = cfgTestRanges(code)
+    const rt = parseRoutes(code, rel).routes
+    const outside = rt.filter((r) => !inRanges(r.pos, rr)).length
+    // 数字写进用例名：`ok()` 只收两参，第三参会被静默丢掉 ⇒ 红的时候看不见是哪个量坏了
+    ok(`cfgTest: 真实 extractor_contract.rs 恰一个测试区间且其端点全在区间内（区间 ${rr.length} / 端点 ${rt.length} / 区间外 ${outside}）`, rr.length === 1 && rt.length >= 6 && outside === 0)
+  }
 
   ok('normalize: axum {param} ⇒ *', normalize('/system/post/{postId}').join('/') === 'system/post/*')
   ok('normalize: JS 模板插值 ⇒ *', normalize('/system/post/${id}').join('/') === 'system/post/*')
