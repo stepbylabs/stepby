@@ -356,10 +356,18 @@ def _is_selftest_cmd(cmd: list[str]) -> bool:
     )
 
 
+# 清单里一条门禁"是哪个脚本"的识别口径。**b146 实测的洞**：这张表原先只有 `.py`/`.mjs`，
+# 于是新增的 `deploy/scripts/preflight-check.sh --selftest` 对三条结构不变式**完全不可见**——
+# `has_synth` 收不到它，而 SELFTEST_ONLY 里那条登记反而被规则 ④ 判成"条目腐化"。
+# 症状不是"漏判"而是"反着红"，说明不可见的东西不止不参与判据，还会污染别的判据。
+# 新增脚本后缀必须同时进这张表，否则那一条门禁等于没登记。
+SCRIPT_SUFFIXES = (".py", ".mjs", ".sh")
+
+
 def _script_of(cmd: list[str]) -> str | None:
-    """取命令里的那个脚本路径（清单里每条门禁恰好一个 `.py`/`.mjs`）。"""
+    """取命令里的那个脚本路径（清单里每条脚本型门禁恰好一个）。"""
     for c in cmd:
-        if c.endswith(".py") or c.endswith(".mjs"):
+        if c.endswith(SCRIPT_SUFFIXES):
             return c
     return None
 
@@ -373,6 +381,11 @@ SELFTEST_ONLY: dict[str, str] = {
         "Rust 生产码采集面的派生模块，自己不出结论；被执行的判据是消费它的 rusthyg / iflet / hygqualified。",
     "scripts/seed_diff.py":
         "本体要第二实例、要占端口、要等初始化把种子写完 ⇒ 按 b87 的设计**故意**不进每批电池（跑法见 RUN-RECIPE ㉚）。",
+    "deploy/scripts/preflight-check.sh":
+        "本体是**发布前置检查**：要能连通标 Redis/PostgreSQL/MySQL、要占端口探测、要读已初始化的运行库，"
+        "每批门禁跑它会把「环境缺位」常态化（AGENTS ㉕ 的取向：拿不到的读数不得冒充结论）。"
+        "电池里常驻的是它的 --selftest（纯本地、不触网），钉的是「哪一节该跑」这条派生没坏；"
+        "本体按 deploy/README.md 在发布前由人跑 `--strict`，凭证写进发布台账。",
     "scripts/view_reachability_selftest.py":
         "整份文件就是自检（合成夹具双向）；本体是另一支脚本 view_reachability_scan.py，条目名 `viewreach`。",
     "tests/e2e/build-freshness.mjs":
@@ -512,6 +525,14 @@ def run_selftest() -> int:
          "subprocess.run(" in own_top_level_body("main")),
         ("环境：真实清单当前三条不变式都成立（这条红就是本批那次的形状）",
          manifest_gaps(GATES, LIVE_DB_GATES, BROWSER_GATES, SELFTEST_ONLY) == []),
+        # 采集面自身的正控（b146）：SELFTEST_ONLY 的键必须**能被 `_script_of` 认出来**——
+        # 认不出来时该条目不进 has_synth，规则 ④ 会把这条合法登记判成"条目腐化"，
+        # 报的话还是"清单里没有它的自检条目"，把人支使去删登记（而那正是撤掉唯一防线）。
+        # 反向也判：真清单里每一条脚本型门禁（带后缀）都得能被识别，否则它对三条不变式隐身。
+        ("采集面：SELFTEST_ONLY 每个键都能被 _script_of 认出后缀",
+         all(_script_of([k]) == k for k in SELFTEST_ONLY)),
+        ("采集面：清单里带后缀的脚本门禁全部对不变式可见（>= 登记数）",
+         sum(1 for g in GATES if _script_of(list(g[2]))) >= len(SELFTEST_ONLY)),
         ("0 ⇒ pass", gate_state(0) == "pass"),
         ("1 ⇒ fail", gate_state(1) == "fail"),
         ("2 ⇒ unrun", gate_state(2) == "unrun"),
@@ -926,6 +947,12 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("tsexport",    REPO, ["{py}", "scripts/ts_export_audit.py"], "py"),
     ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs", "--gate"], "node"),
     ("tenant",      REPO, ["{node}", "scripts/tenant-audit.mjs", "--full", "--gate"], "node"),
+    # 发布预检脚本的自检（b146）。立项是这条脚本自己的形状：§2–§5 的四节检查在任何真实部署上
+    # **一行都没跑**（开关读的是本仓不存在的 PG_HOST/MYSQL_HOST/REDIS_HOST），而汇总照样打
+    # "FAIL=0 通过"。重写后新增 6 个纯函数 + 11 条节内形状闸，它们决定"哪一节该跑"——
+    # 派生坏了的症状恰好还是"FAIL=0"，所以自检必须有常驻载体，不能只在发布时靠人想起来跑。
+    # 本体（真跑 §1–§8：连 Redis/PG、扫端口、读运行库）仍由人按文档执行，见 SELFTEST_ONLY。
+    ("preflightsynth", REPO, ["{bash}", "deploy/scripts/preflight-check.sh", "--selftest"], "bash"),
 ]
 
 # 个别门禁需要自己的环境变量（不写进全局，免得把别的门禁带跑）。
@@ -952,6 +979,17 @@ def pick_python() -> str | None:
 
 def pick_node() -> str | None:
     return shutil.which("node")
+
+
+def pick_bash() -> str | None:
+    """发布预检脚本（`deploy/scripts/preflight-check.sh --selftest`）的执行通道。
+
+    与 node 同一处置：找不到就是 **UNRUN**，不是 FAIL——电池跑在一台没有 Git 的机器上时，
+    "这条门禁没执行"和"预检脚本有缺陷"是两件必须分开的事（前言 ⑳）。
+    Windows 上 `shutil.which("bash")` 解析到 Git 的 `usr/bin/bash.EXE`，从 Git Bash 里
+    启动本脚本时恒有；不经 Git Bash 启动（例如计划任务）时才会走到 UNRUN 这一支。
+    """
+    return shutil.which("bash")
 
 
 def main() -> int:
@@ -1027,6 +1065,7 @@ def main() -> int:
         return EXIT_UNRUN
     py = pick_python()
     node = pick_node()
+    bash = pick_bash()
     if py is None:
         print("=" * 78)
         print("❌ 找不到装了 PyYAML 的 python ⇒ helm 三把门禁无法执行（整体 UNRUN，不是 PASS）")
@@ -1048,7 +1087,12 @@ def main() -> int:
             print(f"{name:<11} UNRUN  （找不到 node）")
             results.append((name, EXIT_UNRUN, 0.0))
             continue
-        cmd = [a.replace("{py}", py).replace("{node}", node or "") for a in argv]
+        if need == "bash" and bash is None:
+            print(f"{name:<11} UNRUN  （找不到 bash ⇒ 预检脚本无法执行，不是它有缺陷）")
+            results.append((name, EXIT_UNRUN, 0.0))
+            continue
+        cmd = [a.replace("{py}", py).replace("{node}", node or "").replace("{bash}", bash or "")
+               for a in argv]
         extra_env = GATE_ENV.get(name)
         env = {**os.environ, **extra_env} if extra_env else None
         log.write(f"\n=== {name} ===\n$ {' '.join(cmd)}  (cwd={cwd})\n")
