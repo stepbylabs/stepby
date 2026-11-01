@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T05:13:48Z",
+  "generatedAt": "2026-11-01T09:18:31Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -72,11 +72,13 @@
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "baa7e18c2d3f48a9f589a6ce84eb520428044022",
         "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4",
+        "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242",
         "bf374f7f69b9b0c082d4c1fab58d7ee37f106c59",
         "c591ac848e8a46f54c34b9777b1c198d70c65858",
         "c7e839131a682517a26d440faf69b89144833042",
         "c847a88410b4a297963673619b7ac4a18af77d2e",
         "c90aab3a6a4d4d44632244fe8d80dce9f8823740",
+        "d02e273fab438088f277da1cd7c9a82476642966",
         "d061f13880a84a0e6485973c0979d4b310fe24fb",
         "d36a04b8d0b82264ed16ef850660651f348d8e29",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
@@ -188,6 +190,8 @@
     "c847a88410b4a297963673619b7ac4a18af77d2e": "b141 提交 stepby-vue bc2bbde 时 pre-commit 钩子（lint-staged）留下的备份 c847a88：^{tree}=928dd1e6dcee61be491a866c73129b8ced79b3ae 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only c847a88 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups。",
     "e46ac21aaf9b2c57edc0ff4b2512606fa765b2a8": "b142 提交 stepby-vue 26f49d0 时 pre-commit 钩子（lint-staged）留下的备份 e46ac21：^{tree}=4e0ee47f935c687112aa10d3f1985919263e8535 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only e46ac21 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已归档为 2925b19，refs/archive/lint-staged-backups 前移。",
     "24941b1bb43a608c1486d02be41310b4ec380dfe": "b143：lint-staged 备份 24941b1 的 ^{tree} = 77ee13ed…，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同；git diff --name-only 24941b1 HEAD 为 0 文件 ⇒ 未携带任何未提交内容（钩子只格式化、未改写）。",
-    "5ff3450c344894a8634e39232d08ad272c5a11e2": "b144 提交 stepby-vue 6c85e7b 时 pre-commit 钩子（lint-staged）留下的备份 5ff3450：^{tree}=69609684efe71eec903cdb845b97b84130194dd7 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 5ff3450 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（本批 vue 侧 eslint / prettier 皆 EXIT=0，钩子一字未改）；已归档为 e7fbe47（archive: b144 lint-staged backup 5ff3450，父=c10620f + 5ff3450，tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。"
+    "5ff3450c344894a8634e39232d08ad272c5a11e2": "b144 提交 stepby-vue 6c85e7b 时 pre-commit 钩子（lint-staged）留下的备份 5ff3450：^{tree}=69609684efe71eec903cdb845b97b84130194dd7 与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only 5ff3450 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（本批 vue 侧 eslint / prettier 皆 EXIT=0，钩子一字未改）；已归档为 e7fbe47（archive: b144 lint-staged backup 5ff3450，父=c10620f + 5ff3450，tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
+    "d02e273fab438088f277da1cd7c9a82476642966": "b145 提交 stepby-vue bc40afe 时 pre-commit 钩子（lint-staged）留下的备份 d02e273：^{tree}=071bf09b336306be5223fbaae89b082943a7145d 等于提交前 git write-tree，而提交后 HEAD^{tree}=b3d0b3b43639f44936c5b59e8433a1f7b7146465，两棵树 `git diff --name-only` 只差 tests/e2e/RUN-RECIPE.md 一个文件（10 增 9 删），逐块核对为 prettier 把我新写那段 ①/② 悬挂缩降压平、并吃掉反引号与中文之间的空格；去空白后按字符序列对齐共 16 个差异块，全部是同一句的改写或换行位置，没有任何一行内容只存在于备份里。同批 c5086ca 又把该段改成两个并列小段（prettier 恒等）⇒ 内容已全部落地，该备份未携带任何未提交工作。",
+    "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242": "b145 提交 stepby-vue c5086ca 时 pre-commit 钩子留下的备份 be76113：^{tree}=b3b0cf813ea9690375365994b266219554ae25f6，与提交前 git write-tree 及提交后 HEAD^{tree} 逐字符相同，git diff --name-only be76113 HEAD 为 0 文件 ⇒ 结构上不可能携带未提交内容（钩子一字未改）。"
   }
 }

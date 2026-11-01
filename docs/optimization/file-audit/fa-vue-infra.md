@@ -294,7 +294,7 @@
 | 文件 | 行数 | 用途 | 发现 | 结论 |
 |---|---|---|---|---|
 | api/common.ts | 25 | 全局搜索 | L21 /common/global-search 表外仅登录 | ✅ |
-| api/login.ts | 104 | 登录/注册/验证码 | L31 totpCode 空值不发送；L35 isToken false；L88 captcha timeout 20s；L99-104 checkRegisterEnabled 已废弃但保留兼容（注释明确） | ✅ |
+| api/login.ts | 94 | 登录/注册/验证码 | L31 totpCode 空值不发送；L35 isToken false；L88 captcha timeout 20s；注册开关只读 `/captchaImage` 的 `registerEnabled` 字段——原"探测 /register"的兼容壳（b144 N-144-F）全仓零调用点，批一百四十五已删除 | ✅ |
 | api/router.ts | 10 | 动态路由 | /getRouters | ✅ |
 | api/flow.ts | 195 | 审批工作流 | L5-97 类型内联（SysFlowTask 与 generated/SysFlowTask 并存 💡 重复定义）；L100-195 全部端点表外仅登录/管理视图（list 需 system:flow:list ✅） | ✅ |
 | api/oauth.ts | 114 | OAuth 管理/绑定 | L19 公开端点 isToken false；L48,74,82 与后端路由逐字一致 | ✅ |
