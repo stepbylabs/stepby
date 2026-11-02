@@ -964,6 +964,12 @@ B 这一支是本轮最有价值的一次：它同时证明**接线腿承重**�
   `48 files eslint --fix / prettier --write` + `4 files prettier --write` + `Done staging changes from tasks`），
   跑完无事可改；`stepby-axum` `write-tree` = `ee582989993b95d81a0f2d28e41358d596fc4f76` = `HEAD^{tree}`（提交 `d08d733`），
   但该仓 `core.hooksPath` 未设、无 pre-commit ⇒ 这一侧的相等是结构性的，判据价值只在 vue 那一枚。
+  ⚠ **根仓那枚要按实说一句**：我第一次取 `git write-tree` 的时刻排在 `git add` **之前**，于是拿到的是
+  "暂存前"的树（`44a5d27…`）而不是提交树（`ca4a4eb…`），两者不等**是我的取数顺序错了，不是钩子改了字节**——
+  根仓根本没有 pre-commit。真正的证据是提交后那一次：`git write-tree` = `ca4a4ebf6968ce20e43fab393f0050f5fad9d52d`
+  **逐字符等于** `HEAD^{tree}`，且 `git diff HEAD` 对已提交路径只剩那条**故意留给下一个留痕提交**的基线 JSON。
+  形状一句：**抢先算树必须算在 `git add` 之后**，否则这把尺量的是"暂存动作"而不是"钩子动作"
+  （vue 那一枚我是先 `add` 后 `write-tree`，所以它成立）。
 - **lint-staged 备份**：若仍留下一枚 `git stash create` 备份，定性取最便宜也最强的一把尺——
   它的 `^{tree}` 与提交后 `HEAD^{tree}` 逐字符相同 ⇒ 结构上不可能携带未提交内容（b89 §19 的推论，
   b147/b148/b149 三批连续生效）；随后 `git commit-tree` 并入 `refs/archive/lint-staged-backups`，
