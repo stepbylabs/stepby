@@ -393,8 +393,10 @@ b146 台账的订正已经写在该批 §8 末尾（含方法与逐档结果）�
 
 - **这条登记又抓出了自检自己的一枚根错**（`operlogsynth` 首跑 EXIT=1，49 → 修后 **49 条双向**）：
   真实表锚点的正控写的是 `makeProducerLive(HERE)`（`tests/e2e` 根），而生产路径
-  `classify` 用的是 `PRODUCER_LIVE = makeProducerLive(REPO)`（根仓）⇒ 我这枚锚点被解析成
-  `tests/e2estepby-axumsrchandlersys_backup_handler.rs` 报 ENOENT。**红得对，但红错了对象**：
+  `classify` 用的是 `PRODUCER_LIVE = makeProducerLive(REPO)`（根仓）⇒ 我这枚锚点被拼到
+  `tests/e2e` 这个根底下去找 `stepby-axum` 里的文件，读出来是 ENOENT（原句在这里写过一条带反斜杠的
+  拼接结果，被 heredoc 吃掉转义后塌成了一条既不是 A 也不是 B 的路径串——本批 b150 复核时发现并按散文重写）。
+  **红得对，但红错了对象**：
   锚点在生产路径上是好的，坏的是自检把夹具的根喂给了真实表的正控（⑨ 的又一形态——错误提示把人
   支使去改锚点，而该改的是那句 `makeProducerLive(HERE)`）。处置不是把锚点路径写成
   `../../stepby-axum/…` 去迎合夹具根（那是把两条通道焊死），而是：正控改用与生产同源的

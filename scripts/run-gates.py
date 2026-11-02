@@ -393,6 +393,20 @@ SELFTEST_ONLY: dict[str, str] = {
         "把它做成独立条目就会拿跑批开始前的瞬时断面判陈旧，与段首预检重复且更松。",
     "tests/e2e/deep-verdict-diff.mjs":
         "本体需要**两份**全量轮日志作为入参，只有收口期人手喂得出来；电池里跑它没有稳定的输入对。",
+    "scripts/libtest_diff.py":
+        "本体要**两份** `cargo test --lib` 日志（上一批的断面 + 本批的），电池里没有稳定的输入对；"
+        "而且它**不判产品**——只把「本批新增的 N 条用例落在哪些模块」这句话取出来，"
+        "所以没有可常驻的本体结论。常驻的是 `--selftest`（条数由脚本自打，本注释不抄），钉住四条取数规则："
+        "只取第一段 libtest 的名字、采集面下限必须抛在「下限」上、汇总 passed 与名字集合同数、"
+        "改名与删除必须靠消失明细区分（总数上两者同形）。"
+        "立项原因是这件事每批都做一遍却每批临时写一份（b149 一份、b150 又要写一份）——"
+        "一次性取证产物必然被重做，而重做时才会撞在自己的空参考集上（前言 ㉙）。",
+    "scripts/exe_diff_regions.py":
+        "本体要**同一份源码重建前后**的两枚 exe（旧的那枚必须先在重建前备份出来，重建后就没了），"
+        "电池里没有稳定的输入对，而且它不判产品——只把「陈旧判据红在哪一类字节上」这句话取出来。"
+        "常驻的 --selftest 钉三条方向：`.text` 有任何差异必须判「生产码变了」（不得被易变表洗白）、"
+        "归不进表的位置一律同判（fail-closed）、非 PE / 长度不同 / 头结构不同必须抛而不是返回空集合。"
+        "立项原因是同一把尺 b86 §11、b140 §12.3 各临时写过一次（前言 ㉙）。",
     "tests/e2e/run-detached.mjs":
         "本体是脱离启动器自身（跑批配方第一条用它启动/等待），不是可判定的对账；电池里能判的是它的采集面与退出码忠实。",
     "tests/e2e/e2e/run/plan.mjs":
@@ -402,7 +416,155 @@ SELFTEST_ONLY: dict[str, str] = {
         "电池里再判一次只能拿上一轮的数据集，而那正是 ⑩ 禁止的'读自己的旧断面'。",
     "tests/e2e/skip-ratchet-selftest.mjs":
         "整份文件就是比较式的合成双向；本体是 deep-e2e 的 --update-skip-baseline 通道（在全量轮里执行）。",
+    "tests/e2e/page-state-selftest.mjs":
+        "整份文件就是合成双向（页面确定态 11 条 + 落定轮询 8 条 + 抛错外传 1 条 + 接线反查 2 条含反证）；"
+        "本体不住某一行门禁里，而住在 main.mjs / deep-e2e.mjs 的每条判据调用上——"
+        "`judgePageLoaded` 决定上千条断言的成败，`pollToSettle` 决定「网络快慢不得决定结论」这条纪律还在不在，"
+        "所以这一条必须有本地载体（此前只有 ci.yml，而根仓无 remote ⇒ 从未执行；b150 接上）。",
+    "tests/e2e/main-feature-diff.mjs":
+        "本体要**两份 main 全量轮日志**作为入参（上一批的断面 + 本批的），电池里没有稳定的输入对；"
+        "而且它不判产品——只把「两轮之间哪些功能多了／少了哪条判据」这句话取出来（条数由它自打，本注释不抄）。"
+        "立项是同一件逐功能对账在 b130 ／ b140 ／ b150 各临时手写过一次（前言 ㉙），"
+        "而「手抄的条数」正是前言 72(a) 立案的那一类没有锁的抄本。与 `deep-verdict-diff.mjs` 刻意不并轨："
+        "那一把判「同一判据两轮结论是否相同」（环境耦合），这一把判「判据面漂移」，输入与结论都不同。",
 }
+
+# **载体在电池之外**的脚本 ⇒ 必须带「自足理由 + 载体在哪一份文件的哪句话」。
+# 这张表存在是因为确实有合法的第三类：既不能进电池，又不是「只有自检」（它有真结论，
+# 只是每次跑批由配方执行）。没有这张表，规则 ④ 会把它们报成「什么都没登记」；
+# 有了这张表却不核载体，它就变成一条永久豁免——所以**载体文案必须在指定文件里找得到**，
+# 找不到就报「该撤下」（与 b85 那张「未命中的豁免必须报撤销」同一取向）。
+EXTERNAL_SELFTEST: dict[str, tuple[str, str, str]] = {
+    "tests/e2e/collect-warnings.mjs": (
+        "import 即执行、且 `test-config.mjs` 在 import 期 fail-fast 要凭据 ⇒ 不能进每批电池"
+        "（免凭据的判据是「是否需要浏览器」，前言 ⑫ 第二条）。载体是 RUN-RECIPE 的跑批配方。",
+        os.path.join("stepby-vue", "tests", "e2e", "RUN-RECIPE.md"),
+        "collect-warnings.mjs --selftest",
+    ),
+}
+
+# 规则 ④ 的采集面是**磁盘上的脚本**，不是清单里的条目——清单自己看不见自己之外新增的东西。
+MANIFEST_FACES = ("scripts", os.path.join("stepby-vue", "tests", "e2e"),
+                  os.path.join("stepby-axum", "scripts"), os.path.join("deploy", "scripts"))
+MANIFEST_SKIP_DIRS = {
+    "_logs", "_tmp", "_scratch", "screenshots", "reports", "node_modules", "dist", "target",
+}
+# 下限由实测给：真仓当前扫到的派发数远大于 20，而「目录读不到 / 掩码规则被改坏」会把它打到个位数——
+# 扫少了与「全部已登记」在报告里逐字节同形（前言 ⑥）。
+MIN_SELFTEST_FACE = 20
+
+
+def _is_code_line(stripped: str) -> bool:
+    """这一行是代码还是注释／文档？掩码是这条判据的承重件：`dataset-window.mjs` 与
+    `console-allowlist.mjs` 只在**文档注释**里出现过 `--selftest`，写的正是「共享模块不得自带
+    argv 派发」这条纪律（前言 ㉓：刀口只能落在代码上，不得被注释文本决定）。
+    不剔注释就会每轮产两条假 FATAL——前言 ⑯(c)：前置条件不成立的判据是负资产，不是弱判据。"""
+    return not (
+        stripped.startswith("#")
+        or stripped.startswith("//")
+        or stripped.startswith("*")
+        or stripped.startswith("/*")
+    )
+
+
+def selftest_face(root: str) -> list[tuple[str, int, str]]:
+    """扫出「代码行里出现 `--selftest`」的脚本，返回 `(相对仓根的 posix 路径, 行号, 行文本)`。
+
+    只读；读不到的目录**不抛**——由 `MIN_SELFTEST_FACE` 那条下限把「扫不到」折进问题列表，
+    让调用方按「本轮不作数」处理（前言 ②：判据源缺失必须响亮失败，但缺失本身要能归因）。
+    """
+    host = os.path.basename(os.path.abspath(__file__))  # 电池本体自己不参与：它的 --selftest 就是它自己
+    found: list[tuple[str, int, str]] = []
+    for face in MANIFEST_FACES:
+        base = os.path.join(root, face)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in MANIFEST_SKIP_DIRS]
+            for name in sorted(filenames):
+                if not name.endswith(SCRIPT_SUFFIXES) or name == host:
+                    continue
+                full = os.path.join(dirpath, name)
+                try:
+                    with open(full, encoding="utf-8", errors="replace") as fh:
+                        lines = fh.read().splitlines()
+                except OSError:
+                    continue
+                rel = os.path.relpath(full, root).replace(os.sep, "/")
+                for no, line in enumerate(lines, start=1):
+                    s = line.strip()
+                    if "--selftest" in s and _is_code_line(s):
+                        found.append((rel, no, s[:160]))
+                        break
+    return found
+
+
+def _registered_paths(
+    gates: list[tuple[str, str, list[str], str | None]],
+    selftest_only: dict[str, str],
+    external: dict[str, tuple[str, str, str]],
+) -> list[str]:
+    """清单「提及」过的脚本路径（本体条目 + 自检条目 + 两张登记表），按登记时的写法原样取。"""
+    listed = [
+        script
+        for script in (_script_of(list(cmd)) for _n, _c, cmd, _k in gates)
+        if script
+    ]
+    return listed + list(selftest_only) + list(external)
+
+
+def _covers(registered: list[str], rel: str) -> bool:
+    """登记写法是**相对各自 cwd** 的（`tests/e2e/main.mjs`），扫到的是相对仓根的
+    （`stepby-vue/tests/e2e/main.mjs`）⇒ 只能按后缀判是不是同一个文件。"""
+    return any(rel == p or rel.endswith("/" + p) for p in registered)
+
+
+def carrier_gaps_from(
+    face: list[tuple[str, int, str]],
+    gates: list[tuple[str, str, list[str], str | None]],
+    selftest_only: dict[str, str],
+    external: dict[str, tuple[str, str, str]],
+    carrier_live,
+) -> list[str]:
+    """规则 ④ 的纯函数部分——真判据与自检的反脆弱腿**共用这一份**（两份实现必漂）。"""
+    problems: list[str] = []
+    if len(face) < MIN_SELFTEST_FACE:
+        problems.append(
+            f"`--selftest` 派发面只扫到 {len(face)} 处（下限 {MIN_SELFTEST_FACE}）"
+            "⇒ 采集面坏了（目录读不到／掩码规则被改），不得读成「全部已登记」"
+        )
+    registered = _registered_paths(gates, selftest_only, external)
+    for rel, line_no, _text in face:
+        if _covers(registered, rel):
+            continue
+        problems.append(
+            f"`{rel}:{line_no}` 自带 `--selftest` 派发，却既不在 GATES、也不在 "
+            "SELFTEST_ONLY／EXTERNAL_SELFTEST ⇒ 它的自检永远不会被任何载体执行（写了没接线＝没写）"
+        )
+    for script, (_why, carrier_file, needle) in external.items():
+        if not _covers(registered, script):
+            problems.append(
+                f"EXTERNAL_SELFTEST 登记的 `{script}` 在清单里没有任何条目引用它"
+                " ⇒ 要么撤下这条豁免，要么它的登记路径写错了"
+            )
+        if not carrier_live(carrier_file, needle):
+            problems.append(
+                f"`{script}` 声称载体在 `{carrier_file}` 的「{needle}」，但那句话已经找不到了"
+                " ⇒ 「电池之外有载体」不再成立，必须把它接回电池或补回配方"
+            )
+    return problems
+
+
+def carrier_gaps(root: str, gates, selftest_only, external) -> list[str]:
+    def live(rel_file: str, needle: str) -> bool:
+        full = os.path.join(root, rel_file)
+        if not os.path.isfile(full):
+            return False
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            return needle in fh.read()
+
+    return carrier_gaps_from(selftest_face(root), gates, selftest_only, external, live)
+
 
 
 def manifest_gaps(
@@ -411,12 +573,15 @@ def manifest_gaps(
     browser: set[str],
     selftest_only: dict[str, str],
 ) -> list[str]:
-    """清单自身的三条结构不变式。返回问题列表；**空列表才是清单可用**。
+    """清单自身的四条结构不变式。返回问题列表；**空列表才是清单可用**。
 
     ① 每个脚本要么有本体条目，要么在 `selftest_only` 里带理由登记（缺 ⇒ 判据不跑而电池照常绿）；
     ② 登记过的脚本若又出现了本体条目 ⇒ 豁免该撤（"未命中的豁免必须报撤销"同一条纪律）；
     ③ `LIVE_DB_GATES` / `BROWSER_GATES` 的每个名字必须是真实条目
-       （否则"读库的要排在浏览器套件之后""退 2 = 没跑"这两条口径管的是不存在的门禁）。
+       （否则"读库的要排在浏览器套件之后""退 2 = 没跑"这两条口径管的是不存在的门禁）；
+    ④（b150 新增，实现在 `carrier_gaps_from`，真跑路径与上面三条**同一道闸**合并上报）
+       磁盘上自带 `--selftest` 派发的脚本必须被清单提及——①②③ 的采集面取自 `GATES` 自身，
+       于是"什么都没进清单"这一型对它们结构性隐身：把面换成磁盘才看得见（前言 ⑬ 的镜像）。
     """
     problems: list[str] = []
     names = {g[0] for g in gates}
@@ -455,6 +620,32 @@ def run_selftest() -> int:
     fake_replaced = [("xsynth", "", ["{py}", script, "--selftest"], "py")]
     fake_other_present = [("xsynth", "", ["{py}", script, "--selftest"], "py"),
                           ("otherbody", "", ["{py}", "other.py"], "py")]
+    # ---- 规则 ④ 的合成两面（b150）：路径**一律运行时拼接**——写成"目录 + 斜杠 + 文件名"的字面串
+    # 会被 `recovery_gap.py` 的悬挂引用判据采集成"仓库路径引用"并报"未定性"（b89 立的纪律，
+    # 而写那条纪律的说明文字自己也撞过一次；前言 ㉘"反例的字符必须落在掩码序列之外"同族）。----
+    def _jp(*parts: str) -> str:
+        return "/".join(parts)
+
+    _new_name = "x_new" + ".mjs"  # 拆开写：整串形如"目录/文件"才会被悬挂引用判据采集
+    _new_rel = _jp("stepby-vue", "tests", "e2e", _new_name)
+    _new_key = _jp("tests", "e2e", _new_name)
+    _new_script_hit = (_new_rel, 7, "if (args.includes('--selftest')) process.exit(selftest())")
+    # 垫面：MIN_SELFTEST_FACE 条**已登记**的派发。没有它，每条合成用例都会先红在"面低于下限"上，
+    # 那红的是夹具而不是判据（前言 ⑥/⑬：反脆弱腿必须承重，输入必须非空且形状对）。
+    _pad_face = [
+        (_jp("scripts", "pad%d" % i + ".py"), 1, 'if "--selftest" in sys.argv: raise SystemExit(selftest())')
+        for i in range(MIN_SELFTEST_FACE)
+    ]
+    _pad_gates = [
+        ("padsynth%d" % i, "", ["{py}", _jp("scripts", "pad%d" % i + ".py"), "--selftest"], "py")
+        for i in range(MIN_SELFTEST_FACE)
+    ]
+    _live_true = lambda *_a: True  # noqa: E731
+    _real_face = selftest_face(REPO)
+    _c4_unreg = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, {}, _live_true)
+    _c4_gone_ext = carrier_gaps_from(
+        _pad_face, _pad_gates, {},
+        {_new_key: ("理由", _jp("docs", "none" + ".md"), "needle")}, _live_true)
     # docker 归因这条取的是**元组的第一项**，而元组可能根本没有（分类器坏时返回 None）。
     # 直接 `[0]` 会让自检崩在 TypeError：退出码仍是 1，但"红在哪条"丢了——盘上变异
     # （把 `env_absence` 改成恒 None）实测就是这个结局。取"读不到也给名字"的写法，
@@ -483,6 +674,44 @@ def run_selftest() -> int:
          any("ghost" in p for p in manifest_gaps(fake, {"ghost"}, set(), {}))),
         ("结构：BROWSER_GATES 同理（否则'退 2 = 没跑'那句口径管的是不存在的门禁）",
          len(manifest_gaps(fake, set(), {"ghost2"}, {})) == 1),
+        # ---- 规则 ④（b150）：清单外的新脚本对 ①②③ 结构性隐身，只有把面换成磁盘才看得见 ----
+        # 夹具的垫面由 MIN_SELFTEST_FACE 条**已登记**的派发组成：少了它，每一条合成用例都会先红在
+        # "面低于下限"上，那红的是夹具而不是判据（前言 ⑥/⑬：反脆弱腿必须承重，输入必须非空）。
+        ("④ 面低于下限必须点名（扫不到不得读成「全部已登记」）",
+         any("下限" in p for p in carrier_gaps_from([], _pad_gates, {}, {}, _live_true))),
+        ("④ 自带 --selftest 派发却没进清单 ⇒ 必须点名到文件与行号",
+         len(_c4_unreg) == 1
+         and "写了没接线" in _c4_unreg[0]
+         and (_new_name + ":7") in _c4_unreg[0]),
+        ("④ 已登记成自检条目 ⇒ 不得报（合规形状）",
+         carrier_gaps_from(
+             _pad_face + [_new_script_hit],
+             _pad_gates + [("xnew", VUE, ["{node}", _new_key, "--selftest"], "node")],
+             {}, {}, _live_true) == []),
+        ("④ 只在 SELFTEST_ONLY 带理由登记 ⇒ 同样不得报（第三类合法登记）",
+         carrier_gaps_from(
+             _pad_face + [_new_script_hit], _pad_gates,
+             {_new_key: "本体要两份全量日志，电池里没有稳定输入对"},
+             {}, _live_true) == []),
+        ("④ 注释／文档行里的 --selftest 不算派发（掩码必须承重）",
+         not _is_code_line("# 用法：跑 --selftest")
+         and not _is_code_line("* node x.mjs --selftest")
+         and not _is_code_line("// 实测 --selftest 打进对方的 SYNTH_OK")
+         and _is_code_line("if (args.includes('--selftest')) process.exit(selftest())")),
+        ("④ 真树反证：两份共享实现只在文档注释里提过 --selftest，不得被扫进派发面",
+         not any(("dataset-window" in rel) for rel, _n, _t in _real_face)
+         and not any(("console-allowlist." in rel) for rel, _n, _t in _real_face)),
+        ("④ 真树正控：本批新写的对账尺与电池外的配方项都确实在派发面里（否则上面几条都是空转）",
+         any(("main-feature-diff" in rel) for rel, _n, _t in _real_face)
+         and any(("collect-warnings" in rel) for rel, _n, _t in _real_face)),
+        ("④ EXTERNAL_SELFTEST 的载体文案在指定文件里找不到 ⇒ 必须报「不再成立」",
+         any("不再成立" in p for p in _c4_gone_ext)),
+        ("④ EXTERNAL_SELFTEST 登记的路径没被任何条目提及 ⇒ 必须点名（登记本身会腐化）",
+         any("没有任何条目引用" in p for p in _c4_gone_ext)),
+        ("④ 真实清单当前无缺口（本体跑之前这一条必须成立，否则本轮不作数）",
+         carrier_gaps(REPO, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST) == []),
+        ("④ 派发面自身非空且过下限（真盘扫描，不是合成夹具）",
+         len(_real_face) >= MIN_SELFTEST_FACE),
         # ---- 项 16（b89 收口）：环境性缺位必须是第三种结局，而不得洗成绿 ----
         ("环境：每条失败块都带 Redis 标记 ⇒ 归因 redis 且块数如实",
          env_absence(_ENV_LIB_ALL) == ("redis", ENV_ABSENCE_KINDS["redis"][1], 2)),
@@ -661,6 +890,7 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 与 B 类（代码级 import/readFile 悬挂）**在本地从不判**——实测有一轮"代码级悬挂 7 条"
     # 照样退出 0，标签还打印"不通过"（同一轮里标签与退出码分家，正是 ⑧ 那条）。
     # 加 --gate 后 A/B 都判；收口顺序因此是"先提交再跑全门禁"，未提交的删除会被判红，这是本意。
+    ("recoversynth", REPO, ["{py}", "scripts/recovery_gap.py", "--selftest"], "py"),
     ("recover",     REPO, ["{py}", "scripts/recovery_gap.py", "--gate", "--strict-docs"], "py"),
     # b83 补判定旗标：`assertscan` 原先**不带任何旗标**，而本脚本的 plain 模式即使扫到
     # 恒真断言也返回 0（只打印）——于是"断言棘轮 0、只许降"这条只在文档里成立，
@@ -710,6 +940,27 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 判据方向只朝一个：声明未开工 + 更早批次有证据 ⇒ 红；晚于本批的落地不算矛盾（那是排期）。
     ("nclaimsynth", REPO, ["{py}", "scripts/n_claim_check.py", "--selftest"], "py"),
     ("nclaim",      REPO, ["{py}", "scripts/n_claim_check.py"], "py"),
+    # 自述式登记号**有没有载体**（b150 新增，收 b149 那条"代码注释自述的登记没有载体"的
+    # 可判那一半）：代码/判据/配方里写"按实登记 …"、"见台账 …"的那些编号，必须在台账里以
+    # **登记形态**（加粗条目头 / 标题行 / 表格首格）出现过。上一批靠人工回查抓到三处注释指向
+    # 同编号不同义；本批上线第一轮就抓回**本批自己刚写的一句**「见台账 + 一个不存在的编号」
+    # ——那个编号在对应批次的台账里一个条目都没有（写这条纪律的注释自己也撞了一次，
+    # 与 b89「写这条纪律的那句文档自己也撞了一次」同族，处置一律是改写法而不是加豁免）。
+    # 只判存在，不判"同义"（那需要语义匹配，仍挂在上一批的待处置项上）；两侧不得同体：
+    # 台账只当定义侧，若也进引用侧，一条假编号会被同一份文件自己满足（㉔ 那次的 `--all`
+    # 假绿同族）。
+    ("ncitesynth",  REPO, ["{py}", "scripts/n_ref_check.py", "--selftest"], "py"),
+    ("ncite",       REPO, ["{py}", "scripts/n_ref_check.py", "--gate"], "py"),
+    # 「本批后端 +N 条用例」这句话的取数器（b150 常驻化）：此前每批临时写一份一次性脚本，
+    # 下一批重做一遍并且没人保证两侧同规则（㉙「一次性取证产物必然被重做，而重做会撞在空参考集上」）。
+    # 本体要**两份 libtest 日志**，电池里没有稳定输入对 ⇒ 只常驻 --selftest（理由见 SELFTEST_ONLY）。
+    ("libdiffsynth", REPO, ["{py}", "scripts/libtest_diff.py", "--selftest"], "py"),
+    # 「陈旧判据红」到底是"只改了测试"还是"生产码变了"的定性尺（㉕ / b86 §11 / b140 §12.3 第三次重做）。
+    # 本体要**重建前后两枚 exe**，电池里没有稳定的输入对（重建会把当前 exe 覆盖掉）⇒ 只常驻 --selftest。
+    ("exediffsynth", REPO, ["{py}", "scripts/exe_diff_regions.py", "--selftest"], "py"),
+    # main 全量轮的**逐功能**判据面对账尺（b150 常驻化，与 libdiffsynth 同一取向）：
+    # 本体要**两份 main 全量日志**，电池里没有稳定输入对 ⇒ 只常驻 --selftest（理由见 SELFTEST_ONLY）。
+    ("featurediffsynth", VUE, ["{node}", "tests/e2e/main-feature-diff.mjs", "--selftest"], "node"),
     # 判据脚本的控制台码页守卫（b83 / N-11 收口）：Windows 默认 GBK，忘切 UTF-8 的脚本会在
     # **第一条中文 print 上抛** ⇒ "门禁发现问题"退化成"门禁自己崩了"。
     # 这条锁自己第一轮就暴露了刀口太窄：仓里常见写法是 `for stream in (stdout, stderr):
@@ -785,6 +1036,13 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 那两个脚本 import 即执行（且 collect-warnings 走 test-config 要凭据），不能被这里引用：
     # `collect-warnings --selftest` 因此挂在 INTERACT 跑批配方的第一条（RUN-RECIPE），不塞进本清单。
     ("skiprsynth",  VUE,  ["{node}", "tests/e2e/skip-ratchet-selftest.mjs"], "node"),
+    # 页面确定态 + 落定轮询自检（b74 立，**b150 才接上本地载体**）。
+    # 立项自曝：这条自检此前**只有 ci.yml 一步**，而根仓 `git remote -v` 为空 ⇒ 那个 job 从未执行；
+    # AGENTS 常驻扫描器行却写着"页状态判据自检 SYNTH_OK"——写了没接线=没写（前言 ⑮），
+    # 而 `manifest_gaps()` 只看"出现在 GATES 里的脚本"，从未出现的整条看不见（㊳ 的反面）。
+    # b150 把 `pollToSettle`（落定轮询的唯一实现，main F101 与 deep M21 共用）也放进了
+    # `page-state.mjs`，于是这条载体同时钉住"两套件不得把落判据改回手写循环"（接线反查 + 2 条反证）。
+    ("pagestatesynth", VUE, ["{node}", "tests/e2e/page-state-selftest.mjs"], "node"),
     # 写端点**触达覆盖**判据的自检（b79）。真正的对账要读 `deep-e2e` 全量轮的 reqstats 数据集，
     # 所以本清单只跑 `--selftest`（双向条数由脚本自己打印，本注释不抄数——抄一次就漂一次），
     # 含"路由源损坏 / 非全量数据集 / 零写请求数据集 必须响亮失败"四类反脆弱用例 + 正控条数；
@@ -1066,13 +1324,15 @@ def main() -> int:
     # 本体的那一行**改写**掉了，于是五把判据整轮不跑而电池照打 PASS——"接线动作可以是拆线动作"
     # 只能由"每个脚本两侧都在册"这种对账抓得到，人看不出来（红的是"少跑了"，而少跑不产生红）。
     gaps = manifest_gaps(GATES, LIVE_DB_GATES, BROWSER_GATES, SELFTEST_ONLY)
+    gaps += carrier_gaps(REPO, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST)
     if gaps:
         print("=" * 78)
         print("❌ [FATAL] 门禁清单有结构缺口 ⇒ 本轮不作数（跑完的结论建立在'少跑了判据'的清单上）：")
         for p in gaps:
             print(f"   · {p}")
         print("   处置：本体与自检是两条条目（`--selftest` 不得替换本体行）；"
-              "若某脚本确实只出合成夹具不出结论，请进 SELFTEST_ONLY 并写自足理由。")
+              "若某脚本确实只出合成夹具不出结论，请进 SELFTEST_ONLY 并写自足理由；"
+              "若它的载体在电池之外（跑批配方里那条），请进 EXTERNAL_SELFTEST 并写清是哪句话。")
         print("=" * 78)
         return EXIT_FAIL
 

@@ -167,6 +167,24 @@ def markdown_files(root: str | None = None, min_files: int = MIN_FILES) -> list[
 # 自检
 # ---------------------------------------------------------------------------
 
+#: 本自检对工具的**硬前置**：七组判据要么读真实树、要么起临时仓，git 不在时一条都跑不了。
+REQUIRED_TOOLS = ("git",)
+
+
+def tool_gap(lookup) -> str | None:
+    """缺哪个工具就说哪个；都在 ⇒ None。
+
+    单独做成纯函数，是为了让"跑不了 ⇒ UNRUN"这一支**有自己的用例输入**（前言 70(e)：
+    第四种结局必须有自己的输入，否则"探针坏了"与"环境缺位"在文案上不可区分）。
+    `lookup` 由调用方给，自检因此不必真把 git 从 PATH 里摘掉（那是全局态，会污染并行任务）。
+    """
+    missing = [name for name in REQUIRED_TOOLS if not lookup(name)]
+    if not missing:
+        return None
+    return ("SYNTH_SKIP " + "、".join(missing) + " 不可用 ⇒ Markdown 采集面里所有依赖它的腿"
+            "都无法执行，本轮自检不作数（UNRUN，不是通过，也不是产品缺陷）")
+
+
 def _expect(name: str, ok: bool, detail: str, failed: list[str], counter: list[int]) -> None:
     if ok:
         counter[0] += 1
@@ -180,7 +198,15 @@ def selftest() -> int:
     import tempfile
 
     passed, failed = [0], []
-    has_git = shutil.which("git") is not None
+
+    # 口径闸排在一切内容闸之前（前言 ⑨）：除 ⑧ 那条纯函数外，其余每条都要么读真实树、
+    # 要么起临时仓 ⇒ git 不在时这一轮什么也证不了，结局取 UNRUN。这一支原先长在 ①② 之后：git 缺失时
+    # `markdown_files(ROOT)` 先抛 RuntimeError，① 被记进 `failed`，然后那句 `return 0`
+    # 把**已经红了的自检**洗成绿（"取不到数据"被读成"没有问题"，⑧ 那一族在自检侧的形态）。
+    gap = tool_gap(shutil.which)
+    if gap:
+        print(gap)
+        return 2
 
     # ① 真实树正控：面非空、现行文档必须在面内
     try:
@@ -198,10 +224,6 @@ def selftest() -> int:
             len(nested) >= 10, f"只数到 {len(nested)} 份", failed, passed)
     _expect("② `stepby-axum/docs/service-spec.md` 必须在面内",
             "stepby-axum/docs/service-spec.md" in relset, "不在面内", failed, passed)
-
-    if not has_git:
-        print(f"SYNTH_SKIP 需要 git 的腿未跑（③④⑤），已跑 {passed[0]} 条")
-        return 0
 
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
@@ -282,6 +304,69 @@ def selftest() -> int:
         except RuntimeError as exc:
             _expect("⑦b 必须抛在 git 上（不是抛在下限上）", "下限" not in str(exc),
                     f"抛的是：{exc}", failed, passed)
+
+    # ⑧ "跑不了"这一支自己的输入（前言 70(e)）：摘掉 git 必须给出一句**点名是哪个工具**的
+    # 话，而工具齐备必须给出 None。第一版把它写成 `shutil.which("git") is None` 内联在
+    # selftest 里 ⇒ 这一支没有用例输入，"探针坏了"与"环境缺位"在文案上不可区分；
+    # 现在方向也取"读不到也给名字"（前言 ㉙ 那条 IndexError 自曝的同族修法）。
+    _expect("⑧ 工具缺失必须报出缺哪个，而不是静默放行",
+            tool_gap(lambda name: None) is not None and "git" in tool_gap(lambda name: None),
+            "git 不可用时没有给出归因文案", failed, passed)
+    _expect("⑧ 工具齐备不得报缺（否则本轮永远 UNRUN）",
+            tool_gap(lambda name: r"C:\fake\bin\git.exe") is None,
+            "git 在位时仍报缺工具", failed, passed)
+
+    # ⑨ ⑧ 只证"文案有名字"，这一条证**分支真的接上了**：用一个过滤掉 git 的 PATH 重新起
+    # 一个子进程跑本自检，退出码必须是 2（UNRUN）而不是 0。
+    # 为什么要在子进程里做：`shutil.which` 读的是进程环境，在本进程里改 PATH 会污染
+    # 同一轮的其他判据（前言 ㉒「进程环境是并行用例之间的共享可变量」）。
+    git_path = shutil.which("git")
+    if git_path is None:
+        passed[0] += 1  # 本机本来就没有 git：上面已经 UNRUN 了，这里不虚报一条红
+    else:
+        # **所有**含 git 可执行文件的目录都要剔掉，不是只剔 `shutil.which` 返回的那一个：
+        # 本机实测 `PATH` 里同时有 `Git\cmd`（git.exe，which 取的就是它）与 `Git\bin`
+        # （也有 git.exe）⇒ 只剔第一个时子进程照样找得到，⑨ 会红在过滤不彻底上而不是
+        # 红在被检对象上（前言 ⑨：报错必须先指向真的那一侧）。
+        git_dir = os.path.dirname(os.path.abspath(git_path))
+        exts = [""] + [e.lower() for e in os.environ.get("PATHEXT", ".EXE").split(os.pathsep) if e]
+        drop = set()
+        for entry in os.environ.get("PATH", "").split(os.pathsep):
+            if not entry:
+                continue
+            for ext in exts:
+                if os.path.isfile(entry + os.sep + "git" + ext):
+                    drop.add(os.path.normcase(os.path.abspath(entry)))
+                    break
+        _expect("⑨ 至少要把 which 命中的那个目录算进剔除集合",
+                os.path.normcase(git_dir) in drop,
+                f"剔除集 {sorted(drop)} 里没有 {git_dir}", failed, passed)
+        filtered = os.pathsep.join(
+            p for p in os.environ.get("PATH", "").split(os.pathsep)
+            if p and os.path.normcase(os.path.abspath(p)) not in drop
+        )
+        child_env = dict(os.environ, PATH=filtered)
+        # `text=True` 不带 `encoding` ⇒ 父进程按**本地码页**（Windows GBK）解子进程的 UTF-8 字节。
+        # 实测第一版就是这样：读线程抛 UnicodeDecodeError 后由 threading.excepthook 打到 stderr，
+        # **主线程拿不到异常**、自检照常打 SYNTH_OK——证据通道坏了而结论没变（前言 ⑫ 的同族，
+        # 也是 ㉘(e)「解码方式同样是判据对象」在这一批的第三次复发）。一律显式给 utf-8。
+        probe = subprocess.run(
+            [sys.executable, "-c", "import shutil,sys;sys.exit(0 if shutil.which('git') else 1)"],
+            env=child_env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60)
+        # 前提自证：过滤后 git 确实不可见，否则这条断言是空跑（前言 ⑥「必须证明 X 真在采集面里」）
+        _expect("⑨ 过滤 PATH 后 git 必须真的不可见（否则 ⑨ 是空跑）",
+                probe.returncode == 1,
+                f"过滤后子进程仍找得到 git（rc={probe.returncode}）", failed, passed)
+        if probe.returncode == 1:
+            body = subprocess.run(
+                [sys.executable, os.path.abspath(__file__), "--selftest"],
+                env=child_env, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=180)
+            _expect("⑨ git 缺失时自检必须 UNRUN（退出 2）+ 正文可归因，不得退出 0",
+                    body.returncode == 2 and "SYNTH_SKIP" in (body.stdout or ""),
+                    f"rc={body.returncode}，正文={body.stdout!r}，stderr={body.stderr!r}",
+                    failed, passed)
 
     total = passed[0] + len(failed)
     print(f"{'SYNTH_OK' if not failed else 'SYNTH_FAIL'} Markdown 采集面判据 {total} 条双向（失败 {len(failed)}）")

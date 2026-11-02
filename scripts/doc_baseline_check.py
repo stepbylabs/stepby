@@ -14,7 +14,10 @@ JSON 是每批收口时写入的实测值（证据来源写在 `source` 字段�
 
 为什么不是"自动从测试日志抓"：日志路径/格式随套件变化，判据会先坏在解析上；把实测值
 收口时写进 JSON 并让脚本校验"文档 == JSON"，至少能保证**引用现行值的人看到的是同一份数**。
-`--selftest` 对每个捕获组做 +1 变异并要求转红，防止正则失配后"零捕获也打 PASS"。
+`--selftest` 对每个捕获组做 +Δ 变异并要求转红，防止正则失配后"零捕获也打 PASS"。
+Δ 由该行的**期望值**反推（恒取 1，只在"文档恰好落后期望值 1"时取 2）——派生行的期望值来自工具，
+而一批改了门禁条数的会话里文档现行行天然落后一格，此时恒 +1 会把变异值做成期望值，
+自检就红在"变异没被抓到"，把"文档待刷新"报成"判据坏了"（b150 实测，见 bump 的文档）。
 """
 from __future__ import annotations
 
@@ -213,11 +216,25 @@ def want_from_json(js: dict):
 
 
 def want_from_rows(rows: list[Row]):
-    """自检用：期望值 = 未变异的同一批行（按行下标取，所以 +1 变异只会点名它自己那一行）。"""
+    """自检用：期望值 = 未变异的同一批行（按行下标取，所以变异只会点名它自己那一行）。"""
     by_idx = {r.idx: r.value for r in rows}
     def _get(row: Row):
         return by_idx.get(row.idx), ""
     return _get
+
+
+def derived_want(dpath: str | None) -> int | None:
+    """取派生路径当前的工具值（取不到 ⇒ None，调用方按"算不出来"另行处理）。
+
+    自检需要它来反推变异步长（见 bump），`--gate` 与派生项自检另有各自的取数入口，
+    三者共用这一条查询而不是各写一份 `next(...)`（同一件事写两遍就有两个严格度）。
+    """
+    if not dpath:
+        return None
+    for _lbl, dp, cmd in DERIVED:
+        if dp == dpath:
+            return derived_value(cmd, sys.executable)[0]
+    return None
 
 
 def derived_problems(rows: list[Row], want: int, prefix: str = "gates.count") -> list[str]:
@@ -346,17 +363,27 @@ def merge(*dicts: dict) -> dict:
     return out
 
 
-def bump(texts: dict, idx: int) -> tuple[dict, int]:
-    """对 PATTERNS[idx] 这一行做 +1 变异（按它自己的文档与捕获组位置）。"""
+def bump(texts: dict, idx: int, avoid: int | None = None) -> tuple[dict, int]:
+    """对 PATTERNS[idx] 这一行做 +Δ 变异（Δ 由期望值反推，所以变异值永不等于期望值）。
+
+    原先恒取 +1，而**派生行**的期望值来自工具本身（`--count` 现打）。一批改了门禁条数的
+    会话里，文档现行行天然落后工具值（b150 实测 文档=94 / 工具=95），+1 恰好把变异值做成
+    期望值 ⇒ 对比式无从点名 ⇒ 自检红在「变异没被抓到」，把「文档待刷新」报成「判据坏了」
+    ——错误提示把人支使去改判据（前言 ⑨），而那一批真正要做的只是把两行文档改对。
+    改法不是放宽判定而是让 Δ 绕开期望值：变异值仍然必须与期望值不同、仍然必须被抓，
+    严格度一字未降。
+    """
     _path, _label, pattern, flags, doc = PATTERNS[idx]
     text = texts[doc]
     m = re.search(pattern, text, flags)
     if not m or not m.group(1).isdigit():
-        raise AssertionError(f"无法对 PATTERNS[{idx}] 做 +1 变异（正则失配或捕获组非数字）")
+        raise AssertionError(f"无法对 PATTERNS[{idx}] 做 +Δ 变异（正则失配或捕获组非数字）")
     start, end = m.span(1)
+    original = int(m.group(1))
+    delta = 2 if avoid is not None and original + 1 == avoid else 1
     one = dict(texts)
-    one[doc] = text[:start] + str(int(m.group(1)) + 1) + text[end:]
-    return one, int(m.group(1))
+    one[doc] = text[:start] + str(original + delta) + text[end:]
+    return one, original
 
 
 def run_selftest() -> int:
@@ -375,32 +402,32 @@ def run_selftest() -> int:
         print(f"SYNTH_FAIL 只解析出 {len(rows)}/{len(PATTERNS)} 行")
         return 1
     base_want = want_from_rows(rows)
-    # 每个捕获组做 +1 变异：任何一条数字被改动都必须被抓到
+    # 每个捕获组做 +Δ 变异：任何一条数字被改动都必须被抓到
     for row in rows:
         _path, label, pattern, flags, doc = PATTERNS[row.idx]
+        # 派生行的期望值来自工具，必须**先**取到它，Δ 才绕得开（见 bump 的文档）
+        dpath = next((dp for (lbl, dp, cmd) in DERIVED if row.path.startswith(dp)), None)
+        want = derived_want(dpath) if dpath else None
         try:
-            mutated, original = bump(texts, row.idx)
+            mutated, original = bump(texts, row.idx, avoid=want)
         except AssertionError as exc:
             print(f"SYNTH_FAIL {exc}")
             return 1
         mutated_rows, mutated_missing = extract(mutated)
         got = row_of(mutated_rows, row.idx)
         if mutated_missing or got is None or got.value == original:
-            print(f"SYNTH_FAIL {label} 的 +1 变异没有被解析层抓到")
+            print(f"SYNTH_FAIL {label} 的 +Δ 变异没有被解析层抓到")
             return 1
         # 对比式也必须点名**这一行**（防止"解析变了但 compare 没比"），而且必须带着文档名——
         # 只点名路径会把另一份文档的同一项算成它的账（b149 项 24 的洞就长在这里）。
         # 派生项走 derived_problems（它的期望值不来自 JSON，compare() 刻意跳过它）——
         # 这一支如果错用到 compare() 上，自检会红在"没被抓到"，而那恰恰是设计如此（b89 项 14）。
         if is_derived(row.path):
-            dpath = next(dp for (lbl, dp, cmd) in DERIVED if row.path.startswith(dp))
-            want = next((derived_value(cmd, sys.executable)[0]
-                         for (lbl, dp, cmd) in DERIVED if dp == dpath), None)
             problems = derived_problems(mutated_rows, want, dpath)
         else:
             problems = compare(mutated_rows, base_want, [], source="未变异基准")
         if not any(row_key(row) in x for x in problems):
-            print(f"SYNTH_FAIL {label} 的 +1 变异没有被对比式点名到行（身份 = {row_key(row)}）")
+            print(f"SYNTH_FAIL {label} 的 +Δ 变异没有被对比式点名到行（身份 = {row_key(row)}）")
             return 1
     # 采集面自证：同一路径由几行供给、是不是**两份文档各一行**（这一改的全部意义在这里）
     by_path: dict[str, list[Row]] = {}
@@ -458,17 +485,47 @@ def run_selftest() -> int:
             return 1
         # ① 两条腿都得管：只改一份文档的现行行必须被抓（同一事实写两份，漏一份就是白写）
         for probe in managed:
-            one, _ = bump(texts, probe.idx)
+            one, _ = bump(texts, probe.idx, avoid=want)
             got_rows, _ = extract(one)
             hit = derived_problems(got_rows, want, dpath)
             if not any(row_key(probe) in x for x in hit):
-                print(f"SYNTH_FAIL 派生行 {row_key(probe)} 的 +1 变异没有被 derived_problems 点名")
+                print(f"SYNTH_FAIL 派生行 {row_key(probe)} 的 +Δ 变异没有被 derived_problems 点名")
                 return 1
             # ② 这一支的红**不来自** compare()（JSON 里根本没有这个字段）⇒ 两条通道确实分开
             if any(row_key(probe) in x for x in compare(got_rows, base_want, [])):
                 print(f"SYNTH_FAIL 派生行 {row_key(probe)} 竟然被 compare() 抓到了（说明 JSON 里混进了派生字段）")
                 return 1
-        # ③ 取不到数必须走 FATAL 而不是"跳过这一项"：拿一条不存在的命令验证那一支活着
+        # ③ b150 立的新腿：**强制造出**「文档行恰好落后工具值 1」的形状（不依赖当前文档漂着），
+        #    新口径必须照常点名，而旧口径（恒 +1）必须**抓不到**——两侧都对，才证明 Δ 这一步是承重的
+        #    （前言 ⑥：反脆弱用例要配一条期望成功的正控；这里两条方向相反的用例同判一件事）。
+        probe = managed[0]
+        _p, _l, pattern, flags, doc = PATTERNS[probe.idx]
+        base_text = texts[doc]
+        m0 = re.search(pattern, base_text, flags)
+        if not m0 or not m0.group(1).isdigit():
+            print(f"SYNTH_FAIL 造不出落后一格的夹具：{dpath} 的现行行在 {doc} 里解析不出数字")
+            return 1
+        s0, e0 = m0.span(1)
+        stale_texts = dict(texts)
+        stale_texts[doc] = base_text[:s0] + str(want - 1) + base_text[e0:]
+        stale_rows, stale_missing = extract(stale_texts)
+        stale_probe = row_of(stale_rows, probe.idx)
+        if stale_missing or stale_probe is None or stale_probe.value != want - 1:
+            print(f"SYNTH_FAIL 落后一格的夹具没造出来（实得 "
+                  f"{stale_probe.value if stale_probe else '解析失败'}，期望 {want - 1}）")
+            return 1
+        one_new, _ = bump(stale_texts, probe.idx, avoid=want)
+        got_rows, _ = extract(one_new)
+        if not any(row_key(probe) in x for x in derived_problems(got_rows, want, dpath)):
+            print(f"SYNTH_FAIL 「文档落后工具值 1」时新口径没点名 {row_key(probe)}（Δ 没绕开期望值）")
+            return 1
+        one_old, _ = bump(stale_texts, probe.idx, avoid=None)
+        got_rows_old, _ = extract(one_old)
+        if any(row_key(probe) in x for x in derived_problems(got_rows_old, want, dpath)):
+            print(f"SYNTH_FAIL 旧口径（恒 +1）在落后一格的形状下竟然抓到了 {row_key(probe)} "
+                  f"⇒ 这条腿没有载体，新加的 Δ 是在防一件不会发生的事")
+            return 1
+        # ④ 取不到数必须走 FATAL 而不是"跳过这一项"：拿一条不存在的命令验证那一支活着
         bogus, why2 = derived_value(["{py}", "scripts/definitely_not_a_real_gate.py", "--count"],
                                     sys.executable)
         if bogus is not None or not why2:
@@ -534,7 +591,7 @@ def run_selftest() -> int:
     if any("source" in x for x in unpinned_keys({"source": "x", "generatedAt": "y", "main": {"zzz": 1}})):
         print("SYNTH_FAIL 带理由的例外键被报出（例外表没生效）")
         return 1
-    print(f"SYNTH_OK 文档现行基线锁 {len(PATTERNS)} 项（两份文档），逐项 +1 变异均被抓到，缺行响亮失败，"
+    print(f"SYNTH_OK 文档现行基线锁 {len(PATTERNS)} 项（两份文档），逐项 +Δ 变异（Δ 由期望值反推，恒不等于期望值）均被抓到，缺行响亮失败，"
           f"空白膨胀双向 {PADDING_RUN}/{PADDING_RUN - 1} 格各归其位，"
           f"基线键载体对账双向（未在册必点名 / 在册与例外不报）")
     return 0
