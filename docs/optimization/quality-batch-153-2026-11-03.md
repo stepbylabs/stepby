@@ -438,3 +438,41 @@ main 侧点击落地通道本轮自己的数据集 **失败 0 / 未救回 0 / �
   `✅ 产物新鲜且服务即产物：D:\Projects\stepby\stepby-axum\frontend-dist（入口 /static/js/index-DqUxMWIz.js / 163263 字节）`
   ⇒ 与 §4.2 四段浏览器套件读的是**同一枚 chunk**。本批 `stepby-vue` 的改动全在 `tests/e2e/`
   （判据脚本 + 基线 JSON + 配方），**不进包** ⇒ 不需要重构建，也不需要重跑浏览器面。
+
+### 6.3 三仓提交与树哈希核对（结论的字节 = 提交的字节）
+
+| 仓 | 提交 | 提交前/等价树 | 提交后 `HEAD^{tree}` | 同一性 |
+|---|---|---|---|---|
+| stepby-axum | `d70db3d` | `12abb4c0e002636a4ab8fcb5199b51bc2545e185` | 同左 | ✅ 逐字符相同 |
+| stepby-vue | `daa6121` | 钩子动作**之前**的暂存树 = `b63b826…`（取自 lint-staged 备份 `ccaaf09^{tree}`） | `b63b826224b67a58711f6f61c640ea76d9269637` | ✅ 逐字符相同 ⇒ 钩子一字未改 |
+| 根仓（本批第一笔） | `ba08873` | `a1820b71cb3bfb93e14b29e6ff77b817b214f502` | 同左 | ✅ 逐字符相同 |
+
+- **vue 那一行为什么换了尺**：我把 `TB=$(git write-tree)` 与 `git commit` 串在同一条命令里，
+  却只把 TB 交给了提交、没有把它打出来 ⇒ 事后拿不到"提交前"那个数。换一把**更强且不依赖我打数**的：
+  lint-staged 备份 `ccaaf09` 的第二父是"钩子动作之前"的 index 提交，它的 `^{tree}` 就是那一刻的暂存树，
+  而它与提交后 `HEAD^{tree}` 逐字符相同、`git diff --name-only ccaaf09 HEAD` 为 **0 文件**
+  ⇒ "钩子对树一字未改"由字节作证，而不是由"钩子日志打了 Done"作证。
+  axum 与根仓没有钩子，那一列就是常规的提交前/后对账（`TB` 排在 `git add` **之后**，b152 §14 那条）。
+- **推论（写下来以免下批再犯）**：`TB` 必须**既算又打**，只算不打等于把这条判据降级成一次口头承诺。
+- `git status` 在提交后只剩 `docs/optimization/dangling-audit-baseline.json` 一枚（§6.4 与下面两笔同批）。
+
+### 6.4 悬挂提交（按用户授权"合并处理"）
+
+钩子留下一枚备份 `ccaaf092e2a512a48252fab719f37276e0481e21`（`WIP on main: ffd6cc7…`，
+两父形状：第一父＝提交前 HEAD `ffd6cc7`，第二父＝其 index 提交 `53c8cf9`）。定性用最便宜也最强的一把尺
+——见 §6.3 那一行（树相同 + 差异 0 文件 ⇒ 结构上不可能携带未提交内容）。
+处置：`git commit-tree HEAD^{tree} -p e7aed0d -p ccaaf09 -m "archive: ccaaf09 b153 lint-staged backup"`
+⇒ 新 tip **`66849b8`**，`refs/archive/lint-staged-backups` 前移；证据逐枚写进 `dispositions` 后走
+`--update-baseline`，工具先打「ℹ 归档事实待登记：stepby-vue 1 枚（首枚 ccaaf092e） ⇒ 本轮由 archived
+段的自动并集写入」再落盘。复跑审计：三仓不可达提交合计 **1 枚**（`b4cf85f`，是已登记的
+`archive: 7d27dcb b119 …` 归档提交形状，非新增）+ 「ℹ 归档引用覆盖 archived 段登记的 **91** 枚
+（逐枚 rev-list 核对）」+ **`✅ 无新增不可达提交`**，`archived` **90 → 91**、`dispositions` **91 → 92**。
+**没有执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。
+
+### 6.5 文档面权威读数（提交字节上那一轮）
+
+§6.1 那一把跑在 §6.1/§6.2 刚落盘、§6.3–§6.5 尚未写下之时，因此它不是文档面的权威读数。
+权威读数取**这一把**：同一 30 把清单、`--only` 指名、`D:/tmp/b153_docfamB.log`，
+**`PASS 30 / FAIL 0 / UNRUN 0（共 30，30s）`、外层 `RC=0`**（结论行与逐把 30 条 `EXIT=0` 凭证同源，⑧）。
+"本节这段文字自己会不会改变形状判据"这件事不靠推断：写完 §6.3–§6.5 之后再跑一遍同一清单，
+**只有当第二把与这一把逐字同数时**才提交，第二把的读数写进第二笔根仓提交的正文。
