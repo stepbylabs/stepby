@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""判据：异步 `Result` 的 **Err 分支不得被静默折叠**（`if let Ok(..)` / `let Ok(..) = … else`）。
+r"""判据：异步 `Result` 的 **Err 分支不得被静默折叠**（`if let Ok(..)` / `let Ok(..) = … else` / `&& let Ok(..) = …await` 链式）。
 
 # 判的是什么形状
 
 ```rust
 if let Ok(Some(row)) = db.query_one_raw(…).await { … }      // Err ⇒ 什么都不发生，日志一条没有
 let Ok(keys) = store.scan(&pattern, None).await else { return; };  // Err ⇒ 静默返回
+if !ids.is_empty()
+    && let Ok(rows) = SysUser::find()….all(&self.db).await   // Err ⇒ 整个 if 不执行，同样静默
+{ … }
 ```
-两种写法在语义上是同一件事：**把"操作失败"折成"没有值/跳过"**。写路径上等价于唯一性校验
+三种写法在语义上是同一件事：**把"操作失败"折成"没有值/跳过"**。写路径上等价于唯一性校验
 静默通过（SCIM externalId 重复入库），读路径上等价于配置缺失回落到默认值，旁路路径上等价于
 "缓存失效失败而运维看不见"。它比 `let _ = …await` 更隐蔽，因为代码**看起来有分支处理**。
 
@@ -17,9 +20,26 @@ let Ok(keys) = store.scan(&pattern, None).await else { return; };  // Err ⇒ �
 
     Err 分支必须**至少有一个**可观测出口；`if let Ok(..) = …await` 且没有 `else` ⇒ 必红。
 
+# 链式支为什么必须单独有刀口（b152 立案）
+
+前两条正则原本都是**行首锚定**（`^\s*if\s+let\s+Ok(` / `^\s*(?:let|else\s+let)\s+Ok(`）。
+Rust 2024 的 let-chain 把 `&& let Ok(..) = EXPR` 写在**单独一行**上，于是链式写法
+**一行都不匹配**——判据照常打 0 而真实树里**曾**有一个静默折叠的站点
+（`src/service/sys_report_board_service.rs` 的看板在线数：一次 DB 故障被读成"这些旧会话
+都不在本租户"，在线数静默变短、日志一条没有，静默了三批；b152 已按根修，
+读取收回 `repository::sys_user::find_tenant_ids_by_user_ids` 单一事实源并改走
+`common::session_owner::LegacyOwnerLookup` 结局类型）。
+同批实测生产码 `&& let Ok(` 共 **23 处**，其中条件本体含 `.await` 的 **1 处**（就是那枚缺陷），
+其余 22 处是同步 `from_str` / `parse::<i64>()` / `HeaderValue::from_str`——
+**"没有 async 故障面"这一维不能靠扩大刀口去抓**：链式支的 `.await` 检查必须**只从链那一行
+起算**到 `{` 为止。把整条 `if` 的首行并进来会让 `if let Some(raw) = redis_get(&key).await
+&& let Ok(tid) = raw.parse::<i64>()` 这类**同步**写法被邻行的 `.await` 洗成违规（误报一片，
+结局是被人放宽——前言 ⑯(c)）。同步 `Err`（解析失败 ⇒ 回落取真值 / 不加头 ⇒ 401）在本仓是
+**有意的 fail-closed 方向**，不在本族。
+
 # 为什么这一把此前"恒绿"
 
-三处独立缺陷叠加，每一处都足以让它永远打 0：
+四处独立缺陷叠加，每一处都足以让它永远打 0：
 
 1. **默认 ROOT 取 `process.cwd()`**，而 `run-gates.py` 用 cwd=仓根调用
    `python scripts/iflet_ok_scan.py`（不带参数）⇒ `rel.startswith("src/…")` 一条都匹配不上
@@ -28,6 +48,11 @@ let Ok(keys) = store.scan(&pattern, None).await else { return; };  // Err ⇒ �
 2. **面按目录名手抄**（11 项），`initialize/`、`router/`、`entity/` 等 8 个生产目录不在面内。
 3. **行级刀口在"声明形"属性上退化成"属性行→文件末尾"**：`src/handler/mod.rs` 第 4 行
    `#[cfg(test)] pub mod api_contract_guard;`（后面没有 `{`）把它之后 61 行生产声明全判成测试码。
+4. **b152：刀口行首锚定 ⇒ 链式写法一行都不匹配**（前两条正则都以 `^\s*(if|let)` 开头）。
+   这一处比前三处更坏：前三处是"整把尺恒 0"，人还能从"0 个文件"的横幅看出来；
+   这一处面正常、其余两支照常报红，唯独链式那族**安静**——所以它单独配了
+   `⑫–⑰` 六组用例，其中 ⑮ 专门钉"邻行的 `.await` 不得把同步链式洗成违规"，
+   ⑯ 把同一批补上的 `} else if let Ok(..)` 行首变体也签在面上。
 
 采集面与行级刀口现在**只有一份实现**：`scripts/prod_face.py`（立案证据、真实文件正控与
 体量下限都在那里）。本文件因此从"取证脚本"升级为**零容忍门禁**（退出码 1 = 有静默折叠），
@@ -65,8 +90,14 @@ DEFAULT_ROOT = _HERE.parent / "stepby-axum"
 #: 真实树实测面 = 393 个文件（b89）。低于此说明采集通道坏了，"扫不到文件"不得读成"没有缺陷"。
 MIN_FACE = 250
 
-IF_LET = re.compile(r"^\s*if\s+let\s+Ok\(")
+#: 行首的 `if let Ok(..)`，**以及** `} else if let Ok(..)`（b152 补：后者此前也在刀口之外——
+#: 它的 Err 分支同样结构上不存在，而 `\s*if` 的锚定看不见行首那个 `}`。当前真实树 0 处，
+#: 但刀口不因为"今天没有"就留洞：留洞的结局是下一次有人写出这个形状时它照常绿）。
+IF_LET = re.compile(r"^\s*(?:\}\s*)?else\s+if\s+let\s+Ok\(|^\s*if\s+let\s+Ok\(")
 LET_OK = re.compile(r"^\s*(?:let|else\s+let)\s+(?:mut\s+)?Ok\(")
+#: 链式支（b152）：`&& let Ok(..)` 写在**单独一行**上 ⇒ 上面两支（行首锚定）一行都匹配不到。
+#: 必须用 `search` 而不是 `match`：链的语法位置本来就不在行首。
+CHAIN = re.compile(r"&&\s+let\s+(?:mut\s+)?Ok\(")
 #: Err 分支里的**可观测出口**：日志、上抛的错误值、出站指标。
 LOUD = re.compile(r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::")
 
@@ -127,16 +158,25 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
     lines = text.splitlines()
     spans = prod_spans(text)
     rows = []
+    #: 同一条语句只报一次（见下面的 `continue` 注释）
+    reported_open: set[int] = set()
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx):
             continue
         code = code_of(raw)
         is_if_let = bool(IF_LET.match(code))
         is_let_ok = bool(LET_OK.match(code))
-        if not (is_if_let or is_let_ok):
+        # 链式必须在前两支都没命中时才判：`if let Ok(..) = a.await && let Ok(..) = b.await`
+        # 写在同一行时，语句头已经包含两处 `Ok` 匹配与 `.await`，报一次就够。
+        is_chain = (not is_if_let) and (not is_let_ok) and bool(CHAIN.search(code))
+        if not (is_if_let or is_let_ok or is_chain):
             continue
         header, body_open = _header_and_body_open(lines, idx)
         if header is None or body_open is None:
+            continue
+        if body_open in reported_open:
+            # 同一条语句里的第二个 `Ok` 匹配折进的是**同一个不存在的分支** ⇒ 只报一处，
+            # 行号取语句首行（人照着提示改的是这一条语句，不是它的第二个条件）。
             continue
         if is_let_ok:
             # `let Ok(..) = EXPR else { BLOCK }`：只判**驱动匹配的表达式**里有没有 await，
@@ -145,18 +185,26 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
             if ".await" not in head:
                 continue
             if not _block_is_loud(lines, body_open):
+                reported_open.add(body_open)
                 rows.append((rel, idx + 1, code[:120]))
             continue
         # `if let Ok(..) = EXPR [&& 守卫] { BODY } [else { ERR_BLOCK }]`
+        # 与链式 `&& let Ok(..) = EXPR { … }` **共用这一把尺**（同一句纪律写两遍就有两个
+        # 严格度，前言 ㉘）：两者都没有 Err 分支的语法位置。
+        # 唯一的差别是**起算点**：链式从 `&&` 那一行起算到 `{` 为止，于是
+        # `if let Some(raw) = redis_get(&key).await` + `&& let Ok(tid) = raw.parse::<i64>()`
+        # 这种**同步**链式不会被邻行的 `.await` 洗成违规（误报一片的判据结局是被放宽，⑯(c)）。
         if ".await" not in header:
             continue
         close_line, has_else_block = _first_close(lines, body_open)
         if not has_else_block:
             # 没有 else ⇒ Err 分支结构上不存在，必红（这正是本判据立案的形状）
+            reported_open.add(body_open)
             rows.append((rel, idx + 1, code[:120]))
             continue
         # `} else {` 同一行 ⇒ 从该行起算 else 块；块里没有可观测出口才算静默
         if not _block_is_loud(lines, close_line):
+            reported_open.add(body_open)
             rows.append((rel, idx + 1, code[:120]))
     return rows
 
@@ -266,6 +314,66 @@ def _selftest() -> int:
         "pub async fn prod(db: &Db) {\n"
         "    if let Ok(row) = db.query(sql).await { use(row); }\n"
         "}\n") == 1))
+    # ⑫ 链式 + await（b152 立案形状，逐行照抄被修掉的看板在线数）⇒ 必须被抓。
+    #     这一条是整把尺"补了没有"的唯一证据：①–⑪ 全绿而链式看不见，就是静默三批的成因。
+    checks.append(("链式 && let Ok + 跨行 await 必须被抓（b152 立案形状）", judge(
+        "async fn f(&self, ids: &[i64]) {\n"
+        "    if !ids.is_empty()\n"
+        "        && let Ok(rows) = SysUser::find()\n"
+        "            .filter(UserColumn::UserId.is_in(ids))\n"
+        "            .all(&self.db)\n"
+        "            .await\n"
+        "    {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    # ⑬ 链式 + await 且 else 里 WARN ⇒ 不得报（Err 分支有可观测出口，与 ② 同一取向）
+    checks.append(("链式 && let Ok + else 分支留痕 不得报", judge(
+        "async fn f(&self) {\n"
+        "    if self.enabled\n"
+        "        && let Ok(rows) = q.all(&self.db).await\n"
+        "    {\n"
+        "        use(rows);\n"
+        "    } else {\n"
+        "        tracing::warn!(\"回查失败\");\n"
+        "    }\n"
+        "}\n") == 0))
+    # ⑭ 链式 + await 但 else 空着 ⇒ 必须报（与 ③ 同一条：写了 else 不等于看得见）
+    checks.append(("链式 && let Ok + 空 else 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if self.enabled && let Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    } else {\n"
+        "    }\n"
+        "}\n") == 1))
+    # ⑮ **同步**链式不得被邻行的 `.await` 牵连（真实树 23 处链式里有 22 处是这个形状）。
+    #     `.await` 必须只从链那一行起算——把整条 `if` 的首行并进来就是误报一片，
+    #     而误报一片的判据最后被人放宽（前言 ⑯(c)）。这一条是链式支唯一的"不得误报"闸。
+    checks.append(("同步链式（parse/from_str）不得被上一行的 await 洗成违规", judge(
+        "pub async fn f(&self) {\n"
+        "    if let Some(raw) = self.redis_get(&key).await\n"
+        "        && let Ok(tid) = raw.parse::<i64>()\n"
+        "    {\n"
+        "        return Some(tid);\n"
+        "    }\n"
+        "    None\n"
+        "}\n") == 0))
+    # ⑯ `} else if let Ok(..) = …await` 的行首变体同样必须被抓（b152 补的第二个刀口洞）
+    checks.append(("} else if let Ok + await 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if self.enabled {\n"
+        "        x();\n"
+        "    } else if let Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    # ⑰ 链式写在同一行（rustfmt 对短条件就这么排）也必须被抓
+    checks.append(("同行链式（if 守卫 && let Ok + await）必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if self.enabled && let Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
 
     bad = [d for d, ok in checks if not ok]
     if bad:
@@ -273,7 +381,8 @@ def _selftest() -> int:
         for d in bad:
             print(f"  · {d}")
         return 1
-    print(f"IFLET_SYNTH_OK {len(checks)} 条双向（两种折叠形状必抓、四类合法形状不报、"
+    print(f"IFLET_SYNTH_OK {len(checks)} 条双向（折叠形状 if-let / let-else / 链式 / else-if 各自必抓、"
+          "四类合法形状（留痕 else、显式 Err 分流、同步 Result、同步链式）各自不报、"
           "跨行/注释/测试块/声明形四种刀口形状各自有正控）")
     return 0
 

@@ -1276,6 +1276,13 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
     ("tsexport",    REPO, ["{py}", "scripts/ts_export_audit.py"], "py"),
     ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs", "--gate"], "node"),
+    # 租户隔离门禁自检（b152 补载体）。**立项是"自检有 CI 步骤、但根仓没有 remote"**：
+    # `.github/workflows/ci.yml` 的 tenant job 确实跑了 `--selftest`，而 `git remote -v` 在根仓
+    # 为空 ⇒ 那个 job 从未在任何平台执行过，37 条双向判据（R1/R2/R9 三个方向各配合成违规与合规
+    # 反例）今天只靠人想起来手动跑一次。与 b85 `docgate` 那条同形：写在 CI 里而 CI 不跑 = 没有生效
+    # 路径。R9 是"函数级豁免的补偿锁"，它坏掉的形态恰好是**门禁照常绿**（少一条方向不产生红），
+    # 所以只能由自检常驻作证，不能由"本轮 manual 跑过一次"作证——手动跑一次的那批之后仍然会漂。
+    ("tenantsynth", REPO, ["{node}", "scripts/tenant-audit.mjs", "--selftest"], "node"),
     ("tenant",      REPO, ["{node}", "scripts/tenant-audit.mjs", "--full", "--gate"], "node"),
     # 发布预检脚本的自检（b146）。立项是这条脚本自己的形状：§2–§5 的四节检查在任何真实部署上
     # **一行都没跑**（开关读的是本仓不存在的 PG_HOST/MYSQL_HOST/REDIS_HOST），而汇总照样打
