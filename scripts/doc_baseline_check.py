@@ -44,6 +44,11 @@ BASELINES = os.path.join(REPO, "docs", "optimization", "current-baselines.json")
 
 # (JSON 路径, 人类标签, 正则, 编译旗标, 所在文档)
 # 正则必须锚定到"行首表格单元格"或"现行值标签"，不匹配正文里的历史数字。
+#: 动作清单现行行的**行首锚**（AGENTS 门禁表那一行 / TESTING 的"现行基线（b…）"短语）。
+#: 抽成常量而不是在六条正则里各写一遍：同一句锚写六遍，改天文档措辞一动就有五条失配，
+#: 报出来是"现行行未匹配"（⑩/㉘：同一件事写几遍就有几个严格度）。
+ACT_AGENTS_HEAD = r"^\| 动作清单与行内动作面（action-inventory，b87 扩） \| \*\*b\d+ [^：]{0,120}："
+ACT_TESTING_HEAD = r"现行基线（b\d+ 收口[^）]*）："
 PATTERNS = [
     ("main.features", "e2e 主套件 features", r"^\| e2e 主套件（main\.mjs） \| (\d+) features", re.M, "AGENTS"),
     ("main.checks", "e2e 主套件断言数", r"= (\d+) 断言 / ❌0 / (\d+) SKIP", re.M, "AGENTS"),
@@ -79,6 +84,22 @@ PATTERNS = [
      r"^- 共 \*\*(\d+)\*\* 个测试文件、\*\*\d+\*\* 项测试全部通过", re.M, "TESTING"),
     ("frontend.cases", "前端单测用例数（TESTING.md）",
      r"^- 共 \*\*\d+\*\* 个测试文件、\*\*(\d+)\*\* 项测试全部通过", re.M, "TESTING"),
+    # b153 项 3 的收尾：`action-inventory` 的**现行基线三量**（页 / 动作 / backlog）此前抄在
+    # 两份文档里而**没有任何判据看过一眼**——实测 TESTING.md 那一行停在 b89 的 `56 页 / 404 动作 /
+    # backlog 44`，而 AGENTS 现行行已是 b152 的 58/413/42：同一事实两处、漂了两批没人看得见
+    # （72(a)「记下来的数漂的时候不报错」在文档面的断面，前两断面是基线断面与派生条数）。
+    # 行首锚 `^\|` + `**b<批次> …：` 的取法刻意不写死批次号，也不写死"增量轮/全量轮"字样：
+    # 下一批换轮次标签时必须照常命中，否则就是"改文档 ⇒ 判据瞎"（㉖ 的同族）。
+    ("action.pages", "动作清单页面数（AGENTS.md）", ACT_AGENTS_HEAD + r"(\d+) 页 /", re.M, "AGENTS"),
+    ("action.actions", "动作清单动作总数（AGENTS.md）", ACT_AGENTS_HEAD + r"\d+ 页 / (\d+) 动作 /", re.M, "AGENTS"),
+    ("action.backlog", "动作清单待补队列（AGENTS.md）",
+     ACT_AGENTS_HEAD + r"\d+ 页 / \d+ 动作 / 覆盖 \d+（[^）]*）/ 点击证据 \d+（[^）]*）/ backlog (\d+)→",
+     re.M, "AGENTS"),
+    ("action.pages", "动作清单页面数（TESTING.md）", ACT_TESTING_HEAD + r"(\d+) 页 /", re.M, "TESTING"),
+    ("action.actions", "动作清单动作总数（TESTING.md）", ACT_TESTING_HEAD + r"\d+ 页 / (\d+) 动作 /", re.M, "TESTING"),
+    ("action.backlog", "动作清单待补队列（TESTING.md）",
+     ACT_TESTING_HEAD + r"\d+ 页 / \d+ 动作 / \d+ 覆盖（[^）]*）/ 点击证据 \d+ / `\S*` / backlog (\d+) /",
+     re.M, "TESTING"),
 ]
 
 #: (标签, JSON 路径, 取数命令, 参数占位) —— **期望值不来自 JSON，而来自工具本身**。
