@@ -377,6 +377,9 @@ def _script_of(cmd: list[str]) -> str | None:
 # 于是方言/库状态/敏感档位/配置结构/Helm 值五把本体整轮不跑，而新自检条条绿、电池打 PASS。
 # "接线动作本身可以是拆线动作"——只有按脚本把两侧对齐才看得见，所以这条做成结构不变式。
 SELFTEST_ONLY: dict[str, str] = {
+    "scripts/run-gates.py":
+        "电池本体的「本体」就是这次跑批本身——它没有第二条可常驻的结论通道；常驻的是 gatesynth 这条自检，"
+        "钉的是退出码三态折算、`--only` 选择语义、清单四条结构不变式与环境缺位归因（条数由它自打）。",
     "scripts/prod_face.py":
         "Rust 生产码采集面的派生模块，自己不出结论；被执行的判据是消费它的 rusthyg / iflet / hygqualified。",
     "scripts/seed_diff.py":
@@ -472,8 +475,12 @@ def selftest_face(root: str) -> list[tuple[str, int, str]]:
 
     只读；读不到的目录**不抛**——由 `MIN_SELFTEST_FACE` 那条下限把「扫不到」折进问题列表，
     让调用方按「本轮不作数」处理（前言 ②：判据源缺失必须响亮失败，但缺失本身要能归因）。
+
+    **电池本体也参与扫描**（b151 取消旧的"按 basename 跳过自己"）：那句豁免让
+    `run-gates.py --selftest` 成了唯一没有派发面的自检——b150 的 ④ 两条断言因此**从没被执行过**
+    （结构上是虚锁，见 `carrier_gaps_from`），而"删掉 gatesynth 条目"这件事在旧口径下同样隐身。
+    现在它必须像其它脚本一样被清单提及，提及不到就点名（前言 ⑮：写了没接线＝没写）。
     """
-    host = os.path.basename(os.path.abspath(__file__))  # 电池本体自己不参与：它的 --selftest 就是它自己
     found: list[tuple[str, int, str]] = []
     for face in MANIFEST_FACES:
         base = os.path.join(root, face)
@@ -482,7 +489,7 @@ def selftest_face(root: str) -> list[tuple[str, int, str]]:
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if d not in MANIFEST_SKIP_DIRS]
             for name in sorted(filenames):
-                if not name.endswith(SCRIPT_SUFFIXES) or name == host:
+                if not name.endswith(SCRIPT_SUFFIXES):
                     continue
                 full = os.path.join(dirpath, name)
                 try:
@@ -541,11 +548,18 @@ def carrier_gaps_from(
             f"`{rel}:{line_no}` 自带 `--selftest` 派发，却既不在 GATES、也不在 "
             "SELFTEST_ONLY／EXTERNAL_SELFTEST ⇒ 它的自检永远不会被任何载体执行（写了没接线＝没写）"
         )
+    # 「EXTERNAL_SELFTEST 这条登记还对应着一件事吗」的参考集合**只能由派发面给**，不得把
+    # 被审对象自己算进去（前言 ㉔：参考集合包含被审对象时，"从未被提及"这类否定面恒不成立）。
+    # 旧写法把 `list(external)` 也并进 `registered`，于是这一支**结构上永远打不中**——
+    # b150 立这条判据时就是这么写的，而 `run-gates.py --selftest` 当时没有任何载体跑它
+    # （电池里没有 gatesynth 条目），所以那条死锁一直活到本批才被发现的。
+    face_paths = [rel for rel, _no, _text in face]
     for script, (_why, carrier_file, needle) in external.items():
-        if not _covers(registered, script):
+        if not any(_covers([script], rel) for rel in face_paths):
             problems.append(
-                f"EXTERNAL_SELFTEST 登记的 `{script}` 在清单里没有任何条目引用它"
-                " ⇒ 要么撤下这条豁免，要么它的登记路径写错了"
+                f"EXTERNAL_SELFTEST 登记的 `{script}` 已不再有 `--selftest` 派发"
+                "（派发面扫不到它）⇒ 这条豁免描述的是不存在的事，要么撤下，"
+                "要么它的登记路径写错了"
             )
         if not carrier_live(carrier_file, needle):
             problems.append(
@@ -641,11 +655,16 @@ def run_selftest() -> int:
         for i in range(MIN_SELFTEST_FACE)
     ]
     _live_true = lambda *_a: True  # noqa: E731
+    _live_false = lambda *_a: False  # noqa: E731
     _real_face = selftest_face(REPO)
     _c4_unreg = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, {}, _live_true)
-    _c4_gone_ext = carrier_gaps_from(
-        _pad_face, _pad_gates, {},
-        {_new_key: ("理由", _jp("docs", "none" + ".md"), "needle")}, _live_true)
+    # EXTERNAL_SELFTEST 的三种形状**各有自己的用例**：登记的路径不在派发面（该撤）、
+    # 路径在而载体文案没了（不再成立）、两者都对（合规正控）。
+    # 旧夹具只造了第三种，而前两支当时的判据写法使它们结构上打不中（见 `carrier_gaps_from`）。
+    _ext_reg = {_new_key: ("理由", _jp("docs", "none" + ".md"), "needle")}
+    _c4_ext_ok = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, _ext_reg, _live_true)
+    _c4_ext_dead = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, _ext_reg, _live_false)
+    _c4_ext_stale = carrier_gaps_from(_pad_face, _pad_gates, {}, _ext_reg, _live_true)
     # docker 归因这条取的是**元组的第一项**，而元组可能根本没有（分类器坏时返回 None）。
     # 直接 `[0]` 会让自检崩在 TypeError：退出码仍是 1，但"红在哪条"丢了——盘上变异
     # （把 `env_absence` 改成恒 None）实测就是这个结局。取"读不到也给名字"的写法，
@@ -704,10 +723,16 @@ def run_selftest() -> int:
         ("④ 真树正控：本批新写的对账尺与电池外的配方项都确实在派发面里（否则上面几条都是空转）",
          any(("main-feature-diff" in rel) for rel, _n, _t in _real_face)
          and any(("collect-warnings" in rel) for rel, _n, _t in _real_face)),
-        ("④ EXTERNAL_SELFTEST 的载体文案在指定文件里找不到 ⇒ 必须报「不再成立」",
-         any("不再成立" in p for p in _c4_gone_ext)),
-        ("④ EXTERNAL_SELFTEST 登记的路径没被任何条目提及 ⇒ 必须点名（登记本身会腐化）",
-         any("没有任何条目引用" in p for p in _c4_gone_ext)),
+        # 三条各只命中自己那一支：`不再成立` 只由 carrier_live 决定、`已不再有派发` 只由派发面决定、
+        # 正控要求两支同时成立时**一条都不报**（缺正控则"恒报"的退化也能同时满足前两条）。
+        ("④ EXTERNAL_SELFTEST 的载体文案在指定文件里找不到 ⇒ 必须且只报「不再成立」",
+         len(_c4_ext_dead) == 1 and "不再成立" in _c4_ext_dead[0]
+         and _new_name in _c4_ext_dead[0]),
+        ("④ EXTERNAL_SELFTEST 登记的路径已不在派发面 ⇒ 必须点名「已不再有派发」并给出撤下动作",
+         len(_c4_ext_stale) == 1 and "已不再有" in _c4_ext_stale[0]
+         and "要么撤下" in _c4_ext_stale[0]),
+        ("④ 登记与载体两支同时成立 ⇒ 不得报（合规形状，防上面一对用例被「恒报」蒙过）",
+         _c4_ext_ok == []),
         ("④ 真实清单当前无缺口（本体跑之前这一条必须成立，否则本轮不作数）",
          carrier_gaps(REPO, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST) == []),
         ("④ 派发面自身非空且过下限（真盘扫描，不是合成夹具）",
@@ -825,6 +850,11 @@ BROWSER_GATES = {"actgate", "perfthrottle"}
 # `.CMD`/`.ps1`），把它交给 node 会当 JS 解析并以 `_load`/`run_main_module` 栈报错，
 # 看起来像"门禁红了"其实是调用方式错（b78 实测踩过）。
 GATES: list[tuple[str, str, list[str], str | None]] = [
+    # **电池自己的清单闸排在最前**（b151，⑨：口径闸先于内容闸——清单坏了时"本轮跑了几把"没有意义）。
+    # 立案是实测：`run-gates.py --selftest` 此前在电池里**零条目**，而派发面又按 basename 跳过本体，
+    # 于是 b150 写下的 ④ 两条断言从来没被执行过（一条参考集合包含被审对象自己的恒不成立、
+    # 一条夹具喂的是恒真 carrier stub）。本批接上载体后立刻红 4 条，逐条按根修。
+    ("gatesynth",   REPO, ["{py}", "scripts/run-gates.py", "--selftest"], "py"),
     ("fmt",         AXUM, ["cargo", "fmt", "--check"], "cargo"),
     ("clippy",      AXUM, ["cargo", "clippy", "-j", "4", "--all-targets", "--", "-D", "warnings"], "cargo"),
     # 后端文档门禁的**本地载体**（AGENTS《门禁全景》里那行"cargo doc 0 警告"）。
@@ -837,7 +867,19 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("libtest",     AXUM, ["cargo", "test", "-j", "4", "--lib"], "cargo"),
     ("migtest",     AXUM, ["cargo", "test", "-j", "4", "-p", "migration"], "cargo"),
     ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot"], "node"),
-    ("vuetsc",      VUE,  ["{node}", "node_modules/vue-tsc/bin/vue-tsc.js", "--noEmit"], "node"),
+    # b151：`vuetsc` 从"裸跑 vue-tsc"换成**活性 + 棘轮**双判的包装器。
+    # 立项是本批实测的结构性失明：`src/types/global.d.ts`（脚本，非模块）里那句
+    # `declare module 'vue' { … }` 是**环境模块声明**，整块顶替真实 vue 类型 ⇒
+    # `ref()` / `Ref<T>` / pinia store 的 state 全是 any ⇒ 这把门禁自 Initial commit 起
+    # 对 Vue 类型面一条都看不见（一直"绿"）。移除遮蔽后同一条命令实测报 **1885** 条，
+    # 补四项注册面增强（GlobalDirectives / ComponentCustomProperties / GlobalComponents /
+    # ComponentCustomProps，全部由"运行时注册了但类型层不知道"派生）后降到本轮断面。
+    # 余量不能在本批清空，所以做成逐文件棘轮；而**棘轮必须先证明尺量得到东西**：
+    # 失明时条数会暴跌到 0，"只许降"会把重新致盲读成改进（㉗/⑯(c) 的反面），
+    # 因此跑批前写一枚已知必错的活性探针（vue 的 ref + pinia 的 store state 各一条），
+    # 探针不亮 ⇒ EXIT=2 UNRUN 并写明最常见成因，不冒充"零错误通过"。
+    ("vuetscsynth",  VUE, ["{node}", "scripts/check-vuetsc.mjs", "--selftest"], "node"),
+    ("vuetsc",       VUE, ["{node}", "scripts/check-vuetsc.mjs"], "node"),
     ("eslint",      VUE,  ["{node}", "node_modules/eslint/bin/eslint.js", "."], "node"),
     ("mdtable",     REPO, ["{py}", "scripts/md_table_guard.py"], "py"),
     # 章节编号唯一性（b83 新增）：同一份现行文档里 `§3.68` 出现两次，引用就无法确定指向——

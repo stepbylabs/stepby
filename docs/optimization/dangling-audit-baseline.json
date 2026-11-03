@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-02T16:23:43Z",
+  "generatedAt": "2026-11-03T02:40:14Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -21,6 +21,7 @@
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
         "16b2d35ed686d719bf699e3fafa7ce942e233eb0",
+        "1b9711639dec1b7438bee1e38aaa784889558cb4",
         "1c38f317a552d2934d27ba86ac0934309d3c03ce",
         "1c8997f92f9b221286c9ab95be59c5fa0ef54718",
         "1c8bd41cbbbc8465465ce0a73f9fc43059e7cfa2",
@@ -200,6 +201,7 @@
     "bb578a98df819e86ab1eda896114e0c672784526": "b147 收口定性：本枚是 lint-staged 在提交 a2f8ccd 时为保护未暂存改动而建的 stash 备份（形状 = 两父 stash commit，第一父为提交前 HEAD c5086ca）。树级核对：其 ^{tree}=5b9e20d，`git diff bb578a9`（对当前工作区）只剩 3 个文件的差异——src/api/tool/recording.ts / src/views/tool/recording/index.vue / tests/e2e/main.mjs，逐条看均为 prettier 重排（去尾逗号、按 printWidth 合并行），无一条内容增删；其余文件逐字节相同 ⇒ 内容 100% 已在提交与工作区里落地。已按本仓惯例并入 refs/archive/lint-staged-backups（tip 4df575a，第一父为旧 tip fb57552、第二父为本枚）。",
     "4dc4568bdebd52d52f59a0b96060cf8971c20f20": "b148 收口定性：本枚是 lint-staged 在提交 6c64534 时为保护未暂存改动而建的 stash 备份（两父 stash commit，第一父为提交前 HEAD a2f8ccd）。树级核对：^{tree}=6977843，`git diff 4dc4568`（对当前工作区）只剩 3 个文件——src/views/tool/recording/index.vue / src/i18n/locales/en-US/tool.ts / tests/e2e/main.mjs，逐条看均为 prettier 换行（属性拆行、字符串折行、条件表达式折行），无一条内容增删；其余文件逐字节相同 ⇒ 内容 100% 已在提交与工作区落地。已按本仓惯例并入 refs/archive/lint-staged-backups（tip 7ae7a5e，第一父为旧 tip 4df575a、第二父为本枚）。",
     "2ed201b650fa9e2095d593c2fa4a82dba7f234f0": "b149 收口定性：本枚是 stepby-vue 的 pre-commit 钩子（lint-staged）在提交 23f02d6 （fix(frontend): b149 导出与下载不再假成功）时为保护未暂存改动而创建的 stash 备份（两父形状，第一父＝提交前 HEAD 6c64534，第二父＝其 index 提交）。内容着落用树级尺核对而非逐行回查：`git rev-parse 2ed201b^{tree}` = a6e01e827a68e8a13904e937ef8763339242dce8，与提交后的 `HEAD^{tree}` **逐字符相同**，且 `git diff --name-only 2ed201b HEAD` 为 **0 文件** ⇒ 结构上不可能携带任何未提交内容（树相同即两侧全部 blob 相同，比按行对账便宜且更强——b148 已用过同一把尺）。处置：`git commit-tree HEAD^{tree} -p 7ae7a5e -p 2ed201b` 生成新归档 tip 72959f0，`refs/archive/lint-staged-backups` 前移，`git merge-base --is-ancestor 2ed201b refs/archive/lint-staged-backups` 通过；archived 段由 86 枚增至 87 枚（--update-baseline 的自动并集通道写入）。未执行任何不可逆清理（`git gc --prune` 一律禁止，b86 N-5）。",
-    "8239af1bec745b97d5b1c0a415dda67c63b27a49": "b150 提交 stepby-vue `2125a9c` 时 lint-staged 留下的两父备份（第一父＝提交前 HEAD `23f02d6`，第二父＝其 index 提交 `65edc25`）；定性取最便宜也最强的一把尺：其 `^{tree}` = `f5a2f6e219c2aaefb3dd889cfcf4f5a21dbfe0c2`，与提交后 `HEAD^{tree}` 逐字符相同，且 `git diff --name-only 8239af1 HEAD` 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。与前两批同形且更强：本批提交前按 ㊲ 第①步先手跑过钩子要做的动作（`eslint --fix` + `prettier --write` 覆盖 52 个暂存文件，唯一被改写的是 `tests/e2e/main-feature-diff.mjs`，改后重新 `git add`）⇒ 钩子跑到时无事可改，`git write-tree` 与 `HEAD^{tree}` 逐字符相等。已并入 `refs/archive/lint-staged-backups` 新 tip `683c0fec`（父＝旧 tip `72959f0` + 本枚）；未执行任何不可逆清理。"
+    "8239af1bec745b97d5b1c0a415dda67c63b27a49": "b150 提交 stepby-vue `2125a9c` 时 lint-staged 留下的两父备份（第一父＝提交前 HEAD `23f02d6`，第二父＝其 index 提交 `65edc25`）；定性取最便宜也最强的一把尺：其 `^{tree}` = `f5a2f6e219c2aaefb3dd889cfcf4f5a21dbfe0c2`，与提交后 `HEAD^{tree}` 逐字符相同，且 `git diff --name-only 8239af1 HEAD` 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。与前两批同形且更强：本批提交前按 ㊲ 第①步先手跑过钩子要做的动作（`eslint --fix` + `prettier --write` 覆盖 52 个暂存文件，唯一被改写的是 `tests/e2e/main-feature-diff.mjs`，改后重新 `git add`）⇒ 钩子跑到时无事可改，`git write-tree` 与 `HEAD^{tree}` 逐字符相等。已并入 `refs/archive/lint-staged-backups` 新 tip `683c0fec`（父＝旧 tip `72959f0` + 本枚）；未执行任何不可逆清理。",
+    "1b9711639dec1b7438bee1e38aaa784889558cb4": "b151 提交 stepby-vue `8a069e3` 时 lint-staged 留下的两父备份（第一父＝提交前 HEAD `2125a9c`，第二父＝其 index 提交 `eee5b9e`）；定性取最便宜也最强的一把尺：其 `^{tree}` = `107a375499ef3cbfedd9bc7abc3b563c61de497e`，与提交后 `HEAD^{tree}` 逐字符相同，也与提交前抢先算的那枚 `git write-tree` 同一枚，且 `git diff --name-only 1b97116 HEAD` 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。本批提交前已按钩子口径先手跑过 eslint --fix 与 prettier --write（实测只改写 1 个文件），钩子因此无事可改——这与 b149 那条「先手做钩子要做的事」的预期一致。"
   }
 }
