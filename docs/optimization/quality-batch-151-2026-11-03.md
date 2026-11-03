@@ -211,7 +211,7 @@ declare module 'vue' { interface ComponentInternalInstance { proxy: any } }
 
 ---
 
-## §7 本批自曝（九条，都是"照常绿"或"红错对象"的形状）
+## §7 本批自曝（十条，都是"照常绿"或"红错对象"的形状）
 
 1. **`vitest` 的钩子预算从来没写过**：门禁整跑到 vitest 时 `passwordRule.test.ts` 的
    `beforeEach`（`resetModules` + 动态 import）报 `Hook timed out in 10000ms`，
@@ -303,6 +303,19 @@ declare module 'vue' { interface ComponentInternalInstance { proxy: any } }
    而那判的是**忽略规则 + 清理清单**，属另一批的采集面。动作因此是纪律：
    **改完文档必须在同一批把悬挂引用审计复跑一遍**（㊳ 那条"新形状会污染相邻判据"的镜像：
    新写的文档同样会被相邻判据抓住）。
+
+10. **提交之后回读 AGENTS 那两行，才发现载体名写错了、手抄的条数也漂了**：收口提交（根仓
+   `a2d897b`）之后我按"这句话有没有生效路径"回读门禁表，抓到两处**只有肉眼才会看见**的错——
+   ① 总条数那行把自检写成了 `` `gatesynth` = stepby-vue/scripts/check-vuetsc.mjs --selftest``，
+   而清单里那一条的真名是 **`vuetscsynth`**；`gatesynth` 是**另一条**（`python scripts/run-gates.py --selftest`，
+   汇总器自身的退出码三态分类——它此前被写进 `SELFTEST_ONLY` 自我豁免，于是"删掉一条自检条目"
+   这件事在清单里结构上隐身）。两句都成立、结论是反的：**条目名与命令的对应关系写错，而这条
+   判据（N-151-F）本来就不存在**，所以没有任何门禁会替我红。② 环境归因那行手抄的 `--selftest`
+   **47 条双向**在本批已漂（实测脚本自打 **61**）——正是前言 72(a) 那条"记下来的数漂的时候不报错"
+   的第四次复发。两处处置都不加判据、改文本：①按清单逐条改回真实对应关系并补写 `gatesynth`；
+   ②把该行的条数从手抄改成"由脚本自打"（那一行本来就以"不抄进基线对账"自我豁免，
+   那就连数都不留——**引用一个数之前先问这个数由谁给**）。
+   取证一律 `git show` + `run-gates.py --selftest` 现跑，不用印象。
 
 ---
 
