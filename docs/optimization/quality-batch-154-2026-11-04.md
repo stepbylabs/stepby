@@ -564,3 +564,54 @@ UNRUN 说的是"证不了撤销"，不是"没跑"——两张清单确实跑了�
 - `node tests/e2e/build-freshness.mjs` ⇒ **FRESH_RC=0**，正文
   `✅ 产物新鲜且服务即产物：D:\Projects\stepby\stepby-axum\frontend-dist（入口 /static/js/index--lB299JH.js / 163287 字节）`
   ⇒ 与 §6.1 那四段浏览器套件读的是**同一枚 chunk**（㉕ 的取证形态，不是推断）。
+
+### 8.3 三仓提交与树哈希核对（结论的字节 = 提交的字节）
+
+| 仓 | 提交 | 提交前 `TB=$(git write-tree)` | 提交后 `HEAD^{tree}` | 同一性 |
+|---|---|---|---|---|
+| stepby-axum | `d44c6c3` | `6bfa2b3cfcb790a469a24c866c608fb3a0c823e8` | 同左 | ✅ 逐字符相同 |
+| stepby-vue | `ed89442` | `e20572fc44b75ed5b76fe95e785d574f3215061f` | 同左 | ✅ 逐字符相同 ⇒ 钩子一字未改 |
+| 根仓（本批第一笔） | `d55cc9e` | `874367d7e4a3d6d5d1c4b73ad1bed5614b92f319` | 同左 | ✅ 逐字符相同 |
+
+- `TB` 这一回**既算又打**（b153 §6.3 那条自曝的兑现：只算不打等于把这条判据降级成口头承诺，
+  那次迫使 vue 那一行换成"从 lint-staged 备份的第二父反查提交前树"这把更绕的尺）。
+  本批三仓都直接在 `git add` **之后**、`git commit` **之前**取 `TB`，因此三行都是常规对账。
+- vue 的钩子真实跑了一遍并打出 `Done backing up original state (67ad532)` + `Done staging changes from tasks`
+  ——这两句只证明"动作发生了"，不证明"树没变"；证明后者的是同一枚备份的 `^{tree}` 与 `HEAD^{tree}`
+  逐字符相同、且 `git diff --name-only 67ad532 HEAD` 为 **0 文件**（㉖：动作通道的自述不是判据）。
+- 提交后三仓 `git status --porcelain` 只剩根仓的 `docs/optimization/dangling-audit-baseline.json` 与
+  本台账（§8.4 与 §8.5 的落盘），没有任何意外的未跟踪项。
+
+### 8.4 悬挂提交（按用户授权"合并处理"）
+
+钩子留下一枚备份 `67ad532af50301299c562ed766c3a86fa08486de`（`WIP on main: daa6121 …`，
+两父形状：第一父＝提交前 HEAD `daa6121`，第二父＝其 index 提交 `9cd64a3`）。
+定性用最便宜也最强的一把尺（见 §8.3 那一行）：树相同 + 差异 0 文件 ⇒ **结构上不可能携带未提交内容**，
+因此不需要重做 b86 §12 那套分层内容回查。
+
+处置：`git commit-tree HEAD^{tree} -p 66849b8 -p 67ad532 -m "archive: 67ad532 b154 lint-staged backup"`
+⇒ 新 tip **`dd794e5`**，`refs/archive/lint-staged-backups` 前移；证据逐枚写进 `dispositions` 后走
+`--update-baseline`，工具先打「ℹ 归档事实待登记：stepby-vue 1 枚（首枚 67ad532af）⇒ 本轮由 archived 段的
+自动并集写入」再落盘（`D:/tmp/b154_dang_update.log`，`UPDATE_RC=0`）。复跑审计
+（`D:/tmp/b154_dang_final.log`，`DANG_FINAL_RC=0`）：三仓不可达提交合计 **1 枚**（`b4cf85f`，
+是已登记的 `archive: 7d27dcb b119 …` 归档提交形状，非新增）+「ℹ 归档引用覆盖 archived 段登记的
+**92** 枚提交（逐枚 rev-list 核对）」+ **`✅ 无新增不可达提交`**，`archived` **91 → 92**、
+`dispositions` **92 → 93**。**没有执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。
+
+### 8.5 文档面权威读数
+
+§6.4 那把跑在 §8 写下之前，§8.1 记的第六/七把跑在 §8.3–§8.5 写下之前——所以文档面的**权威读数**
+只能是本节全部文字落定之后那一把。它与 §8.1 那两把用同一 25 把清单、同一 `--only` 指名、同样带
+`--log=`，判据集合与结论量三处都在 §6.4 的表里；本节的这段文字不重复抄一遍数，
+它的有效性由"**与它的前一把剔除耗时后 0 处差异**"这条关系作证（§6.5 立、§8.1 已连走两次的那条链）。
+
+**一处必须说清的例外，而且它不是散文造成的**：§8.3–§8.5 写下之后那一把（第八轮，
+`D:/tmp/b154_docface8.log`，**PASS 25 / FAIL 0 / UNRUN 0，28s，`DOCFACE8_RC=0`**）
+与它的前一把（第七轮）剔除耗时后差 **1 处**——`dangaudit` 正文里那句
+`ℹ … 归档引用 … 覆盖 archived 段登记的 91 枚提交` 变成了 **92 枚**。
+这一处的成因是 §8.4 那次**归档动作本身**（`git commit-tree` + `--update-baseline` 改了
+`dangling-audit-baseline.json` 的 `archived` 段），不是"往台账里加了一段话"：判据的输入变了，
+输出跟着变，这正是这条判据应有的行为（若它不变反倒是坏消息）。其余 24 把在剔除耗时后逐字相同，
+`EXIT` 同为 0、行数同为 577。把这两件事**分开记**而不是含糊写成"逐字相同"，因为"零差异"这句话的
+作用域必须写清它凭什么成立——否则下一次真有人改了判据输入，也会拿这一句当"本该零差异"的依据去把红洗掉。
+第八轮的读数（含上面那 1 处的成因）写进第二笔根仓提交的正文，那才是"结论 = 字节"在文档面上的最终留痕。
