@@ -917,6 +917,18 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # （注释里写"同源"不算，前言 ⑮），且差异比对 `face_diff` 由真判据与反脆弱腿共用一份。
     ("mdsurfsynth", REPO, ["{py}", "scripts/md_surface.py", "--selftest"], "py"),
     ("mdsurfface",  REPO, ["{py}", "scripts/md_surface.py", "--consistency"], "py"),
+    # b156 新增（文档**差异**守卫，收 N-155-G / N-155-H）：立案事实是 b155 收口期两次 `Edit`
+    # 以标题行结尾做锚点、`new_string` 没把标题带回去 ⇒ 吞掉 `### 6.6 悬挂提交审计` 与一段口径正文，
+    # 而**文档族 29 把在那份缺标题的字节上全绿**——少一行不是多一行，`mdtable`／`heading`／`docnum`／
+    # `dupdoc` 四维都不覆盖（逐把实测见台账 b155 §5.6 与本批 §4）。
+    # 先量后写：四条"判语料"的候选形态全部被实测证伪（gap/连续 ⇒ 87 份里 82 份红；
+    # 父号必须在 `##` 面里 ⇒ 几乎每份台账都违反；裸 `§N.k` 按本文标题面回查 ⇒ 现行文档 14 处 +
+    # 历史台账 74 处误报；抄本与**任一**台账对账 ⇒ 50 处里 24 处找不到读数）。
+    # 事故是"**本次写入**"的属性，不是"这份文档"的属性 ⇒ 判据输入只能取本轮相对 HEAD 的差异。
+    # 因此本体（`docdelta`）也进电池：主跑批正好处在"文档写完、尚未提交"那一刻，正是事故存在的时刻；
+    # 提交之后无对象可判 ⇒ **必须**返回 2（UNRUN）并写明需要的动作（前言 ⑳/⑥：没跑 ≠ 跑干净）。
+    ("docdeltasynth", REPO, ["{py}", "scripts/doc_delta_guard.py", "--selftest"], "py"),
+    ("docdelta",      REPO, ["{py}", "scripts/doc_delta_guard.py"], "py"),
     # 文档现行基线对账（§10 N-5）：AGENTS 现行行的数字必须与 current-baselines.json 一致；
     # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
     ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
