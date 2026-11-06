@@ -721,8 +721,107 @@ b90 扩员的三个口径值得单独说明：
   `declare_interior_mutable_const` 逼出，并由 `counters_accumulate_across_calls` /
   `counters_are_shared_across_calls` / `warn_once_remembers_that_it_already_spoke` 三条运行时锁钉住
   （判"同一档连记两次必须严格前进"，不判"总量前后差"——后者在并行用例下可被别人的写入满足）。
-- 挂载点：`src/handler/health.rs` 的 `metrics()` 内 `resource_gate` / `encrypted_value` / `store_outcome`
-  三段 `push_str(&…::render_prometheus())`，摘掉任何一段都有对应锁红（写了没接线 = 没写）。
+- 挂载点：`src/handler/health.rs` 的 `metrics()` 内逐段 `push_str(&…::render_prometheus())`。
+  今天在册的段（**清单以代码为准**，核对用
+  `grep -n 'push_str(&.*render_prometheus' stepby-axum/src/handler/health.rs` 现打，本行不抄条数——72(a)：
+  记下来的数漂的时候不报错）：`observability.metrics` / `resource_gate` / `encrypted_value` /
+  `store_outcome` / `raw_cell` / `ws_queue` / `dashboard_outcome` / `token_binding` / `config_policy`。
+  摘掉任何一段都有对应锁红（写了没接线 = 没写）：多数族各有一条
+  `metrics_endpoint_mounts_the_*_family`，`resource_gate` 由 `gate_metrics_cover_every_entry`、
+  `ws_queue` 由 `src/handler/ws_handler.rs` 的渲染段反查承担。
+
+**"读不出来"与"没有"分档的结局指标（b154–b157）**——这一族的每一支都存在同一个理由：**两种失败（或失败
+与空）在界面与日志上同形，只有分档计数能把它们分开**（AGENTS 69(a)「"读不出来"被折叠成"没有这件事"」
+在观测面上的落地）。取向与上面两族一致：采集面由**枚举派生**，新增档位不改渲染代码就被覆盖；
+漏一支 = `/metrics` 出一行恒 0 的档，看着像"有观测"（b149）。
+
+- `stepby_raw_cell_total{outcome}`（`hit|null|unreadable`，`src/common/raw_cell.rs`）：裸 SQL 单元格的
+  类型阶梯结局。"报表某一格是空的"这一症状下，"这列真的是 NULL"与"驱动解不出这个列型"逐像素同形，
+  分家之后才知道该查数据还是该查方言。配套 `stepby_raw_cell_warned_columns`（去重列数，gauge）与它
+  **一起看方向才唯一**：列数大而 `unreadable` 累计小 ⇒ 一批列都解不出；列数小而累计大 ⇒ 同一列被反复扫。
+- `stepby_dashboard_read_total{item,outcome}`（`outcome ∈ read|failed`，采集面 `Item::ALL × Outcome::ALL`
+  派生，`src/common/dashboard_outcome.rs`）：首页与用户统计的各读点。`read` **含 0 与空集合**——
+  "读到了 0"是正常结局，`failed` 才是"这一刻取不到"，后者非零时界面那一格必须写"取不到"而不是留空
+  （b109 那条 UI 判据的后端配对）。
+- `stepby_ws_queue_capacity` / `stepby_ws_queue_live_connections` /
+  `stepby_ws_queue_min_remaining_frames` +
+  `stepby_ws_queue_total{scope,outcome}`（`scope ∈ user|tenant`、`outcome ∈ delivered|dropped_full|closed`，
+  `src/common/ws_queue.rs`）：定向投递的"承诺 / 事实 / 结局"三件套，与 b89 资源闸同形。
+  `stepby_ws_queue_min_remaining_frames` **取 min 不取均值**（均值会把"一条队列已经满"平均掉）；
+  无在册连接时这一条**不渲染**而不是渲染 0——0 会被读成"有一条全满的队列"。
+  `dropped_full` 非零 ⇒ 有提示被丢弃；`closed` 是正常收场，两者不得并档。
+  （三个全名各写一次是**刻意的**：`scripts/metrics_doc_coverage.py` 按序列名全文检索说明书，
+  缩写形式 `_live_connections` 让"已经写了"读成"没写"——⑯(a) 在文档侧的断面。）
+- `stepby_token_binding_total{site,verdict}`（`verdict ∈ absent|not_target|target|unreadable|read_failed`，
+  `src/common/token_binding.rs`）：SSO 吊销与租户踢线的**归属判定**结局。`absent` = 令牌本就已过期，
+  **不是漏吊销**；`unreadable` / `read_failed` 才是"这次吊销可能不完整"。改造前这两支被
+  `.ok().unwrap_or(false)` 折进 `not_target` ⇒ 漏吊销既不计数量也不留痕（动作完全不同：前者查密钥存储，
+  后者什么都不用做）。
+- `stepby_config_policy_read_total{outcome}`（`set|absent|unavailable`）/
+  `stepby_config_policy_fallback_total{kind}`（`stale_snapshot|never_read`）/
+  `stepby_config_policy_warned_slots`（去重的 `(键, 结局, held)` 槽位数，gauge，`src/common/config_policy.rs`）：
+  策略类热键的三态读通道。`unavailable` 非零 ⇒ **这一刻该策略没有生效路径**；两个 `kind` 的动作相反：
+  `stale_snapshot` = 策略继续沿用上一次成功值（这一刻读不到，别动配置），`never_read` = 本进程从未读成功、
+  落回代码默认档（该查存储连通性）。WARN 按 `(键, 结局, held)` 首告去重——闸门跑在每个请求上，
+  逐条 WARN 会把真实信号刷成流水（AGENTS C.9 / b69）；留痕只报哪个键、不带租户与用户标识。
+
+**运行时与协议层的基础读数（b157 补齐覆盖）**——这一组一直存在，却从没进过这份说明书：
+`scripts/metrics_doc_coverage.py` 上线第一次真跑就报出 **27** 条"注册了但没人说明怎么读"。
+补写时逐族回读注册点取值，**不写没核实过的档位**。
+
+- 进程与依赖（`src/handler/health.rs`）：
+  `stepby_uptime_seconds`（进程运行时长；由 `build_app()` 打点——b72 F135 的回归锁：曾在首次渲染时才
+  初始化，于是**第一次抓取恒为 0**，而 0 与"刚重启"在图上同形）；
+  `stepby_process_info{version}`（后端版本自述，滚动升级后**先看它**再谈其余曲线是否可比）；
+  `stepby_process_resident_memory_bytes` / `stepby_process_virtual_memory_bytes`（RSS / VSZ 事实量）；
+  `stepby_db_backend{backend}`（`sqlite|mysql|postgres`，取值只有一个来源）；
+  `stepby_db_connected{backend}`（`1` / `0`——它不是 `/health` 的判定结果，别把它当探针）；
+  `stepby_db_pool_size{backend}` / `stepby_db_pool_idle{backend}` / `stepby_db_pool_busy{backend}`
+  （`busy = size - idle`，与 `/monitor/db-pool` 共用取数逻辑。**busy 长期贴着 size ⇒ DB 在排队**，
+  这是"某些接口偶发 503/超时"最省事的归因入口，别先去翻应用日志）。
+- 共享态档位（`src/handler/health.rs`）：`stepby_shared_store_kind{kind}`（当前生效档位打 `1`，
+  其余档不出现——所以它是**配置态核对**而不是性能量）与 `stepby_shared_store_kv_entries`
+  （`sys_shared_kv` 行数；`local` 档下它是"内存里到底装了多少键"的唯一外部读数）。
+- 协议层：`stepby_http_requests_total{method,status,path}` 与
+  `stepby_http_request_duration_seconds{path}`（业务 HTTP 面，与上面所有"结局计数"互补：
+  前者回答"慢在哪条路径"，后者回答"这一条为什么慢"）。
+- 凭据校验（`src/observability/metrics.rs`，批七十四 B6）：`stepby_credential_verify_total{algorithm,outcome}`
+  （`algorithm ∈ argon2id|md5-legacy|unknown`；`outcome` 含 `empty_hash` / `malformed_hash` 这类
+  **哈希本身坏了**的档）与 `stepby_credential_verify_duration_seconds{algorithm}`。
+  单独成族的理由是 HTTP 桶把"查库 + 限流 + Argon2"揉在一个耗时里，**Argon2 参数漂移看不出来**
+  （登录 120ms→300ms 会被当成"数据库慢了"）；`md5-legacy` 的占比就是存量升级进度。
+- AK 开放 API（`src/middleware/ak_sign.rs`）：`stepby_ak_requests_total{path,outcome}`、
+  `stepby_ak_verify_failures_total{reason}`（`reason` = `error.ak.*` 去掉前缀，`ok` **不累计**）、
+  `stepby_ak_request_duration_seconds{path}`（桶边界复用全局 `DURATION_BUCKETS_S`）。
+- 定时任务：`stepby_job_executions_total{job_name,status}`（`status` 取 `sys_job_log.status` 口径
+  `0`=成功 / `1`=失败，**白名单外的值一律忽略**——否则任何脏状态都会把标签基数撑开）与
+  `stepby_job_duration_seconds{job_name}`（由 `scheduler::execute_with_logging` 每次执行后记一次）。
+- SSO 协议事件：`stepby_sso_events_total{event,outcome}`（`event` 如 `authorize` / `token_issued` /
+  `token_revoked` / `logout`，`outcome` 混合协议语义与错误码）——授权码流程的失败先看这一族，
+  HTTP 状态码在 `redirect_uri` 出错时不携带协议原因。
+- 操作录制：`stepby_recording_events_total{phase,outcome}`——`phase` 今天**只有 `capture` 一档**
+  （由 `src/middleware/op_recording.rs` 在每次采集尝试处记），`outcome` 是拒绝原因
+  （`unauthenticated` / `forbidden` / `cross_tenant` / `perm_unavailable` / `malformed_subject` /
+  `recording_not_found` / `bad_recording_id` / `error`）。**按实测写**：回放与导入路径目前不记这一族，
+  所以"录制链只有采集段可观测"是现状而不是文档遗漏（要补属另批的功能面扩张，不是改这段文案）。
+- 出站耗时的另一半：`stepby_outbound_requests_total{component,outcome}` 只在上面写了计数，
+  配套的 `stepby_outbound_duration_seconds{component}` 才是"慢"的证据源；两族共用 `component` 命名，
+  `probe:` 前缀属 `/health` 探活（增速应≈缓存档位下的轮次速率，不是 QPS）。
+- 前端体验：`stepby_frontend_vital_seconds{name,device}`（Web Vitals 分布，秒）与
+  `stepby_frontend_cls{device}`（CLS 是**最新累计值**的 gauge，不是直方图——把它当分布求分位会得到
+  无意义数字）。二者都来自机器遥测通道，按 b69 的纪律不写 `oper_log`，所以这里是它们的第二个消费面。
+
+> ⚠ 按实登记（b157）：**指标 ↔ 文档**今天由 `scripts/metrics_doc_coverage.py` 判**方向 A**
+> （代码里每个 `# HELP stepby_*` 序列名必须在本文出现）。载体是 `run-gates.py` 的**两条**条目
+> `metricsynth`（`--selftest`，12 条合成双向 + 真树正控）与 `metricsdoc`（本体判定）——自检与本体
+> **成对在册**，因为"只接自检、把本体挤掉"的替换在 b89 发生过一次，症状同样是照常全绿（㉓）。
+> 这一把上线第一次真跑报出 **27** 条"有指标、没人说明怎么读"，本批逐族回读注册点补写后复跑为
+> **未说明 0 条 / 45 族全覆盖**；从此新增一条指标而不写读法，门禁会直接点名它。
+> **方向 B**（文档写了一个代码里不存在的指标名）**刻意不做**：本仓的 `stepby_` 前缀同时是 Docker 网络名
+> （`stepby_prod_net`）、Nginx upstream 名（`stepby_backend`）与数据卷名，判方向 B 需要一张"哪些
+> `stepby_` 不是指标"的豁免表，而那张表会吸收掉真信号——与"给不可能发生的分支编理由"同一族（⑯(c)）。
+> 真要覆盖它，正确动作是把指标名收进一个可枚举的常量清单（代码侧单一事实源），属另批扩张。
+
 
 **上线核对**：
 

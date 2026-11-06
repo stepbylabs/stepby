@@ -929,6 +929,34 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 提交之后无对象可判 ⇒ **必须**返回 2（UNRUN）并写明需要的动作（前言 ⑳/⑥：没跑 ≠ 跑干净）。
     ("docdeltasynth", REPO, ["{py}", "scripts/doc_delta_guard.py", "--selftest"], "py"),
     ("docdelta",      REPO, ["{py}", "scripts/doc_delta_guard.py"], "py"),
+    # b157 新增（指标 ↔ 文档覆盖对账）：立项是 AGENTS 前言 ⑮"写了没接线＝没写"在**可观测性**上的
+    # 断面——一个 `# HELP stepby_*` 有注册点、`/metrics` 里渲染得出来，但没人说明"这个数怎么用眼睛读"，
+    # 运维收到的症状就只是"有时候点不动"（b89 §16 那句话在文档面上的同形）。b156 之前这一族完全靠人工
+    # 逐条补齐，因此**第一批就量出 27 族无人说明**（45 族里 60%）。
+    # 方向取 A（代码里每个序列名必须在 `deploy/README.md` 出现）；方向 B（文档写了代码里不存在的名字）
+    # **刻意不做**：本仓的 `stepby_` 前缀同时是 Docker 网络名（`stepby_prod_net`）、Nginx upstream 名
+    # （`stepby_backend`）与数据卷名，判它需要先有一张"哪些 `stepby_` 不是指标"的豁免表，而那张表会
+    # 吸收掉真信号（⑯(c)：前置条件不成立的判据是每轮产出噪声的负资产）。真要覆盖 B，正确动作是把指标
+    # 名收成一份可枚举常量清单（代码侧单一事实源），属另批扩张。
+    # 两侧都是纯静态检查；本体（`metricsdoc`）必须与自检（`metricsynth`）**两条都在册**（㉓/b89 的替换教训）。
+    ("metricsynth", REPO, ["{py}", "scripts/metrics_doc_coverage.py", "--selftest"], "py"),
+    ("metricsdoc",  REPO, ["{py}", "scripts/metrics_doc_coverage.py"], "py"),
+    # b157 新增（prettier 合规面棘轮，`stepby-vue/src`）：立的案不是"有 46 个文件没格式化"，而是
+    # **这个数字一直是手抄的**——AGENTS 记过"44 个"，本批实测 46，中间没有任何批次看见过它变，
+    # 因为没有任何判据读它（72(a)：记下来的数漂的时候不报错）。更坏的是 `stepby-vue` 的 pre-commit
+    # 钩子会对 staged 文件跑 `prettier --write`（㊲：钩子改写的不是工作树，是结论），所以"我跑过门禁
+    # 的那棵树"与"仓库里落下的那棵树"之间可以差这 46 个文件而无人可证。
+    # 方向取**棘轮**（只许降 + 基线外新增即红 + 成员换了而总数相同必须红）而不是一次性清扫：
+    # 清完若没有锁就会涨回来，而"46 → 0"这一批要付的代价与它的收益不成比例（AGENTS ㉗ 的取向）。
+    # 三条形状约束都由盘上实测给出，不是想到：① 解析器必须认**工具的每一种输出形状**——prettier 在
+    # 非 tty 子进程里给 `[warn]` 上 ANSI 色，只认无色的第一版把真树的 46 读成 0（本批真实事故形状）；
+    # ② 三个出口（退出码 / 解析集合 / `Code style issues found in N files` 那句汇总）必须互相咬合，
+    # 且这道对账**同时挂在 `--gate` 与 `--update-baseline` 两条真实路径**上——落盘那次没跑对账，
+    # 才把 46 签成了"零不合规"的承诺（⑩"基线必须与产生它的那一轮同批"的第三个断面）；
+    # ③ 采集面按扩展名过滤并带下限（`MIN_TRACKED_FILES`），"扫不到文件"不得读成"全部合规"（⑥）。
+    # 自检与本体**两条都在册**（㉓/b89 的替换教训）；本体不启浏览器、不读运行库，故两表均不登记。
+    ("prettiersynth", REPO, ["{py}", "scripts/prettier_ratchet.py", "--selftest"], "py"),
+    ("prettier",      REPO, ["{py}", "scripts/prettier_ratchet.py"], "py"),
     # 文档现行基线对账（§10 N-5）：AGENTS 现行行的数字必须与 current-baselines.json 一致；
     # 自检对每个捕获组做 +1 变异并删行验证"零捕获 ≠ PASS"。两条都是纯静态检查。
     ("docnumsynth", REPO, ["{py}", "scripts/doc_baseline_check.py", "--selftest"], "py"),
