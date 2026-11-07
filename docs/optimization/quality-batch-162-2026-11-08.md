@@ -8,7 +8,7 @@
 | main F165（b162 判据形态） | **27 项判定 / 27 通过 / ❌0 / 0 SKIP**、EXIT=0（首跑 25/27：⑤ 跨轴污染 + ⑥ 契约预期错，读实现改判后全绿；入口 `index-C3LAVxzp.js` / 163287 字节 = b161 产物未重建） | `D:/tmp/b162_f165_r2.log`（权威）/ `D:/tmp/b162_f165.log`（首跑存证） |
 | 文档族 34 把（含全部受影响门禁） | **PASS 34 / FAIL 0 / UNRUN 0**（77s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **0**；`mdtable` 171 份；`plan` 现打 **165 功能**；`docdelta` 采集面 3 份 `.md`（+71/−2）⇒ `R1 0 / R2 0`；`assertscan` 面 20 个 `.mjs`） | `D:/tmp/b162_gates.log` |
 | 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（同上轮；§8 是它之后唯一的 `.md` 写入，定稿提交后复跑 dangaudit/docnum/mdtable/prettier 见 §8） | `D:/tmp/b162_gates.log` |
-| 悬挂提交审计 | TBD_DANG | TBD |
+| 悬挂提交审计 | lint-staged 备份 a4d188d 树哈希==HEAD ⇒ 归档 `b021441`，dispositions 101→102，复跑 0 枚新增 | `docs/optimization/dangling-audit-baseline.json` |
 
 ## 1 立项与甄别
 
@@ -68,10 +68,8 @@ F165 设计器段从两支扩为四支（④ 5xx / ⑤ 403 / ⑥ 结构漂移 / 
 - **N-161-D：定性反转并收口**——b161 的"skipTour 掐断反馈链路"结论被 5 变体受控探针推翻（§2）；`gotoPage165` 保留（理由 = 确定性）。新教训入账：**二分结论必须在干净字节上复跑复证才能入档**。
 - **新登记 N-162-A（已当场查证并降级）**：⑥ 钉住的"未存图"档意味着已有定义的 graphJson 字段缺失时，用户可对着空画布点保存（前端不拦）。**写侧护栏后端已有**：`flow_graph.rs:191` `nodes.is_empty() ⇒ Err("nodes 不能为空")`，且三条写路径（`flow_definition_service.rs:217` 新增 / `:278` 更新 / `:310` 发布族）全部调用 `parse_and_validate` 实证在位 ⇒ "漂移 + 保存 = 静默丢图"链路被最后一道防线挡住，保存失败会以 400 明示原因。残余仅为 UX 层面（用户看到的是校验失败而非"图丢了"的预警）；若产品想更前置（前端把"已有定义 + 空图"改成脏档）属产品决定，按实登记不擅自改契约。
 
-## 7 按实登记
-
-TBD_REG
-
 ## 8 悬挂提交审计
 
-TBD_DANG2
+本批前端提交 `e1246eb` 留下一枚 lint-staged 备份 **a4d188d**：树哈希尺直接成立（`^{tree}=89039f1` == 提交后 HEAD^{tree}，diff 0 文件 ⇒ 结构上未携带未提交内容）。并入归档引用（新 tip `b021441`），`dispositions` **101 → 102 条**逐枚登记；复跑 `dangsynth` / `dangaudit` **PASS 2 / FAIL 0**（`archived` 段自动并集同步）。本节是文档族权威轮之后唯一的 `.md` 写入，其后的字节由最终提交定版并复跑 dangaudit / docnum / mdtable / prettier 四把。
+
+| 悬挂提交审计 | lint-staged 备份 a4d188d 树哈希==HEAD ⇒ 归档 `b021441`，dispositions 101→102，复跑 0 枚新增 | `docs/optimization/dangling-audit-baseline.json` |
