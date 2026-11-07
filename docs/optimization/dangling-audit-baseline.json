@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-07T18:38:56Z",
+  "generatedAt": "2026-11-07T22:59:13Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -9,6 +9,13 @@
         "short": "b4cf85f",
         "date": "2026-10-29T00:33:59+08:00",
         "subject": "archive: 7d27dcb b119 lint-staged backup",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "84e032fe7211f80f94a2791e5565cda54a05326c",
+        "short": "84e032f",
+        "date": "2026-11-08T06:57:25+08:00",
+        "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
         "ancestorOfHead": false
       }
     ]
@@ -50,6 +57,7 @@
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "5ff3450c344894a8634e39232d08ad272c5a11e2",
+        "60566009b145b3c7729a5a44a35cea66f9e555af",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
         "656bdede139b6c759ab3d55191ba513935510829",
@@ -220,6 +228,8 @@
     "70bd35a196c48e3835ffd5f813d9ee68d6e486a1": "树哈希与 b157 提交后 HEAD^{tree} 逐字符相同（e06bb15…），git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容",
     "3eb0908c6a4c56553f810292a269622820d56245": "树级定性：3eb0908 的 ^{tree}=c99a60c43ee64c6909f64e7e02822e3eb81fa3d4 与 b158 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 4e53ff0（lint-staged 的 pre-commit 备份）",
     "c6e31c0d93539f59d84fba086c9e9dad8bba76e5": "树级定性：c6e31c0 的 ^{tree}=59af9d4f978ff49f4c1f0d7b3ecfa67610dd557d 与 b159 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 0a808b0（lint-staged 的 pre-commit 备份）",
-    "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a": "语义等价定性：9bc17da 的 ^{tree}=6101a4d8 与 b160 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，+93/−584），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后dict 相等，sampling/routes/totalActions/totalCovered/totalBacklog/totalStateLocked 等全部字段一致）——差异只是 lint-staged 的 prettier 把工具写出的展开数组折叠成单行（钩子自己折叠并已随提交入册）。树哈希尺在本枚失效（首次），改用语义等价尺；内容零缺失。"
+    "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a": "语义等价定性：9bc17da 的 ^{tree}=6101a4d8 与 b160 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，+93/−584），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后dict 相等，sampling/routes/totalActions/totalCovered/totalBacklog/totalStateLocked 等全部字段一致）——差异只是 lint-staged 的 prettier 把工具写出的展开数组折叠成单行（钩子自己折叠并已随提交入册）。树哈希尺在本枚失效（首次），改用语义等价尺；内容零缺失。",
+    "84e032fe7211f80f94a2791e5565cda54a05326c": "树级定性（对照其所属提交）：84e032f 的 ^{tree}=0b464fe 与 b268d46 的 ^{tree}=facb2d1 差 44 文件 = ① 42 个 src 文件（备份里是清零后的格式化版，与独立提交 5e06ae7 的 src **逐字节相同**——git diff 0 行，非独占内容）+ ② main.mjs / action-inventory-baseline.json 的钩子 prettier 折行（b268d46 已含折行版，语义逐值相等）⇒ 备份零独占内容。",
+    "60566009b145b3c7729a5a44a35cea66f9e555af": "树级定性：6056600 的 ^{tree}=d285ec4 与第二段提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。"
   }
 }
