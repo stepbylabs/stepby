@@ -66,7 +66,7 @@ bl 登记看守；数量棘轮继续看守**基线内页面**的数据态漂移�
 | actgate `--gate`（权威轮） | **69 页 / 463 动作 / 覆盖 461（99.6%）/ 点击证据 394（85.1%）/ backlog 43→43 / stateLocked 26→26（基线页范围，各自只许降，容差 2；新增页面不计入，本轮已逐页留痕）/ 行内面 98.5% ≥ 98.5%（分母固定 65）/ 69:69 页落定 / `✅ 逐页明细与基线完全一致`**（最慢 `/monitor/server` 3878ms，通道=请求静默 69 / 时间兜底 0，数据事件 1137、下溢 0；对账行 = `缺口 3（豁免 3 / 已登记缺口 0）/ 冗余 12（豁免 12）`） | `D:/tmp/b160_actgate_gate2.log` |
 | a11y 全站 | **690 检查 / 0 FAIL**（69 页 × 10 项；相对 b158 的 590 +100 = 10 页 × 10；入口 `index-B-oWEnYs.js` / 163287 字节） | `D:/tmp/b160_a11y_full.log` |
 | actsynth 自检 | **+5 条双向**（数量棘轮基线页范围族） | `D:/tmp/b160_selftest3.log` |
-| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（56s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账）⇒ `R1 0 / R2 0`；`assertscan` 面 20 个 `.mjs` / 恒真断言 0；`plan` 现打 **164 功能**） | `D:/tmp/b160_doc_family1.log`（权威轮；本节是它之后唯一的 `.md` 写入） |
+| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（53s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账与悬挂审计节）⇒ `R1 0 / R2 0`；`assertscan` 面 20 个 `.mjs` / 恒真断言 0；`plan` 现打 **164 功能**） | `D:/tmp/b160_doc_family2.log`（权威轮：§7 悬挂审计落盘之后起跑；本节是它之后唯一的 `.md` 写入） |
 
 ## 5 按实登记
 
@@ -91,4 +91,21 @@ bl 登记看守；数量棘轮继续看守**基线内页面**的数据态漂移�
 
 ## 7 悬挂提交审计
 
-TBD_DANG
+- **收口前只读审计**（文档族里的 `dangsynth` / `dangaudit`，根仓提交之前）：三仓新增 **0** 枚；
+  归档引用覆盖 `archived` 段登记的 **97** 枚（逐枚 `rev-list` 核对）。
+- **提交后实测**：前端提交 `5b74562` 时 lint-staged 留下备份
+  `9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a`（父形状 `WIP on main: cfab859`）。
+  ⚠ **树哈希尺在本枚首次失效**：`^{tree}` = `6101a4d8…` ≠ 提交后 `HEAD^{tree}` `23455d67…`，
+  `git diff --name-only` 为 **1 个文件**（`action-inventory-baseline.json`，+93/−584）——
+  逐字节不同。改用**语义等价尺**：两棵树的 blob 各自 `json.loads` 后 **dict 逐值相等**
+  （sampling / routes / totalActions / totalCovered / totalBacklog / totalStateLocked 等
+  全部字段一致）⇒ 差异只是 lint-staged 的 prettier 把工具写出的展开数组折叠成单行
+  （钩子自己折叠并已随提交入册）⇒ **内容零缺失**。
+  `git commit-tree HEAD^{tree} -p 190c027 -p 9bc17da` 生成新归档
+  tip `e0097ed`，`archived` **97 → 98 枚**、`dispositions` **98 → 99 条**；复跑
+  `dangsynth` / `dangaudit` **PASS / 0 枚新增**。
+- 根仓 `a45e050` 与本笔补记提交都没有钩子（`.git/hooks` 除 sample 外为空），不产生备份；
+  **未执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。
+- **给下一批的尺**：lint-staged 会对 staged 的 JSON 跑 prettier ⇒ 只要基线是工具展开写出、
+  钩子折叠提交，备份树就**必然**≠提交树。此后该枚族的定性尺应是"语义等价"（blob 各自
+  json.loads 后相等），树哈希相等只是它的特例。

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-07T16:37:51Z",
+  "generatedAt": "2026-11-07T18:38:56Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -71,6 +71,7 @@
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
         "9610e5511884f0237e133bbdb135d956133af32f",
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
+        "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
         "a7b0271c5282f8cade66b00ff841ad047a78b979",
         "aa6ab056e6131b6d9cd4163b23a01d41451720c7",
@@ -218,6 +219,7 @@
     "b3fdac43a32e5b6d5c12da2bf4c5b787677ff44b": "b156 提交 stepby-vue 0db001c 时 lint-staged 留下的两父备份（第一父=提交前 HEAD 826205d，第二父=其 index 提交 cca8889）；定性取最便宜也最强的一把尺：其 ^{tree}=94844579b4b2862eeaa0c06fef85f9f0d8ff991a 与提交后 HEAD^{tree} 逐字符相同，且与提交前在 git add 之后抢先算的那枚 git write-tree 同一枚，git diff --name-only b3fdac4 HEAD 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。本批提交前按钩子同一口径对 16 枚改动文件先手跑 prettier --check（RC=0，All matched files use Prettier code style），提交后在同一批 16 枚文件上复跑 eslint 与 prettier --check 双双 RC=0 ⇒ 钩子无事可改，㊲ 那条纪律把内容回查降成了一次哈希比对；已并入 refs/archive/lint-staged-backups 新 tip 89abe26（父=旧 tip 9a4be03 + 本枚），归档 tip 的 tree 仍为 9484457",
     "70bd35a196c48e3835ffd5f813d9ee68d6e486a1": "树哈希与 b157 提交后 HEAD^{tree} 逐字符相同（e06bb15…），git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容",
     "3eb0908c6a4c56553f810292a269622820d56245": "树级定性：3eb0908 的 ^{tree}=c99a60c43ee64c6909f64e7e02822e3eb81fa3d4 与 b158 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 4e53ff0（lint-staged 的 pre-commit 备份）",
-    "c6e31c0d93539f59d84fba086c9e9dad8bba76e5": "树级定性：c6e31c0 的 ^{tree}=59af9d4f978ff49f4c1f0d7b3ecfa67610dd557d 与 b159 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 0a808b0（lint-staged 的 pre-commit 备份）"
+    "c6e31c0d93539f59d84fba086c9e9dad8bba76e5": "树级定性：c6e31c0 的 ^{tree}=59af9d4f978ff49f4c1f0d7b3ecfa67610dd557d 与 b159 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 0a808b0（lint-staged 的 pre-commit 备份）",
+    "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a": "语义等价定性：9bc17da 的 ^{tree}=6101a4d8 与 b160 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，+93/−584），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后dict 相等，sampling/routes/totalActions/totalCovered/totalBacklog/totalStateLocked 等全部字段一致）——差异只是 lint-staged 的 prettier 把工具写出的展开数组折叠成单行（钩子自己折叠并已随提交入册）。树哈希尺在本枚失效（首次），改用语义等价尺；内容零缺失。"
   }
 }
