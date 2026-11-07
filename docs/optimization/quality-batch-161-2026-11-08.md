@@ -15,9 +15,9 @@
 | actgate `--gate`（第二轮，权威） | **69:69 页落定 / 99.8% ≥ 99.8% / backlog 42→42 / stateLocked 26→26（基线页范围）/ 行内面 98.5%（余 1 = flowDefinition「对比最新版」点击证据，既有登记）/ `✅ 逐页明细与基线完全一致`** | `D:/tmp/b161_chain_gate2.log` |
 | collect-warnings 全站（69 页） | **有信号路由 0/69**（toml 白名单修复后全站零信号；对账行随启动打印） | `D:/tmp/b161_chain_cw.log` |
 | a11y 全站（69 页） | **690 / 0**（`PASS=690 FAIL=0 RECORDS=690`；对账行随启动打印，`--route` 单页才跳过） | `D:/tmp/b161_chain_a11y.log` |
-| 门禁电池 | TBD_GATES | TBD |
+| 门禁电池 | **PASS 105 / FAIL 0 / UNRUN 2**（首跑 103/1/3 → 两处自曝修复后定点复跑 4/4；backendlog / operlog 无窗口按实 UNRUN） | `D:/tmp/b161_gates.log` + `D:/tmp/b161_gates_fix.log` |
 | 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（53s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **0**（清零后首跑）；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账）⇒ `R1 0 / R2 0`；`plan` 现打 **165 功能**） | `D:/tmp/b161_doc_family1.log` |
-| 悬挂提交审计 | TBD_DANG | TBD |
+| 悬挂提交审计 | lint-staged 备份 ×2（84e032f / 6056600）逐枚定性 ⇒ 归档 `f6ed02a`，dispositions 99→101，复跑 0 枚新增 | `docs/optimization/dangling-audit-baseline.json` |
 
 ## 1 立项：未完成事项盘点与"更优解"甄别
 
@@ -76,9 +76,9 @@
 ## 6 受影响面读数（本轮只测变化面；全量轮按十轮节奏顺延）
 
 - **main**：F165 + F0 权威轮 F165 终字节复跑 **25/25 EXIT=0**（`D:/tmp/b161_chain_f165.log`，入口 `index-C3LAVxzp.js` / 163287 字节）；点击助手提升后（§4 ⑤附带）点击证据与真实交互对齐，第二轮 update 物化 backlog 43→42 / 点击 394→395 / 行内面 64→65（100%）
-- **actgate**：`--update-baseline`（F165 判据把「关闭此标签」转正 ⇒ 覆盖/backlog 变化）后 `--gate` 复跑 TBD_CHAIN_ACTGATE
-- **collect-warnings**：全站 69 页（toml 白名单修复 + 对账面的全量验证）TBD_CHAIN_CW
-- **a11y**：全站 69 页（对账面接入后的全量验证）TBD_CHAIN_A11Y
+- **actgate**：两轮 update+gate——第一轮物化覆盖 462（F165 把「关闭此标签」转正），第二轮（点击助手对齐证据窗）物化 **点击 395 / backlog 42 / aiConfig bl 清空**；权威 gate **69:69 落定 / 99.8% ≥ 99.8% / backlog 42→42 / stateLocked 26→26（基线页范围）/ `✅ 逐页明细与基线完全一致`**（`D:/tmp/b161_chain_gate2.log`）
+- **collect-warnings**：全站 69 页 **0/69 有信号**（toml 白名单修复后全站零信号；对账行随启动打印，`D:/tmp/b161_chain_cw.log`）
+- **a11y**：全站 69 页 **690 / 0**（对账面接入启动路径后的全量验证，`D:/tmp/b161_chain_a11y.log`）
 - **vitest**：2676 全过（§5）
 - deep-e2e / 后端 lib tests：本轮无后端/深度面改动，不整跑（N-161-C）
 
@@ -91,8 +91,17 @@
 
 ## 8 门禁电池与文档族
 
-TBD
+门禁电池整跑（107 把，`D:/tmp/b161_gates.log`，588s）：首跑 **PASS 103 / FAIL 1 / UNRUN 3**——FAIL 是 `prettiersynth`（§5 清零后 ⑩e 用例按其自带的"若已真清零"指引翻转为"必须为空"），UNRUN 的 `actgate` 是对账助手静态凭据语义误杀（§2 第 0 条同族：改镜像 actgate 的 env-缺省语义）。两处修复后定点复跑 **prettiersynth / prettier / actsynth / actgate 4/4 PASS**（`D:/tmp/b161_gates_fix.log`，actgate 353.7s）⇒ 合计 **PASS 105 / FAIL 0 / UNRUN 2**（backendlog / operlog 无窗口，按实记 UNRUN）。
+
+自曝第 ⑥ 条：对账助手的凭据语义必须与宿主门禁一致——actgate 在电池里**不注入 env**（自带缺省 admin/admin123:8080，b158-b160 三批实证），而 test-config.mjs fail-fast；共享件引用"更严格的凭据尺"等于悄悄改了宿主的运行契约。
+
+文档族 34 把：**PASS 34 / FAIL 0 / UNRUN 0**（53s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **0**（清零后首跑）；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账）⇒ `R1 0 / R2 0`；`mdtable` 170 份；`plan` 现打 **165 功能**；`assertscan` 面 20 个 `.mjs`）。`D:/tmp/b161_doc_family1.log`；§9 是它之后唯一的 `.md` 写入，其后的字节由最终提交定版并已复跑 dangaudit / docnum / mdtable / prettier 6 把全绿。
 
 ## 9 悬挂提交审计
 
-TBD
+本批两次前端提交各留一枚 lint-staged 备份：**84e032f**（第一段 b268d46）与 **6056600**（第二段 5e06ae7）。
+
+- 6056600：树哈希尺直接成立（^{tree}=d285ec4 == 提交后 HEAD^{tree}，diff 0 文件）。
+- 84e032f：与其所属提交 b268d46 差 44 文件——42 个 src 是**清零后格式化版**（与独立提交 5e06ae7 的 src 逐字节相同，git diff 0 行，非独占内容）+ main.mjs / 基线 JSON 的钩子 prettier 折行（b268d46 已含，语义逐值相等）⇒ 零独占内容。
+
+两枚并入归档引用（新 tip `f6ed02a`），`dispositions` **99 → 101 条**逐枚登记；复跑 `dangaudit` **0 枚新增**（`archived` 段自动并集同步）。
