@@ -78,7 +78,7 @@ a11y / collect-warnings / action-inventory 任何一套扫过**。但那是一�
 | M-B 变异 | **只有 ② 红**（6/7，EXIT=1） | `D:/tmp/b159_mutB.log` |
 | actsynth 自检 | **+9 条双向**（共享清单对账族），总串由脚本自打 | `--selftest` 控制台 |
 | 门禁（受影响面） | `actsynth` / `docnum` / `mdtable` / `docdelta` / `prettier` / `plan` 逐条 EXIT=0 | `C:/Users/Jeff/AppData/Local/Temp/stepby-gates.log` |
-| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（96s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 3 份 `.md`（+96 / −1）⇒ `R1 0 / R2 0`；`assertscan` 面 20 个 `.mjs` / 恒真断言 0；`plan` 现打 **164 功能**） | `D:/tmp/b159_doc_family1.log`（权威轮；本节是它之后唯一的 `.md` 写入） |
+| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（53s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账与悬挂审计节）⇒ `R1 0 / R2 0`；`assertscan` 面 20 个 `.mjs` / 恒真断言 0；`plan` 现打 **164 功能**） | `D:/tmp/b159_doc_family2.log`（权威轮：§6 悬挂审计落盘之后起跑；本节是它之后唯一的 `.md` 写入） |
 
 ## 5 按实登记
 
@@ -90,4 +90,14 @@ a11y / collect-warnings / action-inventory 任何一套扫过**。但那是一�
 
 ## 6 悬挂提交审计
 
-TBD_DANG
+- **收口前只读审计**（文档族里的 `dangsynth` / `dangaudit`，根仓提交之前）：三仓新增 **0** 枚；
+  归档引用覆盖 `archived` 段登记的 **96** 枚（逐枚 `rev-list` 核对）。
+- **提交后实测**：前端提交 `cfab859` 时 lint-staged 留下备份
+  `c6e31c0d93539f59d84fba086c9e9dad8bba76e5`（父形状 `WIP on main: 0a808b0`）。树级定性——
+  `^{tree}` = `59af9d4f978ff49f4c1f0d7b3ecfa67610dd557d`，与提交后 `HEAD^{tree}` **逐字符相同**，
+  `git diff --name-only c6e31c0 HEAD` 为 **0 文件** ⇒ 结构上不可能携带任何未提交内容。
+  `git commit-tree HEAD^{tree} -p 3ad61b3 -p c6e31c0` 生成新归档 tip `190c027`，
+  `refs/archive/lint-staged-backups` 前移，`archived` **96 → 97 枚**、`dispositions` **97 → 98 条**；
+  复跑 `dangsynth` / `dangaudit` **PASS / 0 枚新增**、`✅ 无新增不可达提交`。
+- 根仓 `d2c307f` / 本笔补记提交都没有钩子（`.git/hooks` 除 sample 外为空），不产生备份；
+  **未执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。
