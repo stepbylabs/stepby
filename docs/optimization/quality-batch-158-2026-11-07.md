@@ -123,7 +123,7 @@ b157 §8 的落法是对的：解析失败不再折成"空流程"，`[data-test=
 | a11y 全站 | **590 检查 / 0 FAIL**（59 页） | `D:/tmp/b158_a11y_full.log` |
 | collect-warnings（新页） | 11 类信号全 0 | 控制台（§2.1） |
 | action-inventory `--update-baseline` + `--gate` | **59 页 / 422 动作 / 覆盖 421（99.8%）/ 点击证据 357（84.6%）/ backlog 42→42 / stateLocked 23→23 / 行内面 98.4%（分母 64）/ 59:59 页落定 / `✅ 逐页明细与基线完全一致`** | `D:/tmp/b158_actgate_update.log` / `D:/tmp/b158_actgate_gate.log` |
-| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（68s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账）⇒ `R1 缺失标题 0 / R2 无出处抄本 0`；`mdtable` 167 份；`plan` 现打 **164 功能**） | `D:/tmp/b158_doc_family2.log` |
+| 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（66s；`docnum` ✅ JSON 22 项 + 派生 1 组；`prettier` 采集面 848 / 不合规 **42** ≤ 基线 46 且成员无新增；`docdelta` 采集面 = 本轮未提交的 `.md` 差异（含本台账）⇒ `R1 缺失标题 0 / R2 无出处抄本 0`；`mdtable` 167 份；`plan` 现打 **164 功能**） | `D:/tmp/b158_doc_family3.log`（权威轮：§7 悬挂审计落盘之后起跑；本节是它之后唯一的 `.md` 写入） |
 | 门禁电池 | **PASS 105 / FAIL 0 / UNRUN 2**（107 把，942s；UNRUN = `backendlog` / `operlog`——增量轮不带窗口是设计，路径与窗口是"这一批的事实"，按实记 UNRUN，不写成"等价 107/0/0"（㊱）） | `D:/tmp/b158_gates.log` |
 
 ## 6 按实登记
@@ -136,4 +136,16 @@ b157 §8 的落法是对的：解析失败不再折成"空流程"，`[data-test=
 
 ## 7 悬挂提交审计
 
-PENDING_DANG
+- **收口前只读审计**（电池里的 `dangsynth` / `dangaudit`，提交之前）：三仓新增 **0** 枚、`✅ 无新增不可达提交`；
+  归档引用覆盖 `archived` 段登记的 **95** 枚（逐枚 `rev-list` 核对）。
+- **提交后实测**：前端提交 `0a808b0` 时 lint-staged 留下备份 `3eb0908c6a4c56553f810292a269622820d56245`
+  （父形状 `WIP on main: 4e53ff0`，即 pre-commit 时刻的 HEAD）。树级定性——`^{tree}` =
+  `c99a60c43ee64c6909f64e7e02822e3eb81fa3d4`，与提交后 `HEAD^{tree}` **逐字符相同**，
+  `git diff --name-only 3eb0908 HEAD` 为 **0 文件** ⇒ 结构上不可能携带任何未提交内容
+  （比 b86 §12 那四把尺便宜，因为比的是树不是行）。`git commit-tree HEAD^{tree} -p 4456ef6 -p 3eb0908`
+  生成新归档 tip `3ad61b3`，`refs/archive/lint-staged-backups` 前移，`archived` **95 → 96 枚**、
+  `dispositions` **96 → 97 条**（证据按 `dispositions` 逐枚带自足定性，`--update-baseline` 打
+  「ℹ 归档事实待登记：stepby-vue 1 枚 ⇒ 本轮由 archived 段的自动并集写入」后落盘）；复跑
+  `dangsynth` / `dangaudit` **PASS / 0 枚新增**、`✅ 无新增不可达提交`。
+- 根仓 `3965670` 与后端提交都没有钩子（`.git/hooks` 除 sample 外为空），不产生备份；
+  **未执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）。

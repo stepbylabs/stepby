@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-06T13:15:53Z",
+  "generatedAt": "2026-11-07T15:09:34Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -40,6 +40,7 @@
         "2ed201b650fa9e2095d593c2fa4a82dba7f234f0",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
         "3db68c923a18d5901810edf9ae4224f82c10d496",
+        "3eb0908c6a4c56553f810292a269622820d56245",
         "426d29156c75f71f7f95de764f7aee1a54e180fe",
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
@@ -214,6 +215,7 @@
     "67ad532af50301299c562ed766c3a86fa08486de": "b154 提交 stepby-vue ed89442 时 lint-staged 留下的两父备份（第一父=提交前 HEAD daa6121，第二父=其 index 提交 9cd64a3）；定性取最便宜也最强的一把尺：其 ^{tree}=e20572fc44b75ed5b76fe95e785d574f3215061f 与提交后 HEAD^{tree} 逐字符相同，且与提交前抢先算的那枚 git write-tree 同一枚，git diff --name-only 67ad532 HEAD 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。本批提交前已按钩子同一口径对 34 枚暂存文件先手跑 eslint --fix（RC=0，无诊断）+ prettier --write（RC=0，34/34 全部 (unchanged)）⇒ 钩子无事可改，㊲ 那条纪律把内容回查降成了一次哈希比对；已并入 refs/archive/lint-staged-backups 新 tip dd794e5（父=旧 tip 66849b8 + 本枚）",
     "dce23814616b1978172535d30e5b1b4896f41d2b": "b155 提交 stepby-vue 826205d 时 lint-staged 留下的两父备份（第一父=提交前 HEAD ed89442，第二父=其 index 提交 e75aa52）；定性取最便宜也最强的一把尺：其 ^{tree}=dbfb3146143873ec431f8d34b8a6c81cee0c907e 与提交后 HEAD^{tree} 逐字符相同，且与提交前在 git add 之后抢先算的那枚 git write-tree 同一枚，git diff --name-only dce2381 HEAD 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。本批提交前已按钩子同一口径对 22 枚暂存文件先手跑 eslint --fix（RC=0，无诊断）+ prettier --check（RC=0，All matched files use Prettier code style）⇒ 钩子无事可改，㊲ 那条纪律把内容回查降成了一次哈希比对；已并入 refs/archive/lint-staged-backups 新 tip 9a4be03（父=旧 tip dd794e5 + 本枚），tree 仍为 dbfb314",
     "b3fdac43a32e5b6d5c12da2bf4c5b787677ff44b": "b156 提交 stepby-vue 0db001c 时 lint-staged 留下的两父备份（第一父=提交前 HEAD 826205d，第二父=其 index 提交 cca8889）；定性取最便宜也最强的一把尺：其 ^{tree}=94844579b4b2862eeaa0c06fef85f9f0d8ff991a 与提交后 HEAD^{tree} 逐字符相同，且与提交前在 git add 之后抢先算的那枚 git write-tree 同一枚，git diff --name-only b3fdac4 HEAD 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。本批提交前按钩子同一口径对 16 枚改动文件先手跑 prettier --check（RC=0，All matched files use Prettier code style），提交后在同一批 16 枚文件上复跑 eslint 与 prettier --check 双双 RC=0 ⇒ 钩子无事可改，㊲ 那条纪律把内容回查降成了一次哈希比对；已并入 refs/archive/lint-staged-backups 新 tip 89abe26（父=旧 tip 9a4be03 + 本枚），归档 tip 的 tree 仍为 9484457",
-    "70bd35a196c48e3835ffd5f813d9ee68d6e486a1": "树哈希与 b157 提交后 HEAD^{tree} 逐字符相同（e06bb15…），git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容"
+    "70bd35a196c48e3835ffd5f813d9ee68d6e486a1": "树哈希与 b157 提交后 HEAD^{tree} 逐字符相同（e06bb15…），git diff --name-only 为 0 文件 ⇒ 结构上未携带任何未提交内容",
+    "3eb0908c6a4c56553f810292a269622820d56245": "树级定性：3eb0908 的 ^{tree}=c99a60c43ee64c6909f64e7e02822e3eb81fa3d4 与 b158 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: 4e53ff0（lint-staged 的 pre-commit 备份）"
   }
 }
