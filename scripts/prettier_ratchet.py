@@ -312,10 +312,13 @@ def selftest() -> int:
     trk = set(tracked)
     expect("⑩c 不合规文件必须都在跟踪面里", all(f in trk for f in current),
            f"不在面里：{[f for f in current if f not in trk][:3]}")
-    # ⑩d 真树断面必须**非空**：这条是本把锁存在的理由，也是 ⑫a 那条事故的活体对照——
-    #     若哪天 prettier 真的全合规了，应显式改掉这条而不是让棘轮悄悄继承一个空集合。
-    expect("⑩e 真树有不合规文件（断面非空 ⇒ 解析器必须吃得到）", len(current) > 0,
-           f"实得 {len(current)}（若已真清零，请把本条与基线一起改成'必须为空'）")
+    # ⑩d 真树断面必须**为空**（b161 清零后翻转，原文本见 git）：这条曾经是本把锁存在的
+    #     理由（断面非空 ⇒ 解析器吃得到），b161 全量清零后按原用例自带的指引改成
+    #     "必须为空"——否则清零本身就是红的，棘轮会逼人把格式改坏回来。
+    #     反向守卫不丢：⑩b 的三出口咬合 + ⑫a 的合成事故形状仍在，解析器坏了照样红。
+    expect("⑩e 真树全合规（b161 清零后本条=必须为空；若再出现不合规文件，先修文件再翻转本条）",
+           len(current) == 0,
+           f"实得 {len(current)}：{current[:3]}")
 
     # ⑫ 三出口对账的合成双向（本批根因的那一族；⑥：每条"必须报"都要有一条"必须不报"）
     good_raw = "[warn] src/a.ts\n[warn] src/b.ts\nCode style issues found in 2 files. Run Prettier with --write to fix.\n"
