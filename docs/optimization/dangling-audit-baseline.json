@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T01:26:57Z",
+  "generatedAt": "2026-11-08T02:11:10Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -66,6 +66,7 @@
         "6c11ed041047d71ca62115e9f064f8d4d626a995",
         "70bd35a196c48e3835ffd5f813d9ee68d6e486a1",
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
+        "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
@@ -238,6 +239,7 @@
     "a4d188d84210c63c50f0c402b4d49a3f8630a12b": "树级定性：a4d188d 的 ^{tree}=89039f1 与 b162 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: e1246eb 的前身（lint-staged 的 pre-commit 备份）",
     "d155bb45fe5fb407ef51552a71dab80a92a6fce7": "语义等价定性（首版登记误写「树哈希相同」，当场自纠）：d155bb4 的 ^{tree} 与 b163 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，仅钩子 prettier 把展开数组折叠成单行），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后 dict 相等，实测 True）——与 b160 的 9bc17da 同尺；内容零缺失。",
     "4dfae6038f606e084ff8a2d864683e8ac92adbc9": "树哈希尺成立（b164 预防生效）：def5062 提交时 lint-staged 备份 4dfae60 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——测试文件在 add 之前已按钩子同款 prettier --write 预格式化，钩子 eslint --fix / prettier --write 零改写，内容零缺失；已并入归档引用（新 tip d8d0680）。",
-    "e4eca067dd871b9cb0f1aa406505a04586fa994f": "树哈希尺成立（b164 预防延续）：4fcc614 提交时 lint-staged 备份 e4eca06 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——测试文件与 RUN-RECIPE.md 均在 add 前按钩子同款 prettier 预格式化，钩子 eslint --fix / prettier --write 零改写，内容零缺失；已并入归档引用（新 tip c891927）。"
+    "e4eca067dd871b9cb0f1aa406505a04586fa994f": "树哈希尺成立（b164 预防延续）：4fcc614 提交时 lint-staged 备份 e4eca06 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——测试文件与 RUN-RECIPE.md 均在 add 前按钩子同款 prettier 预格式化，钩子 eslint --fix / prettier --write 零改写，内容零缺失；已并入归档引用（新 tip c891927）。",
+    "75479bbdf76000c9560bc60ababd6d6f640f9330": "树哈希尺成立（预格式化预防连续第三批生效）：4754743 提交时 lint-staged 备份 75479bb 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——三个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 6fe2377）。"
   }
 }
