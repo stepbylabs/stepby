@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T00:26:10Z",
+  "generatedAt": "2026-11-08T01:00:42Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -52,6 +52,7 @@
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
+        "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
         "50f634a21a903fec00ffffd3169200d2004d1133",
         "5668a55a05df02143afac925c2c22a09696fb21c",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
@@ -234,6 +235,7 @@
     "84e032fe7211f80f94a2791e5565cda54a05326c": "树级定性（对照其所属提交）：84e032f 的 ^{tree}=0b464fe 与 b268d46 的 ^{tree}=facb2d1 差 44 文件 = ① 42 个 src 文件（备份里是清零后的格式化版，与独立提交 5e06ae7 的 src **逐字节相同**——git diff 0 行，非独占内容）+ ② main.mjs / action-inventory-baseline.json 的钩子 prettier 折行（b268d46 已含折行版，语义逐值相等）⇒ 备份零独占内容。",
     "60566009b145b3c7729a5a44a35cea66f9e555af": "树级定性：6056600 的 ^{tree}=d285ec4 与第二段提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。",
     "a4d188d84210c63c50f0c402b4d49a3f8630a12b": "树级定性：a4d188d 的 ^{tree}=89039f1 与 b162 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: e1246eb 的前身（lint-staged 的 pre-commit 备份）",
-    "d155bb45fe5fb407ef51552a71dab80a92a6fce7": "语义等价定性（首版登记误写「树哈希相同」，当场自纠）：d155bb4 的 ^{tree} 与 b163 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，仅钩子 prettier 把展开数组折叠成单行），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后 dict 相等，实测 True）——与 b160 的 9bc17da 同尺；内容零缺失。"
+    "d155bb45fe5fb407ef51552a71dab80a92a6fce7": "语义等价定性（首版登记误写「树哈希相同」，当场自纠）：d155bb4 的 ^{tree} 与 b163 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，仅钩子 prettier 把展开数组折叠成单行），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后 dict 相等，实测 True）——与 b160 的 9bc17da 同尺；内容零缺失。",
+    "4dfae6038f606e084ff8a2d864683e8ac92adbc9": "树哈希尺成立（b164 预防生效）：def5062 提交时 lint-staged 备份 4dfae60 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——测试文件在 add 之前已按钩子同款 prettier --write 预格式化，钩子 eslint --fix / prettier --write 零改写，内容零缺失；已并入归档引用（新 tip d8d0680）。"
   }
 }
