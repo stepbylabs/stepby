@@ -8,7 +8,7 @@
 | 新页单页取证（a11y ×2 + cw ×2） | **my-domain：a11y 10/10、cw 11 类信号全 0；my-nav：同**——两页健康，补清单即被三套采集面覆盖 | 本节 + 终端留痕（`b163` 后台链输出） |
 | actgate 全量（清单 69→71） | update（首两轮被棘轮拒绝——§5 根因）→ 权威轮 **463 动作 / 覆盖 462（99.8%）/ 点击 395 / backlog 42 / stateLocked 26**；对账行 `后端页面 60 / 清单 71 ⇒ 缺口 1（豁免 1）/ 冗余 12（豁免 12）`；gate **71:71 页落定 / 99.8% ≥ 99.8% / backlog 42→42 / stateLocked 26→26 / 行内面 98.5%（分母 65）/ `✅ 逐页明细与基线完全一致`** | `D:/tmp/b163_act_update3.log` + `D:/tmp/b163_act_gate2.log` |
 | 文档族 34 把 | **PASS 34 / FAIL 0 / UNRUN 0**（65s；`docnum` ✅ JSON 22 项 + 派生 1 组——首轮 3 处漂移是我把 AGENTS actgate 行首段写超锚正则的 120 字上限并让首个冒号提前，按锚重构行首段后过；`prettier` 848 / 0；`mdtable` 172 份；`plan` 现打 **166 功能**；`docdelta` 采集面 4 份 `.md` ⇒ `R1 0 / R2 0`） | `D:/tmp/b163_doc_family2.log`（权威轮；§8 是它之后唯一的 `.md` 写入） |
-| 悬挂提交审计 | TBD_DANG | TBD |
+| 悬挂提交审计 | lint-staged 备份 d155bb4 差 1 文件 ⇒ **语义等价尺**（blob json.loads 逐值相等）⇒ 归档 `2cbe17e`，dispositions 102→103（首版登记误写已自纠），复跑 0 枚新增 | `docs/optimization/dangling-audit-baseline.json` |
 
 ## 1 立项与第一假设被推翻（两段式甄别）
 
@@ -58,4 +58,6 @@
 
 ## 8 悬挂提交审计
 
-TBD_DANG
+本批前端提交 `ec9ad20` 留下一枚 lint-staged 备份 **d155bb4**：树哈希尺**不成立**（^{tree} 与提交后 HEAD^{tree} 差 1 个文件 = action-inventory-baseline.json，仅钩子 prettier 把展开数组折叠成单行）——改用**语义等价尺**（与 b160 的 9bc17da 同尺）：两棵树的 blob 各自 json.loads 后 dict 逐值相等（实测 True）⇒ 内容零缺失。并入归档引用（新 tip `2cbe17e`），`dispositions` **102 → 103 条**；复跑 `dangsynth` / `dangaudit` **PASS 2 / FAIL 0**。
+
+**登记自纠**：首版处置误写成"树哈希逐字符相同"（照抄了上一枚的尺，没先量）——提交 dangaudit 前核对 diff 数时发现差 1 文件，当场实测语义等价后重写处置文本。教训同 b162 §2：**先量再写，结论跟着证据走**；本节是文档族权威轮之后唯一的 `.md` 写入，其后的字节由最终提交定版。

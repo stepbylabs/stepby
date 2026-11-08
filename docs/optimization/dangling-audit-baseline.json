@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-07T23:24:51Z",
+  "generatedAt": "2026-11-08T00:26:10Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -101,6 +101,7 @@
         "ccaaf092e2a512a48252fab719f37276e0481e21",
         "d02e273fab438088f277da1cd7c9a82476642966",
         "d061f13880a84a0e6485973c0979d4b310fe24fb",
+        "d155bb45fe5fb407ef51552a71dab80a92a6fce7",
         "d36a04b8d0b82264ed16ef850660651f348d8e29",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
         "dcad94f7081e691be8ad467ca7e37e23e136352c",
@@ -232,6 +233,7 @@
     "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a": "语义等价定性：9bc17da 的 ^{tree}=6101a4d8 与 b160 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，+93/−584），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后dict 相等，sampling/routes/totalActions/totalCovered/totalBacklog/totalStateLocked 等全部字段一致）——差异只是 lint-staged 的 prettier 把工具写出的展开数组折叠成单行（钩子自己折叠并已随提交入册）。树哈希尺在本枚失效（首次），改用语义等价尺；内容零缺失。",
     "84e032fe7211f80f94a2791e5565cda54a05326c": "树级定性（对照其所属提交）：84e032f 的 ^{tree}=0b464fe 与 b268d46 的 ^{tree}=facb2d1 差 44 文件 = ① 42 个 src 文件（备份里是清零后的格式化版，与独立提交 5e06ae7 的 src **逐字节相同**——git diff 0 行，非独占内容）+ ② main.mjs / action-inventory-baseline.json 的钩子 prettier 折行（b268d46 已含折行版，语义逐值相等）⇒ 备份零独占内容。",
     "60566009b145b3c7729a5a44a35cea66f9e555af": "树级定性：6056600 的 ^{tree}=d285ec4 与第二段提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容。",
-    "a4d188d84210c63c50f0c402b4d49a3f8630a12b": "树级定性：a4d188d 的 ^{tree}=89039f1 与 b162 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: e1246eb 的前身（lint-staged 的 pre-commit 备份）"
+    "a4d188d84210c63c50f0c402b4d49a3f8630a12b": "树级定性：a4d188d 的 ^{tree}=89039f1 与 b162 提交后 stepby-vue HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 结构上不可能携带任何未提交内容；父形状为 WIP on main: e1246eb 的前身（lint-staged 的 pre-commit 备份）",
+    "d155bb45fe5fb407ef51552a71dab80a92a6fce7": "语义等价定性（首版登记误写「树哈希相同」，当场自纠）：d155bb4 的 ^{tree} 与 b163 提交后 HEAD^{tree} 差 **1 个文件**（action-inventory-baseline.json，仅钩子 prettier 把展开数组折叠成单行），逐字节不同但**语义逐值相等**（两棵树的 blob 各自 json.loads 后 dict 相等，实测 True）——与 b160 的 9bc17da 同尺；内容零缺失。"
   }
 }
