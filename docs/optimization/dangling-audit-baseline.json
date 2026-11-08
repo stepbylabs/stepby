@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T06:16:01Z",
+  "generatedAt": "2026-11-08T16:10:00+08:00",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -16,6 +16,13 @@
         "short": "84e032f",
         "date": "2026-11-08T06:57:25+08:00",
         "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
+        "short": "4c3689d",
+        "date": "2026-11-08T16:04:03+08:00",
+        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
         "ancestorOfHead": false
       }
     ]
@@ -133,7 +140,9 @@
         "fae5f172349b71193dfd284e8cc7b508d298f078",
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
-        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
+        "3563057929a427c55c3f1a7540e50f2514dafd2b",
+        "9991fb3f403e7743bfe4a5111f41b7da7fa8b902"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -252,6 +261,9 @@
     "6d9c976eba6f76b758ed8ecf7be29e25f822899d": "树哈希尺成立（预格式化预防连续第六批生效）：f53ba10 提交时 lint-staged 备份 6d9c976 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——14 个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 9047df4）。",
     "59beea1fa2cb836a035d6c69d914aecc91bff74f": "树哈希尺成立（预格式化预防连续第七批生效）：6858119 提交时 lint-staged 备份 59beea1 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——本批 21 个源文件在 add 前已 --write，staged 的 RUN-RECIPE.md 亦然；钩子零改写，内容零缺失；已并入归档引用（新 tip d618b48）。",
     "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0": "语义等价尺（b170 修正登记）：54510d8 提交时 lint-staged 备份 e7d8a03 与 HEAD^{tree} 差 1 文件——endpoint-coverage-baseline.json 在提交后被同批的 endpcov --update-baseline 重写（窗口 2026-11-02 b150 断面 → 2026-11-08 本轮全量自证断面 + 签名更新，b81 定案的\"必须与重生成基线同批\"），属本批意图内变更、非钩子改写；staged 的 oper-log-allowlist.json 内容零缺失（prettier unchanged）。修正前误写\"树哈希尺成立\"——现场树对账的教训：备份对账必须看 diff 实际输出，不看习惯。基线文件随后随 b170 文档批提交。",
-    "a2dc51c7c3e2c351962b15397f2299a95c5da641": "树哈希尺成立（实测 diff 空输出后登记——吸取上一枚的教训：先看输出再定性）：9a772ca 提交时 lint-staged 备份 a2dc51c 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同——endpoint-coverage-baseline.json 在 add 前已 prettier 归一，钩子零改写；已并入归档引用（新 tip 01447f7）。"
+    "a2dc51c7c3e2c351962b15397f2299a95c5da641": "树哈希尺成立（实测 diff 空输出后登记——吸取上一枚的教训：先看输出再定性）：9a772ca 提交时 lint-staged 备份 a2dc51c 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同——endpoint-coverage-baseline.json 在 add 前已 prettier 归一，钩子零改写；已并入归档引用（新 tip 01447f7）。",
+    "3563057929a427c55c3f1a7540e50f2514dafd2b": "树哈希尺成立（先实测后登记——吸取 b170 e7d8a03 的教训，先看 diff 输出再定性）：b171 提交 4c389c4（录制采集链）时 lint-staged 备份 3563057 对该提交的 staged 面 `git diff 3563057 4c389c4 -- src/` 空输出。注意整树 diff 不为空：stash 是全工作区快照，含当时尚未提交的 tests/e2e 变化（后由 4bc4023 落库），所以这枚的尺必须取 staged 面——与 a2dc51c7（整树同数）的差别已写明。已归档进 refs/archive/lint-staged-backups（726a565 包装，父辈 = 旧归档 ref 01447f7 + 本枚，保持累积覆盖）。",
+    "9991fb3f403e7743bfe4a5111f41b7da7fa8b902": "树哈希尺成立（实测 diff 空输出后登记）：b171 提交 4bc4023（e2e 判据 + F158 ⑰⑱）时 lint-staged 备份 9991fb3 对该提交整树 `git diff 9991fb3 4bc4023` 空输出——此刻工作区除 staged 的 tests/e2e 外无别的变化，整树即可作尺。已归档进 refs/archive/lint-staged-backups（b185e82 包装，父辈 = 726a565 + 本枚）。",
+    "4c3689d3859581451da59e85c870bd358f1ddf9e": "作废包装（同批 16:04 首版归档链的遗留）：b171 归档 3563057/9991fb3 时首版包装链的父辈只接了本批备份、没接旧归档 ref，覆盖判据（rev-list 须含 archived 段全部 110 枚）当场判红；随即把 ref 重置回 01447f7 重建为累积链 726a565 → b185e82（父辈 = 旧 ref + 各自备份，复审覆盖 112 枚通过）。本枚是被取代的空包装（tree = 9991fb3 的树，无独有内容），按实登记为作废，随 gc 自然消亡即可——不留作归档事实。"
   }
 }

@@ -160,3 +160,17 @@ oper_log 反哺属于批处理语义，需要时另立批次评估。
 - RUN-RECIPE §3.146（采集开关接线契约：前缀同源/自动摘除/sessionStorage/delta 基准）；
 - 本台账；current-baselines.json source 追加；AGENTS main/actgate 行首段追加；
   TESTING b171 bullet。
+
+## 7 悬挂提交审计
+
+lint-staged 两条备份（3563057 / 9991fb3）逐条回查后归档：
+
+- **3563057**（4c389c4 提交时的备份）：**staged 面树哈希尺成立**——`git diff 3563057
+  4c389c4 -- src/` 空输出。整树 diff 不为空的原因如实记档：stash 是全工作区快照，
+  含当时尚未提交的 tests/e2e 变化（后由 4bc4023 落库），所以这枚的尺必须取 staged 面
+  ——与 a2dc51c7（整树同数）的差别写进 disposition；
+- **9991fb3**（4bc4023 提交时的备份）：**整树树哈希尺成立**——diff 空输出；
+- 归档链父辈 = 旧归档 ref + 各自备份（**累积覆盖**，rev-list 须含 archived 段全部枚
+  ——首版包装链没接旧 ref 被覆盖判据当场判红，重置重建后复审覆盖 112 枚通过，
+  被取代的空包装 4c3689d 按实登记为作废）；archived 110→112、dispositions 112→115；
+- 复审：`✅ 无新增不可达提交`（其余 2 枚为基线在册成员）。
