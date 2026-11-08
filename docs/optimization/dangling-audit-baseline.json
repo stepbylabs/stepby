@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T03:34:23Z",
+  "generatedAt": "2026-11-08T06:16:01Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -56,6 +56,7 @@
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
         "50f634a21a903fec00ffffd3169200d2004d1133",
         "5668a55a05df02143afac925c2c22a09696fb21c",
+        "59beea1fa2cb836a035d6c69d914aecc91bff74f",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "5ff3450c344894a8634e39232d08ad272c5a11e2",
@@ -86,6 +87,7 @@
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
         "a1d195727ca2ae00621d9ab9226aab08314df069",
+        "a2dc51c7c3e2c351962b15397f2299a95c5da641",
         "a4d188d84210c63c50f0c402b4d49a3f8630a12b",
         "a7b0271c5282f8cade66b00ff841ad047a78b979",
         "aa6ab056e6131b6d9cd4163b23a01d41451720c7",
@@ -121,6 +123,7 @@
         "e5667c85a5a360165585f014ef6b10c5d78d8ed4",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "e710a84b7b3ab89194126b1fde13ec4947b4da5d",
+        "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f1d2d818a68268ac77c7dc877b43914042f61bc1",
@@ -246,6 +249,9 @@
     "75479bbdf76000c9560bc60ababd6d6f640f9330": "树哈希尺成立（预格式化预防连续第三批生效）：4754743 提交时 lint-staged 备份 75479bb 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——三个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 6fe2377）。",
     "0f4995724a8d2727652473d8ed0c5ad00099a0f2": "树哈希尺成立（预格式化预防连续第四批生效）：346d46b 提交时 lint-staged 备份 0f49957 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——四个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip ac9138e）。",
     "a1d195727ca2ae00621d9ab9226aab08314df069": "树哈希尺成立（预格式化预防连续第五批生效）：3938bbe 提交时 lint-staged 备份 a1d1957 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——三个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 85505cb）。",
-    "6d9c976eba6f76b758ed8ecf7be29e25f822899d": "树哈希尺成立（预格式化预防连续第六批生效）：f53ba10 提交时 lint-staged 备份 6d9c976 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——14 个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 9047df4）。"
+    "6d9c976eba6f76b758ed8ecf7be29e25f822899d": "树哈希尺成立（预格式化预防连续第六批生效）：f53ba10 提交时 lint-staged 备份 6d9c976 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——14 个 staged 文件均预格式化，钩子零改写，内容零缺失；已并入归档引用（新 tip 9047df4）。",
+    "59beea1fa2cb836a035d6c69d914aecc91bff74f": "树哈希尺成立（预格式化预防连续第七批生效）：6858119 提交时 lint-staged 备份 59beea1 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（git diff 空输出）——本批 21 个源文件在 add 前已 --write，staged 的 RUN-RECIPE.md 亦然；钩子零改写，内容零缺失；已并入归档引用（新 tip d618b48）。",
+    "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0": "语义等价尺（b170 修正登记）：54510d8 提交时 lint-staged 备份 e7d8a03 与 HEAD^{tree} 差 1 文件——endpoint-coverage-baseline.json 在提交后被同批的 endpcov --update-baseline 重写（窗口 2026-11-02 b150 断面 → 2026-11-08 本轮全量自证断面 + 签名更新，b81 定案的\"必须与重生成基线同批\"），属本批意图内变更、非钩子改写；staged 的 oper-log-allowlist.json 内容零缺失（prettier unchanged）。修正前误写\"树哈希尺成立\"——现场树对账的教训：备份对账必须看 diff 实际输出，不看习惯。基线文件随后随 b170 文档批提交。",
+    "a2dc51c7c3e2c351962b15397f2299a95c5da641": "树哈希尺成立（实测 diff 空输出后登记——吸取上一枚的教训：先看输出再定性）：9a772ca 提交时 lint-staged 备份 a2dc51c 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同——endpoint-coverage-baseline.json 在 add 前已 prettier 归一，钩子零改写；已并入归档引用（新 tip 01447f7）。"
   }
 }
