@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T17:02:00+08:00",
+  "generatedAt": "2026-11-08T18:05:00+08:00",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -144,7 +144,11 @@
         "3563057929a427c55c3f1a7540e50f2514dafd2b",
         "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
         "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
-        "53f18e77cdb3ef51c5271838039aed333ce23653"
+        "53f18e77cdb3ef51c5271838039aed333ce23653",
+        "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
+        "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
+        "7bb792bdcb4091fc53471335d716c84d4131890b",
+        "070be813a646f295c9389429e7c8f8b76641c28d"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -268,6 +272,10 @@
     "9991fb3f403e7743bfe4a5111f41b7da7fa8b902": "树哈希尺成立（实测 diff 空输出后登记）：b171 提交 4bc4023（e2e 判据 + F158 ⑰⑱）时 lint-staged 备份 9991fb3 对该提交整树 `git diff 9991fb3 4bc4023` 空输出——此刻工作区除 staged 的 tests/e2e 外无别的变化，整树即可作尺。已归档进 refs/archive/lint-staged-backups（b185e82 包装，父辈 = 726a565 + 本枚）。",
     "4c3689d3859581451da59e85c870bd358f1ddf9e": "作废包装（同批 16:04 首版归档链的遗留）：b171 归档 3563057/9991fb3 时首版包装链的父辈只接了本批备份、没接旧归档 ref，覆盖判据（rev-list 须含 archived 段全部 110 枚）当场判红；随即把 ref 重置回 01447f7 重建为累积链 726a565 → b185e82（父辈 = 旧 ref + 各自备份，复审覆盖 112 枚通过）。本枚是被取代的空包装（tree = 9991fb3 的树，无独有内容），按实登记为作废，随 gc 自然消亡即可——不留作归档事实。",
     "e8005072ffdc4b3432d066cc1f28d02c7269efdf": "树哈希尺成立（先实测后登记）：b172 提交 decdd4b（跨链 feat）时 lint-staged 备份 e800507 对该提交的 staged 面 `git diff e800507 decdd4b -- src/` 空输出；整树差 2 files/119- 为当时尚未提交的 tests/e2e 变化（后由 f465a9a 落库），与 3563057（b171 feat 备份）同款——尺必须取 staged 面。已归档进 refs/archive/lint-staged-backups（b485c1b 包装，父辈 = 旧 ref b185e82 + 本枚，保持累积覆盖）。",
-    "53f18e77cdb3ef51c5271838039aed333ce23653": "树哈希尺成立（实测 diff 空输出后登记）：b172 提交 f465a9a（e2e 证据）时 lint-staged 备份 53f18e7 对该提交整树 `git diff 53f18e7 f465a9a` 空输出——此刻工作区除 staged 的 tests/e2e 外无别的变化，整树即可作尺（与 9991fb3 同款）。已归档进 refs/archive/lint-staged-backups（89fa53f 包装，父辈 = b485c1b + 本枚）。"
+    "53f18e77cdb3ef51c5271838039aed333ce23653": "树哈希尺成立（实测 diff 空输出后登记）：b172 提交 f465a9a（e2e 证据）时 lint-staged 备份 53f18e7 对该提交整树 `git diff 53f18e7 f465a9a` 空输出——此刻工作区除 staged 的 tests/e2e 外无别的变化，整树即可作尺（与 9991fb3 同款）。已归档进 refs/archive/lint-staged-backups（89fa53f 包装，父辈 = b485c1b + 本枚）。",
+    "8ef62ca2769eb50938cc24d737f7525e37eb74d0": "staged 面树哈希尺成立（先实测后登记）：b173 提交 d2f51aa（Cron NaN 真洞修复）时 lint-staged 备份 8ef62ca 对该提交 `-- src/components/Crontab/CronField.vue src/composables/useCron.ts` diff 空输出；整树差 31 files 为当时尚未提交的类型清偿改动（后由 46e14ef 落库）。已归档进 refs/archive/lint-staged-backups（父辈 = 旧 ref + 本枚）。",
+    "4fc5d09783a2d0bf27df9930bfa75989f12232c8": "语义等价尺（如实记档，非树哈希尺）：b173 types 提交的**第一次尝试**被 eslint vue/no-undef-properties 拦下回滚（模板 cast 引用了未导入的 SsoClientVo/SsoClientUpsertDto）。该 stash 与最终 46e14ef 差 2 files/10±10——恰是后来的两处演变：oauth client cast 改用作用域内别名 SsoClient/SsoClientForm（SsoClientVo 的同型别名，types/api/oauth.ts:87 一字不差的 re-export）+ typecheck 基线 402→395 复落。实质变化全部落进 46e14ef，无内容悬空。已归档（父辈 = 8ef62ca 包装 + 本枚）。",
+    "7bb792bdcb4091fc53471335d716c84d4131890b": "整树树哈希尺成立：b173 types 提交的**第二次尝试**被 commitlint type-enum 拦下（types 不在允许清单，改 refactor 后落库）；此刻工作区与最终 46e14ef 完全一致（commit-msg 钩子不动文件），diff 空输出。已归档（父辈 = 4fc5d09 包装 + 本枚）。",
+    "070be813a646f295c9389429e7c8f8b76641c28d": "整树树哈希尺成立（实测 diff 空输出后登记）：b173 提交 46e14ef（类型清偿 31 文件）时 lint-staged 备份 070be81 对该提交整树 diff 空输出。已归档（父辈 = 7bb792b 包装 + 本枚；链尾 221c9fd）。"
   }
 }

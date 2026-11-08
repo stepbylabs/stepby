@@ -89,3 +89,18 @@ recording OpRecording ×5 + OpRecordingStep ×1 + `{stepId}` ×1 + OpReplayRun �
   （本轮 50 处 cast + 30 处模板归一化均为运行时等价改写，动作面零漂移）；
 - **e2e 产物预检**：F57 首跑 UNRUN（`vue-globals.d.ts` 比产物新 2.1 分钟——类型文件
   也是源码），重建复跑；**axum 零改动，后端进程未重启**（b172 的进程继续服务）。
+
+## 5 悬挂提交审计
+
+lint-staged 四条备份逐条回查后归档（archived 114→118，链尾 221c9fd）：
+
+- **8ef62ca**（d2f51aa 提交时）：**staged 面树哈希尺成立**——对 CronField+useCron
+  diff 空输出；整树含当时尚未提交的 30 文件（后由 46e14ef 落库）；
+- **4fc5d09**（types 首次尝试，eslint `vue/no-undef-properties` 拦下回滚）：
+  **语义等价尺**（如实记档）——与 46e14ef 差 2 files 恰是后来的两处演变
+  （oauth cast 改作用域内别名 SsoClient/SsoClientForm＝SsoClientVo 的同型
+  re-export + 基线 402→395 复落），实质变化全部落进最终提交；
+- **7bb792b**（types 二次尝试，commitlint type-enum 拦下回滚）：**整树尺成立**
+  ——commit-msg 钩子不动文件，与 46e14ef diff 空；
+- **070be81**（46e14ef 提交时）：**整树树哈希尺成立**——diff 空输出；
+- 复审：`✅ 无新增不可达提交`（覆盖 118 枚逐枚核对通过）。
