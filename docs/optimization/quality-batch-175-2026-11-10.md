@@ -131,4 +131,18 @@
 
 ## 5 悬挂提交审计
 
-（提交完成后回填：三仓提交 SHA、树哈希对账、lint-staged 备份的定性与归档、复跑结论。）
+**提交前**（三仓只读审计，基线 `docs/optimization/dangling-audit-baseline.json`）：根仓 **0 枚** / stepby-axum **0 枚** / stepby-vue **3 枚**（`4c3689d` / `b4cf85f` / `84e032f`，均在上轮基线 `archived` 段在册），归档引用 `refs/archive/lint-staged-backups` 逐枚 `rev-list` 核对覆盖 **119** 枚 ⇒ `✅ 无新增不可达提交`（`D:/tmp/b175_dang_pre.log`）。
+
+**三仓提交与树哈希对账**（㊲：权威轮测的字节 = 最终提交的字节；三次都是提交前 `git write-tree` 与提交后 `HEAD^{tree}` 逐字符相同 ⇒ pre-commit 钩子在提交时一字未改）：
+
+- **stepby-axum `86fd0bc`**：tree `d64cfac5f8f9be5ad3a34979aa084f3e14d542c4`，7 文件 +735/−93（新迁移 `m20261110_000001_op_recording_run_active_unique.rs` 入库）。`D:/tmp/b175_commit_axum.log`。
+- **stepby-vue `1414f8c`**：tree `6dabe0e01664c25d7b96c19451175493ee8b9955`，46 文件 +272/−153。提交前**先手跑一遍钩子要做的事**（`npx eslint --fix` + `npx prettier --write` 覆盖全部 46 个暂存文件），`git hash-object` 前后逐文件相同、`git diff` 0 行 ⇒ 钩子无可改写，嵌入产物无需重建（本节之前 main / deep / a11y / actgate 与 vitest 的读数因此仍对最终字节成立）。`D:/tmp/b175_commit_vue.log`。
+- **根仓 `2cbc948`**：tree `6ae00cfbbb6d731a9bf42241859e85bfabb564e5`，10 文件 +168/−28（台账、`AGENTS.md` / `TESTING.md` 现行行、`current-baselines.json`、`link-audit-baseline.json` 的 routes 441→442 / apis 357→358、`tenant-audit-allow.json` 三条登记、两份 tenant-audit 报告仅动 `generatedAt` 与 `scannedFiles` 565→566 两行、两个子仓指针）。`D:/tmp/b175_commit_root.log`。
+
+**提交时新增的 lint-staged 备份 `54816bd`**（`stepby-vue` 提交输出自证「✔ Done backing up original state (54816bd)!」）：
+
+- **树级定性**：`git rev-parse 54816bd^{tree}` = `6dabe0e01664c25d7b96c19451175493ee8b9955`，与提交后 `HEAD^{tree}` **逐字符相同**，且 `git diff --name-only 54816bd HEAD` 为 **0 文件** ⇒ 结构上不可能携带任何未提交内容。这把尺比 b86 §12 的四层行级回查便宜且更强——它比的是**树**不是行（b89 推论：树哈希成立时，内容回查退化成一次哈希比对）。
+- **归档**：`git commit-tree HEAD^{tree} -p fb233a8 -p 54816bd` 生成新归档 tip `2cf346c3d0664769a2871eb3358362cd09e09a78`，`refs/archive/lint-staged-backups` 前移。证据写进基线 `dispositions`（键为完整 40 位 SHA，122→123 条）后由 `--update-baseline` 走登记通道落盘（工具先打「ℹ 归档事实待登记：stepby-vue 1 枚 ⇒ 本轮由 archived 段的自动并集写入」），`archived` **119 → 120 枚**（`D:/tmp/b175_dang_update.log`）。
+- **复跑**：`python -X utf8 scripts/dangling_audit.py` ⇒ `✅ 无新增不可达提交`（`D:/tmp/b175_dang_final.log`；余下 3 枚均为基线内在册项）。**未执行任何不可逆清理**（`git gc --prune` 一律禁止，b86 N-5）；处置留人工裁定。
+
+**文档面在提交字节上复跑**：文档族 20 把在本节写定后的字节上复跑 ⇒ **PASS 20 / FAIL 0 / UNRUN 0**（`D:/tmp/b175_docs20_final.log`；`docdelta` 有对象可判——工作区仍有未提交的 `.md` 差异；提交后该把按设计返回 UNRUN，"没东西可判"不得读成"判过了"）。
