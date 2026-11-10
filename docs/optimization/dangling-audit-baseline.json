@@ -1,9 +1,16 @@
 {
-  "generatedAt": "2026-11-08T18:05:00+08:00",
+  "generatedAt": "2026-11-10T10:28:51Z",
   "repos": {
     "": [],
     "stepby-axum": [],
     "stepby-vue": [
+      {
+        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
+        "short": "4c3689d",
+        "date": "2026-11-08T16:04:03+08:00",
+        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
+        "ancestorOfHead": false
+      },
       {
         "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
         "short": "b4cf85f",
@@ -17,13 +24,6 @@
         "date": "2026-11-08T06:57:25+08:00",
         "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
         "ancestorOfHead": false
-      },
-      {
-        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
-        "short": "4c3689d",
-        "date": "2026-11-08T16:04:03+08:00",
-        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
-        "ancestorOfHead": false
       }
     ]
   },
@@ -33,6 +33,7 @@
       "commits": [
         "0126df6401ccc561773e8a3528060e05662bea31",
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
+        "070be813a646f295c9389429e7c8f8b76641c28d",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
         "0f4995724a8d2727652473d8ed0c5ad00099a0f2",
         "16b2d35ed686d719bf699e3fafa7ce942e233eb0",
@@ -53,6 +54,7 @@
         "2e56462fe2d288264c510eedd8f53afbe8d11235",
         "2e60fb56d9fea0ce465191d17263f9b5b24f9816",
         "2ed201b650fa9e2095d593c2fa4a82dba7f234f0",
+        "3563057929a427c55c3f1a7540e50f2514dafd2b",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
         "3db68c923a18d5901810edf9ae4224f82c10d496",
         "3eb0908c6a4c56553f810292a269622820d56245",
@@ -61,7 +63,9 @@
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
+        "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
         "50f634a21a903fec00ffffd3169200d2004d1133",
+        "53f18e77cdb3ef51c5271838039aed333ce23653",
         "5668a55a05df02143afac925c2c22a09696fb21c",
         "59beea1fa2cb836a035d6c69d914aecc91bff74f",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
@@ -79,6 +83,7 @@
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
+        "7bb792bdcb4091fc53471335d716c84d4131890b",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
         "7f8664c8f65bdab295c08150dc4f103316ab6459",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
@@ -87,9 +92,11 @@
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "882652ca22aa0abd969b0201b7c6614955806c16",
+        "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
         "9610e5511884f0237e133bbdb135d956133af32f",
+        "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
@@ -111,6 +118,7 @@
         "c6e31c0d93539f59d84fba086c9e9dad8bba76e5",
         "c7e839131a682517a26d440faf69b89144833042",
         "c847a88410b4a297963673619b7ac4a18af77d2e",
+        "c8c9199337242cb1d89baf990c77a63012b89c0f",
         "c90aab3a6a4d4d44632244fe8d80dce9f8823740",
         "ccaaf092e2a512a48252fab719f37276e0481e21",
         "d02e273fab438088f277da1cd7c9a82476642966",
@@ -131,6 +139,7 @@
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "e710a84b7b3ab89194126b1fde13ec4947b4da5d",
         "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
+        "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f1d2d818a68268ac77c7dc877b43914042f61bc1",
@@ -140,15 +149,7 @@
         "fae5f172349b71193dfd284e8cc7b508d298f078",
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
-        "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "3563057929a427c55c3f1a7540e50f2514dafd2b",
-        "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
-        "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
-        "53f18e77cdb3ef51c5271838039aed333ce23653",
-        "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
-        "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
-        "7bb792bdcb4091fc53471335d716c84d4131890b",
-        "070be813a646f295c9389429e7c8f8b76641c28d"
+        "ff0e5b8f715defcd8763c175bc6d8c723215ae74"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记"
     }
@@ -276,6 +277,7 @@
     "8ef62ca2769eb50938cc24d737f7525e37eb74d0": "staged 面树哈希尺成立（先实测后登记）：b173 提交 d2f51aa（Cron NaN 真洞修复）时 lint-staged 备份 8ef62ca 对该提交 `-- src/components/Crontab/CronField.vue src/composables/useCron.ts` diff 空输出；整树差 31 files 为当时尚未提交的类型清偿改动（后由 46e14ef 落库）。已归档进 refs/archive/lint-staged-backups（父辈 = 旧 ref + 本枚）。",
     "4fc5d09783a2d0bf27df9930bfa75989f12232c8": "语义等价尺（如实记档，非树哈希尺）：b173 types 提交的**第一次尝试**被 eslint vue/no-undef-properties 拦下回滚（模板 cast 引用了未导入的 SsoClientVo/SsoClientUpsertDto）。该 stash 与最终 46e14ef 差 2 files/10±10——恰是后来的两处演变：oauth client cast 改用作用域内别名 SsoClient/SsoClientForm（SsoClientVo 的同型别名，types/api/oauth.ts:87 一字不差的 re-export）+ typecheck 基线 402→395 复落。实质变化全部落进 46e14ef，无内容悬空。已归档（父辈 = 8ef62ca 包装 + 本枚）。",
     "7bb792bdcb4091fc53471335d716c84d4131890b": "整树树哈希尺成立：b173 types 提交的**第二次尝试**被 commitlint type-enum 拦下（types 不在允许清单，改 refactor 后落库）；此刻工作区与最终 46e14ef 完全一致（commit-msg 钩子不动文件），diff 空输出。已归档（父辈 = 4fc5d09 包装 + 本枚）。",
-    "070be813a646f295c9389429e7c8f8b76641c28d": "整树树哈希尺成立（实测 diff 空输出后登记）：b173 提交 46e14ef（类型清偿 31 文件）时 lint-staged 备份 070be81 对该提交整树 diff 空输出。已归档（父辈 = 7bb792b 包装 + 本枚；链尾 221c9fd）。"
+    "070be813a646f295c9389429e7c8f8b76641c28d": "整树树哈希尺成立（实测 diff 空输出后登记）：b173 提交 46e14ef（类型清偿 31 文件）时 lint-staged 备份 070be81 对该提交整树 diff 空输出。已归档（父辈 = 7bb792b 包装 + 本枚；链尾 221c9fd）。",
+    "c8c9199337242cb1d89baf990c77a63012b89c0f": "整树树哈希尺成立（实测 diff 空输出后登记）：b174 提交 49f714c（类型二段清偿 40 文件）时 lint-staged 备份 c8c9199 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（07a724d7b639a8e00518436d8323bb19c333598e），`git diff --name-only c8c9199 HEAD` 空输出——钩子零改写，内容全部落地。已归档进 refs/archive/lint-staged-backups（fb233a8 包装，父辈 = 旧 ref 221c9fd + 本枚，保持累积覆盖）。"
   }
 }
