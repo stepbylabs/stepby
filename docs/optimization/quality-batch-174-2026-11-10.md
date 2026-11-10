@@ -135,7 +135,7 @@
 
 ## 5 悬挂提交审计
 
-- 三仓提交：`stepby-axum` `93073e7` / `stepby-vue` `49f714c` / 根仓 `90c63d6`；三次提交的 `git write-tree` 与提交后 `HEAD^{tree}` **逐字符相同**（㊲：钩子在提交时一字未改）。
+- 三仓提交：`stepby-axum` `93073e7` / `stepby-vue` `49f714c` / 根仓 `90c63d6`（台账与指针）+ `d4bda80`（审计收口）；四次提交的 `git write-tree` 与提交后 `HEAD^{tree}` **逐字符相同**（㊲：钩子在提交时一字未改）。
 - 首轮 `python -X utf8 scripts/dangling_audit.py`：根仓 0 / axum 0 / vue 4 枚不可达提交 ⇒ 判红「新增 1 枚」= `c8c9199`（`WIP on main: 46e14ef`，两父形状：第一父＝提交前 HEAD `46e14ef`，第二父＝其 index 提交），即本次 `49f714c` 提交时 lint-staged 留下的备份。
 - 定性（整树树哈希尺）：`c8c9199^{tree}` = `07a724d7b639a8e00518436d8323bb19c333598e`，与提交后 `HEAD^{tree}` **逐字符相同**；`git diff --name-only c8c9199 HEAD` **空输出** ⇒ 结构上不可能携带任何未提交内容（本批提交前已按钩子口径先手跑 `eslint --fix` + `prettier --write`，40 文件 diff 哈希 `b4ab88dd…` 前后不变，钩子无事可改）。
 - 归档：`git commit-tree HEAD^{tree} -p 221c9fd -p c8c9199` 生成新 tip `fb233a8`，`refs/archive/lint-staged-backups` 前移；`archived` **118 → 119 枚**、`dispositions` **121 → 122 条**。证据先写入 `dispositions` 再走 `--update-baseline`：首跑被「已归档但没有合格证据」拒绝，按提示补齐后落盘——登记通道本身在起作用，不是提示没有动作通道。
