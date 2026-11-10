@@ -11,7 +11,7 @@
 | 子族 | 条数 | 根修 |
 |---|---|---|
 | `pageAfterEmptyResult(queryParams.pageNum, …)` | 9 | **工具签名收宽**（`useCrudTable.ts`）：pageNum 类型上可缺省（PageDomain 可选键）、运行时分页器恒保证——`?? 1` 在根上清偿，9 个调用点不必各自 `!` |
-| el-input-number 双向不对称 | 11 | **EP 实证**（`input-number.d.ts`）：prop `modelValue: number | null`（读）与 emit `number | undefined`（清空）——v-model 永远无法双向自洽。分两路：本地必填字段只修写回（`$event ?? 默认值`，默认值逐一核对语义：days 1 / orderNum 0 / expireDays 90 / maxSteps 50）；Vo 可选字段两侧归一（alert threshold 0 / silentMinutes 30、rateLimit capacity 1 / refillPerSecond 0.1、webHook timeoutSecs 1） |
+| el-input-number 双向不对称 | 11 | **EP 实证**（`input-number.d.ts`）：prop `modelValue: number \| null`（读）与 emit `number \| undefined`（清空）——v-model 永远无法双向自洽。分两路：本地必填字段只修写回（`$event ?? 默认值`，默认值逐一核对语义：days 1 / orderNum 0 / expireDays 90 / maxSteps 50）；Vo 可选字段两侧归一（alert threshold 0 / silentMinutes 30、rateLimit capacity 1 / refillPerSecond 0.1、webHook timeoutSecs 1） |
 | CronField 全套绑定 | 16 | 见 §1.2 |
 | store 类型谎言 | 2 | `settings.ts`：`{...DEFAULT_USER_PREFS, ...Partial<UserPrefs>}` 被 TS 推成每键 `\| undefined`，谎言传遍消费者——运行时恒完整，`as UserPrefs` 收回真相 |
 | 页面级守卫不可见 | 4 | authUser roleId（页尾守卫保证：深链非法 ⇒ 列表空 ⇒ 按钮不可达）、flow actToUserId（needsTargetUser computed 守卫）——`!` 收窄 + 注释指向守卫 |
