@@ -86,6 +86,8 @@ stepby-axum/logs/
 
 # 截图（CI artifacts）
 screenshots/
+# 本机截图/预览工具的一次性工作目录（b177 登记进 scripts/recovery_gap.py 的排除表）
+/.screenshots/
 _visual_screenshots/
 .ux-responsive-screens/
 # U3 移动端 375px 验证截图产物（详见 docs/optimization/U3-mobile-check-2026-08-21.md，不纳入 git）
