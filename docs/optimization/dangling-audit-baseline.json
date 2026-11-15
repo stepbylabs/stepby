@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-15T14:32:30Z",
+  "generatedAt": "2026-11-15T16:32:56Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -36,6 +36,7 @@
         "070be813a646f295c9389429e7c8f8b76641c28d",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
         "0f4995724a8d2727652473d8ed0c5ad00099a0f2",
+        "156bf5319e96aad47eeb1fc7a5da44a061e2fde8",
         "16b2d35ed686d719bf699e3fafa7ce942e233eb0",
         "1b9711639dec1b7438bee1e38aaa784889558cb4",
         "1c38f317a552d2934d27ba86ac0934309d3c03ce",
@@ -280,6 +281,7 @@
     "7bb792bdcb4091fc53471335d716c84d4131890b": "整树树哈希尺成立：b173 types 提交的**第二次尝试**被 commitlint type-enum 拦下（types 不在允许清单，改 refactor 后落库）；此刻工作区与最终 46e14ef 完全一致（commit-msg 钩子不动文件），diff 空输出。已归档（父辈 = 4fc5d09 包装 + 本枚）。",
     "070be813a646f295c9389429e7c8f8b76641c28d": "整树树哈希尺成立（实测 diff 空输出后登记）：b173 提交 46e14ef（类型清偿 31 文件）时 lint-staged 备份 070be81 对该提交整树 diff 空输出。已归档（父辈 = 7bb792b 包装 + 本枚；链尾 221c9fd）。",
     "c8c9199337242cb1d89baf990c77a63012b89c0f": "整树树哈希尺成立（实测 diff 空输出后登记）：b174 提交 49f714c（类型二段清偿 40 文件）时 lint-staged 备份 c8c9199 的 ^{tree} 与提交后 HEAD^{tree} 逐字节相同（07a724d7b639a8e00518436d8323bb19c333598e），`git diff --name-only c8c9199 HEAD` 空输出——钩子零改写，内容全部落地。已归档进 refs/archive/lint-staged-backups（fb233a8 包装，父辈 = 旧 ref 221c9fd + 本枚，保持累积覆盖）。",
-    "54816bd18aa264b439738a2ba064ee2b8cd5fa70": "b175 提交 stepby-vue（1414f8c）时 lint-staged 留下的备份：git rev-parse 54816bd^{tree} 与提交后 HEAD^{tree} 逐字符相同（6dabe0e01664c25d7b96c19451175493ee8b9955）且 git diff --name-only 54816bd HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 2cf346c）"
+    "54816bd18aa264b439738a2ba064ee2b8cd5fa70": "b175 提交 stepby-vue（1414f8c）时 lint-staged 留下的备份：git rev-parse 54816bd^{tree} 与提交后 HEAD^{tree} 逐字符相同（6dabe0e01664c25d7b96c19451175493ee8b9955）且 git diff --name-only 54816bd HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（tip 2cf346c）",
+    "156bf5319e96aad47eeb1fc7a5da44a061e2fde8": "b177 提交 stepby-vue（9c43ef0）时 lint-staged 留下的备份：git rev-parse 156bf53^{tree} 与 9c43ef0^{tree} 逐字符相同（28247be4992f0f04e48517cb21f4dfb9213e0ca5），且 git diff --name-only 156bf53 9c43ef0 文件数为 0 ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改（与 249fd9d 同一条树哈希纪律）"
   }
 }

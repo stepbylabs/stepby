@@ -51,6 +51,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 
 
 def utf8_stdio() -> None:
@@ -477,9 +478,10 @@ def baseline_payload(rows_by_repo: dict, old: dict | None, archived: dict | None
                 )
                 dispositions[r["sha"]] = B86_COLLECTIVE_EVIDENCE if known_before else ""
     return {
-        "generatedAt": subprocess.run(
-            ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], capture_output=True, text=True
-        ).stdout.strip(),
+        # 时间戳一律用 Python 取 UTC：此前这里是 `subprocess.run(["date", "-u", ...])`，
+        # 在 Windows 上没有 `date.exe` ⇒ `--update-baseline` 直接 FileNotFoundError，
+        # 而**读路径**照常工作 ⇒ 这个写口坏了两批都没人发现（b177 实测）。
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": rows_by_repo,
         "archived": archived or {},
         "method": (

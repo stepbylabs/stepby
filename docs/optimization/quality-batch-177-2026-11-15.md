@@ -160,7 +160,20 @@ main / deep / a11y / actgate 的全量断面仍是各自上一轮数字（增量
 
 **提交前**（三仓只读，基线 `docs/optimization/dangling-audit-baseline.json`）：根仓 0 枚 / stepby-axum 0 枚 /
 stepby-vue 3 枚（`4c3689d` / `b4cf85f` / `84e032f`，均在上轮 `archived` 段在册）⇒ `✅ 无新增不可达提交`。
-归档引用 `refs/archive/lint-staged-backups` 覆盖在册 120 枚（逐枚 `rev-list` 核对）。
 
-**三仓提交与收口**：见提交后回填（本批两枚 lint-staged 备份若出现，按**树哈希尺**定性后归档，
-不做任何不可逆清理——`git gc --prune` 一律禁止）。
+**提交后**：根仓 0 / stepby-axum 0 / stepby-vue 仍为那 3 枚；本批 `stepby-vue 9c43ef0` 提交时
+lint-staged 又留了一枚备份 `156bf53` ⇒ 按树哈希尺定性并归档：
+
+- `git rev-parse 156bf53^{tree}` 与 `9c43ef0^{tree}` **逐字符相同**（`28247be4992f0f04e48517cb21f4dfb9213e0ca5`），
+  `git diff --name-only 156bf53 9c43ef0` **文件数 0** ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改；
+- 归档进 `refs/archive/lint-staged-backups`（新 tip `d8069a9`，双父 `8e1c32f` + `156bf53`），
+  `rev-list` 覆盖 **121 枚**（原 120 + 本批 1）；逐枚证据写进基线 `dispositions`；
+- 复跑审计：`✅ 无新增不可达提交`（合计 3 枚；`--update-baseline` EXIT=0）。**不做任何不可逆清理**。
+
+**判据侧顺带修出的存量缺陷**：`scripts/dangling_audit.py` 的 `--update-baseline` 用
+`subprocess.run(["date", "-u", ...])` 取时间戳——Windows 上没有 `date.exe`，写口直接
+`FileNotFoundError`；而**读路径照常工作** ⇒ 这个写口坏了两批都没人发现（本批第一次真用它才红）。
+已改为 Python `datetime.now(timezone.utc).strftime(...)`，落盘前后各跑一次审计（EXIT=0）。
+
+**三仓提交**：`stepby-vue 9c43ef0`（图标） / `stepby-axum 0d4ec3e`（周期回收） /
+根仓 `c2c6141`（台账 + 基线 + 指针）与回填提交。三仓工作树在回填前均为干净（只余本节的基线/脚本改动）。
