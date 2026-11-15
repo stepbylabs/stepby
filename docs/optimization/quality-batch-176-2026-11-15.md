@@ -44,7 +44,7 @@
 | `response.data ?? []` 读侧归一（5 处） | 字典选项、菜单树、部门树、生成器字典、用户详情树 |
 | `watch` 回调参数按 prop 运行时声明收宽 | `modelValue: [String, Object, Array]` ⇒ 回调收 `unknown` 再归一（FileUpload / ImageUpload）；旧实现直接 `String(val).split(',')` 会把对象拼成 `[object Object]` |
 | `el-table` 的 `$el` | EP 公开类型不含 `$el`（模板 ref 运行时是组件实例）：按 `{ $el?: unknown }` 收窄 + `instanceof HTMLElement`，不再 `as HTMLElement` |
-| `el-collapse` | 写回是 `Arrayable<string|number>` ⇒ `writeIf` 守卫（只收字符串数组） |
+| `el-collapse` | 写回是 `Arrayable<string\|number>` ⇒ `writeIf` 守卫（只收字符串数组） |
 | 其余散点 | `TabPaneName`（6 页）、`unknown` 参数（`validateConfigValue` / `onModeChange` / `onConfigValueCommit`）、`flatMap` 过滤缺 id 的选中行、`Number()` 主键归一 |
 
 **工具面读数**（`check-vuetsc.mjs`）：段四 **237 → 120**（-117），段五 **120 → 0**；两段都先证活性（活性探针 **2/2 命中**：vue 与 pinia 各一枚），再读条数。基线两次先比后写落盘（237 → 120 → **0**），`--selftest` 41 条双向不变。
