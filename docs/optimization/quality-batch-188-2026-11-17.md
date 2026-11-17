@@ -128,7 +128,7 @@
 
 ## 6 终态回填
 
-**提交**：axum `e016cb8` / vue `f9f9494` / 根仓本轮提交。三仓各自干净。
+**提交**：axum `e016cb8` / vue `f9f9494` / 根仓 `9e89dac`（本台账创建提交）。三仓各自干净。
 vue lint-staged 钩子备份 `570a8e6` 树哈希尺 = HEAD 整树（`5cdc1fc`，diff 空），无独有内容，
 按 b86 §12 纪律归档：archive 包装 `89d7af1` 并入 `refs/archive/lint-staged-backups`，
 dispositions 登记（137→138），archived 128→129，悬挂终态 `red=[]`。全量断面仍属 b180，本增量轮未跑。
