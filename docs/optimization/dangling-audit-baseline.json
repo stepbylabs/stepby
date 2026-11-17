@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T15:54:12Z",
+  "generatedAt": "2026-11-17T17:22:41Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -104,6 +104,7 @@
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "76b6419a2b1270527c73bb58176a91011c5a14d2",
+        "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
         "7bb792bdcb4091fc53471335d716c84d4131890b",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
@@ -321,6 +322,8 @@
     "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
     "039da4b93ec1ff4709ac4c3d29ca8b5dbe72388c": "b186-b187 d14f88c 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=ca7d292 = HEAD d14f88c^{tree}，git diff 039da4b d14f88c 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 e698672 并入 refs/archive/lint-staged-backups",
     "570a8e6767f107ccd302aabeef63b2b1837e03a7": "b188 f9f9494 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=5cdc1fc = HEAD f9f9494^{tree}，git diff 570a8e6 f9f9494 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 89d7af1 并入 refs/archive/lint-staged-backups",
-    "e54976d6f57c7d8f9d001d2e2bf6155af6448758": "b189 f6feda5 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=dab5372 = HEAD f6feda5^{tree}，git diff e54976d f6feda5 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 4bbfb36 并入 refs/archive/lint-staged-backups"
+    "e54976d6f57c7d8f9d001d2e2bf6155af6448758": "b189 f6feda5 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=dab5372 = HEAD f6feda5^{tree}，git diff e54976d f6feda5 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 4bbfb36 并入 refs/archive/lint-staged-backups",
+    "94f743f908700a933af1b6c2155970eb5a92976e": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
+    "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份"
   }
 }

@@ -148,7 +148,12 @@ sys_web_hook 定向 19/19；libtest 三 crate 全绿（governance 24 + migration
 （n_claim/heading/baseline/md_table/n_ref）全 EXIT=0；租户审计 --full --gate PASS
 （567 文件/候选 8，无新增）。全量断面仍属 b180，本增量轮未跑全量（按十轮节奏）。
 
-**悬挂审计**：见提交后终态（lint-staged WIP 按树哈希尺定性，若有则归档登记）。
+**悬挂审计**：vue 提交经 lint-staged 产生 2 枚 WIP（94f743f/79ff4d1）——提交卡在
+Windows 原生 git 无法解析 husky `#!/usr/bin/env sh` shebang，改由 Git Bash 执行 commit
+使 hook 正常跑 lint-staged（eslint --fix + prettier --write）。两枚 WIP 树哈希尺定性
+（tree 均=9a76338=HEAD 0d209d6 整树、diff 空）⇒ 用 `commit-tree` 归档包装 877877b
+（subject 以 archive 开头）收纳、dispositions 登记树哈希尺证据、`--update-baseline`
+登记。终态 red=[]，archived 段 130→131，无不可逆清理。
 
 **变异实证**：后端 `.build()?` / 前端文本判废两处均精确变红、还原后绿；
 前端模板形状锁含合成反例（bad 形状必抓）。三项缺陷的可证伪性均已实证。
