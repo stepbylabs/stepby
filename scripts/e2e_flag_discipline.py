@@ -229,10 +229,15 @@ def scan_source(rel: str, src: str, tree_text: str, tree_flags: set[str]) -> lis
         if config_reads(tree_text, name) == 0:
             out.append(f"{rel}: CONFIG.{name} 被写入却全树没有读点（死字段）")
 
-    # R3：--selftest 派发点不得多于 1 处
-    dispatches = list(SELFDISPATCH_RE.finditer(src))
+    # b188：R3 也必须在剥注释后的代码视图上数派发——R2 的 config_reads 已于 b186 用
+    # _strip_js_comments_keep_lines 剥注释，R3 却仍扫原始 src（含注释里的"旧写法有两条派发"
+    # 说明文字）⇒ 把注释当代码判假红，逼人删注释或关判据（方向是假红，终局是判据脱钩）。
+    code_view = _strip_js_comments_keep_lines(code)
+    dispatches = list(SELFDISPATCH_RE.finditer(code_view))
     if len(dispatches) > 1:
-        lines = [src[:m.start()].count("\n") + 1 for m in dispatches]
+        # 行号必须按剥注释后的同一视图算（_strip 保留行结构但改了每行字节数，
+        # 拿 src 的偏移去数会错位——报出的行号指不到真派发点）。
+        lines = [code_view[:m.start()].count("\n") + 1 for m in dispatches]
         out.append(
             f"{rel}: --selftest 有 {len(dispatches)} 条派发（第 {lines} 行）——"
             "文件末尾那条是活的，函数体内的那条永远走不到"
@@ -321,6 +326,15 @@ SYNTH = [
     {
         "name": "S5 对照组：只有一条派发必须不报",
         "files": {"d.mjs": "function main() {\n  run()\n}\nif (process.argv.includes('--selftest')) selftest()\nelse main()\n"},
+        "expect_none": ["--selftest 有"],
+    },
+    {
+        # b188：R3 必须在剥注释后的视图数派发——注释里解释"旧写法有两条派发"不构成真派发，
+        # 否则把注释当代码的假红会逼人删注释/关判据（与 b186 R2 剥注释同口径）。
+        "name": "S4b 注释里提到第二条派发不得误报（真实代码仍只有一条）",
+        "files": {
+            "d2.mjs": "function main() {\n  run()\n}\n// 旧写法：if (process.argv.includes('--selftest')) fake()\n/* if (process.argv.includes('--selftest')) fake2() */\nif (process.argv.includes('--selftest')) selftest()\nelse main()\n",
+        },
         "expect_none": ["--selftest 有"],
     },
     {

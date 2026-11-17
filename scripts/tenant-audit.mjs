@@ -159,9 +159,40 @@ function mdCell(v) {
   return String(v ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ').replace(/[ \t]{2,}/g, ' ').trim()
 }
 
+/** b188：目录读失败的集合——"读不出来"不得折叠成"这棵子树没有缺陷"。 */
+const WALK_ERRORS = []
+
+/**
+ * b188：采集面完整性闸（fail-closed）。目录读失败 ⇒ 本轮没扫全，**任何模式**下都不得
+ * 落盘：既不能拿残缺结果与基线比对判绿，更不能让残缺结果覆盖掉好基线（否则下一轮把
+ * 残缺基线当权威 ⇒ 结构性假绿）。旧实现只把检查放在 gateAgainstBaseline 里，而
+ * writeReports 在其之前已写盘 ⇒ 残缺结果照样覆盖基线。必须先于所有写入调用。
+ * 返回摘要字符串（空 = 完整），把"是否有问题"与"如何退出"分开，便于 selftest 双向。
+ */
+function walkErrorSummary() {
+  if (WALK_ERRORS.length === 0) return null
+  return `${WALK_ERRORS.length} 个目录读失败（本轮采集面不完整，不是"没有缺陷"）：\n` +
+    WALK_ERRORS.slice(0, 20).map((e) => `  - ${e}`).join('\n')
+}
+
+function assertScanComplete(where) {
+  const summary = walkErrorSummary()
+  if (summary) {
+    console.error(`[${where}] FAIL：${summary}`)
+    process.exit(1)
+  }
+}
+
 function walk(dir, exts, out = []) {
   let entries
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch (e) {
+    // fail-closed：目录读失败（权限/坏链接/扫描期被删）时整棵子树的文件静默从采集面消失，
+    // 若照常出报告就是"没扫到被读成没有缺陷"（b185 只修了文件级游标，没修目录级）。
+    WALK_ERRORS.push(`${dir}: ${e?.code || e?.message || 'readdir failed'}`)
+    return out
+  }
   for (const e of entries) {
     const p = path.join(dir, e.name)
     if (e.isDirectory()) {
@@ -1167,6 +1198,10 @@ function run() {
   deduped.sort((a, b) =>
     a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line)
 
+  // b188：采集面完整性闸必须在**任何写盘之前**——包括基线快照读取之后、writeReports 与
+  // 游标落盘之前。目录读失败时直接退出，绝不把残缺的扫描结果写成新基线（否则下一轮
+  // 拿残缺基线比对 ⇒ 假绿）。原来只在 gateAgainstBaseline 里查，但它在 writeReports 之后。
+  assertScanComplete(FULL ? 'full' : 'scan')
   // 基线必须在落盘**之前**取（见 readBaseline 注释）
   const baselineSnapshot = GATE ? readBaseline() : null
   writeReports(deduped, { fullRun: FULL })
@@ -1200,6 +1235,9 @@ function readBaseline() {
 }
 
 function gateAgainstBaseline(rows, baseline) {
+  // b188：双保险——主闸 assertScanComplete 已在 run() 的任何写盘之前调用；这里再查一次，
+  // 防止将来有人把 gateAgainstBaseline 单独拎出来用时漏掉完整性前提。
+  assertScanComplete('gate')
   if (!FULL) {
     console.error('[gate] FAIL：`--gate` 必须与 `--full` 同用。')
     console.error('  原因：增量模式只扫 mtime/size 变动的文件，R1/R2/R9 基本不产候选，')
@@ -1407,6 +1445,31 @@ function selftest() {
   expect('游标: full 模式读失败仍不推进',
     JSON.stringify(cursorDecision('S1', 'S1', null, true, false)),
     JSON.stringify({ skip: false, advance: false }))
+
+  // --- b188：目录级 walk 读失败必须登记（fail-closed，不折叠成"无文件"）---
+  {
+    const before = WALK_ERRORS.length
+    const missing = path.join(os.tmpdir(), `stepby-tenant-audit-no-such-dir-${process.pid}-${Date.now()}`)
+    const collected = []
+    expect('完整性闸：无读失败时摘要为 null（不误报）', walkErrorSummary(), null)
+    walk(missing, ['.rs'], collected)
+    expect('walk: 读失败的目录必须登记到 WALK_ERRORS（不是静默返回空）', WALK_ERRORS.length > before, true)
+    expect('walk: 读失败目录不得产出任何文件', collected.length, 0)
+    expect('完整性闸：有读失败时摘要非空且点名目录（fail-closed）',
+      typeof walkErrorSummary() === 'string' && walkErrorSummary().includes(missing), true)
+    WALK_ERRORS.length = before // 复位，避免污染后续自检
+    expect('完整性闸：复位后摘要回到 null', walkErrorSummary(), null)
+  }
+  // --- b188：完整性闸必须在任何写盘之前（形状锁，防"检查写了但顺序反了"的假绿）---
+  {
+    const selfSrc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'tenant-audit.mjs'), 'utf8')
+    const guardAt = selfSrc.indexOf('assertScanComplete(FULL')
+    const writeAt = selfSrc.indexOf('writeReports(deduped')
+    const cursorAt = selfSrc.indexOf("fs.writeFileSync(CURSOR, JSON.stringify(nextCursor")
+    expect('完整性闸形状：run() 里 guard 必须出现（找不到=没接线）', guardAt >= 0, true)
+    expect('完整性闸形状：guard 必须早于 writeReports', guardAt >= 0 && guardAt < writeAt, true)
+    expect('完整性闸形状：guard 必须早于游标落盘', guardAt >= 0 && guardAt < cursorAt, true)
+  }
 
   // --- R3 不该报的三种权限键上下文 ---
   const matrixRegion = [

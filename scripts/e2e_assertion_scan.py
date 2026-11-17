@@ -396,83 +396,47 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
     )
     neg_names = _negative_capable_names(code_only)
 
-    # 字面量 true：逐处定位 record 调用，再按括号平衡取实参判定第三参（见 _call_args 文档）
+    # 字面量 true：每行可能有**多处** record 调用（prettier 未拆行时合法，如
+    # `if(x) record(1,...,true); else record(2,...,true)`）。旧实现每行只 re.search 一次且
+    # recordSkip 优先，行内第一处之后的调用全逃逸（b188）。改为 finditer 逐处按各自偏移解析。
+    CALL_RE = re.compile(r"\brecord(?:Soft|Skip)?\s*\(")
     for i, line in enumerate(lines, start=1):
         stripped = line.strip()
         if stripped.startswith("//") or stripped.startswith("*"):
             continue
-        m = re.search(r"\brecord(?:Soft)?\s*\(", line)
-        m_skip = re.search(r"\brecordSkip\s*\(", line)
-        if not m and not m_skip:
+        if not CALL_RE.search(line):
             continue
-        # 偏移必须按**未 strip 的原始行**换算（旧写法拿 stripped 的相对位置加行首偏移，
-        # 缩进行会整体左移，取到的实参属于别处）
-        # b187：recordSkip 与 record/recordSoft 是不同调用，按各自 match 换算偏移
-        hit = m_skip if m_skip else m
-        offset = sum(len(x) + 1 for x in lines[: i - 1]) + hit.start()
-        if m_skip:
-            if _skip_fake_200(text, text.index("(", offset)):
-                findings.append(
-                    {
-                        "kind": "skip-fake-200",
-                        "file": path.replace(os.sep, "/"),
-                        "line": i,
-                        "text": _snippet(lines, i),
-                        "note": "",
-                    }
-                )
-            continue  # recordSkip 不走下面的 record 判据（第三参是 reason 字符串）
-        if _literal_true_arg(text, text.index("(", offset)):
-            findings.append(
-                {
-                    "kind": "literal-true",
-                    "file": path.replace(os.sep, "/"),
-                    "line": i,
-                    "text": _snippet(lines, i),
-                    "note": "",
-                }
-            )
         if RE_OR_TRUE.search(stripped):
-            findings.append(
-                {
-                    "kind": "or-true",
-                    "file": path.replace(os.sep, "/"),
-                    "line": i,
-                    "text": _snippet(lines, i),
-                    "note": "",
-                }
-            )
+            findings.append({"kind": "or-true", "file": path.replace(os.sep, "/"), "line": i,
+                             "text": _snippet(lines, i), "note": ""})
         if RE_SUSPECT_TAUTOLOGY.search(stripped):
-            findings.append(
-                {
-                    "kind": "or-ge-zero",
-                    "file": path.replace(os.sep, "/"),
-                    "line": i,
-                    "text": _snippet(lines, i),
-                    "note": "",
-                }
-            )
-        # 恒真比较只按**判定实参**判（b79 订正）：detail 参数里 `rowCount >= 0 ? ', rows=' : ''`
-        # 是显示三元（rowCount 用 -1 表示"读取失败"，本身可假），把它报成恒真断言会逼人改用例消警
-        # ⇒ 判据与代码脱钩（同 §3.59.5"断言工具自身的缺陷必须自曝"）。
-        args_ge, ok_ge = _call_args(text, text.index("(", offset))
-        judge_ge = args_ge[2] if ok_ge and len(args_ge) >= 3 else stripped
-        for m2 in RE_GE_ZERO.finditer(judge_ge):
-            # 判定实参里出现"某计数 >= 0 / > -1"即恒真；带 ok/pass 字样的变量名同样拦下
-            name = m2.group(1)
-            leaf = name.rsplit(".", 1)[-1]
-            if name in neg_names or leaf in neg_names:
-                continue
-            findings.append(
-                {
-                    "kind": "ge-zero",
-                    "file": path.replace(os.sep, "/"),
-                    "line": i,
-                    "text": _snippet(lines, i),
-                    "note": m2.group(1),
-                }
-            )
-            break
+            findings.append({"kind": "or-ge-zero", "file": path.replace(os.sep, "/"), "line": i,
+                             "text": _snippet(lines, i), "note": ""})
+        line_base = sum(len(x) + 1 for x in lines[: i - 1])
+        for hit in CALL_RE.finditer(line):
+            is_skip = hit.group(0).startswith("recordSkip")
+            offset = line_base + hit.start()
+            open_paren = text.index("(", offset)
+            if is_skip:
+                if _skip_fake_200(text, open_paren):
+                    findings.append({"kind": "skip-fake-200", "file": path.replace(os.sep, "/"),
+                                     "line": i, "text": _snippet(lines, i), "note": ""})
+                continue  # recordSkip 第三参是 reason，不走 record 判据
+            if _literal_true_arg(text, open_paren):
+                findings.append({"kind": "literal-true", "file": path.replace(os.sep, "/"),
+                                 "line": i, "text": _snippet(lines, i), "note": ""})
+            # 恒真比较只按**判定实参**判（b79 订正）：detail 参数里 `rowCount >= 0 ? ', rows=' : ''`
+            # 是显示三元（rowCount 用 -1 表示"读取失败"，本身可假），报成恒真会逼人改用例消警。
+            args_ge, ok_ge = _call_args(text, open_paren)
+            judge_ge = args_ge[2] if ok_ge and len(args_ge) >= 3 else stripped
+            for m2 in RE_GE_ZERO.finditer(judge_ge):
+                name = m2.group(1)
+                leaf = name.rsplit(".", 1)[-1]
+                if name in neg_names or leaf in neg_names:
+                    continue
+                findings.append({"kind": "ge-zero", "file": path.replace(os.sep, "/"),
+                                 "line": i, "text": _snippet(lines, i), "note": m2.group(1)})
+                break
 
     for m3 in RE_CATCH_TRUE_EXPR.finditer(text):
         ln = _line_of(text, m3.start())
@@ -669,6 +633,9 @@ def selftest() -> int:
             "recordSkip(32, 'no data', '环境无数据行', apiOk)",  # not报：变量判据，可假
             "recordSkip(33, 'no data', 'reason 里 recordSkip(x,true) 是文档引用', null)",  # not报：注释在字符串里
             "// recordSkip(34, 'doc', 'x', true) 注释里的反例：不得报",  # not报：注释行
+            # —— b188：同一行多处调用，第二处也必须被判（旧 finditer 缺失时只查第一处）——
+            "if (x) record(35, 'a', true); else record(36, 'b', true)",  # 两处都 literal-true
+            "recordSkip(37, 'a', '无数据', null); recordSkip(38, 'b', '无数据', true)",  # 第二处 skip-fake-200
             "",
         ]
     )
@@ -676,7 +643,8 @@ def selftest() -> int:
     lt_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "literal-true")
     # 1-based：2=`record(1,'b',true)`、4=模板含括号的真恒真、6=跨行 recordSoft 的第三参 true；
     # 1（失败分支 false + 模板）、3（变量判据）、5（缩进变量判据）、11（注释里的文档引用）都不得报
-    expect_lt = [2, 4, 6]
+    # b188：55（同行两处 record(...,true)，旧单行单次 search 漏掉整行）必须报
+    expect_lt = [2, 4, 6, 55]
     catch_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "catch-true")
     problems = []
     if lt_lines != expect_lt:
@@ -707,8 +675,9 @@ def selftest() -> int:
     # b187：recordSkip 第四参字面 true = 伪证兜底 200；50 必报，
     # 51（null=无 API）、52（变量可假）、53（字符串里提到）、54（注释行）都不得报
     skip_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "skip-fake-200")
-    if skip_lines != [50]:
-        problems.append(f"skip-fake-200 命中行应为 [50]，实得 {skip_lines}")
+    # 56（同行第二处 recordSkip(...,true)，旧 m_skip 取第一处 null 后整行漏检）必须报
+    if skip_lines != [50, 56]:
+        problems.append(f"skip-fake-200 命中行应为 [50, 56]，实得 {skip_lines}")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
