@@ -13,7 +13,7 @@
     python scripts/db_state_audit.py [db 路径] [--since HH:MM] [--json 输出]
 
 默认 db = `stepby-axum/data/stepby.db`（只读打开，绝不写库）。
-退出码：0 = 无严重项；1 = 存在 CRIT 项（供 CI/门禁串接）。
+退出码：0 = 无严重项；1 = 存在 CRIT 项（供 CI/门禁串接）；2 = 判据源读不了/解析失败（FATAL，本轮不作数）。
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import json
 import re
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 # 名称里出现这些片段 ⇒ 判定为"测试产生的数据指纹"（用于清点残留，不代表错误）
@@ -172,22 +173,38 @@ def count(con: sqlite3.Connection, sql: str, args: tuple = ()) -> int:
     return int(con.execute(sql, args).fetchone()[0])
 
 
-def sensitive_tier_patterns() -> tuple[str, ...]:
+def sensitive_tier_patterns(src: Path | None = None) -> tuple[str, ...]:
     """从 Rust 单一事实源解析敏感档位（b72 `SENSITIVE_LIMIT_TIERS`）。
 
     为什么读源码而不是硬编码清单：档位表改了（新增敏感端点）而本工具还按旧清单判，
     就会出现"漏播种检不出来 / 新档位被判成非敏感而免检"。源码即契约。
-    解析失败（格式变动）⇒ 返回空元组并让调用方跳过该项检查（**不产假 CRIT**）。
+
+    b185 fail-open 收口：解析失败（读不了 / 常量改名 / 格式重排致零命中）过去返回空元组，
+    让"敏感档是否落库 / 是否严于全局默认"这条**唯一**检查静默跳过——"读不出来"被折叠成
+    "没有敏感档"正是前言 ② 禁止的形态。现在一律 `RuntimeError` FATAL（`main()` 转退出码 2），
+    并把 `src` 参数化以便 `--selftest` 用临时样例双向证伪三种失败分支。
     """
-    src = Path(__file__).resolve().parent.parent / "stepby-axum" / "src" / "initialize" / "rate_limit.rs"
+    if src is None:
+        src = Path(__file__).resolve().parent.parent / "stepby-axum" / "src" / "initialize" / "rate_limit.rs"
     try:
-        text = src.read_text(encoding="utf-8")
-    except OSError:
-        return ()
+        text = src.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise RuntimeError(
+            f"敏感档位单一事实源读不出来：{src}（{exc}）⇒ 本轮不作数，"
+            f"不得折叠成『没有敏感档位』而跳过检查（前言 ②）"
+        ) from exc
     body = text.split("SENSITIVE_LIMIT_TIERS", 1)
     if len(body) != 2:
-        return ()
-    return tuple(dict.fromkeys(re.findall(r'^\s{8}"(/[a-zA-Z0-9_/{}.-]*)",', body[1], re.M)))
+        raise RuntimeError(
+            f"敏感档位常量 SENSITIVE_LIMIT_TIERS 在 {src} 中找不到（改名/被删）⇒ 本轮不作数"
+        )
+    found = tuple(dict.fromkeys(re.findall(r'^\s{8}"(/[a-zA-Z0-9_/{}.-]*)",', body[1], re.M)))
+    if not found:
+        raise RuntimeError(
+            f"敏感档位常量存在但解析出 0 条（{src}：缩进/元组格式变动？）⇒ "
+            f"不得折叠成『没有敏感档位』而跳过检查（前言 ②）"
+        )
+    return found
 
 
 def damaged_anchor_segments(
@@ -615,8 +632,57 @@ def selftest() -> int:
         and not (v2 > now + dt.timedelta(minutes=5)),
     )
     _selftest_anchors(check)
+    _selftest_sensitive_tiers(check)
     print("SYNTH_OK" if ok else "SYNTH_FAIL")
     return 0 if ok else 1
+
+
+def _selftest_sensitive_tiers(check) -> None:
+    """敏感档位解析判据的双向自检（b185）：读不出 / 改名 / 格式重排必须 FATAL，正控必须解析出条目。"""
+    # ① 正控：真实单一事实源必须解析出非空清单（下限而非定值，档位会随功能增加）
+    real = sensitive_tier_patterns()
+    check(f"真实源码解析出敏感档位（={len(real)}，必须 >0）", len(real) > 0)
+
+    with tempfile.TemporaryDirectory() as td:
+        # ② 读不出来（路径不存在）必须 FATAL，不得折叠成"没有敏感档位"
+        missing = Path(td) / "does-not-exist.rs"
+        try:
+            sensitive_tier_patterns(missing)
+            check("源文件读不出来必须 FATAL（不得静默跳过检查）", False)
+        except RuntimeError as exc:
+            check("源文件读不出来必须 FATAL（不得静默跳过检查）", "读不出来" in str(exc))
+
+        # ③ 常量被改名/删除必须 FATAL
+        renamed = Path(td) / "renamed.rs"
+        renamed.write_text("pub const OTHER_THING: &[&str] = &[];\n", encoding="utf-8")
+        try:
+            sensitive_tier_patterns(renamed)
+            check("常量改名必须 FATAL", False)
+        except RuntimeError as exc:
+            check("常量改名必须 FATAL", "找不到" in str(exc))
+
+        # ④ 常量在但格式重排致 0 命中必须 FATAL（旧实现在这里静默返回 ()，是本批修的假绿）
+        malformed = Path(td) / "malformed.rs"
+        malformed.write_text(
+            'pub const SENSITIVE_LIMIT_TIERS: &[&str] = &["/all-on-one-line"];\n',
+            encoding="utf-8",
+        )
+        try:
+            sensitive_tier_patterns(malformed)
+            check("格式重排解析出 0 条必须 FATAL（旧版静默跳过）", False)
+        except RuntimeError as exc:
+            check("格式重排解析出 0 条必须 FATAL（旧版静默跳过）", "0 条" in str(exc))
+
+        # ⑤ 合法样例必须解析成功（证明 FATAL 不是"什么都拒"的假阳性）
+        good = Path(td) / "good.rs"
+        good.write_text(
+            'pub const SENSITIVE_LIMIT_TIERS: &[(&str, i32)] = &[\n'
+            '        "/system/user/profile/updatePwd",\n'
+            '        "/system/user/resetPwd",\n'
+            '];\n',
+            encoding="utf-8",
+        )
+        check("合法样例解析出 2 条（FATAL 不得误伤正常格式）", len(sensitive_tier_patterns(good)) == 2)
 
 
 def _selftest_anchors(check) -> None:
@@ -681,7 +747,12 @@ def main() -> int:
         return 2
 
     audit = Audit(db, since)
-    result = audit.run()
+    try:
+        result = audit.run()
+    except RuntimeError as exc:
+        # 判据源坏（敏感档位读不了/改名/格式重排）= 本轮不作数，不能折叠成"没有 CRIT"放行。
+        print(f"[FATAL] {exc}", file=sys.stderr)
+        return 2
 
     for msg in result["crit"]:
         print(f"CRIT {msg}")

@@ -189,6 +189,25 @@ def resolve_target(token: str, index: dict[str, list[str]]) -> str | None:
     return hits[0] if len(hits) == 1 else None  # 同名多份 ⇒ 归属又不确定，不判
 
 
+def read_target_texts(root: str, index: dict[str, list[str]]) -> dict[str, str]:
+    """读取所有被引用目标的正文，供 any_headings 解析（b185）。
+
+    抽成纯函数是为了让 `--selftest` 能直接喂 GBK / 不可读夹具双向证伪：
+    `errors="replace"` 让 GBK 历史文件的 ASCII 标题仍可判（与 n_ref_check 同口径），
+    真·OSError 一律 FATAL——旧版 `UnicodeDecodeError/OSError: continue` 会把 rel 留在
+    md_index 却漏出 headings，令合法引用被误报"该文档里没有这个编号"（假红）。
+    """
+    texts: dict[str, str] = {}
+    for rel in sorted({r for hits in index.values() for r in hits}):
+        p = os.path.join(root, rel.replace("/", os.sep))
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                texts[rel] = fh.read()
+        except OSError as exc:
+            raise SystemExit(f"[FATAL] 引用目标读不出来：{p}（{exc}）⇒ 本轮不作数（b185）") from exc
+    return texts
+
+
 def broken_refs(text: str, current_rel: str, index: dict[str, list[str]],
                 headings: dict[str, set[str]]) -> tuple[list[tuple[int, str]], int, int]:
     """R2：编号引用必须能寻址。返回 ([(行号, 说明)], 已按归属核对的引用数, 归属不明未判的引用数)。
@@ -236,7 +255,7 @@ def selftest() -> int:
     # 组数由脚本自打（b84 收口）：原先那句 "SYNTH_OK … 18 组双向" 是手写常量，
     # 而它自己枚举出来的只有 6 + 11 = 17 条 ⇒ 增删用例时数字不动，标签与计数必然脱钩
     # （同 b83 "自检条数由脚本自打" 与 run-gates "标签与计数同源" 两条纪律）。
-    legs = {"R1": 0, "R2": 0}
+    legs = {"R1": 0, "R2": 0, "R3": 0}
 
     def expect(leg: str, failed: bool, msg: str) -> None:
         legs[leg] += 1
@@ -320,15 +339,39 @@ def selftest() -> int:
         expect("R2", resolve_target("A.md", idx2) != "A.md",
                f"⑰ 根目录文档裸文件名解析失败：实得 {resolve_target('A.md', idx2)!r}"
                f" 索引={idx2.get('A.md')!r}")
+    # ⑱–⑳ R3 读取口径（b185）：GBK 宽容解码必须保住 ASCII 标题；真 OSError 必须 FATAL
+    # （旧版 UnicodeDecodeError: continue 让 rel 留在索引却漏出 headings ⇒ 合法引用误报悬空）。
+    with tempfile.TemporaryDirectory(prefix="read-") as tmp:
+        idx3 = {"A.md": ["A.md"]}
+        # 正控：UTF-8 文档标题可读
+        with io.open(os.path.join(tmp, "A.md"), "w", encoding="utf-8") as fh:
+            fh.write("## 3.7 合法标题\n")
+        expect("R3", not ("3.7" in any_headings(read_target_texts(tmp, idx3)["A.md"])),
+               "⑱ UTF-8 目标标题必须可解析")
+        # 负向正控：GBK 编码但含 ASCII 标题 ⇒ errors=replace 仍须解析出 3.7（旧版直接跳过误报悬空）
+        with io.open(os.path.join(tmp, "A.md"), "wb") as fh:
+            fh.write("## 3.7 中文标题\n".encode("gbk"))
+        texts_gbk = read_target_texts(tmp, idx3)
+        expect("R3", not ("3.7" in any_headings(texts_gbk.get("A.md", ""))),
+               "⑲ GBK 目标的 ASCII 标题必须可解析（不得因解码失败跳过→误报悬空）")
+        # 真 OSError： rel 指向不存在的目标 ⇒ 必须 FATAL（不得折叠成"跳过"）
+        idx4 = {"Gone.md": ["Gone.md"]}
+        try:
+            read_target_texts(tmp, idx4)
+            fatal_ok = False
+        except SystemExit as err:
+            fatal_ok = "读不出来" in str(err)
+        expect("R3", not fatal_ok, "⑳ 目标文件真读不出来必须 FATAL（不得静默跳过）")
     if problems:
         for p in problems:
             print(f"❌ 章节编号守卫自检失败：{p}")
         return 1
-    print(f"SYNTH_OK 章节编号守卫 {legs['R1'] + legs['R2']} 组双向"
+    print(f"SYNTH_OK 章节编号守卫 {sum(legs.values())} 组双向"
           f"（R1 {legs['R1']} 条：唯一正控 / 重号点名带行号 / 围栏内不报 / "
           "围栏外仍报 / 跨层级同编号算重号 / 采集面缺失 FATAL；"
           f"R2 {legs['R2']} 条：合法跨文档引用放行 / 悬空点名 / 目标解析不到不判 / 同文档正控 / "
-          "同文档悬空点名 / 同名多份不判 / 围栏内不判 / 助词形状仍抓 / 核对计数与结论同源 / 镜像目录不得进索引 / 根文档裸文件名可解析）")
+          "同文档悬空点名 / 同名多份不判 / 围栏内不判 / 助词形状仍抓 / 核对计数与结论同源 / 镜像目录不得进索引 / 根文档裸文件名可解析；"
+          f"R3 {legs['R3']} 条：UTF-8 正控 / GBK 宽容解码保住 ASCII 标题 / 真 OSError 必须 FATAL）")
     return 0
 
 
@@ -348,14 +391,7 @@ def main() -> int:
         return selftest()
     targets = living_targets(args.root)
     index = md_index(args.root)
-    texts: dict[str, str] = {}
-    for rel in sorted({r for hits in index.values() for r in hits}):
-        p = os.path.join(args.root, rel.replace("/", os.sep))
-        try:
-            with open(p, encoding="utf-8") as fh:
-                texts[rel] = fh.read()
-        except (OSError, UnicodeDecodeError):
-            continue  # 读不到的目标 ⇒ 该引用归属判不了，不判红（只在采集面整体坏时 FATAL）
+    texts = read_target_texts(args.root, index)
     headings = {rel: any_headings(t) for rel, t in texts.items()}
     print(f"采集面：{len(targets)} 份现行文档（历史台账按口径不参与，见文件头 R2/范围说明）"
           f"；可解析的引用目标 {len(texts)} 份")

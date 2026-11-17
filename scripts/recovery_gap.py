@@ -317,8 +317,23 @@ def _resolve_doc(p: str, path: str, merged: str) -> str:
     return ""
 
 
-def dangling_refs(merged: str) -> tuple[list, list, list, list]:
-    """返回 (代码级悬挂, 文档/命令级悬挂, 写死的外部绝对路径, 文档口径含糊)。"""
+def _default_reader(path: str) -> str:
+    """待扫描文件的默认读取口径：GBK 等历史字节用 replace 保住 ASCII 引用，真 OSError 上抛。"""
+    with io.open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def dangling_refs(merged: str, reader=None, read_failures: list[str] | None = None) -> tuple[list, list, list, list]:
+    """返回 (代码级悬挂, 文档/命令级悬挂, 写死的外部绝对路径, 文档口径含糊)。
+
+    b185 fail-open 收口：`reader` 可注入（selftest 证伪读失败分支），`read_failures` 收集
+    真正读不出来的相对路径。旧实现 `except OSError: continue` 把读失败折叠成"跳过该文件"，
+    令该文件的悬挂引用静默漏报——"读不出来"被当成"没有悬挂"，正是前言反复禁止的形态。
+    现在读失败一律登记，调用方在 `--gate`/`--strict-docs` 下据此 fail-closed（本轮不作数），
+    不再让它伪装成"扫过且干净"。
+    """
+    if reader is None:
+        reader = _default_reader
     code, ext = [], []
     amb, doc = [], []
     seen_code, seen_ext = set(), set()
@@ -331,8 +346,10 @@ def dangling_refs(merged: str) -> tuple[list, list, list, list]:
                       # 注释里的路径是说明，不构成运行时依赖。
         is_doc = rel_from_root.endswith(".md")
         try:
-            text = io.open(path, encoding="utf-8", errors="replace").read()
-        except OSError:
+            text = reader(path)
+        except OSError as exc:
+            if read_failures is not None:
+                read_failures.append(f"{rel_from_root}（{type(exc).__name__}）")
             continue
         for ln, line in enumerate(text.split("\n"), 1):
             t = line.strip()
@@ -562,6 +579,37 @@ def selftest() -> int:
             if quiet in targets:
                 fails.append(f"`{quiet}` 不得算悬挂（存在/裸包名/注释行三种形状）")
 
+    # ⑬ b185 fail-open 回归：读失败必须被登记（不得静默折叠成"扫过且无悬挂"）。
+    # 用注入的 reader 精确制造 OSError，避免依赖本机文件权限（Windows 上不可靠）。
+    with tempfile.TemporaryDirectory() as td:
+        io.open(os.path.join(td, "a.mjs"), "w", encoding="utf-8").write("import './gone.json';\n")
+        io.open(os.path.join(td, "b.mjs"), "w", encoding="utf-8").write("import './gone2.json';\n")
+
+        def _boom(path: str) -> str:
+            if path.endswith("a.mjs"):
+                raise OSError("simulated unreadable")
+            return _default_reader(path)
+
+        # 全部可读：失败清单为空，悬挂照常点名（正控）
+        clean: list[str] = []
+        code_ok, *_ = dangling_refs(td, read_failures=clean)
+        groups += 1
+        if clean or not any(c["target"] == "./gone.json" for c in code_ok):
+            fails.append(f"可读文件的悬挂必须照常点名且失败清单为空（实际失败={clean}）")
+        # a.mjs 读失败：必须登记，且不得因为它漏报而被当成"无悬挂的干净文件"
+        failed: list[str] = []
+        code_bad, *_ = dangling_refs(td, reader=_boom, read_failures=failed)
+        groups += 1
+        if not any("a.mjs" in f for f in failed):
+            fails.append(f"读失败的文件必须登记进 read_failures（实际={failed}）")
+        groups += 1
+        if any(c["file"].endswith("a.mjs") for c in code_bad):
+            fails.append("读失败的文件不该产出悬挂结论（本轮对它不作数）")
+        # b.mjs 仍可读 ⇒ 它的悬挂必须照常出现（读失败不得连坐其它文件）
+        groups += 1
+        if not any(c["target"] == "./gone2.json" for c in code_bad):
+            fails.append("读失败不得连坐：其它可读文件的悬挂仍须点名")
+
     # ⑪⑫ 陈旧条目比较式（与 main 共用同一实现）：删一条必须进 stale，命中一条必须不进
     saved_targets = {"scripts/a.py", "docs/b.md"}
     groups += 1
@@ -713,7 +761,11 @@ def main() -> int:
             print(f"     - {m}")
 
     print("B) 引用悬挂（树里有人引用这个路径，但文件不在）")
-    code, doc, ext, amb = dangling_refs(merged)
+    read_failures: list[str] = []
+    code, doc, ext, amb = dangling_refs(merged, read_failures=read_failures)
+    if read_failures:
+        print(f"  ⛔ {len(read_failures)} 份文件读不出来，本轮对它们的悬挂判定不作数"
+              f"（不得折叠成'没有悬挂'）：{', '.join(read_failures[:8])}")
     print(f"  代码级（import/readFile/include_str）悬挂 {len(code)} 处")
     for c in code[: args.show]:
         print(f"     - {c['file']}:{c['line']} -> {c['target']}   | {c['text']}")
@@ -779,6 +831,8 @@ def main() -> int:
     blockers = []
     if (args.gate or args.strict_docs) and health and on_this_tree:
         blockers.append(f"采集面前置对账 {len(health)} 条未清（口径坏了 ⇒ 下面所有计数都不作数）")
+    if (args.gate or args.strict_docs) and read_failures:
+        blockers.append(f"文件读不出来 {len(read_failures)} 份（本轮判定不作数，不得折叠成'没有悬挂'）")
     if args.gate and (total_a or code):
 
         blockers.append(f"基线缺失 {total_a} / 代码级悬挂 {len(code)}（--gate）")

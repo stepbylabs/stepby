@@ -126,6 +126,30 @@ function readText(p) {
   try { return fs.readFileSync(p, 'utf8') } catch { return null }
 }
 
+/**
+ * 增量游标的"是否跳过 / 是否推进"决定（b185，纯函数供 selftest 双向钉住）。
+ *
+ * 关键不变量：**只有扫描成功（code !== null）才允许推进游标**。旧实现无条件先写
+ * nextCursor，读失败时 continue 会把该文件永久标成"已审"⇒ 静默漏审（fail-open）。
+ * 返回 { skip, advance }：skip=本轮是否跳过扫描，advance=本轮是否把 sig 写入游标。
+ *
+ * 【b185 修正】advance 必须 = (code !== null)，与 skip 正交：
+ * - 未变化且可读（skip=true）：仍要 advance=true 保留游标条目。nextCursor 每轮**整体重建**，
+ *   skip 时若 advance=false，该文件就不再出现在新游标里 ⇒ 下轮无法再判定"未变化"⇒ 游标逐轮
+ *   塌缩成只剩变更文件（实测 567→1），增量退化为近乎全扫，且 skippedFiles 归零会误触发
+ *   annotateCallers/ruleAllowlistedCallSites 全量副产物。
+ * - 读失败（code=null）：skip=false 且 advance=false ⇒ 不登记，下轮自然重试（fail-closed）。
+ */
+function cursorDecision(cursorSig, sig, code, full, changed) {
+  const unchanged = !full && !changed && cursorSig === sig
+  // 读失败的文件即使 sig 与游标相同也必须重试：游标本不该为它推进过；这里显式不跳过，
+  // 让"读不出来"永远走不到"当未变化跳过"的分支（双保险）。
+  const skip = unchanged && code !== null
+  // 推进与跳过正交：凡成功读到（含被跳过的未变化文件）都登记 sig；仅读失败不登记。
+  const advance = code !== null
+  return { skip, advance }
+}
+
 function rel(p) { return path.relative(ROOT, p).replace(/\\/g, '/') }
 
 /** Markdown 表格单元格归一：折叠换行/连续空白 + 转义字面竖线。
@@ -1096,10 +1120,14 @@ function run() {
     try { st = fs.statSync(file) } catch { continue }
     const key = rel(file)
     const sig = `${st.mtimeMs}:${st.size}`
-    nextCursor[key] = sig
-    if (!FULL && !CHANGED && cursor[key] === sig) { skippedFiles++; continue }
-
+    // b185：先读再决定跳过/推进——读失败的文件永不推进游标、也永不当"未变化"跳过，
+    // 下次运行自然重试（曲线见 cursorDecision 纯函数注释与 selftest 双向用例）。
     const code = readText(file)
+    const decision = cursorDecision(cursor[key], sig, code, FULL, CHANGED)
+    // 先按 advance 登记游标（含未变化被跳过的文件），再判 skip——否则 skip 分支提前 continue
+    // 会让只读成功的文件丢失游标条目，游标逐轮塌缩（b185 修正）。
+    if (decision.advance) nextCursor[key] = sig
+    if (decision.skip) { skippedFiles++; continue }
     if (code == null) continue
     scannedFiles++
     const aliases = loadAliases(code)
@@ -1358,6 +1386,28 @@ function selftest() {
     if (got !== want) fail(`${name}：期望 ${want}，实际 ${got}`)
   }
 
+  // --- b185 增量游标：读失败不得推进游标（fail-open 回归）+ 未变化跳过者仍须登记 ---
+  expect('游标: 未变化且读成功 ⇒ 跳过扫描但保留游标（advance=true 防塌缩）',
+    JSON.stringify(cursorDecision('S1', 'S1', 'code', false, false)),
+    JSON.stringify({ skip: true, advance: true }))
+  expect('游标: 读成功且 sig 变了 ⇒ 扫描并推进',
+    JSON.stringify(cursorDecision('S0', 'S1', 'code', false, false)),
+    JSON.stringify({ skip: false, advance: true }))
+  // 核心回归①：旧实现无条件 advance ⇒ 读失败被标"已审"永久漏审；现在 advance=false 下次重试
+  expect('游标: 读失败 ⇒ 不跳过、不推进（下次必须重试）',
+    JSON.stringify(cursorDecision('S1', 'S1', null, false, false)),
+    JSON.stringify({ skip: false, advance: false }))
+  // 核心回归②：sig 变了但读失败 ⇒ 同样不推进（不能把没审成功的新版本标成已审）
+  expect('游标: sig 变 + 读失败 ⇒ 不跳过、不推进',
+    JSON.stringify(cursorDecision('S0', 'S1', null, false, false)),
+    JSON.stringify({ skip: false, advance: false }))
+  expect('游标: full 模式忽略游标、读成功必推进',
+    JSON.stringify(cursorDecision('S1', 'S1', 'code', true, false)),
+    JSON.stringify({ skip: false, advance: true }))
+  expect('游标: full 模式读失败仍不推进',
+    JSON.stringify(cursorDecision('S1', 'S1', null, true, false)),
+    JSON.stringify({ skip: false, advance: false }))
+
   // --- R3 不该报的三种权限键上下文 ---
   const matrixRegion = [
     'pub const TENANT_FILTER_MATRIX: &[(&str, &str, TenantFilterTier)] = &[',
@@ -1512,7 +1562,8 @@ function selftest() {
 
   console.log(`自检 ${checks.length} 条双向判据全部符合`
     + '（R3 非键噪声 5 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
-    + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条）')
+    + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条 /'
+    + ' b185 增量游标 6 条（读失败不跳过不推进 / 未变化跳过者仍登记防塌缩 / full 双向））')
   console.log('SYNTH_OK')
 }
 
