@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T10:22:42Z",
+  "generatedAt": "2026-11-17T12:23:20Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -12,10 +12,24 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "86ce9b5f3761f99e9582e0855cf77dd259a1017b",
+        "short": "86ce9b5",
+        "date": "2026-11-17T20:21:21+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份（树哈希尺：tree=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
         "short": "b4cf85f",
         "date": "2026-10-29T00:33:59+08:00",
         "subject": "archive: 7d27dcb b119 lint-staged backup",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a",
+        "short": "d2dcc24",
+        "date": "2026-11-17T20:21:45+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份 + 作废包装 723e115（两枚 tree 均=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
         "ancestorOfHead": false
       },
       {
@@ -67,6 +81,7 @@
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
         "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
         "50f634a21a903fec00ffffd3169200d2004d1133",
+        "53662cfc76852082203099cb65a1776ac9f66aad",
         "53f18e77cdb3ef51c5271838039aed333ce23653",
         "54816bd18aa264b439738a2ba064ee2b8cd5fa70",
         "5668a55a05df02143afac925c2c22a09696fb21c",
@@ -296,6 +311,10 @@
     "fc145f4d7263b4b3f2e39a8f71ea4dcd0723c861": "b181 提交 stepby-vue 时 lint-staged（eslint --fix + prettier --write）留下的 WIP 备份：^{tree}=bea78aff0925fa1616497084817da7a75b7a3ea2 与最终 1ec5946^{tree} 逐字符相同、git diff --name-only 空输出 ⇒ 钩子未改内容、本轮 9 文件改动已 100% 落地；已并入 refs/archive/lint-staged-backups（9f3a141 包装，双父链扩为旧 ref + 本枚）。",
     "29a69197efaeb6bc07241f352f330f8001aeb7b7": "b183 提交 stepby-vue（e345c69，含 b182 日期戳 + b183 三页竞态/e2e 判据，9 文件）时 lint-staged（eslint --fix + prettier --write）留下的 WIP 备份：其 ^{tree}=9c6b9b07c51c1f8cb7710f1f26f04aad60917f03 与最终 e345c69^{tree} 逐字符相同、git diff --name-only 29a6919 e345c69 空输出（0 文件）⇒ 钩子未改内容、本轮 9 文件改动 100% 落地；已用 commit-tree 以旧归档 tip 9f3a141 + 本枚为父生成 0db5db3、refs/archive/lint-staged-backups 前移（覆盖 123→124 枚）。树哈希尺成立。",
     "701c62d1aded926defacd99534699a8757a80bb3": "b184 提交 stepby-vue(e2e commit 907f5e7)时 lint-staged 留下的 WIP 备份：^{tree}=fb14dac62f6d9df47a298d35efb52ee825deb8b5 与最终竞态 commit 17ea0c1^{tree} 逐字符相同、git diff --name-only 两枚备份对 17ea0c1 均空输出 ⇒ 钩子未改字节、本批 5 文件改动 100% 落地；树哈希尺定性，已归档 c2f3bad.",
-    "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7": "b184 提交 stepby-vue(竞态 commit 17ea0c1)时 lint-staged 留下的 WIP 备份：^{tree}=fb14dac62f6d9df47a298d35efb52ee825deb8b5 与最终 17ea0c1^{tree} 逐字符相同、git diff --name-only 空输出 ⇒ 钩子未改内容；树哈希尺定性，已归档 c2f3bad."
+    "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7": "b184 提交 stepby-vue(竞态 commit 17ea0c1)时 lint-staged 留下的 WIP 备份：^{tree}=fb14dac62f6d9df47a298d35efb52ee825deb8b5 与最终 17ea0c1^{tree} 逐字符相同、git diff --name-only 空输出 ⇒ 钩子未改内容；树哈希尺定性，已归档 c2f3bad.",
+    "53662cfc76852082203099cb65a1776ac9f66aad": "b185 lint-staged 备份：WIP on main 17ea0c1；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容",
+    "723e1159b339f38e2c834bc6d04b16767b890098": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
+    "86ce9b5f3761f99e9582e0855cf77dd259a1017b": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
+    "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡"
   }
 }

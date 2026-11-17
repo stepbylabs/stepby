@@ -142,4 +142,11 @@
 - vue `807f27e` — `fix(race):` handleAdd 在飞详情族（menu/job/sub/useCrudTable）+ dict 类型时间线 + 承诺面扩员（8 文件，lint-staged 钩子 eslint/prettier 通过、无 WIP 悬挂）。
 - 根仓 `a101a54` — `fix(gates):` db_state/doc_heading/recovery_gap 读失败 fail-closed + tenant 游标塌缩回归 + 三把 selftest 双向 + b185 台账（7 文件）。
 
-提交后复验：三仓 `git status` 干净；悬挂审计 `red=[]`（根仓 0 / axum 0 / vue 3 枚历史已定性，无新增）；文档门禁五把 + config_parity 全 EXIT=0。全量断面仍属 b180，按十轮节奏下个全量轮再跑。
+提交后复验：三仓 `git status` 干净；悬挂审计 `red=[]`；文档门禁五把 + config_parity 全 EXIT=0。全量断面仍属 b180，按十轮节奏下个全量轮再跑。
+
+**悬挂归档登记**：vue `lint-staged` 钩子在本批 vue 提交时留 WIP `53662cf`（树哈希尺：tree=
+`40a6db8` = HEAD `807f27e` 整树、diff 空输出），用 `commit-tree <HEAD tree> -p c2f3bad -p 53662cf`
+生成合规包装 `17dccba`、归档 ref 前移并 `--update-baseline` 登记：`archived` 126→127、WIP 入册。
+归档包装试错期间产生 3 枚作废包装 `723e115`/`86ce9b5`/`d2dcc24`（三枚 tree 均 = HEAD 整树、diff
+空输出、无独有内容），按实登记 dispositions（不执行 `git gc --prune`），随 gc 自然消亡；悬挂终态
+`red=[]`（根仓 0 / axum 0 / vue 历史已定性枚 + 本批 4 枚均已定性）。
