@@ -84,11 +84,14 @@ jobs:
       - name: Fetch dependencies
         run: cargo fetch
 
+      # b190：根 manifest 同时是 [package] + [workspace]（members=governance/migration）。
+      # 不带 --all/--workspace 时 fmt/clippy 只检查根 crate，两个成员 crate 从未被门禁覆盖——
+      # 实测 governance 藏着 2 个 --all-targets 错误。采集面必须覆盖整个 workspace。
       - name: Format check
-        run: cargo fmt -- --check
+        run: cargo fmt --all -- --check
 
       - name: Clippy (deny warnings)
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test (SQLite in-memory)
         run: cargo test --workspace

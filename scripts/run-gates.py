@@ -622,6 +622,46 @@ def manifest_gaps(
     return problems
 
 
+def _gate_cmd(gates, name: str) -> list[str]:
+    """取一条门禁的命令数组（合成夹具用）；不存在则空数组。"""
+    for g in gates:
+        if g[0] == name:
+            return list(g[2])
+    return []
+
+
+def workspace_scope_flags(gates, ci_lines: list[str]) -> list[str]:
+    """b190：核验 fmt/clippy 门禁是否覆盖整个 workspace，返回缺口列表（空=合格）。
+
+    根 manifest 同时是 [package]+[workspace]（members=governance/migration）；不带
+    `--all`/`--workspace` 时 `cargo fmt`/`cargo clippy` 只检查根 crate，两个成员 crate
+    逃出采集面——实测 governance 藏着 2 个 `--all-targets` 错误却长期全绿（与 b188
+    "clippy 只跑 --lib 漏掉预存错误"同族）。此判据把 GATES 与 CI 两处命令形状一起钉住，
+    纯函数便于合成正反两面。"""
+    problems: list[str] = []
+    if "--all" not in _gate_cmd(gates, "fmt"):
+        problems.append("run-gates fmt 缺 --all（成员 crate 逃出采集面）")
+    if "--workspace" not in _gate_cmd(gates, "clippy"):
+        problems.append("run-gates clippy 缺 --workspace（成员 crate 逃出采集面）")
+    ci_fmt = [ln for ln in ci_lines if "cargo fmt" in ln and "run:" in ln]
+    ci_clip = [ln for ln in ci_lines if "cargo clippy" in ln and "run:" in ln]
+    if not ci_fmt or not all("--all" in ln for ln in ci_fmt):
+        problems.append("CI fmt 缺 --all")
+    if not ci_clip or not all("--workspace" in ln for ln in ci_clip):
+        problems.append("CI clippy 缺 --workspace")
+    return problems
+
+
+def _read_ci_lines() -> list[str]:
+    """读 CI yaml 的行（路径拼接，避免整串形如"目录/文件"被悬挂引用判据采集）。"""
+    p = os.path.join(REPO, ".github", "workflows", "ci" + ".yml")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
 def run_selftest() -> int:
     """退出码分类、选择语义、**清单结构不变式**与**环境归因**的自检（合成输入，双向）。"""
     fake = [("helmrender", "", [], "py"), ("helmvals", "", [], "py"), ("clippy", "", [], "cargo")]
@@ -816,6 +856,23 @@ def run_selftest() -> int:
          near_names("helmvals", fake)[:1] == ["helmvals"]),
         ("提示：毫无关系的模式也要给出候选而不是空话",
          len(near_names("qqqqq", fake)) >= 1),
+        # ---- 项 12（b190）：Rust 门禁 workspace 采集面，正反两面 ----
+        ("b190 正控：当前 GATES + CI 命令都带 workspace 覆盖标志 ⇒ 无缺口",
+         workspace_scope_flags(GATES, _read_ci_lines()) == []),
+        ("b190 反例：GATES fmt 缺 --all ⇒ 必须报缺口",
+         any("run-gates fmt" in p for p in workspace_scope_flags(
+             [("fmt", "", ["cargo", "fmt", "--check"], "cargo"),
+              ("clippy", "", ["cargo", "clippy", "--workspace"], "cargo")], []))),
+        ("b190 反例：GATES clippy 缺 --workspace ⇒ 必须报缺口",
+         any("run-gates clippy" in p for p in workspace_scope_flags(
+             [("fmt", "", ["cargo", "fmt", "--all"], "cargo"),
+              ("clippy", "", ["cargo", "clippy", "--all-targets"], "cargo")], []))),
+        ("b190 反例：CI fmt 行缺 --all ⇒ 必须报缺口",
+         any("CI fmt" in p for p in workspace_scope_flags(
+             GATES, ["  - name: Format", "    run: cargo fmt --check"]))),
+        ("b190 反例：CI clippy 行缺 --workspace ⇒ 必须报缺口",
+         any("CI clippy" in p for p in workspace_scope_flags(
+             GATES, ["  - name: Clippy", "    run: cargo clippy --all-targets -- -D warnings"]))),
     ]
     bad = [d for d, ok in checks if not ok]
     if bad:
@@ -855,8 +912,11 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 于是 b150 写下的 ④ 两条断言从来没被执行过（一条参考集合包含被审对象自己的恒不成立、
     # 一条夹具喂的是恒真 carrier stub）。本批接上载体后立刻红 4 条，逐条按根修。
     ("gatesynth",   REPO, ["{py}", "scripts/run-gates.py", "--selftest"], "py"),
-    ("fmt",         AXUM, ["cargo", "fmt", "--check"], "cargo"),
-    ("clippy",      AXUM, ["cargo", "clippy", "-j", "4", "--all-targets", "--", "-D", "warnings"], "cargo"),
+    # b190：根 manifest 同时是 [package]+[workspace]（members=governance/migration）。
+    # 不带 --all/--workspace 时只检查根 crate，两个成员 crate 从未被门禁覆盖——
+    # 实测 governance 藏着 2 个 --all-targets 错误。采集面必须覆盖整个 workspace。
+    ("fmt",         AXUM, ["cargo", "fmt", "--all", "--", "--check"], "cargo"),
+    ("clippy",      AXUM, ["cargo", "clippy", "-j", "4", "--workspace", "--all-targets", "--", "-D", "warnings"], "cargo"),
     # 后端文档门禁的**本地载体**（AGENTS《门禁全景》里那行"cargo doc 0 警告"）。
     # b70 把它写成 CI 步骤，可本根仓 `git remote -v` 为空 ⇒ 那条 CI 从未执行，于是这条门禁
     # 长期"写在文档里、没有任何生效路径"：b85 提交后复跑才发现 `shared_store/gc.rs` 里
