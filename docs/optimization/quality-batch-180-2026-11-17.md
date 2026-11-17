@@ -158,9 +158,16 @@ stepby-axum 0 枚 / stepby-vue 3 枚（`4c3689d` / `b4cf85f` / `84e032f`，均�
 - 三个口径闸全部实跑转绿（读数见 §4.2）：actgate 99.8% / operlog 1159 操作失败未登记 0 /
   backendlog 3594 条未登记 0，均 EXIT=0；backendlog 的窗口+日志源口径教训已固化在 §4.2 注。
 
-**三仓提交**：待收尾回填（任务4）。
+**三仓提交（b180 收尾 + b181 增量，已落地）**：
+- stepby-axum `6174f05` — 回放双计根修 / SSO 解码留痕 / oper_log 读失败哨兵 / b180 菜单图标对账。
+- stepby-vue `1ec5946` — 三页详情竞态 / dataRule 解绑 / b180 图标守卫与 F114/a11y 修复。
+- 根仓 `6fec924` — b180 全量台账定稿 + 三仓指针 + b181 门禁断面回填；`cc78a75` — 悬挂基线登记。
 
-**终态核查**：待提交后补记（悬挂审计 EXIT、三仓工作树洁净、commit message 无超长行）。
+**终态核查（已补记）**：悬挂审计 `--json` EXIT=0（根仓 0 / axum 0 / vue 3，与基线一致、无新增不可达提交）；
+提交后 vue lint-staged 留 1 枚 WIP 备份 `fc145f4`，按树哈希尺定性（`^{tree}=bea78af` 与 `1ec5946^{tree}`
+逐字符相同、diff 空输出）+ 并入 `refs/archive/lint-staged-backups`（`9f3a141` 包装）+ dispositions 证据 +
+archived 并集 123→124，未做不可逆清理；三仓工作树洁净（仅 `_b180_fullrun_start.txt` 哨兵按惯例不入库）；
+三仓 commit message 无 >200 字符行。
 
 
 ## 7 b181 增量轮：三路深审驱动的七项修复（每项含级联影响点）
