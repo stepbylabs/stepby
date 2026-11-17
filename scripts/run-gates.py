@@ -631,24 +631,37 @@ def _gate_cmd(gates, name: str) -> list[str]:
 
 
 def workspace_scope_flags(gates, ci_lines: list[str]) -> list[str]:
-    """b190：核验 fmt/clippy 门禁是否覆盖整个 workspace，返回缺口列表（空=合格）。
+    """b190/b191：核验 Rust 门禁（fmt/clippy/test）是否覆盖整个 workspace，返回缺口列表（空=合格）。
 
     根 manifest 同时是 [package]+[workspace]（members=governance/migration）；不带
-    `--all`/`--workspace` 时 `cargo fmt`/`cargo clippy` 只检查根 crate，两个成员 crate
-    逃出采集面——实测 governance 藏着 2 个 `--all-targets` 错误却长期全绿（与 b188
-    "clippy 只跑 --lib 漏掉预存错误"同族）。此判据把 GATES 与 CI 两处命令形状一起钉住，
+    `--all`/`--workspace` 时 Cargo 只作用于根 crate，两个成员 crate 逃出采集面——
+    b190 实测 fmt/clippy 因此漏掉 governance 的 2 个 clippy 错误；b191 发现 libtest
+    同为 `cargo test --lib`（漏 governance 24 个单测，而 CI 的 `cargo test --workspace`
+    覆盖）——本地门禁跑绿而 CI 抓到回归。此判据把 GATES 与 CI 两处命令形状一起钉住，
     纯函数便于合成正反两面。"""
     problems: list[str] = []
     if "--all" not in _gate_cmd(gates, "fmt"):
         problems.append("run-gates fmt 缺 --all（成员 crate 逃出采集面）")
     if "--workspace" not in _gate_cmd(gates, "clippy"):
         problems.append("run-gates clippy 缺 --workspace（成员 crate 逃出采集面）")
+    if "--workspace" not in _gate_cmd(gates, "libtest"):
+        problems.append("run-gates libtest 缺 --workspace（governance 单测逃出采集面）")
     ci_fmt = [ln for ln in ci_lines if "cargo fmt" in ln and "run:" in ln]
     ci_clip = [ln for ln in ci_lines if "cargo clippy" in ln and "run:" in ln]
+    # CI 里有两类 cargo test：主测试步骤（`cargo test --workspace`）与方言冒烟
+    # （`cargo test --lib live_db_smoke -- --ignored`，单 crate 是刻意的）。采集面判据只看
+    # 主测试步骤——排除带 --ignored/live_db_smoke 的定向冒烟，否则会把合理特例误报成缺口。
+    ci_test = [
+        ln for ln in ci_lines
+        if "cargo test" in ln and "run:" in ln
+        and "--ignored" not in ln and "live_db_smoke" not in ln
+    ]
     if not ci_fmt or not all("--all" in ln for ln in ci_fmt):
         problems.append("CI fmt 缺 --all")
     if not ci_clip or not all("--workspace" in ln for ln in ci_clip):
         problems.append("CI clippy 缺 --workspace")
+    if not ci_test or not all("--workspace" in ln for ln in ci_test):
+        problems.append("CI test 缺 --workspace")
     return problems
 
 
@@ -873,6 +886,15 @@ def run_selftest() -> int:
         ("b190 反例：CI clippy 行缺 --workspace ⇒ 必须报缺口",
          any("CI clippy" in p for p in workspace_scope_flags(
              GATES, ["  - name: Clippy", "    run: cargo clippy --all-targets -- -D warnings"]))),
+        # ---- b191：libtest 的 workspace 覆盖（正反两面，防 governance 单测再次逃出采集面）----
+        ("b191 反例：GATES libtest 缺 --workspace ⇒ 必须报 libtest 缺口",
+         any("libtest" in p for p in workspace_scope_flags(
+             [("fmt", "", ["cargo", "fmt", "--all"], "cargo"),
+              ("clippy", "", ["cargo", "clippy", "--workspace"], "cargo"),
+              ("libtest", "", ["cargo", "test", "--lib"], "cargo")], []))),
+        ("b191 反例：CI test 行缺 --workspace ⇒ 必须报 CI test 缺口",
+         any("CI test" in p for p in workspace_scope_flags(
+             GATES, ["  - name: Test", "    run: cargo test"]))),
     ]
     bad = [d for d, ok in checks if not ok]
     if bad:
@@ -924,7 +946,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 而台账与 AGENTS 还记着"cargo doc EXIT=0"（见 b85 台账 §19）。
     # RUSTDOCFLAGS 由 GATE_ENV 单独给，不污染其余 cargo 门禁。
     ("docgate",     AXUM, ["cargo", "doc", "--no-deps", "--document-private-items"], "cargo"),
-    ("libtest",     AXUM, ["cargo", "test", "-j", "4", "--lib"], "cargo"),
+    # b191：libtest 原为 `cargo test --lib`（只根 crate），漏掉 governance 成员 crate 的
+    # 24 个单测（CI 的 `cargo test --workspace` 却覆盖）——本地门禁跑绿而 CI 抓到回归。
+    # 补 --workspace 与 CI 对齐，三 crate 的 lib 测试一次全覆盖。
+    ("libtest",     AXUM, ["cargo", "test", "-j", "4", "--workspace", "--lib"], "cargo"),
     ("migtest",     AXUM, ["cargo", "test", "-j", "4", "-p", "migration"], "cargo"),
     ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot"], "node"),
     # b151：`vuetsc` 从"裸跑 vue-tsc"换成**活性 + 棘轮**双判的包装器。
