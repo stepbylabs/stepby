@@ -89,7 +89,7 @@
 
 ## 5 终态回填
 
-**提交**：vue `f6feda5` / 根仓本轮提交（台账 + 悬挂基线 + gitlink 指针）；axum 本轮零改动。
+**提交**：vue `f6feda5` / 根仓 `a343ccb`（台账 + 悬挂基线 + gitlink 指针）；axum 本轮零改动。
 三仓各自干净。vue lint-staged 钩子备份 `e54976d` 树哈希尺 = HEAD 整树（`dab5372`，diff 空），
 按 b86 §12 归档：archive 包装 `4bbfb36` 并入 `refs/archive/lint-staged-backups`，
 dispositions 登记，archived 129→130，悬挂终态 `red=[]`。全量断面仍属 b180，本增量轮未跑。
