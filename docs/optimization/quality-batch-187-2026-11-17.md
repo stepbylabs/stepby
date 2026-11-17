@@ -102,4 +102,7 @@ runner 分桶、main.mjs recordSkip、cfgstruct/dialect/sensitive 采集面、n_
 
 ## 6 终态回填
 
-（提交后回填）
+**提交**：与 b186 合并收尾——axum `d4d6278` / vue `d14f88c` / 根仓 `9bd3100`。三仓干净；
+vue lint-staged 钩子备份 `039da4b` 树哈希尺 = HEAD 整树（diff 空），归档包装 `e698672`
+并入 `refs/archive/lint-staged-backups`，悬挂终态 `red=[]`（vue archived 127→128）。
+全量断面仍属 b180，本增量轮未跑。

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T12:23:20Z",
+  "generatedAt": "2026-11-17T13:39:07Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -46,6 +46,7 @@
       "ref": "refs/archive/lint-staged-backups",
       "commits": [
         "0126df6401ccc561773e8a3528060e05662bea31",
+        "039da4b93ec1ff4709ac4c3d29ca8b5dbe72388c",
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
         "070be813a646f295c9389429e7c8f8b76641c28d",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
@@ -315,6 +316,7 @@
     "53662cfc76852082203099cb65a1776ac9f66aad": "b185 lint-staged 备份：WIP on main 17ea0c1；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容",
     "723e1159b339f38e2c834bc6d04b16767b890098": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
     "86ce9b5f3761f99e9582e0855cf77dd259a1017b": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
-    "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡"
+    "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a": "b185 归档包装试错作废件（subject 格式/父序调整中被合规包装 17dccba 取代）；树哈希尺 tree=40a6db8=807f27e 整树、diff 空输出，无独有内容，随 gc 自然消亡",
+    "039da4b93ec1ff4709ac4c3d29ca8b5dbe72388c": "b186-b187 d14f88c 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=ca7d292 = HEAD d14f88c^{tree}，git diff 039da4b d14f88c 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 e698672 并入 refs/archive/lint-staged-backups"
   }
 }

@@ -148,4 +148,7 @@
 
 ## 6 终态回填
 
-（提交后回填）
+**提交**：axum `d4d6278` / vue `d14f88c`（含 §2.7 半成品收尾）/ 根仓 `9bd3100`（b186+b187 合并提交）。
+三仓干净；vue lint-staged 钩子备份 `039da4b` 树哈希尺 = HEAD `d14f88c` 整树（diff 空输出）⇒
+归档包装 `e698672` 并入 `refs/archive/lint-staged-backups`，`dispositions` 逐枚证据登记，
+悬挂审计终态 `red=[]`（vue archived 127→128）。全量断面仍属 b180，本增量轮未跑。
