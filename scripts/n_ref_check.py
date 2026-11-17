@@ -56,7 +56,14 @@ SELF = os.path.abspath(__file__)
 
 #: 编号的形状：批次号 3 位 + 批内字母序号。刻意要求**两边都是字面**，`N-1` / `N-abc-D` 不算，
 #: 否则台账里"§3.114 的 N-…"这类散文会被采集成引用（实测第一版就误收过一条）。
-ID_RE = re.compile(r"N-(\d{3}-[A-Z])\b")
+# b184：后边界用「非 ASCII 字母/数字/连字符」而不是 `\b`。`\b` 是 ASCII 词边界，
+# 中文紧邻（`N-155-G条`、`N-146-B的`）时 G 与「条」都算"词字符"⇒ 边界不成立 ⇒ 引用漏采，
+# 于是"写法紧贴中文的无载体编号"被当成不存在 = 假绿。改用负向先行断言后中文紧邻能采到，
+# 同时 ASCII 延续（`N-155-GXYZ`/`N-155-G9`/`N-155-G-A`）仍不误采。
+# 注意：定义侧 DEF_*_RE 刻意**仍用 `\b`**——两侧方向不同：引用侧放宽只会多抓悬挂（安全方向），
+# 定义侧放宽会把台账正文顺带提到的编号误当登记（假绿方向），故不统一（㉘ 同一件事写两遍
+# 就有两个严格度——这里的"不对称"是有理由的，两侧各自朝 fail-closed 那侧收紧）。
+ID_RE = re.compile(r"N-(\d{3}-[A-Z])(?![A-Za-z0-9-])")
 
 #: 引用侧的采集面：源码 / 判据 / 配方 / 非台账文档；**台账正文按目录剔掉**。
 #: 台账只当定义侧：若它也进引用侧，一条写在台账里的假编号会被**同一份文件**登记形态自己
@@ -127,10 +134,17 @@ def collect_references(root: str = ROOT) -> dict[str, list[str]]:
                 if os.path.normcase(path).startswith(ledger_abs + os.sep):
                     # 台账是定义侧；算进引用侧会让"同一份文件自己满足自己"成为可能（前言 ㉔）。
                     continue
+                # b184：读失败不得静默跳过——那等于把"这个文件里的悬挂引用"折叠成"没有"。
+                # 与 n_claim_check.py::read 同一口径：errors="replace" 宽容解码（替换字符不触发
+                # ID_RE），任何编码的文件都能判到；真·读不了（OSError，如权限/IO 错）则 FATAL，
+                # 不得降级成"跳过"（前言 ②：判据源坏必须响亮失败）。
                 try:
-                    text = io.open(path, encoding="utf-8", newline="").read()
-                except (UnicodeDecodeError, OSError):
-                    continue
+                    text = io.open(path, encoding="utf-8", errors="replace", newline="").read()
+                except OSError as exc:
+                    raise RuntimeError(
+                        f"引用侧源文件读不出来：{path}（{exc}）⇒ 本轮不作数，"
+                        f"不得跳过它再把结论读成「没有悬挂引用」（前言 ②/⑥）"
+                    ) from exc
                 shown = os.path.relpath(path, root).replace(os.sep, "/")
                 for lineno, line in enumerate(text.splitlines(), 1):
                     for m in ID_RE.finditer(line):
@@ -147,10 +161,15 @@ def collect_definitions(root: str = ROOT) -> set[str]:
     for name in sorted(os.listdir(docs)):
         if not name.endswith(".md"):
             continue
+        # b184：定义侧同样不得静默跳过——台账文件读不出来却继续，会把"在册编号"少算，
+        # 于是合法引用被误报成悬挂（假红），或反过来掩盖定义侧被破坏。对齐引用侧口径。
+        doc_path = os.path.join(docs, name)
         try:
-            text = io.open(os.path.join(docs, name), encoding="utf-8", newline="").read()
-        except (UnicodeDecodeError, OSError):
-            continue
+            text = io.open(doc_path, encoding="utf-8", errors="replace", newline="").read()
+        except OSError as exc:
+            raise RuntimeError(
+                f"定义侧台账读不出来：{doc_path}（{exc}）⇒ 判据源缺失，本轮不作数（前言 ②）"
+            ) from exc
         for line in text.splitlines():
             for rx in (DEF_BOLD_RE, DEF_HEAD_RE):
                 for m in rx.finditer(line):
@@ -323,6 +342,50 @@ def selftest() -> int:
         _, _, only_defs = scan(tmp, min_refs=0, min_defs=9999)
         expect("⑥b 定义面下限必须单独生效并点名在册编号",
                len(only_defs) == 1 and "在册编号" in only_defs[0], f"problems={only_defs}")
+
+        # ⑥c b184：非 UTF-8 编码文件里的悬挂引用**不得**被静默跳过（这是本批修的假绿）。
+        # 旧实现 `except (UnicodeDecodeError, OSError): continue` 会把整份 GBK 文件跳过 ⇒
+        # 里面的未登记编号漏报。现用 errors="replace" 宽容解码，GBK 字节被替换但 ASCII 编号
+        # 仍可读，必须被抓到。
+        gbk_id = _fake_id("N", 7)
+        io.open(os.path.join(src_dir, "legacy_gbk.py"), "wb").write(
+            ("# 引用未登记的 " + gbk_id + " 中文注释含非 UTF-8 字节\n").encode("gbk"))
+        refs_gbk = collect_references(tmp)
+        expect("⑥c 非 UTF-8 源文件里的悬挂引用必须被抓（读失败不得静默跳过）",
+               gbk_id in refs_gbk,
+               f"gbk 编号={gbk_id} 是否被采集={gbk_id in refs_gbk}")
+        # 清掉夹具，避免污染 ⑦ 之后的真实树无关的断言（本块内仅 ⑦ 用 rename，不受影响）
+        os.remove(os.path.join(src_dir, "legacy_gbk.py"))
+
+        # ⑥c2 b184：编号后紧贴中文（`N-xxx-X条`）必须被采到——`\b` 是 ASCII 词边界会漏采，
+        # 让"紧贴中文写的无载体引用"变成假绿。同时 ASCII 延续（`N-xxx-XYZ`）不得误采。
+        zh_id = _fake_id("N", 8)
+        io.open(os.path.join(src_dir, "zh_probe.py"), "w", encoding="utf-8", newline="").write(
+            "# 处理" + zh_id + "条登记，以及" + zh_id + "的处置；" +
+            "# 下面这行是更长的 ASCII 标识符，不是编号：" + zh_id + "XYZ\n"
+        )
+        refs_zh = collect_references(tmp)
+        expect("⑥c2 紧邻中文的编号必须被采集（后边界不得用 ASCII \\b）",
+               zh_id in refs_zh,
+               f"zh 编号={zh_id} 是否被采集={zh_id in refs_zh}")
+        expect("⑥c2b ASCII 延续的更长标识符不得误采为编号",
+               (zh_id + "XYZ") not in {k for k in refs_zh},
+               f"误采的编号={[k for k in refs_zh if 'XYZ' in k]}")
+        os.remove(os.path.join(src_dir, "zh_probe.py"))
+
+        # ⑥d b184：源文件真读不了（OSError）必须响亮 FATAL，不得折叠成"跳过=没有悬挂"。
+        # 造一个与 .py 同名的**目录**冒充文件：os.walk 把它列在 filenames 外，故改用直接
+        # 调用 collect_references 的单函数注入不现实——用 chmod 在 Windows 不可靠，故这里
+        # 验证定义侧 OSError 分支（把台账里一个 .md 换成同名目录）。
+        led_bad = os.path.join(led_dir, "quality-batch-902-2026-01-01.md")
+        os.mkdir(led_bad)
+        try:
+            collect_definitions(tmp)
+            failed.append("⑥d 定义侧文件读不出来（OSError）时竟没抛")
+        except RuntimeError as exc:
+            expect("⑥d 定义侧 OSError 必须 FATAL 并点名文件（不得静默跳过）",
+                   "读不出来" in str(exc), f"抛的是：{exc}")
+        os.rmdir(led_bad)
 
         # ⑦ 定义面塌陷必须 FATAL：把台账目录改名 ⇒ 抛，而不是"数出 0 条然后打结论没问题"
         os.rename(led_dir, os.path.join(tmp, "renamed-optimization"))
