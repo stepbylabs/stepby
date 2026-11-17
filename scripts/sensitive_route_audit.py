@@ -302,6 +302,17 @@ def main(argv: list[str]) -> int:
     if args.selftest:
         return selftest()
     root = args.root or find_root()
+    # b187 fail-closed（采集面下限）：路由正则产 0 条（--root 指错 / 源码结构改名使
+    # parse_routes 失配）时 gaps=[] ⇒ 报告"无缺口"并 EXIT=0——"没扫到"被读成"没有缺口"。
+    # 全树实测 390+ 条 .route 注册，下限取 150（正常增删不误触发，塌成 0/个位数必拦）。
+    route_count = len(parse_routes(root))
+    if route_count < 150:
+        print(
+            f"[FATAL] 敏感路由采集面只有 {route_count} 条 .route 注册（下限 150）——本轮判据没跑"
+            "（--root 指错或路由注册改名），本轮不作数（EXIT=2），不是『无缺口』",
+            file=sys.stderr,
+        )
+        return 2
     rep = audit(root)
     if args.json:
         print(json.dumps(rep, ensure_ascii=False, indent=2))

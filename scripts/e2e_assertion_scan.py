@@ -278,6 +278,20 @@ def _literal_true_arg(text: str, open_paren: int) -> bool:
     return args[2].strip() == "true"
 
 
+def _skip_fake_200(text: str, open_paren: int) -> bool:
+    """b187：recordSkip 的**第四参 apiOk** 是否为字面 `true`。
+
+    recordSkip 的契约是 `apiOk=null` 表示"本分支确无 API 可兜底"。传字面 `true` 会在
+    明细里打印"兜底 API=200 ✓"——一次从未发出的请求被写成通过证据（SKIP 冒充 PASS）。
+    `record(?:Soft)?` 正则打不中 `recordSkip`（后者 `record` 后紧跟 `Skip`），且判据位
+    在第四参而非第三参，两处叠加使这类伪证过去对 assertscan 完全隐身。
+    """
+    args, ok = _call_args(text, open_paren)
+    if not ok or len(args) < 4:
+        return False
+    return args[3].strip() == "true"
+
+
 def _label_consts(text: str) -> dict[str, str]:
     """`const NAME = '字面量'` 形式的用例名绑定（改名保护写法）。带 `${}` 的不收。"""
     out: dict[str, str] = {}
@@ -388,11 +402,26 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
         if stripped.startswith("//") or stripped.startswith("*"):
             continue
         m = re.search(r"\brecord(?:Soft)?\s*\(", line)
-        if not m:
+        m_skip = re.search(r"\brecordSkip\s*\(", line)
+        if not m and not m_skip:
             continue
         # 偏移必须按**未 strip 的原始行**换算（旧写法拿 stripped 的相对位置加行首偏移，
         # 缩进行会整体左移，取到的实参属于别处）
-        offset = sum(len(x) + 1 for x in lines[: i - 1]) + m.start()
+        # b187：recordSkip 与 record/recordSoft 是不同调用，按各自 match 换算偏移
+        hit = m_skip if m_skip else m
+        offset = sum(len(x) + 1 for x in lines[: i - 1]) + hit.start()
+        if m_skip:
+            if _skip_fake_200(text, text.index("(", offset)):
+                findings.append(
+                    {
+                        "kind": "skip-fake-200",
+                        "file": path.replace(os.sep, "/"),
+                        "line": i,
+                        "text": _snippet(lines, i),
+                        "note": "",
+                    }
+                )
+            continue  # recordSkip 不走下面的 record 判据（第三参是 reason 字符串）
         if _literal_true_arg(text, text.index("(", offset)):
             findings.append(
                 {
@@ -634,6 +663,12 @@ def selftest() -> int:
             "  .count()",
             "  .catch(() => -1)",  # ……哨兵在第四行，仍须认得
             "record(20, 'w', c20 >= 0, 'x')",  # 不得报（可假判据）
+            # —— b187：recordSkip 第四参 apiOk 字面 true = 伪造兜底 200 ——
+            "recordSkip(30, 'no data', '环境无数据行', true)",  # 必报 skip-fake-200
+            "recordSkip(31, 'no data', '环境无数据行', null)",  # not报：b110 明示"无 API"口径
+            "recordSkip(32, 'no data', '环境无数据行', apiOk)",  # not报：变量判据，可假
+            "recordSkip(33, 'no data', 'reason 里 recordSkip(x,true) 是文档引用', null)",  # not报：注释在字符串里
+            "// recordSkip(34, 'doc', 'x', true) 注释里的反例：不得报",  # not报：注释行
             "",
         ]
     )
@@ -669,6 +704,11 @@ def selftest() -> int:
     ge_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "ge-zero")
     if ge_lines != [31, 34]:
         problems.append(f"ge-zero 命中行应为 [31, 34]，实得 {ge_lines}")
+    # b187：recordSkip 第四参字面 true = 伪证兜底 200；50 必报，
+    # 51（null=无 API）、52（变量可假）、53（字符串里提到）、54（注释行）都不得报
+    skip_lines = sorted(f["line"] for f in rep["findings"] if f["kind"] == "skip-fake-200")
+    if skip_lines != [50]:
+        problems.append(f"skip-fake-200 命中行应为 [50]，实得 {skip_lines}")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
@@ -680,8 +720,9 @@ def selftest() -> int:
         return 1
     print(f"SYNTH_OK：literal-true {len(lt_lines)} 处 / catch-true {len(catch_lines)} 处 / "
           f"readout-orphan {len(orphan_lines)} 处 / readout-dynamic {len(dynamic_lines)} 处 / "
-          f"pw-pseudo-in-dom {len(pw_lines)} 处 / ge-zero {len(ge_lines)} 处，"
-          "注释行、失败分支、跨行写入、常量绑定、detail 显示三元与 Playwright 合法用法均未误报")
+          f"pw-pseudo-in-dom {len(pw_lines)} 处 / ge-zero {len(ge_lines)} 处 / "
+          f"skip-fake-200 {len(skip_lines)} 处，"
+          "注释行、失败分支、跨行写入、常量绑定、detail 显示三元、Playwright 合法用法与 recordSkip(null) 均未误报")
     return 0
 
 
@@ -786,7 +827,7 @@ def main() -> int:
     if args.strict:
         bad = sum(kinds.get(k, 0) for k in ("literal-true", "ge-zero", "catch-true",
                                             "catch-records-true", "or-true", "or-ge-zero",
-                                            "readout-orphan"))
+                                            "readout-orphan", "skip-fake-200"))
         if bad:
             print(f"❌ --strict：仍有 {bad} 处不可证伪断言")
             return 1

@@ -299,6 +299,11 @@ def selftest(root: str) -> int:
     try:
         misses = []
         for rel, content, expect in SELFTEST_CASES:
+            # b186：缺 PyYAML 时 yaml-parse 判据**没有跑**，selftest 不得把它当成
+            # "工具坏了"而 FAIL（那是环境缺位，不是判据失实）；但必须在 main() 里
+            # fail-closed（EXIT=2 UNRUN）。这里显式跳过该类并在结尾注明。
+            if expect == "yaml-parse" and _yaml is None:
+                continue
             p = os.path.join(tmp, *rel.split("/"))
             os.makedirs(os.path.dirname(p), exist_ok=True)
             io.open(p, "w", encoding="utf-8", newline="\n").write(content)
@@ -318,12 +323,24 @@ def selftest(root: str) -> int:
             bad = [f"{k}:{d[:60]}" for k, d in ctrl if k in ("foreign-project", "type-mismatch", "yaml-parse")]
             if bad:
                 misses.append("对照组（干净文件）被误判：" + "; ".join(bad))
+        # b186：selftest 自身也必须能证明"缺 PyYAML ⇒ yaml-parse 判据确实没跑"
+        # （这样 main() 的 EXIT=2 闸才有事实基础，不是凭空 fail-closed）
+        yaml_note = ""
+        if _yaml is None:
+            probe = audit_file(
+                os.path.join(tmp, "deploy/prometheus/bad.yml"),
+                "deploy/prometheus/bad.yml",
+                "jobs: [[[ bad",
+            )
+            if any(k == "yaml-parse" for k, _ in probe):
+                misses.append("缺 PyYAML 时坏 YAML 竟报了 yaml-parse（口径不一致）")
+            yaml_note = "（缺 PyYAML：yaml-parse 1 类本轮跳过，main() 走 EXIT=2 fail-closed）"
         if misses:
             print("SELFTEST FAIL（判据不成立 ⇒ 上面的报告不可信）：")
             for m in misses:
                 print("   ✘ " + m)
             return 1
-        print(f"SELFTEST OK：{len(SELFTEST_CASES)} 类损坏全部被抓到，干净对照不误报")
+        print(f"SELFTEST OK：{len(SELFTEST_CASES)} 类损坏全部被抓到，干净对照不误报{yaml_note}")
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -344,6 +361,33 @@ def main() -> int:
 
     if args.selftest:
         return selftest(args.root)
+
+    # b186 fail-closed：PyYAML 是 scripts/requirements.txt 声明的硬依赖，缺它时 _yaml_load
+    # 返回 "SKIP" ⇒ 所有 .yaml/.yml 的 yaml-parse / yaml-shape / compose 缺 services /
+    # CI 缺 jobs / Prometheus 缺 groups 全部静默跳过，报告照打"无 FINDING —— 全部自洽"。
+    # "读不出来"被折叠成"没有缺陷"是本仓前言反复禁止的假绿。缺解析器 = 本轮判据没跑，
+    # 一律 EXIT=2（UNRUN：本轮不作数），绝不返回 0 冒充通过。selftest 在上方已先行返回，
+    # 不受此闸影响（自检夹具自己注入 _yaml）。
+    if _yaml is None:
+        print(
+            "[FATAL] 缺 PyYAML（scripts/requirements.txt 已声明），YAML 结构判据本轮没有跑"
+            " ⇒ 本轮不作数（EXIT=2 UNRUN），不是『通过』",
+            file=sys.stderr,
+        )
+        return 2
+
+    # b187 fail-closed（采集面下限）：b186 已堵"缺 PyYAML"，但没堵"walk() 产 0 文件"——
+    # --root 指错、或 SKIP_DIRNAME/CFG_EXT/CODE_EXT 被改坏使采集面塌成 0 时，findings 也为空，
+    # 报告照打"全部自洽"并返回 0 ⇒ "没扫到"被读成"没有缺陷"（同族假绿）。全树实测 3500+ 文件，
+    # 下限取 1000（远低于真实值、足以挡住塌成 0 或个位数；正常增删百来个文件不会误触发）。
+    scanned = sum(1 for _ in walk(args.root))
+    if scanned < 1000:
+        print(
+            f"[FATAL] 采集面只有 {scanned} 个文件（下限 1000）——本轮判据没跑够（--root 指错"
+            " 或目录/扩展名过滤被改坏），本轮不作数（EXIT=2），不是『全部自洽』",
+            file=sys.stderr,
+        )
+        return 2
 
     findings = run(args.root)
     by_kind: dict[str, list[dict]] = {}

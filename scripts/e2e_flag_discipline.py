@@ -141,12 +141,69 @@ def collect_flags(text: str) -> set[str]:
     return found
 
 
+def _strip_js_comments_keep_lines(tree: str) -> str:
+    """逐行剥掉 JS 行注释与块注释，**保留换行/行结构**（行数口径不能变）。
+
+    b186：R2 的立目的是抓"写进去没人读的死字段"，但旧 `config_reads` 在含注释的
+    `tree_text` 上数读点 ⇒ 一句 `// CONFIG.dead is intentionally set here` 就能给死字段
+    背书（实测 `scan_source` 不报）。"注释不得决定刀口"是本仓纪律，读点必须与可执行代码
+    同源。这里做成纯函数供 selftest 直接证伪（注入"仅注释提及"必须报死字段）。
+    """
+    out: list[str] = []
+    in_block = False
+    for line in tree.splitlines():
+        if in_block:
+            end = line.find("*/")
+            if end < 0:
+                out.append("")
+                continue
+            line = line[end + 2:]
+            in_block = False
+        # 行注释：截断（考虑字符串中出现的 // 不误判——本判据只数 CONFIG.x 读点，
+        # 字符串里的 "CONFIG.x" 是否算读另说，保守起见保留字符串内容，只剥真正的 // 注释）
+        res: list[str] = []
+        i = 0
+        quote = ""
+        while i < len(line):
+            ch = line[i]
+            if quote:
+                res.append(ch)
+                if ch == "\\" and i + 1 < len(line):
+                    i += 1
+                    res.append(line[i])
+                elif ch == quote:
+                    quote = ""
+                i += 1
+                continue
+            if ch in ("'", '"', "`"):
+                quote = ch
+                res.append(ch)
+                i += 1
+                continue
+            if ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+                break
+            if ch == "/" and i + 1 < len(line) and line[i + 1] == "*":
+                end = line.find("*/", i + 2)
+                if end >= 0:
+                    i = end + 2  # 同行块注释：整段跳过（含闭合符）
+                    continue
+                in_block = True  # 跨行块注释：本行剩余全丢，后续行由 in_block 分支处理
+                break
+            res.append(ch)
+            i += 1
+        out.append("".join(res))
+    return "\n".join(out)
+
+
 def config_reads(tree: str, name: str) -> int:
-    """`CONFIG.x` / `config.x` 的**读点**数（全树；赋值给它的行不算读）。"""
+    """`CONFIG.x` / `config.x` 的**读点**数（全树；赋值给它的行不算读）。
+
+    b186：只在剥掉注释后的代码视图上数读点——注释里提到字段不构成"有人读"。
+    """
     rx = re.compile(r"\.\s*" + re.escape(name) + r"\b")
     write_rx = re.compile(r"\.\s*" + re.escape(name) + r"\s*=[^=]")
     n = 0
-    for line in tree.splitlines():
+    for line in _strip_js_comments_keep_lines(tree).splitlines():
         if rx.search(line) and not write_rx.search(line):
             n += 1
     return n
@@ -238,6 +295,21 @@ SYNTH = [
         "files": {"b.mjs": "const CONFIG = { keep: false }\nCONFIG.keep = true\nCONFIG.used = false\nif (CONFIG.used) go()\n"},
         "expect": ["CONFIG.keep"],
         "expect_none": ["CONFIG.used"],
+    },
+    {
+        # b186：注释提及不得给死字段背书（旧实现 config_reads 在含注释全文上数 ⇒ 假绿）
+        "name": "S8 仅注释提及的 CONFIG 字段仍是死字段，必须报",
+        "files": {
+            "b8.mjs": "const CONFIG = {}\nCONFIG.dead = true\n// note: CONFIG.dead is intentionally set here\n/* CONFIG.dead 也可在这里提到 */\n",
+        },
+        "expect": ["CONFIG.dead"],
+    },
+    {
+        "name": "S8b 真实代码读点不得误报（对照组，防 S8 恒红）",
+        "files": {
+            "b8b.mjs": "const CONFIG = {}\nCONFIG.live = true\nif (CONFIG.live) go()\n// 同时也有注释提及 CONFIG.live\n",
+        },
+        "expect_none": ["CONFIG.live"],
     },
     {
         "name": "S4 两条 --selftest 派发必须报",

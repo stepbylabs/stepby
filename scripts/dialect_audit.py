@@ -731,6 +731,17 @@ def main() -> int:
         if os.path.isdir(d):
             targets.extend(walk(d))
 
+    # b187 fail-closed（采集面下限）：三目录全不在（--root 指错/被改名）时 targets=[]，
+    # 报告照打"所有方言 SQL 都在按 backend 分支的位置"并 EXIT=0——"没扫到"被读成"没有缺陷"。
+    # 全树实测 650+ 个 .rs，下限取 200（正常增删不会误触发，塌成 0/个位数必拦）。
+    if len(targets) < 200:
+        print(
+            f"[FATAL] SQL 方言采集面只有 {len(targets)} 个 .rs 文件（下限 200）——三个源目录"
+            " 不在或未扫到，本轮判据没跑（EXIT=2），不是『全部合规』",
+            file=sys.stderr,
+        )
+        return 2
+
     findings: list[str] = []
     tot_ok = tot_exempt = 0
     for path in sorted(targets):
