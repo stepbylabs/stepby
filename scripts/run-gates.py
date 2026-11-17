@@ -569,6 +569,51 @@ def carrier_gaps_from(
     return problems
 
 
+def synth_carrier_paths(
+    gates: list[tuple[str, str, list[str], str | None]],
+    selftest_only: dict[str, str],
+    external: dict[str, tuple[str, str, str]],
+) -> list[str]:
+    """b192：**真正能让自检被电池执行**的载体路径集合——只取自检通道。
+
+    与 `_registered_paths` 的区别是决定性的：后者把**本体**条目也算"提及"，于是
+    `linkaudit --gate` 那样只有本体、没有 synth 的脚本，`carrier_gaps_from` 会误判
+    "已登记"而全绿（其实它的 30+ 条 selftest 从不被任何载体跑，b150"写了没接线＝没写"）。
+    这里只收：GATES 里 `_is_selftest_cmd` 为真的条目 + 两张登记表——它们才真正执行自检。
+    """
+    paths = [
+        script
+        for _n, _c, cmd, _k in gates
+        if _is_selftest_cmd(list(cmd))
+        for script in [_script_of(list(cmd))]
+        if script
+    ]
+    return paths + list(selftest_only) + list(external)
+
+
+def synth_carrier_gaps_from(
+    face: list[tuple[str, int, str]],
+    gates: list[tuple[str, str, list[str], str | None]],
+    selftest_only: dict[str, str],
+    external: dict[str, tuple[str, str, str]],
+) -> list[str]:
+    """b192 规则④-B：每个 `--selftest` 派发点都必须有**自检通道**覆盖（本体不算）。
+
+    与 `carrier_gaps_from`（规则④-A：派发点必须被清单"提及"）互补：A 查"有没有写"，
+    B 查"写了的自检有没有真的被跑"。纯函数，真判据与合成自检共用同一份。
+    """
+    problems: list[str] = []
+    carriers = synth_carrier_paths(gates, selftest_only, external)
+    for rel, line_no, _text in face:
+        if _covers(carriers, rel):
+            continue
+        problems.append(
+            f"`{rel}:{line_no}` 的 --selftest 有本体条目却无 synth 载体 ⇒ "
+            "自检从不被任何载体执行（写了没接线＝没写，b192）"
+        )
+    return problems
+
+
 def carrier_gaps(root: str, gates, selftest_only, external) -> list[str]:
     def live(rel_file: str, needle: str) -> bool:
         full = os.path.join(root, rel_file)
@@ -577,7 +622,10 @@ def carrier_gaps(root: str, gates, selftest_only, external) -> list[str]:
         with open(full, encoding="utf-8", errors="replace") as fh:
             return needle in fh.read()
 
-    return carrier_gaps_from(selftest_face(root), gates, selftest_only, external, live)
+    face = selftest_face(root)
+    # 规则④-A（派发点被清单提及）+ ④-B（自检有 synth 载体）合并：缺一都算缺口。
+    return (carrier_gaps_from(face, gates, selftest_only, external, live)
+            + synth_carrier_gaps_from(face, gates, selftest_only, external))
 
 
 
@@ -776,6 +824,25 @@ def run_selftest() -> int:
         ("④ 真树正控：本批新写的对账尺与电池外的配方项都确实在派发面里（否则上面几条都是空转）",
          any(("main-feature-diff" in rel) for rel, _n, _t in _real_face)
          and any(("collect-warnings" in rel) for rel, _n, _t in _real_face)),
+        # ---- b192 规则④-B：有派发但无 synth 载体必须报（本体不算载体）----
+        ("④-B 反例：脚本有自检派发+本体条目但无 synth ⇒ 必须报（b192 linkaudit 原形）",
+         any("无 synth 载体" in p for p in synth_carrier_gaps_from(
+             _pad_face + [_new_script_hit],
+             _pad_gates + [("bodyonly", "", ["{node}", _new_key, "--gate"], "node")],
+             {}, {}))),
+        ("④-B 正控：补上 synth 条目后同一派发点不再报",
+         synth_carrier_gaps_from(
+             _pad_face + [_new_script_hit],
+             _pad_gates + [("new synth", "", ["{node}", _new_key, "--selftest"], "node")],
+             {}, {}) == []),
+        ("④-B 对照：登记进 SELFTEST_ONLY 的同形状也视为有载体",
+         synth_carrier_gaps_from(
+             _pad_face + [_new_script_hit], _pad_gates,
+             {_new_key: "载体在配方里"}, {}) == []),
+        ("④-B 真树正控：link-audit/mdtablesynth 等已补载体的脚本不在缺口里（否则本判据空转）",
+         not any(("link-audit" in rel or "md_table_guard" in rel) for rel, _n, _t in
+                 [(r, n, t) for r, n, t in
+                  synth_carrier_gaps_from(_real_face, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST)])),
         # 三条各只命中自己那一支：`不再成立` 只由 carrier_live 决定、`已不再有派发` 只由派发面决定、
         # 正控要求两支同时成立时**一条都不报**（缺正控则"恒报"的退化也能同时满足前两条）。
         ("④ EXTERNAL_SELFTEST 的载体文案在指定文件里找不到 ⇒ 必须且只报「不再成立」",
@@ -966,6 +1033,9 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("vuetscsynth",  VUE, ["{node}", "scripts/check-vuetsc.mjs", "--selftest"], "node"),
     ("vuetsc",       VUE, ["{node}", "scripts/check-vuetsc.mjs"], "node"),
     ("eslint",      VUE,  ["{node}", "node_modules/eslint/bin/eslint.js", "."], "node"),
+    # b192：本体自带 --selftest（:11 注释称"证明本守卫不是虚锁"），但此前只有本体条目，
+    # 自检从未被电池执行（CI  carrier 因根仓无 remote 也从不生效）。补 synth 载体。
+    ("mdtablesynth", REPO, ["{py}", "scripts/md_table_guard.py", "--selftest"], "py"),
     ("mdtable",     REPO, ["{py}", "scripts/md_table_guard.py"], "py"),
     # 章节编号唯一性（b83 新增）：同一份现行文档里 `§3.68` 出现两次，引用就无法确定指向——
     # 上线第一跑就抓回 6 处（RUN-RECIPE 的 3.6/3.7×2/3.8/3.50/3.68 与 deploy/README 的 3.4），
@@ -1063,6 +1133,9 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 恒真断言也返回 0（只打印）——于是"断言棘轮 0、只许降"这条只在文档里成立，
     # 本地载体是个纯打印（同 b75 给 `mdtable` 补 --gate、b79 ⑨"只打提示没有动作通道=没判"）。
     # `--strict` 判"有不可证伪断言即红"，`--baseline` 判"比上一轮快照涨了即红"（ kinds 全口径）。
+    # b192：本体的 selftest 证明"恒真断言扫描器不是虚锁"——它坏掉的形态正是
+    # "所有恒真断言漏报而本体照常绿"，而本体是全仓 e2e 断言质量总闸，必须常驻自检。
+    ("assertscansynth", REPO, ["{py}", "scripts/e2e_assertion_scan.py", "--selftest"], "py"),
     ("assertscan",  REPO, ["{py}", "scripts/e2e_assertion_scan.py", "--strict",
                            "--baseline", "scripts/e2e-assertion-baseline.json"], "py"),
     # 占位能力位扫描（b84 项 B）：生产码里"名字自称能力位、值却是字面量"的假功能。
@@ -1399,7 +1472,13 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("helmvalues",     REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
+    # b192：两把本体自带的 --selftest 此前都无电池载体（CI carrier 因根仓无 remote 不生效，
+    # 规则④又按路径把本体条目算作"已覆盖"⇒假绿）。与下方 tenantsynth 同族，补常驻载体。
+    ("tsexportsynth", REPO, ["{py}", "scripts/ts_export_audit.py", "--selftest"], "py"),
     ("tsexport",    REPO, ["{py}", "scripts/ts_export_audit.py"], "py"),
+    # link-audit 的 30+ 条自检专防"路由解析器假阴/虚高"（掩码改坏把真注册藏掉）；掩码坏掉的
+    # 症状恰是本体照常绿，必须靠自检常驻作证（b150"写了没接线＝没写"同形）。
+    ("linkauditsynth", REPO, ["{node}", "scripts/verify/link-audit.mjs", "--selftest"], "node"),
     ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs", "--gate"], "node"),
     # 租户隔离门禁自检（b152 补载体）。**立项是"自检有 CI 步骤、但根仓没有 remote"**：
     # `.github/workflows/ci.yml` 的 tenant job 确实跑了 `--selftest`，而 `git remote -v` 在根仓
