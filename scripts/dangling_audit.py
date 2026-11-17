@@ -319,6 +319,18 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
     fresh_by_repo: dict[str, list[dict]] = {}
     gone_report: dict[str, dict] = {}
     unregistered_archive: dict[str, set[str]] = {}
+    # b181 形状闸：基线的仓集合必须等于本轮扫描面。原实现只判"当前扫描的仓不在基线"，
+    # 不判反向"基线里的仓不在扫描面"——新增第四仓不会自动纳入、某仓从扫描面移除后基线残留
+    # 也不会报（漏掉某仓是结构性的）。两边必须守恒，差集逐名点名。
+    if baseline is not None and isinstance(baseline.get("repos"), dict):
+        base_repos = set(baseline["repos"])
+        scan_repos = set(REPOS)
+        if base_repos != scan_repos:
+            red.append(
+                f"基线仓集合与扫描面不一致：只在基线={sorted(base_repos - scan_repos)} / "
+                f"只在扫描面={sorted(scan_repos - base_repos)}——"
+                "新增仓须登记进基线、移除仓须有依据，不得让某一仓悄悄脱离审计"
+            )
     for repo in REPOS:
         try:
             rows = dangling_commits(repo)
@@ -853,6 +865,22 @@ def run_selftest() -> int:
             "没有归档引用的仓必须返回 None（空集不得冒充'引用存在但为空'）",
             archive_commits("stepby-axum") is None,
             str(archive_commits("stepby-axum")),
+        )
+        # b181 形状闸双向：基线少一个仓 / 多一个仓，audit 必须报仓集合不一致（漏仓不得静默）
+        _bad_missing = {"repos": {k: [] for k in REPOS[:-1]}, "archived": {}}
+        _r, _, _, _, _, _ = audit(_bad_missing)
+        expect(
+            "基线缺仓：audit 必须报仓集合不一致（新增第四仓须登记，不得悄悄脱离审计）",
+            any("基线仓集合与扫描面不一致" in x for x in _r),
+            str(_r)[:200],
+        )
+        _bad_extra = {"repos": {k: [] for k in REPOS}, "archived": {}}
+        _bad_extra["repos"]["a-new-fourth-repo"] = []
+        _r2, _, _, _, _, _ = audit(_bad_extra)
+        expect(
+            "基线多仓：audit 必须报仓集合不一致（移除仓须有依据）",
+            any("基线仓集合与扫描面不一致" in x for x in _r2),
+            str(_r2)[:200],
         )
         print(f"  ℹ 本轮真仓断面：{ {k: len(v) for k, v in rows.items()} }")
     except Exception as e:
