@@ -137,5 +137,9 @@
 
 ## 6 终态回填
 
-- **提交**：（提交后回填 axum / vue / 根仓三点哈希）
-- 三仓干净；悬挂终态 `red=[]`。
+**三仓提交**（按主题拆分）：
+- axum `ed38f45` — `fix(security):` like 数据规则 fail-open 越权（写入拒绝 + 求值跳过 + 单测/集成 + 双语 locales，4 文件）。
+- vue `807f27e` — `fix(race):` handleAdd 在飞详情族（menu/job/sub/useCrudTable）+ dict 类型时间线 + 承诺面扩员（8 文件，lint-staged 钩子 eslint/prettier 通过、无 WIP 悬挂）。
+- 根仓 `a101a54` — `fix(gates):` db_state/doc_heading/recovery_gap 读失败 fail-closed + tenant 游标塌缩回归 + 三把 selftest 双向 + b185 台账（7 文件）。
+
+提交后复验：三仓 `git status` 干净；悬挂审计 `red=[]`（根仓 0 / axum 0 / vue 3 枚历史已定性，无新增）；文档门禁五把 + config_parity 全 EXIT=0。全量断面仍属 b180，按十轮节奏下个全量轮再跑。
