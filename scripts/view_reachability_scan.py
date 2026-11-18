@@ -111,8 +111,12 @@ def extract_specs(path: str) -> list[str]:
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
-    except (OSError, UnicodeDecodeError):
-        return []
+    except (OSError, UnicodeDecodeError) as e:
+        # b197：旧实现读不出来就返回 []（静默丢掉该文件的所有 import）⇒ 它引用的视图
+        # 在图里少一条入边，可能被误报成"孤儿"，让人去查一个根本不存在的死页面。
+        # 与 view_reachability 的 MIN_VIEWS 下限、prod_face 的缺根 FATAL 同口径：
+        # 判据输入读不出来 = 本轮不作数（EXIT=2），不是"读出来是空的"。
+        return [f"__UNREADABLE__:{e}"]
     specs = IMPORT_RE.findall(text) + DYNAMIC_RE.findall(text)
     # glob('./../../views/**/*.vue') 不是引用某一条，而是引用全部——单独返回给调用方标记
     globs = GLOB_RE.findall(text)
@@ -159,13 +163,18 @@ def sentinel_still_handled() -> set[str]:
     return {s for s in MENU_COMPONENT_SENTINELS if f"route.component === '{s}'" in text or f"=== '{s}'" in text}
 
 
-def build_graph() -> tuple[dict[str, set[str]], set[str]]:
-    """src 内的 import 图（有向：文件 -> 被引文件），以及"引用了 views glob"的文件集合。"""
+def build_graph() -> tuple[dict[str, set[str]], set[str], list[tuple[str, str]]]:
+    """src 内的 import 图（有向：文件 -> 被引文件），"引用了 views glob"的文件集合，
+    以及读不出来的源文件 `[(路径, 原因)]`（b197：fail-closed，不得静默丢边）。"""
     graph: dict[str, set[str]] = {}
     glob_users: set[str] = set()
+    unreadable: list[tuple[str, str]] = []
     for f in iter_source_files(VUE_SRC):
         deps: set[str] = set()
         for spec in extract_specs(f):
+            if spec.startswith("__UNREADABLE__:"):
+                unreadable.append((f, spec[len("__UNREADABLE__:") :]))
+                continue
             if spec == "__GLOB_VIEWS__":
                 glob_users.add(f)
                 continue
@@ -173,14 +182,15 @@ def build_graph() -> tuple[dict[str, set[str]], set[str]]:
             if r:
                 deps.add(r)
         graph[f] = deps
-    return graph, glob_users
+    return graph, glob_users, unreadable
 
 
 def main() -> int:
-    global VIEWS
+    global VIEWS, VUE_SRC
     ap = argparse.ArgumentParser(description="前端视图可达性扫描")
     ap.add_argument("--db", default=DEFAULT_DB, help="sys_menu 所在 SQLite 库（默认 stepby-axum/data/stepby.db）")
     ap.add_argument("--views-root", default=None, help="覆盖视图采集根（自检用；生产不得传）")
+    ap.add_argument("--src-root", default=None, help="覆盖源码采集根（自检注入不可读文件用；生产不得传）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--strict", action="store_true", help="存在孤儿视图或断链菜单 component 时退出码 1")
     args = ap.parse_args()
@@ -193,13 +203,30 @@ def main() -> int:
 
     if args.views_root:
         VIEWS = os.path.abspath(args.views_root)
+    if args.src_root:
+        # 自检专用：源码根被覆盖时，views 也跟着落到其下（哨兵常量与 resolve 都以 VUE_SRC 为基准）
+        VUE_SRC = os.path.abspath(args.src_root)
+        if not args.views_root:
+            VIEWS = os.path.join(VUE_SRC, "views")
 
     if not os.path.isfile(args.db):
         print(f"缺少 SQLite 库：{args.db}\n（本扫描需要已初始化的后端库来做「菜单 component ↔ 视图文件」对账；"
               f"起一次嵌入式栈或用 --db 指定路径）", file=sys.stderr)
         return 2
 
-    graph, glob_users = build_graph()
+    graph, glob_users, unreadable = build_graph()
+    if unreadable:
+        # b197 fail-closed：有源文件读不出来 ⇒ 它的 import 边缺失，孤儿/断链结论不成立。
+        # 报 UNRUN(2) 让人修采集输入，绝不能拿不完整的图输出"无孤儿"或误报某个视图。
+        detail = "; ".join(f"{p}（{reason}）" for p, reason in unreadable[:5])
+        print(
+            f"[FATAL] {len(unreadable)} 个源文件读取失败，可达性判据不完整（本轮不作数）：\n"
+            f"        {detail}\n"
+            "        读不出来的文件其 import 边缺失，可能让被引用的视图被误报成孤儿——"
+            "先修文件可读性/编码，再重跑本门禁。",
+            file=sys.stderr,
+        )
+        return 2
     comps, _all = menu_components(args.db)
 
     # 入口：静态 import('@/views/X.vue') + DB 菜单 component

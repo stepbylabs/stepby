@@ -196,8 +196,14 @@ def workspace_crate_roots(root: Path) -> list[Path]:
       没有 `src`，被 glob 扫进来会误触发 fail-closed）；
     - 显式写出的成员即使目录不在场也照常返回 ⇒ 下游 `prod_rust_files` 会 FATAL
       （声明了成员却读不到源码 = 采集通道坏了，必须 fail-closed，不能静默漏掉）；
-    - Cargo.toml 缺失/解析失败/无 `[workspace]` 段 ⇒ 优雅退回 `[root]`（单 crate），
-      门禁不至于因为判据输入解析不了而自己崩掉。
+    - Cargo.toml 缺失 / 解析成功但无 `[workspace]` 段 ⇒ 退回 `[root]`（合法单 crate）；
+    - **Cargo.toml 在场但读不出 / 解析失败 ⇒ FATAL(EXIT=2)**（b197）：
+      这与"没有 workspace 段"是两种状态，旧实现把两者都折进 `except → [root]`，
+      于是 Cargo.toml 一旦损坏（截断/非法 TOML/不可读），两把零容忍门禁（iflet_ok /
+      rust_hygiene）就只扫根 crate、静默放过 governance/migration 两个成员——
+      与同函数下游"成员目录消失 ⇒ FATAL"是同一族 fail-open，却口径相反。
+      按 AGENTS「范围读失败不得回退成不限制 / Err 与 NULL 必须分三态」：
+      读不出来 = 判据失去输入 ⇒ 本轮不作数（UNRUN），不是"扫了且干净"。
     """
     roots: list[Path] = [root]
     cargo = root / "Cargo.toml"
@@ -206,10 +212,20 @@ def workspace_crate_roots(root: Path) -> list[Path]:
     try:
         import tomllib
 
-        data = tomllib.loads(cargo.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError):
-        # tomllib.TOMLDecodeError 是 ValueError 子类：解析失败按单 crate 处理。
-        return roots
+        raw = cargo.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        fatal(
+            f"Cargo.toml 在场但读不出来：{cargo}（{e}）——"
+            "workspace 成员面无法派生，本轮不作数，不得退回只扫根 crate"
+        )
+    try:
+        data = tomllib.loads(raw)
+    except ValueError as e:
+        # tomllib.TOMLDecodeError 是 ValueError 子类。
+        fatal(
+            f"Cargo.toml 解析失败：{cargo}（{e}）——"
+            "workspace 成员面无法派生，本轮不作数，不得退回只扫根 crate"
+        )
     ws = data.get("workspace")
     if not isinstance(ws, dict):
         return roots
@@ -600,22 +616,35 @@ def _selftest() -> int:
         checks.append(("exclude 掉的目录不得进面（fuzz 自带 workspace、没有 src）",
                        "crates/skipme/src/lib.rs" not in wrels))
 
-        # Cargo.toml 解析失败 / 无 [workspace] 段 ⇒ 优雅退回单 crate（门禁不得自己崩）
+        # b197：Cargo.toml 解析失败 ⇒ FATAL(EXIT=2)，不得退回 [root]（那会让成员 crate
+        # 逃出两把零容忍门禁）；"解析成功但无 workspace 段"才是合法单 crate。
         cargo_path = ws / "Cargo.toml"
         original = cargo_path.read_text(encoding="utf-8")
-        try:
-            cargo_path.write_text("[workspace members = [broken\n", encoding="utf-8")
-            roots_bad = workspace_crate_roots(ws)
-        finally:
-            cargo_path.write_text(original, encoding="utf-8")
-        checks.append(("Cargo.toml 解析失败必须优雅退回 [root]（不得把整把门禁弄崩）",
-                       len(roots_bad) == 1 and roots_bad[0] == ws))
+        for bad_text, label in (
+            ("[workspace members = [broken\n", "非法 TOML"),
+            ("[workspace]\nmembers = [\n", "截断 TOML"),
+        ):
+            try:
+                cargo_path.write_text(bad_text, encoding="utf-8")
+                code_bad = None
+                try:
+                    workspace_crate_roots(ws)
+                except SystemExit as e:
+                    code_bad = e.code
+            finally:
+                cargo_path.write_text(original, encoding="utf-8")
+            checks.append((f"Cargo.toml {label}必须 FATAL 且 EXIT=2（读不出成员面 ≠ 干净）",
+                           code_bad == 2))
         try:
             cargo_path.write_text('[package]\nname = "solo"\n', encoding="utf-8")
             roots_solo = workspace_crate_roots(ws)
         finally:
             cargo_path.write_text(original, encoding="utf-8")
-        checks.append(("无 [workspace] 段必须退回单 crate", len(roots_solo) == 1))
+        checks.append(("解析成功但无 [workspace] 段必须退回单 crate（正控：合法单 crate 不受影响）",
+                       len(roots_solo) == 1 and roots_solo[0] == ws))
+        # 正控：损坏文本被还原后 workspace 派生必须照常工作（上面的 FATAL 不是把函数弄废了）
+        checks.append(("正控：还原 Cargo.toml 后成员必须照常派生",
+                       [r.name for r in workspace_crate_roots(ws)[1:]] == ["member_a", "one"]))
 
         # 成员消失 / 被清空 ⇒ FATAL 且 EXIT=2，不得被整体面够大掩盖。
         (ws / "member_a" / "src" / "lib.rs").unlink()

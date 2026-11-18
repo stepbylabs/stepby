@@ -87,6 +87,20 @@ def main() -> int:
         code, out = run(["--views-root", thin_root])
         if code != 2 or "视图采集面只有" not in out:
             problems.append(f"视图采集面只剩 1 个文件却未 FATAL（下限失效，exit={code}）：\n{out[-300:]}")
+
+        # ⑤ b197：源文件读不出来（非法 UTF-8）必须 FATAL(EXIT=2)，不得静默丢掉它的 import
+        #    边——否则它引用的视图会被误报成孤儿，让人去查一个不存在的死页面。
+        #    用一个独立的 src 根（不碰真树），里面放一个非法字节的 .ts 触发 UnicodeDecodeError。
+        bad_src = os.path.join(tmp_root, "bad_src")
+        bad_views = os.path.join(bad_src, "views")
+        os.makedirs(bad_views, exist_ok=True)
+        with open(os.path.join(bad_views, "ok.vue"), "w", encoding="utf-8") as fh:
+            fh.write("<template><div>ok</div></template>\n")
+        with open(os.path.join(bad_src, "unreadable.ts"), "wb") as fh:
+            fh.write(b"const x = '\xff\xfe\x80';\n")  # 非法 UTF-8 ⇒ extract_specs 读失败
+        code, out = run(["--src-root", bad_src, "--db", DB])
+        if code != 2 or "读取失败" not in out or "判据不完整" not in out:
+            problems.append(f"源码根含不可读文件却未 FATAL（放角落失控，exit={code}）：\n{out[-300:]}")
     finally:
         if os.path.isfile(orphan):
             os.remove(orphan)
