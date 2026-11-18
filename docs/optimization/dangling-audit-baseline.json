@@ -45,6 +45,13 @@
         "date": "2026-11-18T10:09:14+08:00",
         "subject": "WIP on main: 0d209d6 fix(frontend,b191): 搜索结果唯一键与过期搜索响应票据判废",
         "ancestorOfHead": false
+      },
+      {
+        "sha": "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
+        "short": "964373f",
+        "date": "2026-11-18T11:00:33+08:00",
+        "subject": "WIP on main: 0d40509 fix(test,b193): 未捕获Promise守卫识别被调用方自带收口",
+        "ancestorOfHead": false
       }
     ]
   },
@@ -127,6 +134,7 @@
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
         "9610e5511884f0237e133bbdb135d956133af32f",
+        "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
         "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
@@ -186,7 +194,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "234d9e7f4443d3b8113d19bf6a50dbd7c42d255b"
+      "tip": "e8244b6543ee1cb8f3b0b814ccbef299957d144e"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -333,6 +341,7 @@
     "e54976d6f57c7d8f9d001d2e2bf6155af6448758": "b189 f6feda5 提交的 lint-staged 钩子 WIP 备份（钩内 eslint --fix + prettier --write 自动产生）；树哈希尺：git rev-parse WIP^{tree}=dab5372 = HEAD f6feda5^{tree}，git diff e54976d f6feda5 零输出 ⇒ 无独有内容，钩子未改字节；已由 archive 提交 4bbfb36 并入 refs/archive/lint-staged-backups",
     "94f743f908700a933af1b6c2155970eb5a92976e": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
     "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
-    "0f384235c0d8fe92d3c13392b21e87b07a5d4eef": "b193 提交 stepby-vue 0d40509（守卫跨函数盲区修复）时 lint-staged 留下的 WIP 备份（两父 stash）：其 ^{tree}=8d71758bdf9420a2a58ee6c6cc3b3684bc075fbb 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 0f38423 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（钩子 eslint --fix + prettier --write 零改写，内容 100% 已落地）；已用 commit-tree 以旧 tip 877877b + 本枚为父生成归档 234d9e7，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。"
+    "0f384235c0d8fe92d3c13392b21e87b07a5d4eef": "b193 提交 stepby-vue 0d40509（守卫跨函数盲区修复）时 lint-staged 留下的 WIP 备份（两父 stash）：其 ^{tree}=8d71758bdf9420a2a58ee6c6cc3b3684bc075fbb 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 0f38423 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（钩子 eslint --fix + prettier --write 零改写，内容 100% 已落地）；已用 commit-tree 以旧 tip 877877b + 本枚为父生成归档 234d9e7，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。",
+    "964373f82e163c9a4fbda4a0455a24a68d8a29e7": "b194 提交 stepby-vue 976fda8（分片上传失败收敛）时 lint-staged 留下的 WIP 备份：其 ^{tree}=39f5cf2410fc78d96480acde0d1761e8f46f0b04 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 钩子 eslint --fix + prettier --write 零改写、内容 100% 已落地；已用 commit-tree 以旧 tip 234d9e7 + 本枚为父生成归档 e8244b6，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。纯归档非清理（b86 N-5）。"
   }
 }

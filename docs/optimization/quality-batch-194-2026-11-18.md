@@ -184,5 +184,13 @@ doc 门禁 5 把全 0、config_parity 0、py_compile 0、租户审计 PASS（567
 悬挂 red=[]。门禁电池首跑 PASS 102 / FAIL 2（eol，已修）/ UNRUN 7（环境缺位：8080 未起 5 +
 docker 2，均非本轮引入；libtest/clippy 已在最终代码上单独全量复跑转绿）。
 
-**提交**：三仓提交见下方 commit（vue 先提交、根仓 gitlink 指向 vue 新提交），
-提交哈希与悬挂终态在提交后回填。
+**提交**：`stepby-vue` `976fda8`（分片上传失败收敛，lint-staged 正常执行）、
+`stepby-axum` `729317d`（disk-as-truth 根治并发丢片）、根仓 `aea8b36`（断言扫描器 + 基线 +
+台账 + 双 gitlink）；另一次根仓提交（悬挂基线终态）在下方归档后补记。
+
+**悬挂终态**：审计 EXIT=0、red=[]（vue 不可达回到基线 5 枚）。vue 提交产生 lint-staged 备份
+`964373f` 按 b191/b193 先例树哈希尺定性——`964373f^{tree}` = HEAD `976fda8^{tree}` =
+`39f5cf24`（逐字符相同，`git diff --name-only` 0 文件）⇒ 钩子零改写、内容 100% 已落地；
+用 `commit-tree`（父 = 旧 tip `234d9e7` + 本枚）生成归档 `e8244b6`，ref 前移、ancestor 校验通过，
+`dangling-audit-baseline.json` 的 repos/archived(132→133)/tip/dispositions 四项同步（二进制写
+LF 避免 eol 门禁），悬挂由 RED 转绿，全程无不可逆清理。
