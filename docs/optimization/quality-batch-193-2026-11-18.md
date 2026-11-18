@@ -95,7 +95,7 @@ iflet 423 文件 / 0 站点 EXIT=0、rust_hygiene 423 文件 EXIT=0。
 | doc 门禁 5 把（n_claim / heading / baseline / md_table / n_ref） | 全 EXIT=0                                                                                                                                                                                                                                       |
 | 配置对账 config_parity --gate                                    | EXIT=0                                                                                                                                                                                                                                          |
 | 租户审计 --full --gate                                           | PASS（567 文件 / 候选 8 无新增）                                                                                                                                                                                                                |
-| 悬挂审计                                                         | red=[]（vue 5 枚均在 131 枚归档引用内，无新增）                                                                                                                                                                                                 |
+| 悬挂审计                                                         | red=[]（vue 不可达回到基线 5 枚；0f38423 已树哈希尺定性并归档，覆盖 132 枚）                                                                                                                                                                    |
 | 生产码占位/TODO 扫描                                             | todo!/unimplemented! 0 处                                                                                                                                                                                                                       |
 
 **浏览器面 e2e 跳过依据**：本轮两处改动均为 `.test.ts`（Vite 入口零引用）与 Python 门禁脚本，
@@ -148,12 +148,16 @@ iflet 423 文件 / 0 站点 EXIT=0、rust_hygiene 423 文件 EXIT=0。
    不破坏"b180 权威读数"的历史叙述，doc 门禁三方一致保持绿）。
 
 **提交**：`stepby-vue` `0d40509`（守卫测试修复，lint-staged eslint+prettier 正常执行）；
-根仓本批（`scripts/prod_face.py` + 台账 + gitlink）；axum 零改动无提交。
-vue 提交产生的 lint-staged 备份 `0f38423` 在悬挂审计中与基线核对（见下）。
+根仓 `e6f2128`（`scripts/prod_face.py` + 台账 + gitlink）+ `46ff95a`（悬挂基线终态）；
+axum 零改动无提交。
 
-**悬挂终态**：审计 EXIT=0，red=[]（vue 5 枚均在 131 枚归档引用内，无新增不可达提交）。
-若 lint-staged 备份 `0f38423` 落为新的不可达 WIP，按 b191/b192 先例以树哈希尺定性
-（若 tree = HEAD 整树则 diff 空、属包装性备份）后再决定归档，不做不可逆清理。
+**悬挂终态**：审计 EXIT=0，red=[]（vue 不可达回到基线 5 枚）。vue 提交产生的 lint-staged
+备份 `0f38423` 按 b191/b192 先例以树哈希尺定性——`0f38423^{tree}` = HEAD `0d40509^{tree}` =
+`8d71758`（逐字符相同，`git diff --name-only` 0 文件）⇒ 钩子零改写、内容 100% 已落地；
+已用 `commit-tree`（父 = 旧 tip `877877b` + 本枚）生成归档 `234d9e7`，
+`refs/archive/lint-staged-backups` 前移、`merge-base --is-ancestor` 通过，
+`dangling-audit-baseline.json` 的 repos/archived(131→132)/tip/dispositions 四项同步登记，
+悬挂审计由 RED（新增 1 枚）转绿。全程未做不可逆清理（b86 N-5）。
 
 **验证终态**：全量 vitest 282/2781 EXIT=0、守卫定向 3/3、prettiersynth 26/26、
 prettier 本体 864 文件 0 不合规、run-gates selftest 72/72、dangling selftest 45/45、
