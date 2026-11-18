@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T15:54:40Z",
+  "generatedAt": "2026-11-18T17:26:19Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -9,6 +9,13 @@
         "short": "4c3689d",
         "date": "2026-11-08T16:04:03+08:00",
         "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb",
+        "short": "fe4a4ee",
+        "date": "2026-11-19T01:24:34+08:00",
+        "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
         "ancestorOfHead": false
       },
       {
@@ -211,6 +218,7 @@
     "e5cf0bfe3f01d88e51c7d428207f07853d958d97": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "ed13a73c1a6897bd28dad248156088867568109c": "b89 收口逐层回查（48 个差异文件 / 1988 条新增行）：1985 条按『归一化同行』或『同文件去空白折叠』在现存工作树里有着落；剩余 3 条逐条人工判定——`src/utils/webStorage.guard.test.ts` 的一条合成夹具只是字符串引号由双改单（prettier 归一，正文第 241 行仍在同一处），`tests/e2e/deep-e2e-skip-baseline.json` 的 `generatedAt` 与 `note` 是工具每轮重写的易变字段（现值 generatedAt=2026-10-24T12:07:04.444Z、note 指向 _deep_b89_full3.log，同一事实的更晚快照）⇒ 无内容缺失。枚形状：两父 b0db1f9(HEAD) + 2a51e68(index)、msg『WIP on main』= `git stash create` 一族（与 lint-staged 备份同形，reflog 无痕迹 ⇒ 创建者未定性，与判定无关）；该枚是 stepby-vue 的对象库，根仓门禁经 REPOS 可见",
     "f6ac58ff79ec55709c511e8336e96648d1cbba9e": "b92 提交 stepby-vue（c4704fd）时 lint-staged 留下的备份：git rev-parse f6ac58f^{tree} 与提交后的 HEAD^{tree} 逐字符相同（均为 83209866c577b5ad6935ec85c9eecbe81ba71f56），且 git diff --name-only f6ac58f HEAD 的文件数 = 0 ⇒ 结构上未携带任何未提交内容（按 ㊲，树哈希相等即无需分层回查）。",
+    "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb": "b201 提交 stepby-vue（317d346）时 lint-staged 在 prettier --write 之前留下的 WIP 快照（两父 b839eb4 HEAD + f352d39 index，git stash create 同形）。git diff fe4a4ee 317d346 仅 1 文件 en-US/tool.ts（2+/1−）：retryWithUpdateHint 一行长英文文案在 WIP 里是单行、在最终提交里被 prettier 折成两行，文案逐字符相同（git show 两版该键正文比对一致）⇒ 纯排版差异、无独有内容丢失，与 b0e23ea 同族（prettier 折行备份作废件）",
     "fea66fb5699b551d22e189ea91129181b23ff676": "b88 提交 stepby-vue（b0db1f9）时 lint-staged 留下的备份：git rev-parse fea66fb^{tree} 与 HEAD^{tree} 逐字符相同（c45e902b858e3db8d79167de9ab3313288831951），且 git diff fea66fb HEAD 的文件数为 0 ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改（这枚树哈希同时是 b88 前言 ㊲『权威轮测的字节 = 提交的字节』那条纪律的作证，台账 b88 §11 提交面闭环行）",
     "ff0e5b8f715defcd8763c175bc6d8c723215ae74": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5": "b94 提交 stepby-vue（e096496）时 lint-staged 留下的备份：git rev-parse 7a95fc9^{tree} 与提交后 HEAD^{tree} 逐字符相同（cd7034422edc289237f94672f454e9c38f669834），git diff --name-only 7a95fc9 HEAD 为 0 文件 ⇒ 未携带任何未提交内容",
