@@ -139,8 +139,8 @@ listbox 加 id/role，option 加 id）是 WAI-ARIA 标准且保留"边打字边�
 ## 7 提交与门禁数（终态）
 
 - **提交**：stepby-vue **`317d346`**（前端两 P1 + 双 locale 文案 + 2 测试文件，6 文件 / +197 −4，
-  lint-staged eslint+prettier 已跑、格式化后 16/16 复验绿）；根仓（b201 台账 + 悬挂基线 +
-  gitlink 指针）。axum 无代码改动（dbstate 是本地库数据播种）。
+  lint-staged eslint+prettier 已跑、格式化后 16/16 复验绿）；根仓 **`b7f3634`**（b201 台账 +
+  悬挂基线 + gitlink 指针，3 文件 / +157 −2）。axum 无代码改动（dbstate 是本地库数据播种）。
 - **门禁数**：run-gates 111 把不变（本轮未新增门禁，测试加到既有 vitest 面）。
 - **三仓干净**：提交后 vue 工作区干净（无 lint-staged WIP 残留）；根仓 gitlink 指向
   vue `317d346` / axum `cb1e6a5`（提交后 `git ls-tree` 核验）。
