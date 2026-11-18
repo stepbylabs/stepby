@@ -136,7 +136,8 @@ vue 5 commit（全部在 dispositions 有逐枚定性，历史归档包装作废
 
 - **提交**：axum `73f2f69`（WebHook 改删事件租户口径统一为事件主体，3 文件）/
   vue `b839eb4`（租户导航取数竞态守卫 + 承诺面扩员，2 文件，lint-staged hook 正常执行）/
-  根仓（门禁脚本 + baseline 刷新 + b198 台账 + 双 gitlink + 悬挂基线）。
+  根仓 `c13b8c6`（门禁脚本 + baseline 刷新 + b198 台账 + 双 gitlink + 悬挂基线）。
+  提交后 doc/eol 门禁复核 12/12 全绿。
 - **lint-staged WIP**：vue commit 留备份 `bb5092d`；树哈希尺定性——WIP^{tree}=9856c8d 与提交后
   HEAD b839eb4^{tree}=9856c8d 整树逐字节相同、git diff 空输出，无独有内容。归档包装 `d8e7f03`
   （父 89d37e2+bb5092d，树=HEAD 9856c8d）并入 `refs/archive/lint-staged-backups`；dispositions
