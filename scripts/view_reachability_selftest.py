@@ -76,6 +76,17 @@ def main() -> int:
             problems.append(f"菜单 component 指向不存在的视图却未报断链（判据②失效，exit={code}）")
         if "tool/ScanSelftestSoftDeleted" in out:
             problems.append("软删菜单（del_flag='2'，不再下发路由）被算进断链分母（判据②b 失效）")
+
+        # ④ b196 采集面下限 fail-closed：把 --views-root 指到一个几乎空的目录，
+        #    面体量 < MIN_VIEWS 时必须 FATAL（exit=2），不得输出"刚净仓库"的绿。
+        #    这是"面空/采集腐化 = 假绿"那一路的双向锁：真树正控在 ③，这里打变异面。
+        thin_root = os.path.join(tmp_root, "thin_views")
+        os.makedirs(thin_root, exist_ok=True)
+        with open(os.path.join(thin_root, "only.vue"), "w", encoding="utf-8") as fh:
+            fh.write("<template><div>thin</div></template>\n")
+        code, out = run(["--views-root", thin_root])
+        if code != 2 or "视图采集面只有" not in out:
+            problems.append(f"视图采集面只剩 1 个文件却未 FATAL（下限失效，exit={code}）：\n{out[-300:]}")
     finally:
         if os.path.isfile(orphan):
             os.remove(orphan)

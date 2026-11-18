@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T13:29:27Z",
+  "generatedAt": "2026-11-18T13:48:39Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -151,6 +151,7 @@
         "d061f13880a84a0e6485973c0979d4b310fe24fb",
         "d155bb45fe5fb407ef51552a71dab80a92a6fce7",
         "d36a04b8d0b82264ed16ef850660651f348d8e29",
+        "d8cc708eea4d52ae8674b8755c8431d03f3dfffd",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
         "dcad94f7081e691be8ad467ca7e37e23e136352c",
         "dce23814616b1978172535d30e5b1b4896f41d2b",
@@ -181,7 +182,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "5978c90164a1dffd3d8e286f5d3dc50e66d0eb53"
+      "tip": "9f5f39e1a5a3b1ca564e60a4258a9688e9719b71"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -330,6 +331,7 @@
     "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
     "0f384235c0d8fe92d3c13392b21e87b07a5d4eef": "b193 提交 stepby-vue 0d40509（守卫跨函数盲区修复）时 lint-staged 留下的 WIP 备份（两父 stash）：其 ^{tree}=8d71758bdf9420a2a58ee6c6cc3b3684bc075fbb 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 0f38423 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（钩子 eslint --fix + prettier --write 零改写，内容 100% 已落地）；已用 commit-tree 以旧 tip 877877b + 本枚为父生成归档 234d9e7，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。",
     "964373f82e163c9a4fbda4a0455a24a68d8a29e7": "b194 提交 stepby-vue 976fda8（分片上传失败收敛）时 lint-staged 留下的 WIP 备份：其 ^{tree}=39f5cf2410fc78d96480acde0d1761e8f46f0b04 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 钩子 eslint --fix + prettier --write 零改写、内容 100% 已落地；已用 commit-tree 以旧 tip 234d9e7 + 本枚为父生成归档 e8244b6，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。纯归档非清理（b86 N-5）。",
-    "72ccbc3503fdf184c44485861e53c6452b99f2f2": "b195 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=6720ce6 与提交后 HEAD 8d4c4b0^{tree}=7c5ee6a 仅差 tests/e2e/deep-e2e.mjs 一处 prettier 对 import 的折行（8 插 1 删，纯格式无语义），无独有内容；归档包装 5978c9（父 e8244b6+72ccbc3，树=HEAD 7c5ee6a）纳入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "72ccbc3503fdf184c44485861e53c6452b99f2f2": "b195 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=6720ce6 与提交后 HEAD 8d4c4b0^{tree}=7c5ee6a 仅差 tests/e2e/deep-e2e.mjs 一处 prettier 对 import 的折行（8 插 1 删，纯格式无语义），无独有内容；归档包装 5978c9（父 e8244b6+72ccbc3，树=HEAD 7c5ee6a）纳入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "d8cc708eea4d52ae8674b8755c8431d03f3dfffd": "b196 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=297a842 与提交后 HEAD e8e478b^{tree}=297a842 整树逐字节相同、git diff 空输出，无独有内容；归档包装 9f5f39e（父 5978c9+d8cc708，树=HEAD 297a842）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

@@ -42,6 +42,13 @@ VUE_SRC = os.path.join(ROOT, "stepby-vue", "src")
 VIEWS = os.path.join(VUE_SRC, "views")
 DEFAULT_DB = os.path.join(ROOT, "stepby-axum", "data", "stepby.db")
 
+#: b196：视图采集面的 fail-closed 下限。本体真树 147 个 .vue/.ts/.js（2026-11-18 实测），
+#: 取 100 留足正常增删余量，但任何"目录消失 / os.walk 采集腐化 / 过滤器误伤整棵子树"
+#: 让面掉到 100 以下时立即 FATAL——否则 `views=[]` ⇒ orphans=[] ⇒ 门禁假绿。
+#: 注意：菜单 component 的"断链"判据能兜住**整棵 views 消失**（那时所有 component 都断链），
+#: 但兜不住"采集器悄悄漏掉一个子目录"——那批视图里的孤儿从此无人看见。下限补的正是这一刀。
+MIN_VIEWS = 100
+
 # import 语句抽取：静态 from、副作用 import、动态 import()、export ... from
 IMPORT_RE = re.compile(r"""(?:import\s+(?:[\w*\s{},$'"]+?\s+from\s+)?|export\s+(?:\*|\{[^}]*\}\s*)?\s+from\s+)["']([^"']+)["']""")
 DYNAMIC_RE = re.compile(r"""import\s*\(\s*["']([^"']+)["']\s*\)""")
@@ -170,8 +177,10 @@ def build_graph() -> tuple[dict[str, set[str]], set[str]]:
 
 
 def main() -> int:
+    global VIEWS
     ap = argparse.ArgumentParser(description="前端视图可达性扫描")
     ap.add_argument("--db", default=DEFAULT_DB, help="sys_menu 所在 SQLite 库（默认 stepby-axum/data/stepby.db）")
+    ap.add_argument("--views-root", default=None, help="覆盖视图采集根（自检用；生产不得传）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--strict", action="store_true", help="存在孤儿视图或断链菜单 component 时退出码 1")
     args = ap.parse_args()
@@ -181,6 +190,9 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     except Exception:
         pass
+
+    if args.views_root:
+        VIEWS = os.path.abspath(args.views_root)
 
     if not os.path.isfile(args.db):
         print(f"缺少 SQLite 库：{args.db}\n（本扫描需要已初始化的后端库来做「菜单 component ↔ 视图文件」对账；"
@@ -214,6 +226,17 @@ def main() -> int:
                 q.append(nxt)
 
     views = sorted(f for f in iter_source_files(VIEWS))
+    # b196 fail-closed：采集面体量下限。面掉到 MIN_VIEWS 以下说明采集通道坏了
+    # （目录消失 / os.walk 腐化 / 过滤器误伤整棵子树），此时 orphans=[] 是假绿，
+    # 不得当作"没有孤儿"输出——取不到/取得少必须响亮失败（与 prod_face.require_volume 同口径）。
+    if len(views) < MIN_VIEWS:
+        print(
+            f"[FATAL] 视图采集面只有 {len(views)} 个文件（下限 {MIN_VIEWS}）：{VIEWS}\n"
+            f"        views 目录消失 / 采集器腐化 / 过滤器误伤整棵子树时 orphans 恒为空，"
+            f"        不得把'面空'读成'没有孤儿'——本轮不作数（判据没有跑，不是通过）。",
+            file=sys.stderr,
+        )
+        return 2
     # glob 本身不算引用者：permission.ts 的 import.meta.glob 只是构建期收集器
     orphans = [v for v in views if v not in reachable]
 
