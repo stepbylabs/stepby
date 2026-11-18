@@ -116,7 +116,13 @@
 
 ## 5 提交与门禁数（终态）
 
-- **提交**：stepby-axum（SENSITIVE_LIMIT_TIERS 补 5 条档位）；根仓（sensitive_route_audit.py
-  正则 + selftest 强化 + b200 台账 + gitlink 指针）。vue 本轮无改动。
+- **提交**：
+  - stepby-axum **`4549f6d`**（`SENSITIVE_LIMIT_TIERS` 补 5 条档位，1 文件 / 33 插入）；
+  - 根仓 **`fb3011e`**（`sensitive_route_audit.py` 正则 + selftest 强化 + b200 台账 + gitlink 指针，
+    3 文件 / +182 −6）；本段哈希回填为后续 docs 提交。
+  - vue 本轮无改动（不触发 lint-staged，无新 WIP）。
 - **门禁数**：run-gates 111 把不变（本轮改的是既有 `sensit` 门禁的采集判据与自检，未新增门禁）。
-- 三仓指针与悬挂审计终态见提交后回填。
+- **三仓干净**：提交后 axum/vue 工作区干净；根仓 gitlink 指向 axum `4549f6d` / vue `b839eb4`
+  （`git ls-tree HEAD` 实测逐字符一致）。根仓另有本轮门禁电池中断留下的未跟踪过程日志
+  `_b200_gates_baseline.stdout`，非源码改动、不提交。
+- **悬挂**：无新增 WIP、无待合并悬挂，red=[]，dispositions/archived 不变；三仓无 stash。
