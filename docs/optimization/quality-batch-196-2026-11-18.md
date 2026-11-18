@@ -113,7 +113,7 @@ vue 5 枚全部在 `dangling-audit-baseline.json` dispositions 有逐枚定性�
 ## 5 提交与门禁数（终态）
 
 - **提交**：axum `7d54a68`（rustfmt 1.11 格式归一，2 文件）/ vue `e8e478b`（新增边取消复位，
-  2 文件 94 插入）/ 根仓 `（本条提交后回填）`（2 门禁脚本 + b196 台账 + 双 gitlink + 悬挂基线）。
+  2 文件 94 插入）/ 根仓 `dfbe970`（2 门禁脚本 + b196 台账 + 双 gitlink + 悬挂基线）。
 - **lint-staged WIP**：vue commit 留备份 `d8cc708`；树哈希尺定性——WIP^{tree}=297a842 与提交后
   HEAD^{tree}=297a842 整树逐字节相同、git diff 空输出，无独有内容。归档包装 `9f5f39e`
   （父 5978c9+d8cc708、树=HEAD 297a842）并入 `refs/archive/lint-staged-backups`；
