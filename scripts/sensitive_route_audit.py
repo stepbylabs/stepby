@@ -136,13 +136,41 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
             "采集面会静默缩小；先修本脚本的路由清单再跑判据"
         )
     files.append((audit_router, os.path.join("audit", "router.rs")))
-    pat = re.compile(
-        r"\.route\(\s*\"([^\"]+)\"\s*,\s*(get|post|put|delete|patch)\s*\(", re.S | re.I
+    # b200：原判据 `\.route("p", (get|post|put|delete|patch)\s*\(` 只认"紧跟在第二个参数
+    # 首位的裸方法名"，漏掉两种**完全合法**的 axum 写法：
+    #   ① 链式组合：`.route("p", get(h).delete(h2))` —— DELETE 是 `.delete(...)`，不在参数首位；
+    #   ② 全限定名：`.route("p", axum::routing::delete(h))` —— 方法名前带 `axum::routing::`。
+    # 全树实测两种写法共 45 条被漏采，其中 5 条命中敏感面且无自有档位（真实假绿，b200 立项）。
+    # 修法：正则只定位 `.route("path", <参数起点>`，随后**括号平衡**抽出第二个参数的完整
+    # 表达式段，再在段内逐方法识别 `method(`（可选 `routing::` 前缀）。这样既采全链式/全限定名，
+    # 又不会把 handler 名或注释里的 `delete` 误当方法（只在 method-routing 表达式段内找 `method(`）。
+    route_head = re.compile(r"\.route\(\s*\"([^\"]+)\"\s*,\s*", re.S | re.I)
+    method_call = re.compile(
+        r"(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:routing::)?(get|post|put|delete|patch)\s*\(",
+        re.I,
     )
     for path, name in files:
         text = read(path)
-        for m in pat.finditer(text):
-            routes.append((m.group(2).upper(), m.group(1), name))
+        pos = 0
+        while True:
+            head = route_head.search(text, pos)
+            if not head:
+                break
+            # 从第二个参数首字符起做括号平衡，抽出 method-routing 表达式段（到匹配的 ')'）。
+            start = head.end()
+            depth = 1
+            j = start
+            while j < len(text) and depth > 0:
+                ch = text[j]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                j += 1
+            expr = text[start : j - 1]
+            for mc in method_call.finditer(expr):
+                routes.append((mc.group(1).upper(), head.group(1), name))
+            pos = j
     # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
     return routes
 
@@ -256,6 +284,26 @@ def selftest() -> int:
         restored = audit(dst)
         ok_synth = len(hit) == 1
 
+        # b200：两种被旧正则漏采的合法写法，各自必须被抓到（否则改回旧正则本自检仍绿）。
+        # ① 链式组合——DELETE 藏在 method-routing 链的非首位（get(h).delete(h2)）；
+        # ② 全限定名——axum::routing::delete(h)。两条路径与桶匹配都合法，只差"写法形状"。
+        synth2 = os.path.join(dst, "src", "router", "zz_synth_forms_router.rs")
+        # 路径必须命中一个敏感桶（这里用 `/unlock/` → session-kill），否则即使被采到
+        # 也不会进 gaps，断言就成了摆设（b200 变异实证当场抓到第一版写成 lock-chain 不含桶关键词）。
+        io.open(synth2, "w", encoding="utf-8").write(
+            'pub fn synth_forms() {\n'
+            '    Router::new()\n'
+            '        .route("/zz/synth/unlock/chain/{id}", get(h::a).delete(h::b))\n'
+            '        .route("/zz/synth/unlock/qualified/{id}", axum::routing::delete(h::c))\n'
+            "}\n"
+        )
+        forms_injected = audit(dst)
+        chain_hit = [g for g in forms_injected["gaps"] if "zz/synth/unlock/chain" in g["path"]]
+        qual_hit = [g for g in forms_injected["gaps"] if "zz/synth/unlock/qualified" in g["path"]]
+        os.remove(synth2)
+        ok_chain = len(chain_hit) == 1 and chain_hit[0]["method"] == "DELETE"
+        ok_qualified = len(qual_hit) == 1 and qual_hit[0]["method"] == "DELETE"
+
         # 采集面自证：往 **off-router** 的 `src/audit/router.rs` 追加同类写路由，
         # 必须同样被抓到。没有这条，"只扫 src/router 的旧实现"照样通过上面那条合成用例。
         audit_copy = os.path.join(dst, "src", "audit", "router.rs")
@@ -274,13 +322,19 @@ def selftest() -> int:
         ok_off = len(off_hit) == 1
         ok_clean = len(off_restored["gaps"]) == len(baseline["gaps"])
         print("合成违规被抓（src/router）: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
+        print("链式写法被抓（get().delete()）: %s" % ok_chain)
+        print("全限定名被抓（axum::routing::delete）: %s" % ok_qualified)
         print(
             "合成违规被抓（src/audit，采集面自证）: %s (%s)"
             % (ok_off, off_hit[0]["path"] if off_hit else "无")
         )
         print("移除后回归基线: %s" % ok_clean)
         print("真实仓当前缺口数: %d" % len(baseline["gaps"]))
-        return 0 if (ok_synth and ok_off and ok_clean) else 1
+        return (
+            0
+            if (ok_synth and ok_chain and ok_qualified and ok_off and ok_clean)
+            else 1
+        )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
