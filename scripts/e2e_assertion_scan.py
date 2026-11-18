@@ -554,14 +554,40 @@ STRICT_BAD_KINDS = (
 )
 
 
-def baseline_problems(base: dict, cur_kinds: dict[str, int], cur_total: int) -> list[str]:
-    """基线棘轮对账：total 或**任一 kind**上升都判红，返回问题列表（空=通过）。
+def normalize_surface_path(path: str) -> str:
+    """把快照里的文件路径归一到可移植的 `stepby-vue/tests/e2e/...` 尾巴。
+
+    历史 baseline 用 `--root .` 生成 ⇒ 键形如 `./stepby-vue/tests/e2e/main.mjs`；
+    新脚本由位置反推 root（绝对路径）⇒ 键形如 `D:/repo/stepby-vue/tests/e2e/main.mjs`。
+    两种形状指向同一文件，判据必须认得出来，否则"文件仍在面里"会被前缀差异误报成消失。
+    锚点取 E2E_REL_DIR：它右边的尾巴才是文件的身份，左边的盘符/相对前缀都不算。
+    """
+    p = path.replace("\\", "/")
+    anchor = E2E_REL_DIR + "/"
+    idx = p.find(anchor)
+    return p[idx:] if idx >= 0 else p.lstrip("./")
+
+
+def baseline_problems(
+    base: dict,
+    cur_kinds: dict[str, int],
+    cur_total: int,
+    cur_files: set[str] | None = None,
+) -> list[str]:
+    """基线棘轮对账：total 或**任一 kind**上升都判红；baseline 登记的记账文件消失也判红。
 
     b195：旧实现只比 `total`，于是"一处受管控恒真被修掉（literal-true -1）+ 同时新增
     一处 pw-pseudo-in-dom（+1）"能让 total 不变 ⇒ delta=0 假绿；再叠加该 kind 不在
     strict bad 元组，双重漏检。逐 kind 对账让"用一种坏换另一种坏"同样被钉住——与
     by_kind 字段存在的初衷（分类可解释）一致，不比 total 只是少做了一步。
     基线缺 by_kind 字段的老快照：退化为只比 total（不虚构逐类归零抬高门槛）。
+
+    b198：`files` 段此前是**死数据**——生成后从不被判据读取。于是删掉一个含记录点的
+    记账文件（连带它内部的恒真断言一起消失）能把 total 洗低、门禁照常绿，等于"用删文件
+    绕过棘轮"。激活为**登记型**判据：baseline 登记的每个文件必须仍在当前采集面。只判
+    "登记文件消失"，不判"文件数下降/新增"（b194 扩面 14→23 是合法演进，硬卡数量会假红）；
+    新增文件自然由 total/by_kind 棘轮与 strict 面约束。cur_files=None 时跳过这一维
+    （保留旧调用签名，老快照无 files 段亦不虚构判据）。
     """
     problems: list[str] = []
     delta = cur_total - int(base.get("total", 0))
@@ -577,6 +603,19 @@ def baseline_problems(base: dict, cur_kinds: dict[str, int], cur_total: int) -> 
                 problems.append(
                     f"[{kind}] 分类数量上升（基线 {base_n} → 当前 {cur_n}）"
                 )
+    base_files = base.get("files")
+    if isinstance(base_files, dict) and cur_files is not None:
+        cur_norm = {normalize_surface_path(p) for p in cur_files}
+        lost = sorted(
+            normalize_surface_path(p)
+            for p in base_files
+            if normalize_surface_path(p) not in cur_norm
+        )
+        if lost:
+            problems.append(
+                f"基线登记的记账文件已从采集面消失 {lost}——"
+                "删文件会把其内恒真断言一起洗掉（绕过棘轮），须查清是误删还是判定退化"
+            )
     return problems
 
 
@@ -807,6 +846,31 @@ def selftest() -> int:
     if baseline_problems({"total": 2, "by_kind": {"literal-true": 2}},
                          {"literal-true": 1}, 1):
         problems.append("同 kind 下降被误判红")
+
+    # —— b198 登记型 files 对账：baseline 登记的记账文件消失必须判红 ——
+    rel_a = f"{E2E_REL_DIR}/main.mjs"
+    rel_b = f"{E2E_REL_DIR}/deep-e2e.mjs"
+    # 老快照形状（./ 前缀）与新快照形状（绝对路径尾巴）都必须归一到同一身份
+    reg_base = {
+        "total": 0,
+        "files": {
+            "./" + rel_a: {"total": 0, "by_kind": {}},
+            "D:/any/repo/" + rel_b: {"total": 0, "by_kind": {}},
+        },
+    }
+    # 负控 1：登记文件被删（当前面缺 a）⇒ 判红且点名
+    lost = baseline_problems(reg_base, {}, 0, {rel_b})
+    if not any(rel_a in p and "消失" in p for p in lost):
+        problems.append(f"登记文件消失未判红（删文件绕过棘轮）：{lost}")
+    # 负控 2：两文件都在（含两种路径形状）⇒ 不得红（归一化正确）
+    if baseline_problems(reg_base, {}, 0, {rel_a, rel_b}):
+        problems.append("登记文件都在（相对/绝对两种形状）被误判红——路径归一化坏了")
+    # 正控 1：新增文件（当前面多一个）不得红（b194 扩面 14→23 是合法演进）
+    if baseline_problems(reg_base, {}, 0, {rel_a, rel_b, f"{E2E_REL_DIR}/new.mjs"}):
+        problems.append("新增记账文件被误判红（登记型只禁删、不禁增）")
+    # 正控 2：cur_files=None（老调用/无 files 段）时跳过这一维，不虚构判据
+    if baseline_problems(reg_base, {}, 0, None):
+        problems.append("cur_files=None 时不应做文件登记对账，却判红了")
     # strict 面必须含 pw-pseudo-in-dom：单一事实源两条腿都覆盖
     if strict_bad_count({"pw-pseudo-in-dom": 3}) != 3:
         problems.append("pw-pseudo-in-dom 未纳入 --strict bad 面（strict_bad_count 漏计）")
@@ -866,6 +930,7 @@ def main() -> int:
         print(f"扫描面：{len(targets)} 个含记录点的 .mjs（递归 {E2E_REL_DIR}，"
               f"跳过 {sorted(SKIP_DIRS)} / *.test.mjs）", file=banner)
     reports = []
+    report_paths: list[tuple[str, dict]] = []
     missing = []
     for t in targets:
         p = os.path.join(args.root, t)
@@ -873,6 +938,7 @@ def main() -> int:
             missing.append(t)
             continue
         reports.append(scan_file(p))
+        report_paths.append((p, reports[-1]))
     # 目标缺失必须响亮失败：静默 continue 会让"扫不到文件"输出成"合计 0 处 ✅"，
     # CI 里等于**一个文件都没扫却报绿**（b74 同族教训见 tenant-audit R4 路径腐化）。
     if missing:
@@ -886,11 +952,19 @@ def main() -> int:
         for k, v in r["by_kind"].items():
             kinds[k] = kinds.get(k, 0) + v
 
+    # b198：快照 keys 用**相对 root 的正斜杠路径**（与 default_targets 同形状），
+    # 不再把生成机器的绝对路径（D:/...）写进基线——否则换台机器/换个目录重生成时
+    # files 段整段漂移，登记型对账会把每个文件都误报成"消失"。
     snapshot = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "total": total,
         "by_kind": kinds,
-        "files": {r["path"]: {"total": r["total"], "by_kind": r["by_kind"]} for r in reports},
+        "files": {
+            normalize_surface_path(os.path.relpath(p, args.root)): {
+                "total": r["total"], "by_kind": r["by_kind"]
+            }
+            for p, r in report_paths
+        },
     }
 
     if args.json:
@@ -923,7 +997,7 @@ def main() -> int:
         else:
             delta = total - int(base.get("total", 0))
             print(f"对账基线 {base.get('total')} → 当前 {total}：**{'-' if delta < 0 else '+'}{abs(delta)}**")
-            problems = baseline_problems(base, kinds, total)
+            problems = baseline_problems(base, kinds, total, {t for t in targets})
             if problems:
                 for p in problems:
                     print(f"❌ {p}——新增用例必须在写的时候就可证伪")

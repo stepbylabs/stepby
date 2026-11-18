@@ -1,61 +1,97 @@
 {
-  "generated_at": "2026-10-22T03:13:38+0800",
+  "generated_at": "2026-11-18T23:48:55+0800",
   "total": 0,
   "by_kind": {},
   "files": {
-    "./stepby-vue/tests/e2e/a11y-full.mjs": {
+    "stepby-vue/tests/e2e/a11y-full.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/capture-kit.mjs": {
+    "stepby-vue/tests/e2e/capture-kit.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/deep-e2e.mjs": {
+    "stepby-vue/tests/e2e/deep-e2e.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/deep-verdict-diff.mjs": {
+    "stepby-vue/tests/e2e/deep-verdict-diff.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/e2e/run/runner.mjs": {
+    "stepby-vue/tests/e2e/e2e/run/runner.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/editor-a11y.mjs": {
+    "stepby-vue/tests/e2e/editor-a11y.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/fieldperm-smoke.mjs": {
+    "stepby-vue/tests/e2e/fieldperm-smoke.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/http-status-convention.mjs": {
+    "stepby-vue/tests/e2e/http-status-convention.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/main.mjs": {
+    "stepby-vue/tests/e2e/main.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/mlevel-verify.mjs": {
+    "stepby-vue/tests/e2e/mlevel-verify.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/modules/actionBreadth.mjs": {
+    "stepby-vue/tests/e2e/modules/actionBreadth.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/modules/writeEndpointBreadth.mjs": {
+    "stepby-vue/tests/e2e/modules/editDetailFailure.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/page-state.mjs": {
+    "stepby-vue/tests/e2e/modules/errorBoundarySurvival.mjs": {
       "total": 0,
       "by_kind": {}
     },
-    "./stepby-vue/tests/e2e/webauthn.mjs": {
+    "stepby-vue/tests/e2e/modules/listLoadFailure.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/noticeDetailFailure.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/pwdPolicy.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/securityMessageBox.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/swCacheBoundary.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/writeEndpointBreadth.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/modules/wsSessionExpiry.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/page-state-selftest.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/page-state.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "stepby-vue/tests/e2e/webauthn.mjs": {
       "total": 0,
       "by_kind": {}
     }
