@@ -23,7 +23,15 @@
       "total": 0,
       "by_kind": {}
     },
+    "./stepby-vue/tests/e2e/editor-a11y.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
     "./stepby-vue/tests/e2e/fieldperm-smoke.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/http-status-convention.mjs": {
       "total": 0,
       "by_kind": {}
     },
@@ -44,6 +52,10 @@
       "by_kind": {}
     },
     "./stepby-vue/tests/e2e/page-state.mjs": {
+      "total": 0,
+      "by_kind": {}
+    },
+    "./stepby-vue/tests/e2e/webauthn.mjs": {
       "total": 0,
       "by_kind": {}
     }

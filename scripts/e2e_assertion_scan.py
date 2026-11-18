@@ -64,6 +64,20 @@ E2E_REL_DIR = "stepby-vue/tests/e2e"
 # 产物/临时/依赖目录不进采集面（`_tmp` 里是探针与备份，`screenshots` 是产物）
 SKIP_DIRS = {"node_modules", "_tmp", "screenshots", "playwright-report", "test-results"}
 RE_RECORD_SITE = re.compile(r"\b(?:record|recordSoft|recordSkip)\s*\(")
+# b194：另一套等价记账原语 `check(name, cond, detail)` + passCount/failCount
+# （editor-a11y / webauthn / http-status-convention 三文件在用）。判定"是不是断言文件"
+# 必须同时看到**记账函数定义**与**passCount 累加**——只看 `check(` 会把普通 helper
+# 也误纳；两个条件合起来恰好命中那三枚文件，零误伤（真树实测）。
+RE_CHECK_LEDGER_DEF = re.compile(r"\bfunction\s+check\s*\(|\b(?:const|let|var)\s+check\s*=")
+RE_CHECK_LEDGER_COUNT = re.compile(r"\bpassCount\s*(?:\+\+|\+=)")
+
+
+def has_record_site(text: str) -> bool:
+    """文件是否含任一记账原语的记录点（record 族或 check 记账族）。"""
+    return bool(
+        RE_RECORD_SITE.search(text)
+        or (RE_CHECK_LEDGER_DEF.search(text) and RE_CHECK_LEDGER_COUNT.search(text))
+    )
 # 采集面下限：低于此数说明遍历或判据坏了。**"一个都没扫到"与"扫了且干净"必须可区分**
 MIN_TARGET_FILES = 6
 # 入口必须在册（面掉了通常是遍历/正则坏，而不是真的没人写断言）
@@ -90,7 +104,7 @@ def default_targets(root: str) -> list:
             except (OSError, UnicodeDecodeError) as err:
                 # 读不了就是采集面不完整，不得跳过后照常出"合计 0 处 ✅"
                 raise SystemExit(f"[FATAL] 读不到 {path}：{err}——采集面不完整，判据不作数")
-            if RE_RECORD_SITE.search(text):
+            if has_record_site(text):
                 found.append(os.path.relpath(path, root).replace("\\", "/"))
     if len(found) < MIN_TARGET_FILES:
         raise SystemExit(
@@ -122,6 +136,8 @@ RE_SUSPECT_TAUTOLOGY = re.compile(r"\|\|\s*[A-Za-z_$][\w$.]*\s*>=\s*0\b")
 #    功能19 的 9 项聚合只回读到 8 项 ⇒ 聚合恒判失败，而失败原因看起来像"业务没通过"）
 RE_RECORD_CALL = re.compile(r"\brecord(?:Soft)?\s*\(")
 RE_READOUT_CALL = re.compile(r"\breadFeatureRecord\s*\(")
+# b194：check 记账族的记录点。`check(name, cond, detail)` 判据在**第二参**。
+RE_CHECK_CALL = re.compile(r"\bcheck\s*\(")
 RE_LABEL_CONST = re.compile(
     r"^[\t ]*(?:const|let|var)[\t ]+([A-Za-z_$][\w$]*)[\t ]*=[\t ]*(['\"`])([^'\"`]*)\2[\t ]*(?://.*)?$"
 )
@@ -438,6 +454,41 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                                  "line": i, "text": _snippet(lines, i), "note": m2.group(1)})
                 break
 
+    # b194：check 记账族（第二参是判据）。真树三文件当前 0 处违规；这里把判据补上，
+    # 否则这三年一旦有人写 check('x', foo || true) 会永久逃过本门禁。
+    for i, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if stripped.startswith("//") or stripped.startswith("*") or not RE_CHECK_CALL.search(line):
+            continue
+        line_base = sum(len(x) + 1 for x in lines[: i - 1])
+        for hit in RE_CHECK_CALL.finditer(line):
+            # 跳过 `function check(` / `const check =(` 定义：实参是形参，不是判据现场
+            prefix = line[: hit.start()]
+            if re.search(r"\bfunction\s+$|\b(?:const|let|var)\s+$", prefix):
+                continue
+            open_paren = text.index("(", line_base + hit.start())
+            args, ok = _call_args(text, open_paren)
+            if not ok or len(args) < 2:
+                continue
+            judge = args[1].strip()
+            # 第二参字面 true
+            if judge == "true":
+                findings.append({"kind": "literal-true", "file": path.replace(os.sep, "/"),
+                                 "line": i, "text": _snippet(lines, i), "note": "check 第二参"})
+                continue
+            # 第二参 || true / >= 0（复用既有正则，作用于判据位而非整行）
+            if RE_OR_TRUE.search(judge):
+                findings.append({"kind": "or-true", "file": path.replace(os.sep, "/"),
+                                 "line": i, "text": _snippet(lines, i), "note": "check 第二参"})
+                continue
+            ge = RE_GE_ZERO.search(judge)
+            if ge:
+                name = ge.group(1)
+                leaf = name.rsplit(".", 1)[-1]
+                if name not in neg_names and leaf not in neg_names:
+                    findings.append({"kind": "ge-zero", "file": path.replace(os.sep, "/"),
+                                     "line": i, "text": _snippet(lines, i), "note": ge.group(1)})
+
     for m3 in RE_CATCH_TRUE_EXPR.finditer(text):
         ln = _line_of(text, m3.start())
         # 注释行里出现的 `.catch(() => true)` 是**文档引用**（说明旧写法为什么错），不是现场代码；
@@ -678,6 +729,31 @@ def selftest() -> int:
     # 56（同行第二处 recordSkip(...,true)，旧 m_skip 取第一处 null 后整行漏检）必须报
     if skip_lines != [50, 56]:
         problems.append(f"skip-fake-200 命中行应为 [50, 56]，实得 {skip_lines}")
+
+    # —— b194 check 记账族：判据第二参 + 采集面双管，防止换一个记账名就永久隐身 ——
+    check_text = "\n".join([
+        "function check(name, cond, detail = '') { if (cond) passCount += 1 }",  # 定义行：不得报（真树实际写法 += 1，不是 ++）
+        "check('a', ok)",  # 变量判据：不得报
+        "check('b', true)",  # 字面 true：必报（第 2 行）
+        "check('c', foo || true)",  # 或真：必报（第 3 行）
+        "check('d', rows.length >= 0)",  # 恒真比较：必报（第 4 行）
+        "check('e', cond, 'detail >= 0')",  # detail 里的比较不算判据：不得报
+    ])
+    chk = scan_text(check_text, "<check-synth>")
+    chk_true = sorted(f["line"] for f in chk["findings"] if f["kind"] == "literal-true")
+    chk_or = sorted(f["line"] for f in chk["findings"] if f["kind"] == "or-true")
+    chk_ge = sorted(f["line"] for f in chk["findings"] if f["kind"] == "ge-zero")
+    if chk_true != [3]:
+        problems.append(f"check 字面 true 命中行应为 [3]，实得 {chk_true}")
+    if chk_or != [4]:
+        problems.append(f"check 或真命中行应为 [4]，实得 {chk_or}")
+    if chk_ge != [5]:
+        problems.append(f"check 恒真比较命中行应为 [5]，实得 {chk_ge}")
+    # 采集面：记账式 check 文件必须进面，普通 check helper 不得进面
+    if not has_record_site("function check(name, cond) { passCount += 1 }"):
+        problems.append("记账式 check 文件未被识别为断言面（采集面漏 check 族）")
+    if has_record_site("function check(x) { return x }"):
+        problems.append("普通 check helper 被误当断言面（采集面过宽）")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
