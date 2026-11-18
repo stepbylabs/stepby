@@ -281,8 +281,84 @@ def in_prod(spans: list[tuple[int, int]], n: int) -> bool:
 
 
 def code_of(line: str) -> str:
-    """去掉行内注释后的代码部分；纯文档注释/`#[doc]` 返回空串（判据不得被注释文本决定，前言 ⑬）。"""
-    body = line.split("//")[0].strip()
+    """去掉行内注释后的代码部分；纯文档注释/`#[doc]` 返回空串（判据不得被注释文本决定，前言 ⑬）。
+
+    b193：`//` 只在该行**字符串字面量之外**才是注释起点。原实现 `line.split("//")[0]`
+    把字符串里的 `//` 也当注释（如 `let u = "http://x"; if let Ok(v) = f() {}` 会被截成
+    `let u = "http:`），使同一行后面的被扫模式逃过 `iflet_ok_scan` / `rust_hygiene_scan`
+    两把零容忍门禁——采集刀口失真（与"字符串形状锁看不见 format! 模板"同族）。
+    现网扫描未发现"字符串内 // + 同行被扫模式"的生产 victim，但 fail-closed 门禁的
+    采集面必须按语义剥离，不能依赖"恰好没人这么写"。这里实现最小 Rust 词法：
+    识别 `"…"`（含 `\\"` 转义）、`r#"…"#` / `r##"…"##` 原始字符串、`c`/`'x'` 字符字面量，
+    只在字符串外的 `//` 处截断。宁可"少剥"（把可疑行多留一点给门禁判）也不"多剥漏扫"。
+    """
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        # 原始字符串 r#"..."# / r"..." —— 找 closing quote + 等量的 '#'
+        if ch == 'r' and (i + 1 < n and (line[i + 1] == '"' or line[i + 1] == '#')):
+            j = i + 1
+            hashes = 0
+            while j < n and line[j] == '#':
+                hashes += 1
+                j += 1
+            if j < n and line[j] == '"':
+                # 找 '"' + hashes 个 '#'
+                k = j + 1
+                closed = False
+                while k < n:
+                    if line[k] == '"':
+                        tail = k + 1
+                        if all(t < n and line[t] == '#' for t in range(tail, tail + hashes)):
+                            k = tail + hashes
+                            closed = True
+                            break
+                    k += 1
+                end = k if closed else n
+                out.append(line[i:end])
+                i = end
+                continue
+        if ch == '"':
+            # 普通字符串：处理反斜杠转义，遇未转义 '"' 结束
+            out.append(ch)
+            i += 1
+            while i < n:
+                out.append(line[i])
+                if line[i] == '\\' and i + 1 < n:
+                    out.append(line[i + 1])
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "'":
+            # 字符字面量（含转义 / Unicode）：`'/'` 里的 '/' 不得触发注释。
+            # 简单向前找未转义的收尾 `'`；找不到（如生命周期 `'a` 后无配对）则当普通字符。
+            j = i + 1
+            closed = False
+            while j < n:
+                if line[j] == '\\':
+                    j += 2
+                    continue
+                if line[j] == "'":
+                    closed = True
+                    break
+                if line[j] == '\n':
+                    break
+                j += 1
+            if closed:
+                out.append(line[i:j + 1])
+                i = j + 1
+                continue
+        if ch == '/' and i + 1 < n and line[i + 1] == '/':
+            break
+        out.append(ch)
+        i += 1
+    body = "".join(out).strip()
     return "" if body.startswith("///") or body.startswith("#[doc") else body
 
 
@@ -487,6 +563,20 @@ def _selftest() -> int:
         real_checks += 2
     else:
         print(f"⚠ crate 根不在场（{axum}）⇒ 真实树正控 0 条，本轮只跑合成面")
+
+    # b193：`code_of` 的 `//` 必须是字符串**外**的注释起点（两把零容忍门禁共用此刀口）。
+    checks.extend([
+        ("真注释照常截断", code_of("let x = 1; // if let Ok(v) = f() {}") == "let x = 1;"),
+        ("字符串内 `//`（URL）不得截断同行后续代码",
+         code_of('let u = "http://x"; if let Ok(v) = f() {}') == 'let u = "http://x"; if let Ok(v) = f() {}'),
+        ("r#\"…\"# 原始字符串内的 `//` 不得截断",
+         code_of('let u = r#"http://x"#; tokio::spawn(run());') == 'let u = r#"http://x"#; tokio::spawn(run());'),
+        ("转义引号后的 `//` 仍在字符串内",
+         code_of(r'let s = "a\"//b"; f();') == r'let s = "a\"//b"; f();'),
+        ("字符字面量 `'/'` 后跟真注释仍正确截断",
+         code_of("let c = '/'; // tail") == "let c = '/';"),
+        ("纯文档注释仍返回空串", code_of("/// doc // with slashes") == ""),
+    ])
 
     bad = [d for d, ok in checks if not ok]
     if bad:
