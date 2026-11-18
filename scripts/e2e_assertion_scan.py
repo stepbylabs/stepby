@@ -545,6 +545,46 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
     return {"path": path.replace(os.sep, "/"), "total": len(findings), "by_kind": by_kind, "findings": findings}
 
 
+#: --strict 不可证伪判定覆盖的 kind。b195：pw-pseudo-in-dom（在 DOM querySelector 里用
+#: Playwright 伪类 `:visible` 等，永远不会匹配 = 恒失败断言）此前能产出却不在 bad 元组，
+#: 即使写进夹具 selftest 也不进 strict 判据面——把它纳入，与 literal-true 等同一零容忍口径。
+STRICT_BAD_KINDS = (
+    "literal-true", "ge-zero", "catch-true", "catch-records-true", "or-true",
+    "or-ge-zero", "readout-orphan", "skip-fake-200", "pw-pseudo-in-dom",
+)
+
+
+def baseline_problems(base: dict, cur_kinds: dict[str, int], cur_total: int) -> list[str]:
+    """基线棘轮对账：total 或**任一 kind**上升都判红，返回问题列表（空=通过）。
+
+    b195：旧实现只比 `total`，于是"一处受管控恒真被修掉（literal-true -1）+ 同时新增
+    一处 pw-pseudo-in-dom（+1）"能让 total 不变 ⇒ delta=0 假绿；再叠加该 kind 不在
+    strict bad 元组，双重漏检。逐 kind 对账让"用一种坏换另一种坏"同样被钉住——与
+    by_kind 字段存在的初衷（分类可解释）一致，不比 total 只是少做了一步。
+    基线缺 by_kind 字段的老快照：退化为只比 total（不虚构逐类归零抬高门槛）。
+    """
+    problems: list[str] = []
+    delta = cur_total - int(base.get("total", 0))
+    if delta > 0:
+        problems.append(
+            f"恒真断言总数上升（基线 {base.get('total')} → 当前 {cur_total}，+{delta}）"
+        )
+    base_kinds = base.get("by_kind")
+    if isinstance(base_kinds, dict):
+        for kind, cur_n in sorted(cur_kinds.items()):
+            base_n = int(base_kinds.get(kind, 0))
+            if cur_n > base_n:
+                problems.append(
+                    f"[{kind}] 分类数量上升（基线 {base_n} → 当前 {cur_n}）"
+                )
+    return problems
+
+
+def strict_bad_count(kinds: dict[str, int]) -> int:
+    """--strict 的不可证伪计数：单一事实源，main 与 selftest 共用（b195）。"""
+    return sum(kinds.get(k, 0) for k in STRICT_BAD_KINDS)
+
+
 def surface_selftest() -> list:
     """`default_targets()` 的采集面双向自检（合成临时树，不碰真实仓）。
 
@@ -755,6 +795,24 @@ def selftest() -> int:
     if has_record_site("function check(x) { return x }"):
         problems.append("普通 check helper 被误当断言面（采集面过宽）")
 
+    # —— b195 基线逐 kind 对账 + strict 面：防"用一种坏换另一种坏"的双重假绿 ——
+    # total 不变但 kind 结构恶化（literal-true 修掉 1、pw-pseudo-in-dom 新增 1）也必须红。
+    swap_base = {"total": 1, "by_kind": {"literal-true": 1}}
+    swap_problems = baseline_problems(swap_base, {"pw-pseudo-in-dom": 1}, 1)
+    if not any("pw-pseudo-in-dom" in p for p in swap_problems):
+        problems.append("基线对账只比 total：kind 结构恶化（total 不变）未判红")
+    # 正控：完全清零不得红；同 kind 下降不得红
+    if baseline_problems({"total": 2, "by_kind": {"literal-true": 2}}, {}, 0):
+        problems.append("基线全清零被误判红（棘轮只允许上升判红）")
+    if baseline_problems({"total": 2, "by_kind": {"literal-true": 2}},
+                         {"literal-true": 1}, 1):
+        problems.append("同 kind 下降被误判红")
+    # strict 面必须含 pw-pseudo-in-dom：单一事实源两条腿都覆盖
+    if strict_bad_count({"pw-pseudo-in-dom": 3}) != 3:
+        problems.append("pw-pseudo-in-dom 未纳入 --strict bad 面（strict_bad_count 漏计）")
+    if strict_bad_count({"literal-true": 2, "pw-pseudo-in-dom": 1}) != 3:
+        problems.append("strict_bad_count 混合计数错误")
+
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
     problems += surface_selftest()
@@ -865,16 +923,16 @@ def main() -> int:
         else:
             delta = total - int(base.get("total", 0))
             print(f"对账基线 {base.get('total')} → 当前 {total}：**{'-' if delta < 0 else '+'}{abs(delta)}**")
-            if delta > 0:
-                print("❌ 恒真断言数量上升——新增用例必须在写的时候就可证伪")
+            problems = baseline_problems(base, kinds, total)
+            if problems:
+                for p in problems:
+                    print(f"❌ {p}——新增用例必须在写的时候就可证伪")
                 return 1
 
     if args.strict:
-        bad = sum(kinds.get(k, 0) for k in ("literal-true", "ge-zero", "catch-true",
-                                            "catch-records-true", "or-true", "or-ge-zero",
-                                            "readout-orphan", "skip-fake-200"))
+        bad = strict_bad_count(kinds)
         if bad:
-            print(f"❌ --strict：仍有 {bad} 处不可证伪断言")
+            print(f"❌ --strict：仍有 {bad} 处不可证伪断言（含 pw-pseudo-in-dom）")
             return 1
     return 0
 

@@ -185,6 +185,94 @@ def require_volume(files, minimum: int, what: str) -> None:
         )
 
 
+def workspace_crate_roots(root: Path) -> list[Path]:
+    """事实派生 workspace 的**全部** crate 根：根 crate 自身 + `[workspace].members`。
+
+    成员从 `root/Cargo.toml` 用 Python 3.13 内置 `tomllib` 读出，**绝不手抄成员名**
+    （b89 的教训：手抄 11 项目录漏 8 项；这里若抄 `["governance","migration"]`，
+    下个成员加进来时这条门禁又会静默漏掉它，正是本次要修的 fail-open 本身）。
+    - 成员路径可带 glob（`crates/*`）：按 Cargo 语义展开 root 下匹配的目录；
+    - `[workspace].exclude` 里的目录不进面（本仓的 `fuzz` 自带独立 `[workspace]`，
+      没有 `src`，被 glob 扫进来会误触发 fail-closed）；
+    - 显式写出的成员即使目录不在场也照常返回 ⇒ 下游 `prod_rust_files` 会 FATAL
+      （声明了成员却读不到源码 = 采集通道坏了，必须 fail-closed，不能静默漏掉）；
+    - Cargo.toml 缺失/解析失败/无 `[workspace]` 段 ⇒ 优雅退回 `[root]`（单 crate），
+      门禁不至于因为判据输入解析不了而自己崩掉。
+    """
+    roots: list[Path] = [root]
+    cargo = root / "Cargo.toml"
+    if not cargo.is_file():
+        return roots
+    try:
+        import tomllib
+
+        data = tomllib.loads(cargo.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        # tomllib.TOMLDecodeError 是 ValueError 子类：解析失败按单 crate 处理。
+        return roots
+    ws = data.get("workspace")
+    if not isinstance(ws, dict):
+        return roots
+    excluded: set[Path] = set()
+    for ep in ws.get("exclude") or []:
+        if isinstance(ep, str):
+            excluded.add((root / ep).resolve())
+    members = ws.get("members")
+    if not isinstance(members, list):
+        return roots
+    for pat in members:
+        if not isinstance(pat, str):
+            continue
+        if any(ch in pat for ch in "*?["):
+            for m in sorted(root.glob(pat)):
+                if m.is_dir() and m.resolve() not in excluded:
+                    roots.append(m.resolve())
+        else:
+            m = (root / pat).resolve()
+            if m not in excluded:
+                roots.append(m)
+    # 去重（保持顺序：根 crate 在前，成员按 Cargo.toml 声明顺序 / glob 字典序）
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for r in roots:
+        rp = r.resolve()
+        if rp not in seen:
+            seen.add(rp)
+            out.append(r)
+    return out
+
+
+def workspace_prod_rust_files(root: Path) -> list[tuple[str, Path]]:
+    """全 workspace 的生产 Rust 文件 `[(rel_posix, Path), ...]`，供两把零容忍门禁共用。
+
+    根 crate 的 rel 保持原样（`src/lib.rs`、`src/service/a.rs`）——这样
+    `rust_hygiene_scan.QUALIFIED` 那批 `("src/...", 文本锚点)` 的定性豁免**不失效**，
+    报告里熟悉的路径也不变。成员 crate 的 rel 加"相对 root 的目录前缀"
+    （`governance/src/lib.rs`、`migration/src/migrations/x.rs`）——既避免与根 crate 的
+    `src/lib.rs` 撞名（两把扫描器内部都有以 rel 为键的字典），又让报告直接可读。
+
+    每个成员 crate 单独 fail-closed：`prod_rust_files` 在 src 目录不存在时 FATAL；
+    这里在成员的生产码面为空（src 被清空、或整棵只由声明排除的测试码组成）时 FATAL。
+    **不能因为"整体面够大"就漏掉某个成员消失**——那是本次修的结构性 fail-open。
+    """
+    files: list[tuple[str, Path]] = []
+    for i, crate in enumerate(workspace_crate_roots(root)):
+        crate_files = prod_rust_files(crate)  # src 缺失 ⇒ FATAL（根 crate 与成员同口径）
+        try:
+            prefix = "" if i == 0 else crate.relative_to(root).as_posix()
+        except ValueError:
+            # 成员在 root 之外（Cargo 允许 `../sibling`）：退化为目录名，仍不撞名
+            prefix = crate.name
+        if i > 0 and not crate_files:
+            fatal(
+                f"workspace 成员 crate 的生产码面为空：{crate}（src 不存在/被清空/全是测试码）⇒ "
+                "采集通道坏了，不得因整体面够大而漏掉成员消失；本轮不作数"
+            )
+        for rel, path in crate_files:
+            files.append((f"{prefix}/{rel}" if prefix else rel, path))
+    return files
+
+
 # ---------------------------------------------------------------------------
 # 行级刀口：文件内部"这一段是测试码"的判定（与文件级排除同一条方向纪律）
 # ---------------------------------------------------------------------------
@@ -477,8 +565,76 @@ def _selftest() -> int:
             (src2 / "lib.rs").write_text("#[cfg(test)] mod oneline;\n", encoding="utf-8")
             (src2 / "oneline.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
             rels2 = [r for r, _ in prod_rust_files(root2)]
-            checks.append(("局限钉死：同一行写的声明今天**不**排除（支持它必须先改这一条断言）",
-                           "src/oneline.rs" in rels2))
+        checks.append(("局限钉死：同一行写的声明今天**不**排除（支持它必须先改这一条断言）",
+                       "src/oneline.rs" in rels2))
+
+    # ---------------- workspace 派生（b191：成员 crate 从未进两把门禁的采集面） ----------------
+    # 缺陷形状：`prod_rust_files(root)` 只 `rglob(root/"src")`，而 stepby-axum 是 workspace，
+    # 两个成员 crate 的源码在 governance/src 与 migration/src ——从未被 iflet_ok_scan /
+    # rust_hygiene_scan 扫过，`require_volume(250)` 看根 crate 523 文件远超下限所以不会 FATAL
+    # ⇒ 结构性 fail-open。下面用合成夹具把"成员必须由 Cargo.toml 派生"钉死（不手抄目录名）。
+    with tempfile.TemporaryDirectory() as td3:
+        ws = Path(td3)
+        (ws / "src").mkdir()
+        (ws / "src" / "lib.rs").write_text("pub mod api;\n", encoding="utf-8")
+        (ws / "src" / "api.rs").write_text("fn api() {}\n", encoding="utf-8")
+        (ws / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["member_a", "crates/*"]\nexclude = ["crates/skipme"]\n',
+            encoding="utf-8",
+        )
+        (ws / "member_a" / "src").mkdir(parents=True)
+        (ws / "member_a" / "src" / "lib.rs").write_text("fn a() {}\n", encoding="utf-8")
+        (ws / "crates" / "one" / "src").mkdir(parents=True)
+        (ws / "crates" / "one" / "src" / "lib.rs").write_text("fn one() {}\n", encoding="utf-8")
+        (ws / "crates" / "skipme" / "src").mkdir(parents=True)
+        (ws / "crates" / "skipme" / "src" / "lib.rs").write_text("fn skip() {}\n", encoding="utf-8")
+
+        roots = workspace_crate_roots(ws)
+        checks.append(("workspace 成员必须由 Cargo.toml 派生（显式 + glob），不是手抄清单",
+                       [r.name for r in roots[1:]] == ["member_a", "one"]))
+        wrels = {r for r, _ in workspace_prod_rust_files(ws)}
+        checks.append(("成员 crate 文件必须带目录前缀进面（避免与根 crate 的 src/lib.rs 撞名）",
+                       "member_a/src/lib.rs" in wrels and "crates/one/src/lib.rs" in wrels))
+        checks.append(("根 crate 文件保持 src/... 原相对路径（既有 file:line 定性豁免不得失效）",
+                       "src/lib.rs" in wrels and "src/api.rs" in wrels))
+        checks.append(("exclude 掉的目录不得进面（fuzz 自带 workspace、没有 src）",
+                       "crates/skipme/src/lib.rs" not in wrels))
+
+        # Cargo.toml 解析失败 / 无 [workspace] 段 ⇒ 优雅退回单 crate（门禁不得自己崩）
+        cargo_path = ws / "Cargo.toml"
+        original = cargo_path.read_text(encoding="utf-8")
+        try:
+            cargo_path.write_text("[workspace members = [broken\n", encoding="utf-8")
+            roots_bad = workspace_crate_roots(ws)
+        finally:
+            cargo_path.write_text(original, encoding="utf-8")
+        checks.append(("Cargo.toml 解析失败必须优雅退回 [root]（不得把整把门禁弄崩）",
+                       len(roots_bad) == 1 and roots_bad[0] == ws))
+        try:
+            cargo_path.write_text('[package]\nname = "solo"\n', encoding="utf-8")
+            roots_solo = workspace_crate_roots(ws)
+        finally:
+            cargo_path.write_text(original, encoding="utf-8")
+        checks.append(("无 [workspace] 段必须退回单 crate", len(roots_solo) == 1))
+
+        # 成员消失 / 被清空 ⇒ FATAL 且 EXIT=2，不得被整体面够大掩盖。
+        (ws / "member_a" / "src" / "lib.rs").unlink()
+        code_empty = None
+        try:
+            workspace_prod_rust_files(ws)
+        except SystemExit as e:
+            code_empty = e.code
+        checks.append(("成员 crate 的 src 被清空必须 FATAL 且 EXIT=2（空面 ≠ 干净）",
+                       code_empty == 2))
+        import shutil
+        shutil.rmtree(ws / "member_a")
+        code_gone = None
+        try:
+            workspace_prod_rust_files(ws)
+        except SystemExit as e:
+            code_gone = e.code
+        checks.append(("Cargo.toml 声明的成员目录整个消失必须 FATAL 且 EXIT=2",
+                       code_gone == 2))
 
     # ---------------- 行级刀口：文件内部"这段是测试码"的判定 ----------------
     # 立案形状是本仓实测：`src/handler/mod.rs` 第 4 行写 `#[cfg(test)] pub mod
@@ -561,6 +717,16 @@ def _selftest() -> int:
                        "不得算生产码（b89 第一版就是漏在这一支上，判据随后报了自己两条）",
                        "src/common/prod_scan.rs" not in rels_real))
         real_checks += 2
+        # b191 真实树正控：成员 crate 必须从 Cargo.toml 派生进面（旧单源 = 0 命中，全绿是假绿）
+        wface = workspace_prod_rust_files(axum)
+        wrels = {r for r, _ in wface}
+        checks.append(("真实 workspace：`governance/src/lib.rs` 必须进两把门禁的采集面",
+                       "governance/src/lib.rs" in wrels))
+        checks.append(("真实 workspace：`migration/src/main.rs` 必须进两把门禁的采集面",
+                       "migration/src/main.rs" in wrels))
+        checks.append((f"真实 workspace 面必须严格大于单源面（本轮 {len(wface)} vs {len(face)}）",
+                       len(wface) > len(face)))
+        real_checks += 3
     else:
         print(f"⚠ crate 根不在场（{axum}）⇒ 真实树正控 0 条，本轮只跑合成面")
 

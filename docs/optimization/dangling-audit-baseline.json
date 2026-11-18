@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T17:22:41Z",
+  "generatedAt": "2026-11-18T13:29:27Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -37,20 +37,6 @@
         "short": "84e032f",
         "date": "2026-11-08T06:57:25+08:00",
         "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "0f384235c0d8fe92d3c13392b21e87b07a5d4eef",
-        "short": "0f38423",
-        "date": "2026-11-18T10:09:14+08:00",
-        "subject": "WIP on main: 0d209d6 fix(frontend,b191): 搜索结果唯一键与过期搜索响应票据判废",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
-        "short": "964373f",
-        "date": "2026-11-18T11:00:33+08:00",
-        "subject": "WIP on main: 0d40509 fix(test,b193): 未捕获Promise守卫识别被调用方自带收口",
         "ancestorOfHead": false
       }
     ]
@@ -115,6 +101,7 @@
         "6d9c976eba6f76b758ed8ecf7be29e25f822899d",
         "701c62d1aded926defacd99534699a8757a80bb3",
         "70bd35a196c48e3835ffd5f813d9ee68d6e486a1",
+        "72ccbc3503fdf184c44485861e53c6452b99f2f2",
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
@@ -194,7 +181,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "e8244b6543ee1cb8f3b0b814ccbef299957d144e"
+      "tip": "5978c90164a1dffd3d8e286f5d3dc50e66d0eb53"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -342,6 +329,7 @@
     "94f743f908700a933af1b6c2155970eb5a92976e": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
     "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc": "b191 树哈希尺：lint-staged WIP，tree=9a76338 = HEAD 0d209d6 整树，diff 空，归档包装 877877b 收纳，纯暂存备份",
     "0f384235c0d8fe92d3c13392b21e87b07a5d4eef": "b193 提交 stepby-vue 0d40509（守卫跨函数盲区修复）时 lint-staged 留下的 WIP 备份（两父 stash）：其 ^{tree}=8d71758bdf9420a2a58ee6c6cc3b3684bc075fbb 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 0f38423 HEAD 为 0 文件 ⇒ 结构上未携带任何未提交内容（钩子 eslint --fix + prettier --write 零改写，内容 100% 已落地）；已用 commit-tree 以旧 tip 877877b + 本枚为父生成归档 234d9e7，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。",
-    "964373f82e163c9a4fbda4a0455a24a68d8a29e7": "b194 提交 stepby-vue 976fda8（分片上传失败收敛）时 lint-staged 留下的 WIP 备份：其 ^{tree}=39f5cf2410fc78d96480acde0d1761e8f46f0b04 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 钩子 eslint --fix + prettier --write 零改写、内容 100% 已落地；已用 commit-tree 以旧 tip 234d9e7 + 本枚为父生成归档 e8244b6，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。纯归档非清理（b86 N-5）。"
+    "964373f82e163c9a4fbda4a0455a24a68d8a29e7": "b194 提交 stepby-vue 976fda8（分片上传失败收敛）时 lint-staged 留下的 WIP 备份：其 ^{tree}=39f5cf2410fc78d96480acde0d1761e8f46f0b04 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 为 0 文件 ⇒ 钩子 eslint --fix + prettier --write 零改写、内容 100% 已落地；已用 commit-tree 以旧 tip 234d9e7 + 本枚为父生成归档 e8244b6，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 通过。纯归档非清理（b86 N-5）。",
+    "72ccbc3503fdf184c44485861e53c6452b99f2f2": "b195 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=6720ce6 与提交后 HEAD 8d4c4b0^{tree}=7c5ee6a 仅差 tests/e2e/deep-e2e.mjs 一处 prettier 对 import 的折行（8 插 1 删，纯格式无语义），无独有内容；归档包装 5978c9（父 e8244b6+72ccbc3，树=HEAD 7c5ee6a）纳入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

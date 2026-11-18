@@ -83,6 +83,7 @@ from prod_face import (  # noqa: E402  （采集面与行级刀口的唯一来�
     prod_rust_files,
     prod_spans,
     require_volume,
+    workspace_prod_rust_files,
 )
 
 #: 默认输入**从脚本位置反推本仓根**（前言 ②：不得写死任何副本树，也不得赌启动目录）。
@@ -210,8 +211,14 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
 
 
 def scan_crate(root: Path) -> tuple[list[tuple[str, int, str]], int]:
-    files = prod_rust_files(root)
-    require_volume(files, MIN_FACE, "Rust 生产码采集面（iflet）")
+    # 采集面 = 根 crate + Cargo.toml 派生的全部 workspace 成员（b191）。
+    # 旧实现 `prod_rust_files(root)` 只扫 root/src，成员 crate 的 if-let-Ok 永久逃过这把
+    # 零容忍门禁；workspace_prod_rust_files 内对每个成员另有 fail-closed 校验
+    # （src 缺失/面空 ⇒ FATAL），所以"整体面够大"掩盖不了某个成员整棵消失。
+    # 根 crate 单独保留 MIN_FACE=250 下限；每个成员 crate 由 workspace_prod_rust_files
+    # 逐个 fail-closed（src 缺失/面空 ⇒ FATAL）——不能因"整体面够大"就漏掉某个成员消失。
+    require_volume(prod_rust_files(root), MIN_FACE, "Rust 生产码采集面（根 crate，iflet）")
+    files = workspace_prod_rust_files(root)
     rows = []
     for rel, path in files:
         rows.extend(scan_text(rel, path.read_text(encoding="utf-8", errors="replace")))
@@ -374,6 +381,27 @@ def _selftest() -> int:
         "        use(rows);\n"
         "    }\n"
         "}\n") == 1))
+
+    # ⑱ 端到端回归锁（b191）：workspace 成员 crate 里的静默折叠必须被 `scan_crate` 抓到。
+    #    这是"缺陷形态"的变异证据：把 scan_crate 改回 `prod_rust_files(root)`，
+    #    成员 victim 立即逃过采集面，本条转红（单源面仍 ≥250，体量下限不会先 FATAL）。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        ws = Path(td)
+        (ws / "src").mkdir()
+        (ws / "Cargo.toml").write_text('[workspace]\nmembers = ["member"]\n', encoding="utf-8")
+        (ws / "src" / "lib.rs").write_text("pub mod f0;\n", encoding="utf-8")
+        for n in range(249):  # 根 crate 补满 250 个文件，确保测的是"成员是否进面"而非体量下限
+            (ws / "src" / f"f{n}.rs").write_text("fn f() {}\n", encoding="utf-8")
+        (ws / "member" / "src").mkdir(parents=True)
+        (ws / "member" / "src" / "lib.rs").write_text(
+            "pub async fn bad(db: &Db) {\n"
+            "    if let Ok(row) = db.query(sql).await { use(row); }\n"
+            "}\n", encoding="utf-8")
+        rows, face = scan_crate(ws)
+        checks.append(("端到端：workspace 成员 crate 里的静默折叠必须被 scan_crate 抓到",
+                       any(r[0] == "member/src/lib.rs" for r in rows)))
+        checks.append(("端到端：成员文件必须计入面大小（根 250 + 成员 1 = 251）", face == 251))
 
     bad = [d for d, ok in checks if not ok]
     if bad:

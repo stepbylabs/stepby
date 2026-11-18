@@ -134,6 +134,15 @@ def _panics_only_at_harness(block: str) -> bool:
     return bool(sites) and all(s.endswith(ENV_HARNESS_PANIC_SITE) for s in sites)
 
 
+def _has_disqualifier(text: str) -> bool:
+    """内容黑名单：文本里出现任一"真失败"形状 ⇒ True（环境归因必须先被它否决）。
+
+    抽成单一判定供 blocks 路与 tail 窄路共用（b195）：两处各写一份 `any(dq in ...)`
+    必然漂移——blocks 路有、窄路无，正是本批修的假绿。新增 disqualifier 只改这里。
+    """
+    return any(dq in text for dq in ENV_ABSENCE_DISQUALIFIERS)
+
+
 def env_absence(out: str) -> tuple[str, str, int] | None:
     """判"这把红是不是本地依赖没起来"，返回 `(种类, 需要的动作, 归因的失败块数)`，否则 None。
 
@@ -177,8 +186,17 @@ def env_absence(out: str) -> tuple[str, str, int] | None:
     if cur is not None:
         blocks.append("\n".join(cur))
     for block in blocks:
-        if any(dq in block for dq in ENV_ABSENCE_DISQUALIFIERS):
+        if _has_disqualifier(block):
             return None
+    # b195：契约②"内容黑名单全局优先"还有第三条漏路——第一个块**之前**的失败行与
+    # 可归因 UNRUN 块共存时，旧实现只在 blocks 路查 disqualifier，而 tail 在首个块边界
+    # 被清空（`tail = []`），那条带 assertion/error[E 的 ✘/失败：行被整个丢弃 ⇒ 真失败
+    # 被 blocks 路的 UNRUN 结论盖住 = fail-open。前移到两路之前、扫**全文的失败标记行**
+    # （不只 tail：tail 有块时恒空），与窄路 bad 同口径只查带标记的行，避免过宽误杀
+    # preamble 普通文案；_has_disqualifier 仍是唯一事实源。
+    all_failure_lines = [ln for ln in out.splitlines() if _FAILURE_LINE_RE.search(ln)]
+    if _has_disqualifier("\n".join(all_failure_lines)):
+        return None
     for kind, (markers, action) in ENV_ABSENCE_KINDS.items():
         if blocks:
             if all(
@@ -188,6 +206,12 @@ def env_absence(out: str) -> tuple[str, str, int] | None:
                 return (kind, action, len(blocks))
             continue
         bad = [ln for ln in tail if _FAILURE_LINE_RE.search(ln)]
+        # b195：内容黑名单**全局优先**——窄路（helm/nginx 无分块）也必须先排除真失败。
+        # 旧实现只对 blocks 路查 disqualifier，tail 窄路只看标记：一条失败行若同时带
+        # docker marker 与 assertion/error[E 形状，会被洗成"环境缺位 ⇒ 本轮不作数"，
+        # 真断言失败被误转 UNRUN（与契约②"哪怕同一块也带着环境标记，也直接 None"直接冲突）。
+        if _has_disqualifier("\n".join(bad)):
+            return None
         if bad and all(any(mk in ln for mk in markers) for ln in bad):
             return (kind, action, len(bad))
     return None
@@ -285,6 +309,12 @@ _ENV_HELM_ALL = (
 )
 #: 失败行里混一条真渲染错误 ⇒ None（窄路同样不得连坐）。
 _ENV_HELM_MIXED = _ENV_HELM_ALL + "✘ [卷挂载] 渲染失败：values 里 persistence.size 不能为空\n"
+#: b195：单行**同时**带 docker marker 与真断言 disqualifier——旧实现 tail 窄路只看 marker
+#: 就归因 docker（假绿），blocks 路的 disqualifier 检查救不到无分块格式。必须 None。
+_ENV_HELM_MIXED_SAME_LINE = (
+    "✘ [卷挂载] 渲染失败：failed to connect to the docker API "
+    "at npipe:////./pipe/dockerDesktopLinuxEngine assertion failed\n"
+)
 #: nginx 那把的真实形状：整份输出只有一行、没有 ✘，中文部分走 GBK（解码修好之后
 #: `失败：` 才是可见文本——见 `_decode` 的立项证据）。
 _ENV_NGINX_ALL = (
@@ -294,6 +324,16 @@ _ENV_NGINX_ALL = (
 #: 逐用例判定行都带标记，另有一行**不带原因**的汇总 `FAIL：7/10 条不符` ⇒ 仍归因。
 #: 这条不是"放宽"，是把汇总复述排除在对账之外（否则永远打不中，见 `_FAILURE_LINE_RE` 的注释）。
 _ENV_HELM_ROLLUP = _ENV_HELM_ALL + "HELM_MATRIX FAIL：7/10 条不符\n"
+#: b195 第三路：tail（第一个块之前）一条带 disqualifier 的失败行，与一个**可归因 UNRUN**
+#: 的 docker 块共存。旧实现 blocks 路判 UNRUN、tail 失败行无人查 ⇒ 真断言失败被洗成
+#: "本轮不作数"（契约②"内容黑名单全局优先"被绕过）。修后必须在 tail 前移检查处 None。
+_ENV_TAIL_DISQ_WITH_UNRUN_BLOCK = (
+    "✘ 失败：some assertion failed in preamble summary\n"
+    "---- libtest stdout ----\n"
+    "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine\n"
+    "thread 'tokio-runtime-worker' panicked at src/integration_tests/mod.rs:465:13:\n"
+    "连接失败\n"
+)
 
 
 def _decode(raw: bytes) -> str:
@@ -876,6 +916,14 @@ def run_selftest() -> int:
          docker_kind == "docker"),
         ("环境：失败行里混一条真渲染错误 ⇒ None（窄路同样不得连坐）",
          env_absence(_ENV_HELM_MIXED) is None),
+        ("环境：单行同时带 docker marker + assertion ⇒ None（b195 窄路黑名单全局优先）",
+         env_absence(_ENV_HELM_MIXED_SAME_LINE) is None),
+        ("环境：_has_disqualifier 单一判定两路共用（blocks 与 tail 不能漂移）",
+         _has_disqualifier("assertion") and _has_disqualifier("error[E") and not _has_disqualifier("docker API")),
+        ("环境：第三路——tail 带 disqualifier 的失败行 + 可归因 UNRUN 块 ⇒ None（不得洗白真失败）",
+         env_absence(_ENV_TAIL_DISQ_WITH_UNRUN_BLOCK) is None),
+        ("环境：正控——同形状但 tail 失败行无 disqualifier ⇒ 仍归因 docker（不得过宽）",
+         env_absence(_ENV_TAIL_DISQ_WITH_UNRUN_BLOCK.replace("some assertion failed", "env warmup")) is not None),
         ("环境：整份只有一行、没有 ✘ 的 nginx 形状 ⇒ 照常归因",
          nginx_kind == "docker"),
         ("环境：不带原因的汇总行不参与对账 ⇒ 仍归因（口径按实登记，不是放宽）",

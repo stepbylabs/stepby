@@ -68,6 +68,7 @@ from prod_face import (  # noqa: E402  采集面与行级刀口的唯一来源�
     prod_rust_files,
     prod_spans,
     require_volume,
+    workspace_prod_rust_files,
 )
 
 #: 默认输入**从脚本位置反推本仓根**（前言 ②）。旧默认是 `process.cwd()`，而 `run-gates.py`
@@ -298,9 +299,17 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
 
 
 def scan_crate(root: Path) -> tuple[list[tuple[str, str, int, str]], dict[str, list[str]], int]:
-    """返回 `(命中行, 每文件行集, 面大小)`。面由 `prod_face` 派生，不在此按目录名手抄。"""
-    files = prod_rust_files(root)
-    require_volume(files, MIN_FACE, "Rust 生产码采集面（rust_hygiene）")
+    """返回 `(命中行, 每文件行集, 面大小)`。面由 `prod_face` 派生，不在此按目录名手抄。
+
+    b191：采集面 = 根 crate + Cargo.toml 派生的全部 workspace 成员。根 crate 的 rel 保持
+    `src/...`，所以上面 QUALIFIED 表的 `("src/...", 锚点)` 豁免**不失效**；成员 crate 的
+    rel 带 `governance/`/`migration/` 前缀，既不与根 crate 的 `src/lib.rs` 撞进 `all_lines`
+    字典，报告也直接可读。成员 src 缺失/面空由 workspace_prod_rust_files 逐个 FATAL。
+    """
+    # 根 crate 单独保留 MIN_FACE=250 下限；每个成员 crate 由 workspace_prod_rust_files
+    # 逐个 fail-closed（src 缺失/面空 ⇒ FATAL）——不能因"整体面够大"就漏掉某个成员消失。
+    require_volume(prod_rust_files(root), MIN_FACE, "Rust 生产码采集面（根 crate，rust_hygiene）")
+    files = workspace_prod_rust_files(root)
     rows: list[tuple[str, str, int, str]] = []
     all_lines: dict[str, list[str]] = {}
     for rel, path in files:
@@ -466,6 +475,27 @@ def _selftest() -> int:
     finally:
         del QUALIFIED[probe_key]
     checks.append(("夹具必须还原（QUALIFIED 表不得被自检污染）", probe_key not in QUALIFIED))
+
+    # ⑧ 端到端回归锁（b191）：workspace 成员 crate 里的裸 spawn 必须被 `scan_crate` 抓到。
+    #    这是"缺陷形态"的变异证据：把 scan_crate 改回 `prod_rust_files(root)`，
+    #    成员 victim 立即逃过采集面，本条转红（单源面仍 ≥250，体量下限不会先 FATAL）。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        ws = Path(td)
+        (ws / "src").mkdir()
+        (ws / "Cargo.toml").write_text('[workspace]\nmembers = ["member"]\n', encoding="utf-8")
+        (ws / "src" / "lib.rs").write_text("pub mod f0;\n", encoding="utf-8")
+        for n in range(249):  # 根 crate 补满 250 个文件，确保测的是"成员是否进面"而非体量下限
+            (ws / "src" / f"f{n}.rs").write_text("fn f() {}\n", encoding="utf-8")
+        (ws / "member" / "src").mkdir(parents=True)
+        (ws / "member" / "src" / "lib.rs").write_text(
+            "pub fn bad() {\n"
+            "    tokio::spawn(async move { work().await; });\n"
+            "}\n", encoding="utf-8")
+        rows, _lines, face = scan_crate(ws)
+        checks.append(("端到端：workspace 成员 crate 里的裸 spawn 必须被 scan_crate 抓到",
+                       any(r[1] == "member/src/lib.rs" and r[0] == "spawn_unguarded" for r in rows)))
+        checks.append(("端到端：成员文件必须计入面大小（根 250 + 成员 1 = 251）", face == 251))
 
     bad = [d for d, ok in checks if not ok]
     if bad:
