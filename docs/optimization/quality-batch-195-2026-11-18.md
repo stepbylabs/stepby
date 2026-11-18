@@ -156,7 +156,7 @@ vue 5 枚全部在 `dangling-audit-baseline.json` 的 dispositions 有逐枚定�
 ## 5 提交与门禁数（终态）
 
 - **提交**：axum `89df28e`（事务原子提交）/ vue `8d4c4b0`（竞态守卫与 fail-closed，12 文件
-  813 插入）/ 根仓 `（本条提交后回填）`（5 门禁脚本 + b195 台账 + 双 gitlink + 悬挂基线）。
+  813 插入）/ 根仓 `c92f2d7`（5 门禁脚本 + b195 台账 + 双 gitlink + 悬挂基线）。
 - **lint-staged WIP**：vue commit 留备份 `72ccbc3`；树哈希尺定性——WIP^{tree}=6720ce6 与
   提交后 HEAD^{tree}=7c5ee6a 仅差 `deep-e2e.mjs` 一处 prettier 对 import 的折行（8 插 1 删、
   纯格式无语义），无独有内容。归档包装 `5978c9`（父 e8244b6+72ccbc3、树=HEAD 7c5ee6a）并入
