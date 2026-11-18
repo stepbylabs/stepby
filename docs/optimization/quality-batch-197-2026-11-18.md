@@ -152,7 +152,7 @@ Cargo.toml 缺失 / 解析成功但无 `[workspace]` ⇒ 合法单 crate 退回 
 
 - **提交**：axum `9fa4aab`（分片 complete 幂等化：write_guard + 结果键回放，4 文件）/
   vue `0259bdc`（任务详情竞态守卫 + 大屏列表过期对账，4 文件含 1 新增守卫测试）/
-  根仓 `（本文件提交哈希）`（3 门禁脚本 + b197 台账 + 双 gitlink + 悬挂基线）。
+  根仓 `d565042`（3 门禁脚本 + b197 台账 + 双 gitlink + 悬挂基线）。
 - **lint-staged WIP**：vue commit 留备份 `611537e`；树哈希尺定性——WIP^{tree}=fd9c33d 与提交后
   HEAD 0259bdc^{tree}=fd9c33d 整树逐字节相同、git diff 空输出，无独有内容。归档包装 `89d37e2`
   （父 9f5f39e+611537e、树=HEAD fd9c33d）并入 `refs/archive/lint-staged-backups`；
