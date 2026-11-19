@@ -34,6 +34,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+# b204：敏感档位解析收敛到单一事实源，与本仓另一把门禁 db_state_audit 共用同一判据。
+# 此处不再持有正则副本——F1（无数组体边界误采函数体元组）/ F2（窄字符类漏采特殊路径）
+# 都源于两把门禁各写一份而漂移。sys.path 插入是 scripts/ 下脚本的既有惯例（见 md_table_guard 等）。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.sensitive_tiers import sensitive_tier_patterns  # noqa: E402
 
 # Windows 控制台缺省 GBK：本报告用 ✗/⇒ 标记缺口，GBK 不可编码 ⇒ print 直接抛
 # UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
@@ -145,10 +152,14 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     # 表达式段，再在段内逐方法识别 `method(`（可选 `routing::` 前缀）。这样既采全链式/全限定名，
     # 又不会把 handler 名或注释里的 `delete` 误当方法（只在 method-routing 表达式段内找 `method(`）。
     route_head = re.compile(r"\.route\(\s*\"([^\"]+)\"\s*,\s*", re.S | re.I)
+    # b204 F5：除 `method(` 写法外，还要认 axum 的 `.on(MethodFilter::DELETE, h)` 形态——
+    # 方法名是大写枚举、后跟 `,`，旧正则漏采 ⇒ 一条完全合法的敏感 DELETE 路由若用它注册，
+    # 就不会进 SENSITIVE_BUCKETS 命中集，即使没有自有档位也不报 gap（真实假绿）。
     method_call = re.compile(
         r"(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:routing::)?(get|post|put|delete|patch)\s*\(",
         re.I,
     )
+    method_filter = re.compile(r"MethodFilter\s*::\s*(get|post|put|delete|patch)\b", re.I)
     for path, name in files:
         text = read(path)
         pos = 0
@@ -168,23 +179,29 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
                     depth -= 1
                 j += 1
             expr = text[start : j - 1]
-            for mc in method_call.finditer(expr):
-                routes.append((mc.group(1).upper(), head.group(1), name))
+            found_methods = {mc.group(1).upper() for mc in method_call.finditer(expr)}
+            found_methods |= {mf.group(1).upper() for mf in method_filter.finditer(expr)}
+            for method in found_methods:
+                routes.append((method, head.group(1), name))
             pos = j
     # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
     return routes
 
 
 def parse_tiers(AXUM_ROOT: str) -> list[str]:
-    """抽取 SENSITIVE_LIMIT_TIERS 的 route_pattern 首列。"""
-    text = read(os.path.join(AXUM_ROOT, "src", "initialize", "rate_limit.rs"))
-    body = text.split("SENSITIVE_LIMIT_TIERS", 1)
-    if len(body) != 2:
-        raise SystemExit("[sensitive_route_audit] 未找到 SENSITIVE_LIMIT_TIERS（改名了？先修脚本判据）")
-    seg = body[1]
-    # 条目形如 ( "/path", 5, 0.05, "理由" )；也兼容同型 const 数组的折行
-    pats = re.findall(r"\(\s*\"([^\"]+)\"\s*,\s*\d+\s*,\s*[0-9.]+", seg)
-    return pats
+    """抽取 SENSITIVE_LIMIT_TIERS 的 route_pattern 首列。
+
+    b204：判据委托给 `lib.sensitive_tiers`，与 db_state_audit 共用一份解析——
+    旧实现 `body[1]` 扫到文件末尾（无数组体边界）+ 正则只认紧凑元组，正是
+    F1（函数体同形元组误采）/ F2（特殊字符路径漏采）的根源。公共模块已用
+    `--selftest` 双向锁死这两条，此处不再保留任何正则副本。
+    """
+    src = Path(AXUM_ROOT) / "src" / "initialize" / "rate_limit.rs"
+    try:
+        return list(sensitive_tier_patterns(src))
+    except RuntimeError as exc:
+        # fail-closed：判据源坏 = 本轮不作数，不能折叠成"没有档位"而放行
+        raise SystemExit(f"[sensitive_route_audit] {exc}")
 
 
 def normalize(path: str) -> str:
@@ -247,6 +264,18 @@ def render(rep: dict) -> str:
 
 def selftest() -> int:
     """合成违规必须被报出，干净仓必须无缺口（证明本审计不是虚锁）。"""
+    # b204：单一事实源的 F1/F2 双向自检 + 本脚本 F5（MethodFilter）合成正控。
+    common_ok = {"v": True}
+
+    def common_check(label: str, cond: bool) -> None:
+        print("  %s [sensitive_tiers] %s" % ("OK  " if cond else "FAIL", label))
+        if not cond:
+            common_ok["v"] = False
+
+    from lib.sensitive_tiers import selftest as tiers_selftest
+
+    tiers_selftest(common_check)
+
     root = find_root()
     baseline = audit(root)
     tmp = tempfile.mkdtemp(prefix="srs-selftest-")
@@ -304,6 +333,20 @@ def selftest() -> int:
         ok_chain = len(chain_hit) == 1 and chain_hit[0]["method"] == "DELETE"
         ok_qualified = len(qual_hit) == 1 and qual_hit[0]["method"] == "DELETE"
 
+        # b204 F5：`.on(MethodFilter::DELETE, h)` —— axum 合法的枚举写法，方法名大写且后跟 ','，
+        # 旧 method_call 正则只认 `method(`，整条漏采 ⇒ 无自有档位的敏感 DELETE 不报 gap。
+        synth3 = os.path.join(dst, "src", "router", "zz_synth_methodfilter_router.rs")
+        io.open(synth3, "w", encoding="utf-8").write(
+            'pub fn synth_mf() {\n'
+            '    Router::new()\n'
+            '        .route("/zz/synth/unlock/methodfilter/{id}", on(MethodFilter::DELETE, h::d))\n'
+            "}\n"
+        )
+        mf_injected = audit(dst)
+        mf_hit = [g for g in mf_injected["gaps"] if "zz/synth/unlock/methodfilter" in g["path"]]
+        os.remove(synth3)
+        ok_methodfilter = len(mf_hit) == 1 and mf_hit[0]["method"] == "DELETE"
+
         # 采集面自证：往 **off-router** 的 `src/audit/router.rs` 追加同类写路由，
         # 必须同样被抓到。没有这条，"只扫 src/router 的旧实现"照样通过上面那条合成用例。
         audit_copy = os.path.join(dst, "src", "audit", "router.rs")
@@ -324,6 +367,7 @@ def selftest() -> int:
         print("合成违规被抓（src/router）: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
         print("链式写法被抓（get().delete()）: %s" % ok_chain)
         print("全限定名被抓（axum::routing::delete）: %s" % ok_qualified)
+        print("F5 MethodFilter 写法被抓（on(MethodFilter::DELETE,h)）: %s" % ok_methodfilter)
         print(
             "合成违规被抓（src/audit，采集面自证）: %s (%s)"
             % (ok_off, off_hit[0]["path"] if off_hit else "无")
@@ -332,7 +376,8 @@ def selftest() -> int:
         print("真实仓当前缺口数: %d" % len(baseline["gaps"]))
         return (
             0
-            if (ok_synth and ok_chain and ok_qualified and ok_off and ok_clean)
+            if (common_ok["v"] and ok_synth and ok_chain and ok_qualified
+                and ok_methodfilter and ok_off and ok_clean)
             else 1
         )
     finally:

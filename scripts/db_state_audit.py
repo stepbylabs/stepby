@@ -26,7 +26,11 @@ import re
 import sqlite3
 import sys
 import tempfile
+import os
 from pathlib import Path
+
+# b204：敏感档位解析收敛到 scripts/lib 单一事实源（与 sensitive_route_audit 共用）。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # 名称里出现这些片段 ⇒ 判定为"测试产生的数据指纹"（用于清点残留，不代表错误）
 TEST_FINGERPRINT = re.compile(r"(e2e|playwright|auto[-_ ]test|测试|样例|demo)", re.I)
@@ -183,43 +187,17 @@ def sensitive_tier_patterns(src: Path | None = None) -> tuple[str, ...]:
     让"敏感档是否落库 / 是否严于全局默认"这条**唯一**检查静默跳过——"读不出来"被折叠成
     "没有敏感档"正是前言 ② 禁止的形态。现在一律 `RuntimeError` FATAL（`main()` 转退出码 2），
     并把 `src` 参数化以便 `--selftest` 用临时样例双向证伪三种失败分支。
+
+    b204：判据委托给 `lib.sensitive_tiers`，与 sensitive_route_audit 共用一份解析——
+    本函数旧版路径字符类限为 `[a-zA-Z0-9_/{}.-]*`，含 `:` `+` `@` 等合法字符的档位漏采
+    （F2）；公共模块改成 `[^"]+` 且加"数组体缺失 FATAL"（F1），两把门禁一次收敛。
+    selftest 的 `src` 参数化接口与全部 FATAL 语义保持不变。
     """
     if src is None:
         src = Path(__file__).resolve().parent.parent / "stepby-axum" / "src" / "initialize" / "rate_limit.rs"
-    try:
-        text = src.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        raise RuntimeError(
-            f"敏感档位单一事实源读不出来：{src}（{exc}）⇒ 本轮不作数，"
-            f"不得折叠成『没有敏感档位』而跳过检查（前言 ②）"
-        ) from exc
-    body = text.split("SENSITIVE_LIMIT_TIERS", 1)
-    if len(body) != 2:
-        raise RuntimeError(
-            f"敏感档位常量 SENSITIVE_LIMIT_TIERS 在 {src} 中找不到（改名/被删）⇒ 本轮不作数"
-        )
-    # b202：把采集面**限定在常量数组体内**（`= &[` 到 `];`）。旧实现扫 body[1] 到文件末尾，
-    # 一旦函数体出现 `("...", 数字...)` 形态元组就会误采/漏采——采集面必须由事实本身界定。
-    tail = body[1]
-    arr_start = tail.find("&[")
-    arr_end = tail.find("];", arr_start + 2) if arr_start >= 0 else -1
-    array_body = tail[arr_start + 2 : arr_end] if (arr_start >= 0 and arr_end > arr_start) else tail
-    # 两种合法 Rust 元组写法都要认（同源 sensitive_route_audit::parse_tiers 已兼容两者，
-    # 本工具此前只认多行第一列 ⇒ 漏采 b102 的单行紧凑条目 "/system/role/export"，
-    # 该档逃过"是否落库/是否严于全局"核验 = 真实假绿）：
-    #   ① 多行 / 旧格式：路径独占一行 `        "/path",`
-    #   ② 单行紧凑：`    ("/path", 10, 0.1, "理由"),`
-    multiline = re.findall(r'^\s*"(/[a-zA-Z0-9_/{}.-]*)"\s*,', array_body, re.M)
-    compact = re.findall(
-        r'\(\s*"(/[a-zA-Z0-9_/{}.-]*)"\s*,\s*\d+\s*,\s*[0-9.]+', array_body
-    )
-    found = tuple(dict.fromkeys([*multiline, *compact]))
-    if not found:
-        raise RuntimeError(
-            f"敏感档位常量存在但解析出 0 条（{src}：缩进/元组格式变动？）⇒ "
-            f"不得折叠成『没有敏感档位』而跳过检查（前言 ②）"
-        )
-    return found
+    from lib.sensitive_tiers import sensitive_tier_patterns as parse
+
+    return parse(src)
 
 
 def damaged_anchor_segments(
@@ -747,6 +725,13 @@ def _selftest_sensitive_tiers(check) -> None:
             "数组体外的同形元组不得误采（采集面事实界定）",
             ooa == ("/system/real",),
         )
+
+        # ⑧ b204：F1/F2 判据已委托 lib.sensitive_tiers 单一事实源，与 sensitive_route_audit
+        # 共用同一份。这里把公共 selftest 也接进来——两把门禁的 F1/F2 双向断言只维护一份，
+        # 避免又出现"各写一份自检而漂移"（F2 窄字符类当年正是因此长期存活）。
+        from lib.sensitive_tiers import selftest as tiers_selftest
+
+        tiers_selftest(check)
 
 
 def _selftest_anchors(check) -> None:

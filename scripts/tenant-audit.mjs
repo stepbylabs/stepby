@@ -1222,6 +1222,20 @@ function run() {
  * 键口径见 `key()`（不带行号，R3 按前缀聚合）：避免"合法改动导致行号漂移"被误判为新增。
  * 候选减少（修复成功）不失败；`info` 级（R8 PASS 就绪度）不参与。
  */
+/**
+ * 基线对账的**三态判定**（纯函数，gate 与 selftest 共用同一份，b204 F4）。
+ * - `UNRUN`：基线缺失 ⇒ 对账基准不存在，本轮一律不作数（EXIT 2），绝不返回 PASS。
+ * - `BAD_BASELINE`：基线存在但不是全量产物 ⇒ 拿残缺基线对账 = 假绿（EXIT 1）。
+ * - `COMPARE`：基线合法，进入差集比对。
+ * 过去 `!baseline` 直接 return（放行），与体系内 e2e_assertion / tz_column /
+ * config_parity 的"判据源缺失 ⇒ UNRUN"口径相反；这里收敛为单一判据。
+ */
+function baselineVerdict(baseline) {
+  if (!baseline) return 'UNRUN'
+  if (baseline.full !== true) return 'BAD_BASELINE'
+  return 'COMPARE'
+}
+
 /** 基线快照：**必须在本轮产物落盘之前**读取。
  *  若在 writeReports 之后读工作区 JSON，等于拿"本轮结果"当基线 ⇒ 自己对自己，永远 PASS。 */
 function readBaseline() {
@@ -1260,11 +1274,17 @@ function gateAgainstBaseline(rows, baseline) {
     return m
   }
   const cur = count(rows)
-  if (!baseline) {
-    console.log('[gate] HEAD 无已提交基线报告（首次启用）→ 本次仅生成基线，不阻断')
-    return
+  const verdict = baselineVerdict(baseline)
+  if (verdict === 'UNRUN') {
+    // b204 F4：基线缺失过去直接 return（=放行），与全体系"判据源缺失 ⇒ UNRUN 不作数"口径相反——
+    // 新克隆/基线被误删/在未含基线的分支上跑 CI 时，cur 有几条都无所谓，永久假绿。
+    // 现在改为 EXIT 2（本轮不作数），首次建档走显式 `--full`（无 --gate）通道，两者不混。
+    console.error('[gate] UNRUN：HEAD 与工作区都没有已提交的基线报告 ⇒ 对账基准缺失，本轮不作数（EXIT 2）。')
+    console.error('  原因：拿不到基线时"零新增"是恒真的——cur 有几条都放行（b204 F4 假绿）。')
+    console.error('  处置：先 `node scripts/tenant-audit.mjs --full` 生成并提交基线，再启用 `--full --gate`。')
+    process.exit(2)
   }
-  if (baseline.full !== true) {
+  if (verdict === 'BAD_BASELINE') {
     console.error('[gate] FAIL：HEAD 基线不是全量扫描产物（`full` 字段缺失或非 true）⇒ 与它做差集等于假绿。')
     console.error(`  基线：generatedAt=${baseline.generatedAt} scannedFiles=${baseline.scannedFiles} skippedFiles=${baseline.skippedFiles}`)
     console.error('  处置：`node scripts/tenant-audit.mjs --full` 重新生成并提交基线，再启用门禁。')
@@ -1622,6 +1642,12 @@ function selftest() {
     expect('基线：不得写入本机绝对路径（旧版 root: ROOT 让换机器即"结论变了"）',
       a.includes(ROOT) || /^[A-Za-z]:\\\\/m.test(a), false)
   }
+
+  // b204 F4：基线三态判定——缺失/残缺/合法各归其位，缺失绝不能落到 PASS。
+  expect('F4 基线缺失判 UNRUN（不是 PASS，不是 FAIL）', baselineVerdict(null), 'UNRUN')
+  expect('F4 基线 full 非 true 判 BAD_BASELINE', baselineVerdict({ full: false }), 'BAD_BASELINE')
+  expect('F4 基线没有 full 字段判 BAD_BASELINE', baselineVerdict({}), 'BAD_BASELINE')
+  expect('F4 合法全量基线进入比对', baselineVerdict({ full: true, findings: [] }), 'COMPARE')
 
   console.log(`自检 ${checks.length} 条双向判据全部符合`
     + '（R3 非键噪声 5 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
