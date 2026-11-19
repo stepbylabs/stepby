@@ -101,4 +101,10 @@ dispositions 158→159、archived 137→138，悬挂回 16 枚、red=[]，无不
 
 ## 5 提交与门禁数（终态）
 
-（提交后回填：三仓提交哈希、门禁数）
+- **提交**：vue `579a3ef`（7 组图表 i18n 重绘 + 1 新守卫 + 测试桩补 locale，9 文件；
+  lint-staged 跑 eslint+prettier，提交后守卫 7/7 复验绿）/ 根仓 `0decf83`（台账 + 悬挂基线 + gitlink）;
+  axum 本轮无改动，gitlink 保持 `9b60c02`。
+- **门禁数**：run-gates 111 把不变（本轮新增的是前端 vitest 守卫，非门禁脚本）。
+- **三仓干净**：tracked 工作区无改动（历史 `_b*.stdout` 过程日志未跟踪、按惯例不提交）；
+  gitlink 指向 axum `9b60c02` / vue `579a3ef`；无 stash。
+- **悬挂**：WIP `a7cac2e` 已归档包装 `3a5c908`、基线四项同步，悬挂回 16 枚、red=[]。
