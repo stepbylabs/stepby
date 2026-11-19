@@ -141,7 +141,7 @@ createDateTypeOptions/createDateRangeTypeOptions/createTagList），`MUT_EXIT=1`
 
 - **子模块 vue**：`968c7e7`（4 处修复 + 1 新守卫 + 导出抹白函数；lint-staged 跑 eslint+prettier，
   commit 后守卫 18/18 复验绿）。
-- **根仓 fix**：台账 + 悬挂基线 + gitlink→968c7e7。
+- **根仓 fix**：`0e7f88c`（台账 + 悬挂基线 + gitlink→968c7e7）。
 - **子模块 axum**：本轮无源码改动，gitlink 保持 `9b60c02`。
 - **工作区**：三仓 tracked 干净、gitlink 逐字符一致、无 stash；未跟踪 `_b*.stdout`/`_scratch`
   为门禁与验证过程日志，历史惯例不提交。
