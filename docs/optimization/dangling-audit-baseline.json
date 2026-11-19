@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T09:17:14Z",
+  "generatedAt": "2026-11-19T14:56:20Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -58,6 +58,13 @@
         "short": "fe4a4ee",
         "date": "2026-11-19T01:24:34+08:00",
         "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "56ce4e405f63082b18b626aa8a8fd1277d360730",
+        "short": "56ce4e4",
+        "date": "2026-11-19T22:54:53+08:00",
+        "subject": "WIP on main: db10803 fix(frontend,b206): unfreeze i18n validation messages across all rule containers",
         "ancestorOfHead": false
       },
       {
@@ -400,6 +407,7 @@
     "5389967b87e7bddb058563e0a10b70746faa5e84": "b204 提交 stepby-vue（e9eec47）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 77bf034）。WIP 含全部 8 个改动文件（250+/3-），最终提交 e9eec47 同为 8 文件 250+/3-。git diff 5389967 e9eec47 仅 2 文件 16+/16-：windowOpenNoopener.guard.test.ts 的 import/console.warn 折行 + dashboard/index.vue 的 el-button 属性折行，逐行核对全为 prettier 折行格式差异，无任何独有代码/注释丢失（语义逐字一致）。与 cd8fb20(b203)/a1aaee6(b202) 同族，仅多了格式化这一步的 tree 差异。",
     "524665895da60c8fe53cc9fb28a1df0d21b94785": "b204-full 提交 stepby-vue（ae5b451）时 lint-staged 在 prettier --write 之前留下的 WIP（父 e9eec47）。WIP 含全部 4 个修复文件（83+/23-），最终提交 ae5b451 同为 4 文件 85+/23-。git diff 5246658 ae5b451 仅 1 文件 3+/1-：windowOpenNoopener.guard.test.ts 的 console.warn 折行，逐行核对为 prettier 格式差异、无独有内容丢失。与 5389967(b204)/cd8fb20(b203) 同族。",
     "950ff6f2f2a2f171d7f60d8bdd494743a6e8a9ef": "b205 提交 stepby-vue（1d54237）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 ae5b451）。WIP tree=94563a7，最终提交 1d54237 tree=c30e913。git diff 950ff6f 1d54237 仅 a11yAriaExpanded.guard.test.ts 一处 1+/3-：propDeclaresState 的 new RegExp(...).test(propsBlock) 调用由三行折行合并为单行，逐字核对为纯 prettier 折行格式差异，无任何独有代码/注释丢失（语义逐字一致）。与 5246658(b204)/5389967(b204) 同族，仅格式化 tree 差异。",
-    "f92b33dfae54f4484e3db93f79356a8af869f62c": "b206 提交 stepby-vue（db10803）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 1d54237）。WIP tree=6e38d53，最终提交 db10803 tree=6e38d53 **完全相等**，git diff f92b33d db10803 零输出——lint-staged 的 eslint --fix/prettier --write 本轮未改动任何已格式化文件，WIP 与最终提交逐字节一致、无任何独有内容。与 950ff6f(b205)/5246658(b204) 同族的 lint-staged WIP，本枚 tree 完全相同（比前几枚的纯折行差异更干净）。零独有内容，带证据归档。"
+    "f92b33dfae54f4484e3db93f79356a8af869f62c": "b206 提交 stepby-vue（db10803）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 1d54237）。WIP tree=6e38d53，最终提交 db10803 tree=6e38d53 **完全相等**，git diff f92b33d db10803 零输出——lint-staged 的 eslint --fix/prettier --write 本轮未改动任何已格式化文件，WIP 与最终提交逐字节一致、无任何独有内容。与 950ff6f(b205)/5246658(b204) 同族的 lint-staged WIP，本枚 tree 完全相同（比前几枚的纯折行差异更干净）。零独有内容，带证据归档。",
+    "56ce4e405f63082b18b626aa8a8fd1277d360730": "b208 提交 stepby-vue（9bc8e88）时 lint-staged 留下的备份：git rev-parse 56ce4e4^{tree}=aeb2720883f39740b87c02518e2645ab2cbd54dc 与最终 HEAD^{tree} 逐字符相同，git diff 56ce4e4 9bc8e88 零输出 ⇒ 备份未携带任何独有内容，钩子在提交时未改一字（同 b91/b88 树哈希纪律）。"
   }
 }
