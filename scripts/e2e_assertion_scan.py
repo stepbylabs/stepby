@@ -235,6 +235,31 @@ def _is_comment(lines: list[str], ln: int) -> bool:
     return s.startswith("//") or s.startswith("*") or s.startswith("/*")
 
 
+def _regex_can_start(text: str, slash_idx: int) -> bool:
+    """`/` 是否处于"正则字面量开始"位（b208 P2-2）。
+
+    JS 与除号消歧：正则出现在表达式开始处，除号出现在值之后。取 `/` 前最近的
+    非空白字符判断——是表达式开始符（`(` `,` `=` `:` `!` `?` `&` `|` `{` `;`）
+    或是关键字 `return` / `case` 末尾时判为正则起始；否则（标识符/数字/`)`/`]` 等
+    值尾）判为除号。文件起始（无前驱）也视为可开始。
+    """
+    j = slash_idx - 1
+    while j >= 0 and text[j].isspace():
+        j -= 1
+    if j < 0:
+        return True
+    prev = text[j]
+    if prev in "(,=:!?&|{;[+":
+        return True
+    # return / case / throw 等关键字：看前面是否为其结尾字母
+    for kw in ("return", "case", "throw", "typeof", "instanceof", "in", "of"):
+        if text[max(0, j - len(kw) + 1) : j + 1].lower() == kw and (
+            j - len(kw) < 0 or not (text[j - len(kw)].isalnum() or text[j - len(kw)] == "_")
+        ):
+            return True
+    return False
+
+
 def _call_args(text: str, open_paren: int) -> tuple[list[str], bool]:
     """按**括号平衡**取出 `record(` 的顶层实参列表（从函数体内左括号的下标开始）。
 
@@ -245,6 +270,11 @@ def _call_args(text: str, open_paren: int) -> tuple[list[str], bool]:
 
     字符串/模板串内部不参与括号与逗号计数：模板里的 `${f(x)}` 按"跳到配对反引号"处理
     （这些脚本的模板插值都是简单式，不含裸反引号）。
+    b208 P2-2：正则字面量 `/.../` 里的 `,` `)` 同样不得参与参数切分——否则
+    `record(1,'t', /a,b/.test(s) >= 0, 'x')` 的判据实参被切成 ' /a'，恒真断言永久假绿。
+    用前驱字符判据区分"正则起始"与"除号"：正则出现在表达式开始位（`(` `,` `=` `:` `!`
+    `&&` `||` `?` `return` 之后），除号出现在值之后。保守起见只在能找到同行闭合 `/`
+    时跳过，宁可少跳（漏跳至多退回旧行为）不可多跳（误跳会吞真代码）。
     返回 (args, ok)；ok=False 表示括号不平衡（截断/异常写法），调用方据实跳过而非猜。
     """
     depth = 0
@@ -267,6 +297,31 @@ def _call_args(text: str, open_paren: int) -> tuple[list[str], bool]:
             cur.append(text[i : min(j, n - 1) + 1])
             i = j + 1
             continue
+        if ch == "/" and _regex_can_start(text, i):
+            # 找同行闭合的未转义 '/'（字符类 [...] 内的 '/' 不算闭合）
+            j = i + 1
+            in_class = False
+            end = -1
+            while j < n and text[j] not in "\n\r":
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "[":
+                    in_class = True
+                elif text[j] == "]":
+                    in_class = False
+                elif text[j] == "/" and not in_class:
+                    end = j
+                    break
+                j += 1
+            if end > i:
+                # 跳过 flag 后缀（gimsuyd 等字母）
+                k = end + 1
+                while k < n and text[k].isalpha():
+                    k += 1
+                cur.append(" " * (k - i))  # 保长度占位，避免拼出的实参错位
+                i = k
+                continue
         if ch == "(":
             depth += 1
             if depth > 1:
@@ -896,11 +951,19 @@ def selftest() -> int:
         ("无注释正控", "const n = 3;\nrecord(1,'t', n >= 0, 'x')", 1),
         ("真哨兵带注释仍豁免", "const n = texts.findIndex((x) => x) // scan\nrecord(1,'t', n >= 0, 'x')", 0),
         ("跨行块注释里 findIndex", "const n = 3; /* findIndex\n still comment */\nrecord(1,'t', n >= 0, 'x')", 1),
+        # b208 P2-2：正则字面量里的 ,/) 曾把判据实参切碎，让恒真断言永久假绿。
+        ("正则实参含逗号不得切碎判据",
+         "record(1,'t', /a,b/.test(s) && count >= 0, 'x')", 1),
+        ("正则实参含右括号不得切碎判据",
+         "record(2,'t', /a)b/.test(s) && count >= 0, 'x')", 1),
+        # 反向正控：除号 / 不得被误当正则起始吞掉真代码（否则 count>=0 判据消失）。
+        ("除号表达式不得误当正则跳过",
+         "record(3,'t', total / count >= 0, 'x')", 1),
     ]
     for label, src, want in f6_cases:
         got = sum(1 for f in scan_text(src, "<f6-synth>")["findings"] if f["kind"] == "ge-zero")
         if got != want:
-            problems.append(f"F6 行尾注释夹具「{label}」：ge-zero 应为 {want}，实得 {got}")
+            problems.append(f"F6/F1/b208 夹具「{label}」：ge-zero 应为 {want}，实得 {got}")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。

@@ -77,9 +77,15 @@ CAP_NAME = (
 R1 = re.compile(
     rf"^\s*(?:pub\s+)?let(?:\s+mut)?\s+({CAP_NAME})\s*(?::[^=]+)?=\s*(true|false)\s*;"
 )
-R2 = re.compile(rf"\b({CAP_NAME})\s*:\s*(true|false)\s*,")
-# R3 的字面量面：赋值或结构体字段，取最简形状
-R3_VALUE = re.compile(r"=\s*(false|None|0|\"\")\s*[;]|:\s*(false|None|0|\"\")\s*,")
+# b208 P2-1：Rust 结构体字面量的**末字段允许省略尾逗号**；旧版 `\s*,` 强制逗号，
+# 让末字段上的占位能力位整类逃逸。改为边界前瞻：值后必须是 `,` / `}` / 行尾 / 串尾，
+# 既不误收 `falsehood` 这类前缀标识符，也覆盖末字段无逗号形态。
+# 注意：字面量里 `""` 以非单词字符结尾，不能用 `\b` 收口——对空串改用纯前瞻。
+_LIT = r"(?:false|None|0|\"\")"
+R2 = re.compile(rf"\b({CAP_NAME})\s*:\s*(true|false)\b(?=\s*[,}}\]\n]|$)")
+R3_VALUE = re.compile(
+    rf"=\s*{_LIT}(?=\s*[;)\]}}\n]|$)|\s*:\s*{_LIT}(?=\s*[,}}\]\n]|$)"
+)
 # 函数头（只在代码面上匹配：注释里的 `// fn default()` 经 strip_comment_line 已成空串）
 FN_HEADER = re.compile(
     r"^\s*(?:pub\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z0-9_]+)"
@@ -230,6 +236,22 @@ def scan_tree(root_dir: str, allow: list[dict]) -> dict:
 # ==================== 自检：三条规则各自的双向 ====================
 
 SYNTH = [
+    {
+        # b208 P2-1：Rust 结构体末字段允许无尾逗号；旧 `\s*,` 让这类占位能力位整类逃逸。
+        "name": "⓪ R2 末字段无尾逗号必须抓（b208 P2-1）",
+        "lines": ["    let vo = GetInfoVo {", "        totp_enabled: false", "    };"],
+        "expect": {"R2"},
+    },
+    {
+        "name": "⓪b R2 末字段有尾逗号仍要抓 + 前缀标识符不得误收（双向对照）",
+        "lines": ["    let vo = GetInfoVo {", "        totp_enabled: false,", "        other: falsehood,", "    };"],
+        "expect": {"R2"},
+    },
+    {
+        "name": "⓪c R3 末字段无尾逗号且注释自曝必须抓（b208 P2-1）",
+        "lines": ["    // 当前无过期策略", "    let vo = Vo {", "        is_expired: false", "    };"],
+        "expect": {"R2", "R3"},
+    },
     {
         "name": "① R1 必须抓：能力名字面量赋值（本批立案的原形）",
         "lines": ["fn f() {", "    let is_password_expired = false;", "}"],
