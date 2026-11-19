@@ -198,7 +198,22 @@ def sensitive_tier_patterns(src: Path | None = None) -> tuple[str, ...]:
         raise RuntimeError(
             f"敏感档位常量 SENSITIVE_LIMIT_TIERS 在 {src} 中找不到（改名/被删）⇒ 本轮不作数"
         )
-    found = tuple(dict.fromkeys(re.findall(r'^\s{8}"(/[a-zA-Z0-9_/{}.-]*)",', body[1], re.M)))
+    # b202：把采集面**限定在常量数组体内**（`= &[` 到 `];`）。旧实现扫 body[1] 到文件末尾，
+    # 一旦函数体出现 `("...", 数字...)` 形态元组就会误采/漏采——采集面必须由事实本身界定。
+    tail = body[1]
+    arr_start = tail.find("&[")
+    arr_end = tail.find("];", arr_start + 2) if arr_start >= 0 else -1
+    array_body = tail[arr_start + 2 : arr_end] if (arr_start >= 0 and arr_end > arr_start) else tail
+    # 两种合法 Rust 元组写法都要认（同源 sensitive_route_audit::parse_tiers 已兼容两者，
+    # 本工具此前只认多行第一列 ⇒ 漏采 b102 的单行紧凑条目 "/system/role/export"，
+    # 该档逃过"是否落库/是否严于全局"核验 = 真实假绿）：
+    #   ① 多行 / 旧格式：路径独占一行 `        "/path",`
+    #   ② 单行紧凑：`    ("/path", 10, 0.1, "理由"),`
+    multiline = re.findall(r'^\s*"(/[a-zA-Z0-9_/{}.-]*)"\s*,', array_body, re.M)
+    compact = re.findall(
+        r'\(\s*"(/[a-zA-Z0-9_/{}.-]*)"\s*,\s*\d+\s*,\s*[0-9.]+', array_body
+    )
+    found = tuple(dict.fromkeys([*multiline, *compact]))
     if not found:
         raise RuntimeError(
             f"敏感档位常量存在但解析出 0 条（{src}：缩进/元组格式变动？）⇒ "
@@ -673,16 +688,65 @@ def _selftest_sensitive_tiers(check) -> None:
         except RuntimeError as exc:
             check("格式重排解析出 0 条必须 FATAL（旧版静默跳过）", "0 条" in str(exc))
 
-        # ⑤ 合法样例必须解析成功（证明 FATAL 不是"什么都拒"的假阳性）
+        # ⑤ 合法多行样例必须解析成功（证明 FATAL 不是"什么都拒"的假阳性）
         good = Path(td) / "good.rs"
         good.write_text(
-            'pub const SENSITIVE_LIMIT_TIERS: &[(&str, i32)] = &[\n'
+            'pub const SENSITIVE_LIMIT_TIERS: &[(&str, i32, f64, &str)] = &[\n'
+            '    (\n'
             '        "/system/user/profile/updatePwd",\n'
+            '        10,\n'
+            '        0.1,\n'
+            '        "修改密码",\n'
+            '    ),\n'
+            '    (\n'
             '        "/system/user/resetPwd",\n'
+            '        10,\n'
+            '        0.1,\n'
+            '        "重置密码",\n'
+            '    ),\n'
             '];\n',
             encoding="utf-8",
         )
-        check("合法样例解析出 2 条（FATAL 不得误伤正常格式）", len(sensitive_tier_patterns(good)) == 2)
+        check("合法多行格式解析出 2 条（FATAL 不得误伤正常格式）", len(sensitive_tier_patterns(good)) == 2)
+
+        # ⑥ b202：单行紧凑格式必须解析出（修复前旧正则只认多行第一列 ⇒ 漏采 ⇒ 假绿）
+        compact = Path(td) / "compact.rs"
+        compact.write_text(
+            'pub const SENSITIVE_LIMIT_TIERS: &[(&str, i32, f64, &str)] = &[\n'
+            '    (\n'
+            '        "/system/role/dataScope",\n'
+            '        20,\n'
+            '        0.3,\n'
+            '        "角色数据范围",\n'
+            '    ),\n'
+            '    ("/system/role/export", 10, 0.1, "角色导出"),\n'
+            '];\n',
+            encoding="utf-8",
+        )
+        compact_found = sensitive_tier_patterns(compact)
+        check(
+            "单行紧凑条目必须被解析（b202 假绿回归锁）",
+            "/system/role/export" in compact_found,
+        )
+        check(
+            "多行+紧凑混合格式解析出 2 条且不错配",
+            len(compact_found) == 2 and "/system/role/dataScope" in compact_found,
+        )
+
+        # ⑦ 数组体之外的函数体元组不得误采（采集面限定在 &[ .. ];）
+        out_of_array = Path(td) / "out_of_array.rs"
+        out_of_array.write_text(
+            'pub const SENSITIVE_LIMIT_TIERS: &[(&str, i32, f64, &str)] = &[\n'
+            '    ("/system/real", 10, 0.1, "真条目"),\n'
+            '];\n'
+            'fn other() { let x = ("/system/not_a_tier", 5, 0.05, "别的"); }\n',
+            encoding="utf-8",
+        )
+        ooa = sensitive_tier_patterns(out_of_array)
+        check(
+            "数组体外的同形元组不得误采（采集面事实界定）",
+            ooa == ("/system/real",),
+        )
 
 
 def _selftest_anchors(check) -> None:

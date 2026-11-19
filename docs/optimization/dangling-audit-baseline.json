@@ -1,9 +1,16 @@
 {
-  "generatedAt": "2026-11-18T17:26:19Z",
+  "generatedAt": "2026-11-19T03:15:23Z",
   "repos": {
     "": [],
     "stepby-axum": [],
     "stepby-vue": [
+      {
+        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
+        "short": "a1aaee6",
+        "date": "2026-11-19T11:13:42+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "ancestorOfHead": false
+      },
       {
         "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
         "short": "4c3689d",
@@ -44,6 +51,13 @@
         "short": "84e032f",
         "date": "2026-11-08T06:57:25+08:00",
         "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "0eef041c29038af5b893681a28fdbed5650c4a48",
+        "short": "0eef041",
+        "date": "2026-11-19T11:13:25+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
         "ancestorOfHead": false
       }
     ]
@@ -344,6 +358,8 @@
     "72ccbc3503fdf184c44485861e53c6452b99f2f2": "b195 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=6720ce6 与提交后 HEAD 8d4c4b0^{tree}=7c5ee6a 仅差 tests/e2e/deep-e2e.mjs 一处 prettier 对 import 的折行（8 插 1 删，纯格式无语义），无独有内容；归档包装 5978c9（父 e8244b6+72ccbc3，树=HEAD 7c5ee6a）纳入 refs/archive/lint-staged-backups，无不可逆清理。",
     "d8cc708eea4d52ae8674b8755c8431d03f3dfffd": "b196 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=297a842 与提交后 HEAD e8e478b^{tree}=297a842 整树逐字节相同、git diff 空输出，无独有内容；归档包装 9f5f39e（父 5978c9+d8cc708，树=HEAD 297a842）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "611537ee12f48b4c4b7270dd99a2c661be657172": "b197 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=fd9c33d 与提交后 HEAD 0259bdc^{tree}=fd9c33d 整树逐字节相同、git diff 空输出，无独有内容；归档包装 89d37e2（父 9f5f39e+611537e，树=HEAD fd9c33d）并入 refs/archive/lint-staged-backups，无不可逆清理。",
-    "bb5092ddd4efe007875ba43677ae73e64c527a04": "b198 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=9856c8d 与提交后 HEAD b839eb4^{tree}=9856c8d 整树逐字节相同、git diff 空输出，无独有内容；归档包装 d8e7f03（父 89d37e2+bb5092d，树=HEAD 9856c8d）并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "bb5092ddd4efe007875ba43677ae73e64c527a04": "b198 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=9856c8d 与提交后 HEAD b839eb4^{tree}=9856c8d 整树逐字节相同、git diff 空输出，无独有内容；归档包装 d8e7f03（父 89d37e2+bb5092d，树=HEAD 9856c8d）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "0eef041c29038af5b893681a28fdbed5650c4a48": "b202 提交 stepby-vue（7ad91dc）时 lint-staged 在 prettier/eslint --fix 之前留下的 WIP 快照（两父 317d346 HEAD + index，git stash create 同形）。本轮两次 commit 尝试（第一次 commitlint subject-case 拒绝、第二次成功）各留一枚，tree 哈希均=7f2da68=最终提交 7ad91dc 的树；git diff <wip> 7ad91dc 空输出，逐字节一致、无独有内容丢失。与 fe4a4ee(b201) 同族。",
+    "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0": "b202 提交 stepby-vue（7ad91dc）时 lint-staged 在 prettier/eslint --fix 之前留下的 WIP 快照（两父 317d346 HEAD + index，git stash create 同形）。本轮两次 commit 尝试（第一次 commitlint subject-case 拒绝、第二次成功）各留一枚，tree 哈希均=7f2da68=最终提交 7ad91dc 的树；git diff <wip> 7ad91dc 空输出，逐字节一致、无独有内容丢失。与 fe4a4ee(b201) 同族。"
   }
 }
