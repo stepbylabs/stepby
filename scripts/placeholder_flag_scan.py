@@ -47,6 +47,13 @@ ROOT = os.path.dirname(HERE)  # 仓根 = scripts/ 的父目录（判据默认输
 AXUM = os.path.join(ROOT, "stepby-axum", "src")
 ALLOW_PATH = os.path.join(HERE, "placeholder-flags.allow.json")
 
+# b207 F2：行级"测试专用"截除复用 prod_face 单一事实源，删除本地 break 弱副本。
+# 原实现遇 `#[cfg(test)]` 无条件 break，把声明形 `#[cfg(test)] mod x;` 之后的生产码
+# 整段吞掉（与 prod_face._shape_after_attr 早已修掉的退化同族），是刀口歪斜的留洞。
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from prod_face import prod_spans, in_prod  # noqa: E402  生产码行区间的唯一来源
+
 # 采集面下限：axum 的 src 下生产码文件数远低于此 = 扫错树（AGENTS 门禁全景②）
 MIN_FILES = 300
 # R3 的自曝词表（注释里承认"这是占位"的话术）
@@ -111,18 +118,22 @@ def strip_comment_line(line: str) -> str:
 
 
 def production_lines(path: str) -> list[str]:
-    """生产码视图：`#[cfg(test)]` 之后整段截除（与 common/prod_scan.rs 的刀口同方向）。
+    """生产码视图：`#[cfg(test)]` 测试块/声明整段剔除，其余生产行保留。
 
-    只取"属性行本身不算注释"这一条最简口径：逐行推进，遇到 trim 后以 `#[cfg(test)]`
-    开头的行即停——注释里讲解该属性的字面量不得决定刀口（b82 第十三条事故形态）。
+    b207 F2：刀口改为复用 `prod_face.prod_spans` + `in_prod`（与 iflet_ok_scan /
+    rust_hygiene_scan 同口径的单源）。旧实现遇属性行无条件 `break`，对声明形
+    `#[cfg(test)] mod x;`（其后仍可合法跟生产码）会把整段生产码吞掉——`mod.rs`
+    族文件普遍命中该形状，只是恰好生产 `pub mod` 行不含占位常量才未暴雷。
+    prod_spans 能分辨 block/ decl 两种形状，只剔"确定为测试专用"的区间。
     """
-    text = io.open(path, encoding="utf-8", errors="replace").read()
-    out: list[str] = []
-    for line in text.split("\n"):
-        if line.lstrip().startswith("#[cfg(test)]"):
-            break
-        out.append(line)
-    return out
+    return production_lines_from_text(io.open(path, encoding="utf-8", errors="replace").read())
+
+
+def production_lines_from_text(text: str) -> list[str]:
+    """可注入文本的生产码视图（selftest 双向夹具用；与 production_lines 同一实现）。"""
+    lines = text.splitlines()
+    spans = prod_spans(text)
+    return [line for i, line in enumerate(lines) if in_prod(spans, i)]
 
 
 def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
@@ -377,6 +388,36 @@ SYNTH = [
 
 def selftest() -> int:
     bad = 0
+    # b207 F2：声明形 #[cfg(test)] mod x; 之后的生产码不得被截除（旧 break 刀口会吞掉）。
+    # 双向：声明之后的生产占位常量必须仍被 scan_text 抓到；测试块内的同名常量必须被剔。
+    decl_text = "\n".join([
+        "pub struct Early { totp_enabled: false, }",
+        "#[cfg(test)]",
+        "mod tests;",
+        "pub struct Late { email_enabled: false, }",
+    ])
+    decl_lines = production_lines_from_text(decl_text)
+    decl_hits = scan_text(decl_lines)
+    decl_rules = {r for _, r, _ in decl_hits}
+    if "R2" not in decl_rules or not any("email_enabled" in t for _, _, t in decl_hits):
+        bad += 1
+        print("  ❌ [BAD] F2 声明形之后的生产占位常量被截除（email_enabled 未命中）")
+    else:
+        print("  ✅ [OK] F2 声明形 #[cfg(test)] mod x; 之后的生产码仍被扫描")
+    block_text = "\n".join([
+        "pub struct Early { totp_enabled: false, }",
+        "#[cfg(test)]",
+        "mod tests {",
+        "    pub struct Late { email_enabled: false, }",
+        "}",
+    ])
+    block_lines = production_lines_from_text(block_text)
+    block_hits = scan_text(block_lines)
+    if any("email_enabled" in t for _, _, t in block_hits):
+        bad += 1
+        print("  ❌ [BAD] F2 测试块内的占位常量被误当生产码（block 截除失效）")
+    else:
+        print("  ✅ [OK] F2 测试块内占位常量被正确剔除")
     for c in SYNTH:
         got = {r for _, r, _ in scan_text(c["lines"])}
         ok = got == c["expect"]

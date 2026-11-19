@@ -117,20 +117,110 @@ def read(path: str) -> str:
     return io.open(path, encoding="utf-8", errors="replace").read()
 
 
+def mask_comments_and_strings(text: str, mask_strings: bool = True) -> str:
+    """把注释（及可选地字符串字面量）的**内容**替换为空格（保长度/换行/列位），其余原样保留。
+
+    b207 F3：花括号配对必须在"代码视图"上做——doc 注释里的不平衡 `}`（如 `/// 见 } 分支`）
+    或字符串里的 `{`/`}` 若被当结构边界，会让 split_structs 提前截断、整个 struct 的字段全漏，
+    判据静默假绿。Rust 词法最小实现：行注释 `//`、块注释 `/* */`（可跨行）、普通字符串
+    `"…"`（含 `\\"` 转义）、字符字面量 `'x'`、原始字符串 `r#"…"#`。宁可少剥不误剥。
+    `mask_strings=False` 时只剥注释、保留字符串内容（供 struct_fields 解析默认值用）。
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        # 行注释：到行尾（换行保留）
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        # 块注释：跨行，换行保留
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            out.append(" ")
+            out.append(" ")
+            i += 2
+            while i < n:
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    out.append(" ")
+                    out.append(" ")
+                    i += 2
+                    break
+                out.append("\n" if text[i] == "\n" else " ")
+                i += 1
+            continue
+        # 原始字符串 r#"…"# / r"…"：找 '"' + hashes 个 '#'
+        if c == "r" and i + 1 < n and (text[i + 1] == '"' or text[i + 1] == "#"):
+            j = i + 1
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                end = j + 1
+                closed = False
+                while end < n:
+                    if text[end] == '"':
+                        tail = end + 1
+                        if all(t < n and text[t] == "#" for t in range(tail, tail + hashes)):
+                            end = tail + hashes
+                            closed = True
+                            break
+                    end += 1
+                if closed:
+                    out.append(" " * (end - i) if mask_strings else text[i:end])
+                    i = end
+                    continue
+        # 普通字符串 "…"：转义跳过
+        if c == '"':
+            end = i + 1
+            while end < n:
+                if text[end] == "\\":
+                    end += 2
+                    continue
+                if text[end] == '"':
+                    end += 1
+                    break
+                end += 1
+            out.append(" " * (end - i) if mask_strings else text[i:end])
+            i = end
+            continue
+        # 字符字面量 'x' / '\n'（仅当作单字符/转义，简单处理）
+        if c == "'" and i + 2 < n:
+            end = i + 1
+            if text[end] == "\\":
+                end += 2
+            else:
+                end += 1
+            if end < n and text[end] == "'":
+                out.append(" " * (end + 1 - i) if mask_strings else text[i : end + 1])
+                i = end + 1
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def split_structs(text: str) -> dict[str, str]:
-    """`pub struct Name { ... }` → 花括号配对的体（只取顶层结构体，函数体内嵌套不收）。"""
+    """`pub struct Name { ... }` → 花括号配对的体（只取顶层结构体，函数体内嵌套不收）。
+
+    b207 F3：配对在 mask_comments_and_strings 的代码视图上做，避免注释/字符串里的
+    不平衡括号提前截断；body 仍从**原文**截取（下游 struct_fields 需要原始字段文本）。
+    """
     out: dict[str, str] = {}
-    for m in re.finditer(r"pub struct ([A-Za-z0-9_]+)\s*\{", text):
+    view = mask_comments_and_strings(text)
+    for m in re.finditer(r"pub struct ([A-Za-z0-9_]+)\s*\{", view):
         name = m.group(1)
-        i = text.index("{", m.start())
+        i = view.index("{", m.start())
         depth = 0
-        for j in range(i, len(text)):
-            if text[j] == "{":
+        for j in range(i, len(view)):
+            if view[j] == "{":
                 depth += 1
-            elif text[j] == "}":
+            elif view[j] == "}":
                 depth -= 1
                 if depth == 0:
-                    out[name] = text[i + 1 : j]
+                    out[name] = text[i + 1 : j]  # 原文截取，保字段文本
                     break
     return out
 
@@ -280,11 +370,10 @@ def struct_fields(body: str) -> list[tuple[str, str, list[str]]]:
 
     条目内先剥注释（`//`、`///`、`/* */`），再取 `#[...]` 属性与 `pub 名: 类型`。
     """
-    # 先整体剥注释（保留换行以维持行序）
-    cleaned = re.sub(r"/\*\*?[\s\S]*?\*/", "", body)
-    cleaned = "\n".join(
-        ln for ln in cleaned.split("\n") if not ln.strip().startswith("//")
-    )
+    # b207 F3 同类：注释剥离复用词法视图（只剥注释、保字符串内容供默认值解析）。
+    # 原实现只剥整行 `//` + 块注释正则，行尾 `//` 注释会残留并吞掉后续字段；且块注释里的
+    # 伪 `*/` 会误截。mask_comments_and_strings(mask_strings=False) 正确处理三种情形。
+    cleaned = mask_comments_and_strings(body, mask_strings=False)
     fields: list[tuple[str, str, list[str]]] = []
     for item in split_items(cleaned):
         attrs = re.findall(r"#\[[^\]]*\]", item)
@@ -814,6 +903,25 @@ def selftest() -> int:
     structs = split_structs(SYNTH_SETTINGS)
     defaults = parse_default_fns(SYNTH_SETTINGS)
     check("① 结构体解析：三个都要认出来", len(structs) == 3, f"实得 {sorted(structs)}")
+    # b207 F3：注释/字符串里的不平衡花括号不得提前截断 struct 体（否则字段全漏判据假绿）。
+    f3_src = (
+        "pub struct Settings {\n"
+        "    /// 见 } 分支（注释里的右括号不是结构体闭合）\n"
+        '    pub server: String, // default "prefix{"\n'
+        "    pub log_file: String,\n"
+        "    pub port: u16,\n"
+        "}\n"
+    )
+    f3_body = split_structs(f3_src).get("Settings", "")
+    f3_fields = {n for n, _, _ in struct_fields(f3_body)}
+    check("①b F3 注释/字符串内不平衡括号不得截断 struct 体",
+          f3_fields == {"server", "log_file", "port"}, f"实得字段 {sorted(f3_fields)}")
+    # 反向正控：真闭合括号仍必须被识别（防止"一律扫到文件尾"的假修）。
+    f3_two = "pub struct A { pub x: u16, }\npub struct B { pub y: u16, }\n"
+    f3_two_structs = split_structs(f3_two)
+    check("①c F3 反向正控：两个相邻 struct 仍各自闭合",
+          set(f3_two_structs) == {"A", "B"} and "x" in f3_two_structs.get("A", "")
+          and "y" not in f3_two_structs.get("A", ""), f"实得 {sorted(f3_two_structs)}")
     code = expand(structs, defaults, tuple_structs(SYNTH_SETTINGS))
     tmpl = toml_template(SYNTH_TEMPLATE)
     doc = doc_tokens(SYNTH_TEMPLATE)
