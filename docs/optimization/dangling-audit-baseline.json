@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T04:37:16Z",
+  "generatedAt": "2026-11-19T05:25:15Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -30,6 +30,13 @@
         "short": "4c3689d",
         "date": "2026-11-08T16:04:03+08:00",
         "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
+        "short": "5246658",
+        "date": "2026-11-19T13:23:55+08:00",
+        "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
         "ancestorOfHead": false
       },
       {
@@ -376,6 +383,7 @@
     "0eef041c29038af5b893681a28fdbed5650c4a48": "b202 提交 stepby-vue（7ad91dc）时 lint-staged 在 prettier/eslint --fix 之前留下的 WIP 快照（两父 317d346 HEAD + index，git stash create 同形）。本轮两次 commit 尝试（第一次 commitlint subject-case 拒绝、第二次成功）各留一枚，tree 哈希均=7f2da68=最终提交 7ad91dc 的树；git diff <wip> 7ad91dc 空输出，逐字节一致、无独有内容丢失。与 fe4a4ee(b201) 同族。",
     "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0": "b202 提交 stepby-vue（7ad91dc）时 lint-staged 在 prettier/eslint --fix 之前留下的 WIP 快照（两父 317d346 HEAD + index，git stash create 同形）。本轮两次 commit 尝试（第一次 commitlint subject-case 拒绝、第二次成功）各留一枚，tree 哈希均=7f2da68=最终提交 7ad91dc 的树；git diff <wip> 7ad91dc 空输出，逐字节一致、无独有内容丢失。与 fe4a4ee(b201) 同族。",
     "cd8fb20b57a496730c46d20e29e872447eb5d9b5": "b203 提交 stepby-vue（77bf034）时 lint-staged 在 prettier/eslint --fix 之前留下的 WIP 快照（两父 7ad91dc HEAD + index，git stash create 同形）。tree 哈希=a3a58a2=最终提交 77bf034 的树；git diff cd8fb20 77bf034 空输出，逐字节一致、无独有内容丢失。与 fe4a4ee(b201)/0eef041+a1aaee6(b202) 同族。",
-    "5389967b87e7bddb058563e0a10b70746faa5e84": "b204 提交 stepby-vue（e9eec47）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 77bf034）。WIP 含全部 8 个改动文件（250+/3-），最终提交 e9eec47 同为 8 文件 250+/3-。git diff 5389967 e9eec47 仅 2 文件 16+/16-：windowOpenNoopener.guard.test.ts 的 import/console.warn 折行 + dashboard/index.vue 的 el-button 属性折行，逐行核对全为 prettier 折行格式差异，无任何独有代码/注释丢失（语义逐字一致）。与 cd8fb20(b203)/a1aaee6(b202) 同族，仅多了格式化这一步的 tree 差异。"
+    "5389967b87e7bddb058563e0a10b70746faa5e84": "b204 提交 stepby-vue（e9eec47）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 快照（git stash create 同形，父 77bf034）。WIP 含全部 8 个改动文件（250+/3-），最终提交 e9eec47 同为 8 文件 250+/3-。git diff 5389967 e9eec47 仅 2 文件 16+/16-：windowOpenNoopener.guard.test.ts 的 import/console.warn 折行 + dashboard/index.vue 的 el-button 属性折行，逐行核对全为 prettier 折行格式差异，无任何独有代码/注释丢失（语义逐字一致）。与 cd8fb20(b203)/a1aaee6(b202) 同族，仅多了格式化这一步的 tree 差异。",
+    "524665895da60c8fe53cc9fb28a1df0d21b94785": "b204-full 提交 stepby-vue（ae5b451）时 lint-staged 在 prettier --write 之前留下的 WIP（父 e9eec47）。WIP 含全部 4 个修复文件（83+/23-），最终提交 ae5b451 同为 4 文件 85+/23-。git diff 5246658 ae5b451 仅 1 文件 3+/1-：windowOpenNoopener.guard.test.ts 的 console.warn 折行，逐行核对为 prettier 格式差异、无独有内容丢失。与 5389967(b204)/cd8fb20(b203) 同族。"
   }
 }

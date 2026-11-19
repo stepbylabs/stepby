@@ -194,3 +194,82 @@
   复检 red=[]、dangaudit PASS。`git gc --prune` 属不可逆人工裁定，不执行。
 - **三仓干净**：提交后 vue / axum 工作区干净；根仓 gitlink 指向 vue `e9eec47` / axum `35b5c3b`
   （提交后 `git ls-tree` 核验）。
+
+### 9.1 十轮全量轮追加提交
+
+- **全量抓出的回归修复**：axum `9b60c02`（pwd_policy 豁免键随方法重命名 + cargo fmt）；
+  vue `ae5b451`（printTable 撤回 noopener 恢复打印功能 + 条件型 opener=null 豁免守卫 +
+  U19 判据适配带参调用）。两者都是"变化面测试抓不到、全量抓出"的真实修复。
+- **悬挂追加**：vue `ae5b451` 提交时 lint-staged 留 WIP `5246658`，diff 仅 console.warn
+  折行（3+/1-）无独有内容，已带证据归档 dispositions（vue 16→17 枚），复检 red=[]。
+- **终态 gitlink**（全部提交完成后）：vue `ae5b451` / axum `9b60c02`，根仓 `git ls-tree` 核验一致。
+
+## 10 十轮全量断面（本轮按节奏执行，抓出并修复 2 类真实回归）
+
+> 起点环境：Redis/Docker 均不可用（111 把中 UNRUN 9）。本轮先启动 Docker Desktop →
+> compose 容器自动拉起（stepby-redis/prod、postgres、mysql、backend、frontend 全 healthy，
+> Redis `PONG`），把"环境缺位"转化为"真实可跑"，再按十轮节奏执行完整断面。
+
+### 10.1 后端全量 libtest —— 抓出 1 处形状锁连带回归
+
+- 首次全量 `cargo test --workspace --lib`：**2384 passed / 1 FAILED**（EXIT=101）。
+- 唯一失败 `common::pwd_policy::password_write_sites_must_record_pwd_age`：
+  `未登记口令年龄的改密路径 ["user_erasure_service.rs:anonymize_user_locked"]`。
+  根因：b204 把匿名化写密码的逻辑从 `anonymize_user` 抽到 `anonymize_user_locked`，
+  而 pwd_policy 形状锁的豁免表按**函数名**登记（`nearest_fn`），键还是 `anonymize_user`
+  ⇒ 锁误报。这是**变化面测试抓不到、只有全量能抓**的连带回归。
+- 修复：豁免键改为 `anonymize_user_locked` + 理由注明方法重构来路；cargo fmt 同步归
+  （fmt 亦因新增代码格式不合规在门禁全量报红，一并修复）。复验：**2385 passed / 0 failed**
+  （EXIT=0）、fmt PASS。提交 axum `9b60c02`。
+
+### 10.2 全量 e2e 四断面 —— 抓出 1 处真实功能回归 + 2 处判据腐化
+
+- **环境**：重建 embedded + prod 双产物（含本轮所有前端改动），用 embedded 后端 :8080
+  启动（`/health` db UP / redis UP / status UP，产物预检"新鲜且与服务一致"）。
+- **a11y-full**：EXIT=0，71 条路由全 PASS、"未发现无障碍问题"——本轮 a11y 改动真实验证通过。
+- **main.mjs 三段全量**（`--shard=1/3`、`2/3`、`3/3` 串行，SQLite 档不并发）：
+  - 首轮 S1 EXIT=1，4 个失败：U19 isRelogin（used=false）、U5+U14 综合（9/10，U19 连带）、
+    F52 打印弹窗（弹窗行数=0）×2。
+  - 逐条回码取证：
+    - **F52 是本轮引入的真回归**：b204 给 `printTable.ts` 的 `window.open` features 加了
+      `noopener` ⇒ Chromium 建无 opener 上下文，`document.write` 写不进内容 ⇒ 打印弹窗空白。
+      探针实验（撤回 noopener 重建产物后独跑 F52）：弹窗行数=2、EXIT=0 ⇒ 坐实因果。
+    - **U19 是预先存在的判据腐化**：判据钉死 `enqueue401Request()` 空参字面，而 d14f88c
+      (b186-b187) 给队列加了 traceId 参数 ⇒ 调用变 `enqueue401Request(traceId)`，判据恒红。
+      b180 断面（早于 b186）该条 PASS，证明与本轮改动无关。
+  - **修复**：
+    - printTable.ts 撤回 features 里的 noopener，安全改由代码层 `printWindow.opener = null`
+      保证（该行本就存在且 printTable.test.ts 有断言）；windowOpenNoopener 守卫改为
+      **条件型豁免**：登记文件 + 源码确有 `opener=null` 才放行，其它 9 处外部 URL 窗口仍强制
+      noopener；加豁免击穿反控（删 opener=null 即变红）。
+    - main.mjs U19 判据改为匹配带参调用 `enqueue401Request(`（排除 `function` 定义），
+      数组合样本验证：当前代码 true、删调用点 false（可证伪）。
+  - **修复后全量复跑**：S1 **EXIT=0**（U19 used=true、U5+U14 10/10、F52 弹窗行数=2）、
+    S2 **EXIT=0**、S3 **EXIT=0**；三段合计 1498 PASS / 0 FAIL。
+  - 中途遇到一次 S2 "产物陈旧"预检 EXIT=2（归一 CRLF 刷新了 printTable.ts 的 mtime）：
+    重建产物刷新新鲜度后重跑通过——预检正确拦住了"源码比产物新"的假验证。
+- **deep-e2e**：**EXIT=0**，98 模块 / 1444 检查 / 0 失败（耗时 2737s）；SKIP 31 < 基线 32
+  （覆盖变好，提示可收紧；`--update-skip-baseline` 需带环境变量且会重跑全量，本轮未强改基线，
+  deep 本体 EXIT=0 已坐实）。首轮并发跑时 M17 出现 75 条 `net::ERR_NETWORK_CHANGED`
+  （脚本自判"环境性网络中断，本轮不作数"），串行重跑后 0 失败——印证配方"SQLite 档不并发"纪律。
+- **全量闸门补跑**（全部从 UNRUN 转实跑）：
+  | 门禁 | 结果 | 说明 |
+  |---|---|---|
+  | helmmatrix / nginx | PASS | Docker daemon 起后 |
+  | perfthrottle | PASS | 浏览器 weak-net 断面 |
+  | actgate | PASS (356s) | 首轮 180s 预算不足假 FAIL，给足后绿 |
+  | backendlog | PASS | 须喂完整窗口 `--since=05:02Z --until=06:53Z`：3389 条 / 74 WARN-ERROR 全登记 / 0 未命中；默认尾部窗口会误判 10 条"未命中"，是喂参问题非产品缺陷 |
+  | operlog | PASS | `STEPBY_OPER_SINCE=05:00Z`：815 操作 / 123 失败全登记 / 0 未登记 |
+  | endpcov | 保持不作数（UNRUN 性质） | 本轮 deep 窗口(11-19 06:05..06:51Z) ≠ 基线窗口(11-08)，跨窗口对账违反判据 FATAL；`--update-baseline --operlog` 被棘轮正确拒绝（未触达 105 > 基线 102，新增 3 条均为 `other-suite` 由 main 段覆盖）。不放宽棘轮、不改基线，如实登记 |
+  | libtest / fmt | PASS（修复后） | 见 §10.1 |
+- **全量断面总计**：main 1498 PASS / deep 1444 PASS / a11y 71 路由全绿 / vitest 2819 / libtest 2385 —— 全绿，唯一不作数项为 endpcov（窗口跨轮，判据正确拒绝）。
+
+### 10.3 全量抓出回归的同类横向检索
+
+| 维度 | 检索键 | 命中与判定 |
+|---|---|---|
+| ① 同一判据 | `password` 写站点豁免按函数名 | 全仓仅 pwd_policy.rs 一份豁免表；重命名方法必须同步键——已修并加理由 |
+| ② 同一入口 | `window.open(_blank)` 全部 10 处 | 9 处外部 URL 强制 features noopener；printTable about:blank 走代码层 opener=null 条件豁免，逐一判定无漏网 |
+| ③ 同一渲染分支 | 打印弹窗 document.write | 仅 printTable.ts 一处，探针实证 opener 安全性与功能兼得 |
+| ④ 共享工具调用方 | main.mjs U19 判据 | 只此一处，改后数组合样本双向验证 |
+
