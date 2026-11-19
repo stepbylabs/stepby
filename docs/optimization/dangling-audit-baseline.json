@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-19T16:50:21Z",
+  "generatedAt": "2026-11-19T17:12:20Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -195,6 +195,7 @@
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "882652ca22aa0abd969b0201b7c6614955806c16",
+        "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23",
         "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
@@ -426,6 +427,7 @@
     "56ce4e405f63082b18b626aa8a8fd1277d360730": "b208 提交 stepby-vue（9bc8e88）时 lint-staged 留下的备份：git rev-parse 56ce4e4^{tree}=aeb2720883f39740b87c02518e2645ab2cbd54dc 与最终 HEAD^{tree} 逐字符相同，git diff 56ce4e4 9bc8e88 零输出 ⇒ 备份未携带任何独有内容，钩子在提交时未改一字（同 b91/b88 树哈希纪律）。",
     "866cb9f39827c9c51470b78c8bea4bf1a8923665": "b209 提交 stepby-vue（9973e50）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 备份快照（git stash create 同形，父 9bc8e88）。WIP tree=2d139860c7f826f9e5ea50560fd13e50dcd7ab84，最终提交 9973e50 tree=410ee3312aa92b1655dadb00b6c4d10b1f1b2cd4。git diff 866cb9f 9973e50 仅 i18nSetupMessage.guard.test.ts 两处链式调用 prettier 折行（2+/7-，无语义变化），备份未携带任何独有内容，钩子的格式化改动已全部进入最终提交（同 b208 56ce4e4 归档口径）。",
     "2e3b2ca7ae21877fc09ee34eabf4b405ae00348d": "b210 提交 stepby-vue（968c7e7）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP 备份快照（git stash create 同形，父 9973e50）。WIP tree=32765dcf14d521a64f40b86a45d8328f0a081a5f，最终提交 968c7e7 tree=d504e9b2cf0734f035c7dd3aa23150c669b3aed8。git diff 2e3b2ca 968c7e7 仅 i18nFactoryTranslation.guard.test.ts 的 maskComments 内单行 if/while 被 prettier 展开成多行（17+/4-，无语义变化），备份未携带任何独有内容，格式化改动已全部进入最终提交（同 b209 866cb9f 归档口径）。",
-    "a7cac2e36cfa45a1d4187524e8a1069e9b6d6a58": "b211 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=a120a3b 与提交后 HEAD 579a3ef^{tree}=a120a3b 整树逐字节相同、git diff 空输出，无独有内容；归档包装 3a5c908（父 d8e7f03+a7cac2e，树=HEAD a120a3b）并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "a7cac2e36cfa45a1d4187524e8a1069e9b6d6a58": "b211 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=a120a3b 与提交后 HEAD 579a3ef^{tree}=a120a3b 整树逐字节相同、git diff 空输出，无独有内容；归档包装 3a5c908（父 d8e7f03+a7cac2e，树=HEAD a120a3b）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23": "b212 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=13eb767 与提交后 HEAD 663818e^{tree}=13eb767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 c656386（父 3a5c908+8be768e，树=HEAD 13eb767）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

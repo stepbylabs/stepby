@@ -33,6 +33,10 @@ def strip_js_comments_keep_lines(text: str) -> str:
     """
     out: list[str] = []
     in_block = False
+    # b212：`quote` 必须与 `in_block` 一样**跨行保留**——模板反引号可跨行，
+    # 每行重置会让跨行模板第二行的 `//` / `/*` 被误当注释（字符串内容被剥），
+    # 且闭合行残留的 quote 让真实行尾注释剥不掉。单行模板场景不受影响。
+    quote = ""
     for line in text.splitlines():
         if in_block:
             end = line.find("*/")
@@ -43,7 +47,6 @@ def strip_js_comments_keep_lines(text: str) -> str:
             in_block = False
         res: list[str] = []
         i = 0
-        quote = ""
         while i < len(line):
             ch = line[i]
             if quote:
@@ -83,6 +86,12 @@ def selftest() -> int:
         ("纯注释行", "// findIndex()", ""),
         ("字符串内 // 保留", "const u = 'http://x'; // tail", "const u = 'http://x'; "),
         ("模板串内 // 保留", "const u = `a//b`;", "const u = `a//b`;"),
+        # b212：模板串跨行时 quote 必须跨行保留，第二行 `//` 是字符串内容不是注释
+        ("跨行模板内 // 保留", "const u = `a\n// record(1,'x',true,'y')\nline3`;",
+         "const u = `a\n// record(1,'x',true,'y')\nline3`;"),
+        # b212：跨行模板闭合行后的真实行尾注释仍须剥掉（修复前残留 quote 会漏剥）
+        ("跨行模板闭合行尾注释", "const u = `a\nb`;\nconst n = 3; // tail",
+         "const u = `a\nb`;\nconst n = 3; "),
         ("转义引号", "const s = 'a\\'//b'; // tail", "const s = 'a\\'//b'; "),
         ("同行块注释", "const n = 3; /* findIndex */ const m = 4;", "const n = 3;  const m = 4;"),
         ("跨行块注释保行", "const n = 3; /* start\n findIndex()\n end */ const m = 4;",

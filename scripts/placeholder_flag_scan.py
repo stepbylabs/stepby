@@ -123,6 +123,62 @@ def strip_comment_line(line: str) -> str:
     return "".join(out)
 
 
+def extract_comment_text(lines: list[str]) -> str:
+    """提取一组（窗口内）源码行里的**注释文本**：`//` 行注释 + `/* … */` 块注释（含跨行）。
+
+    b212：R3「注释自曝」此前只认以 `//` 开头的整行，等价的 `/* 当前无… */` 整类逃逸——
+    与 strip_comment_line（代码面）口径不一致：一处把注释剥掉、另一处只认一种注释形态。
+    这里统一按 Rust 词法提取：字符串字面量（含 `r#"…"#`）内的 `//`/`/*` 不算注释，
+    块注释跨行续到 `*/`，只返回注释文本本身供 GIVEAWAY 匹配（代码面文本不参与，防假红）。
+    """
+    out: list[str] = []
+    in_block = False
+    for line in lines:
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            nxt = line[i + 1] if i + 1 < len(line) else ""
+            if in_block:
+                end = line.find("*/", i)
+                if end < 0:
+                    out.append(line[i:])
+                    break
+                out.append(line[i:end])
+                in_block = False
+                i = end + 2
+                continue
+            # 原始字符串 r#"..."# / 普通字符串：整段跳过（内部注释符不算注释）
+            if ch == "r" and nxt == "#":
+                h = line.find('"', i + 2)
+                if h >= 0:
+                    end = line.find('"#', h + 1)
+                    if end < 0:
+                        break
+                    i = end + 2
+                    continue
+            if ch in ('"', "'"):
+                q = ch
+                i += 1
+                while i < len(line):
+                    if line[i] == "\\":
+                        i += 2
+                        continue
+                    if line[i] == q:
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "/" and nxt == "/":
+                out.append(line[i + 2:])
+                break
+            if ch == "/" and nxt == "*":
+                in_block = True
+                i += 2
+                continue
+            i += 1
+    return "\n".join(out)
+
+
 def production_lines(path: str) -> list[str]:
     """生产码视图：`#[cfg(test)]` 测试块/声明整段剔除，其余生产行保留。
 
@@ -172,13 +228,13 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
             m2 = R2.search(code)
             if m2 and not in_default_fn:
                 hits.append((idx + 1, "R2", code.strip()))
-        # R3：字面量 + 上方三行注释里自曝占位（注释只在注释面匹配，代码面不参与）
+        # R3：字面量 + 上方三行注释里自曝占位（注释只在注释面匹配，代码面不参与）。
+        # b212：注释面提取统一走 extract_comment_text——`//` 与 `/* */`（含跨行）一视同仁，
+        # 与代码面 strip_comment_line 共用"字符串内不算注释"的同一口径，消除块注释逃逸。
         if R3_VALUE.search(code):
-            window = "\n".join(lines[max(0, idx - 3) : idx + 1])
-            comment_only = "\n".join(
-                l for l in window.split("\n") if l.lstrip().startswith("//")
-            )
-            if comment_only and GIVEAWAY.search(comment_only):
+            window = lines[max(0, idx - 3) : idx + 1]
+            comment_text = extract_comment_text(window)
+            if comment_text and GIVEAWAY.search(comment_text):
                 hits.append((idx + 1, "R3", code.strip()))
         depth += code.count("{") - code.count("}")
         if enclosing_fn is not None and depth <= fn_depth:
@@ -271,6 +327,21 @@ SYNTH = [
         "name": "④ R3 必须抓：注释自曝『当前无…』+ 字面量",
         "lines": ["    // 当前无过期策略", "    let flags = Vec::new();", "    let done = false;"],
         "expect": {"R3"},
+    },
+    {
+        "name": "④b R3 块注释自曝必须抓（b212：/* */ 与 // 一视同仁）",
+        "lines": ["    /* 当前无过期策略，先用 false 占位 */", "    let done = false;"],
+        "expect": {"R3"},
+    },
+    {
+        "name": "④c R3 跨行块注释自曝必须抓（b212）",
+        "lines": ["    /* 尚未实现", "       固定为 false */", "    let done = false;"],
+        "expect": {"R3"},
+    },
+    {
+        "name": "④d 正控：字符串里的自曝词不得触发 R3（防一律报）",
+        "lines": ["    let msg = \"当前无占位\";", "    let done = false;"],
+        "expect": set(),
     },
     {
         "name": "⑤ 正控：真算出来的能力位不得报",
