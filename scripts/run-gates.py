@@ -487,8 +487,12 @@ EXTERNAL_SELFTEST: dict[str, tuple[str, str, str]] = {
 }
 
 # 规则 ④ 的采集面是**磁盘上的脚本**，不是清单里的条目——清单自己看不见自己之外新增的东西。
-MANIFEST_FACES = ("scripts", os.path.join("stepby-vue", "tests", "e2e"),
-                  os.path.join("stepby-axum", "scripts"), os.path.join("deploy", "scripts"))
+# b206：固定面一律用 posix 分隔符。旧版用 os.path.join 在 Windows 上生成反斜杠，
+# 与 derived_face_dirs 归一后的 posix 路径并存 ⇒ 同一目录被扫两遍（实测 19 条重复命中），
+# 且 `selftest_face(root, None)` 的"固定面"腿跨平台不可比。os.path.join(root, "a/b") 在
+# Windows 同样可用，统一 posix 后两腿口径一致、无重复。
+MANIFEST_FACES = ("scripts", "stepby-vue/tests/e2e",
+                  "stepby-axum/scripts", "deploy/scripts")
 MANIFEST_SKIP_DIRS = {
     "_logs", "_tmp", "_scratch", "screenshots", "reports", "node_modules", "dist", "target",
 }
@@ -510,7 +514,43 @@ def _is_code_line(stripped: str) -> bool:
     )
 
 
-def selftest_face(root: str) -> list[tuple[str, int, str]]:
+def derived_face_dirs(gates: list[tuple[str, str, list[str], str | None]]) -> tuple[str, ...]:
+    """b206 P1：从**清单登记脚本的实际所在目录**派生扫描面，并入固定 `MANIFEST_FACES`。
+
+    规则的立意是"扫描面独立于清单"，但 `MANIFEST_FACES` 是一份硬编码白名单——b206 实测它
+    漏掉 `stepby-vue/scripts/`，导致住在那里的 `check-vuetsc.mjs` / `check-perf-budget.mjs`
+    的 `--selftest` 对规则④完全隐形：删掉 `vuetscsynth`/`perfbudgetsynth` 两条载体后三闸照常全绿
+    （真假绿，主审内存探针复现）。
+
+    派生口径的关键：取**所有** GATES 条目（本体 + synth 都算）的脚本目录。这样"删 synth 载体"
+    时本体条目仍在 ⇒ 面不缩小 ⇒ 规则④-B 立刻报"有本体无 synth 载体"；若连本体一起删，脚本
+    不再被任何门禁引用，但目录仍在固定面里会照常扫到 ⇒ 规则④-A 仍报"有派发未登记"。
+    纯函数，不读盘（只算路径），便于自检直接证伪（注入一条新目录的门禁必须派生出该目录）。
+    """
+    dirs: set[str] = set(MANIFEST_FACES)
+    for _name, cwd, cmd, _kind in gates:
+        script = _script_of(list(cmd))
+        if not script:
+            continue
+        try:
+            abs_path = os.path.normpath(os.path.join(cwd, script))
+            rel = os.path.relpath(abs_path, REPO).replace(os.sep, "/")
+        except (ValueError, TypeError):
+            continue  # 跨盘符登记（夹具/异常），跳过；固定面仍覆盖真实仓
+        parent = os.path.dirname(rel)
+        if parent and not parent.startswith(".."):
+            dirs.add(parent)
+    # 折叠被其它面完全包含的子目录（如 `scripts` 已覆盖 `scripts/verify`）：
+    # 嵌套面会让同一脚本被扫两遍，命中表出现重复条目、计数膨胀。保留祖先面即可全覆盖。
+    collapsed = {
+        d for d in dirs
+        if not any(d != other and d.startswith(other + "/") for other in dirs)
+    }
+    return tuple(sorted(collapsed))
+
+
+def selftest_face(root: str, gates: list[tuple[str, str, list[str], str | None]] | None = None
+                  ) -> list[tuple[str, int, str]]:
     """扫出「代码行里出现 `--selftest`」的脚本，返回 `(相对仓根的 posix 路径, 行号, 行文本)`。
 
     只读；读不到的目录**不抛**——由 `MIN_SELFTEST_FACE` 那条下限把「扫不到」折进问题列表，
@@ -520,9 +560,13 @@ def selftest_face(root: str) -> list[tuple[str, int, str]]:
     `run-gates.py --selftest` 成了唯一没有派发面的自检——b150 的 ④ 两条断言因此**从没被执行过**
     （结构上是虚锁，见 `carrier_gaps_from`），而"删掉 gatesynth 条目"这件事在旧口径下同样隐身。
     现在它必须像其它脚本一样被清单提及，提及不到就点名（前言 ⑮：写了没接线＝没写）。
+
+    b206：扫描面 = 固定 `MANIFEST_FACES` ∪ `derived_face_dirs(gates)`。传入 `gates` 时按事实派生
+    覆盖新目录；不传（`gates=None`）时退化为旧固定面（仅供 selftest 的"固定面仍在"对照腿使用）。
     """
+    faces = derived_face_dirs(gates) if gates is not None else MANIFEST_FACES
     found: list[tuple[str, int, str]] = []
-    for face in MANIFEST_FACES:
+    for face in faces:
         base = os.path.join(root, face)
         if not os.path.isdir(base):
             continue
@@ -662,7 +706,7 @@ def carrier_gaps(root: str, gates, selftest_only, external) -> list[str]:
         with open(full, encoding="utf-8", errors="replace") as fh:
             return needle in fh.read()
 
-    face = selftest_face(root)
+    face = selftest_face(root, gates)  # b206：按 GATES 脚本实际目录派生面，堵白名单盲区
     # 规则④-A（派发点被清单提及）+ ④-B（自检有 synth 载体）合并：缺一都算缺口。
     return (carrier_gaps_from(face, gates, selftest_only, external, live)
             + synth_carrier_gaps_from(face, gates, selftest_only, external))
@@ -797,7 +841,7 @@ def run_selftest() -> int:
     ]
     _live_true = lambda *_a: True  # noqa: E731
     _live_false = lambda *_a: False  # noqa: E731
-    _real_face = selftest_face(REPO)
+    _real_face = selftest_face(REPO, GATES)  # b206：真树面也按 GATES 事实派生（与本体同口径）
     _c4_unreg = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, {}, _live_true)
     # EXTERNAL_SELFTEST 的三种形状**各有自己的用例**：登记的路径不在派发面（该撤）、
     # 路径在而载体文案没了（不再成立）、两者都对（合规正控）。
@@ -864,6 +908,24 @@ def run_selftest() -> int:
         ("④ 真树正控：本批新写的对账尺与电池外的配方项都确实在派发面里（否则上面几条都是空转）",
          any(("main-feature-diff" in rel) for rel, _n, _t in _real_face)
          and any(("collect-warnings" in rel) for rel, _n, _t in _real_face)),
+        # ---- b206 P1：派发面必须按 GATES 事实派生，覆盖每个 synth 载体脚本 ----
+        ("④ 真树正控：删掉任一 synth 载体后，其脚本必须立刻进④-B缺口（旧白名单漏 vue/scripts 时删了仍全绿=假绿）",
+         all(
+             needle in " ".join(synth_carrier_gaps_from(
+                 selftest_face(REPO, [g for g in GATES if g[0] != name]),
+                 [g for g in GATES if g[0] != name], SELFTEST_ONLY, EXTERNAL_SELFTEST))
+             for name, needle in (("vuetscsynth", "check-vuetsc.mjs"),
+                                  ("perfbudgetsynth", "check-perf-budget.mjs")))),
+        ("④ 派生反脆弱：往新目录登记一条门禁，derived_face_dirs 必须派生出那个新目录（堵白名单漂移）",
+         "brand/new/gates" in derived_face_dirs(
+             [("probe", os.path.join(REPO, "brand", "new", "gates"),
+               ["{node}", "probe.mjs", "--selftest"], "node")])),
+        ("④ 派生不缩面：删掉 synth 载体但保留本体，派生面仍覆盖该脚本（否则删载体能绕过④-B）",
+         any("check-vuetsc" in rel for rel, _n, _t in selftest_face(
+             REPO, [g for g in GATES if g[0] == "vuetsc"]))),
+        ("④ 派生面去重：固定面与派生面归一到 posix，同一脚本不得被扫两遍（b206 混合分隔符致 19 条重复）",
+         (lambda f: len(f) == len({(r, n) for r, n, _t in f}))(_real_face)
+         and all("\\" not in d for d in derived_face_dirs(GATES))),
         # ---- b192 规则④-B：有派发但无 synth 载体必须报（本体不算载体）----
         ("④-B 反例：脚本有自检派发+本体条目但无 synth ⇒ 必须报（b192 linkaudit 原形）",
          any("无 synth 载体" in p for p in synth_carrier_gaps_from(
