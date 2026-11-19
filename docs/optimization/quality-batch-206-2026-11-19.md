@@ -152,11 +152,17 @@
 
 ## 5 提交与终态
 
-- **提交**：stepby-vue（26 vue + 1 新守卫测试，lint-staged eslint+prettier 已跑，post-commit
-  定向 + vue-tsc + 全量 vitest 复验）；stepby-axum 无改动；根仓 fix（`scripts/run-gates.py`
-  + 悬挂 baseline + gitlink→vue 最新）、docs（本台账）单独提交。具体哈希收尾回填。
+- **提交**：stepby-vue **`db10803`**（27 文件 = 26 vue + 1 新守卫测试，261+/77-；lint-staged
+  eslint+prettier 已跑，post-commit 定向 5/5 + 全量 vitest 291/2824 + vue-tsc EXIT=0 复验）；
+  stepby-axum 无改动；根仓 fix **`f8dbac5`**（`scripts/run-gates.py` + 悬挂 baseline + gitlink→
+  db10803）、docs **`98e6749`**（本台账）单独提交。
 - **门禁数**：111 把不变（本轮未新增门禁把数；新守卫以 vitest 测试落地，由 `vitest` 把覆盖，
-  与 b204/b205 守卫测试同类处理，不单列为门禁把）。
-- **悬挂**：提交 vue 时若 lint-staged 留 WIP，按 tree 哈希回查差异，无独有内容则带证据写入
-  `dangling-audit-baseline.json::dispositions` 并 `--update-baseline` 归档，复检 red=[]。
-- **三仓干净**：提交后 vue / axum 工作区干净；根仓 gitlink 指向 vue 最新提交，`git ls-tree` 核验一致。
+  与 b204/b205 守卫测试同类处理，不单列为门禁把）。完整套件 **PASS 102 / FAIL 0 / UNRUN 9**
+  （954s；UNRUN 全为 docker/redis 环境缺位：libtest/actgate/perfthrottle/backendlog/operlog/
+  endpcov/clickfail/helmmatrix/nginx，与历轮登记一致，无真红）。
+- **悬挂**：提交 vue 时 lint-staged 留 WIP `f92b33d`（父 1d54237）。回查其 tree=`6e38d53`
+  与最终提交 `db10803` 的 tree **完全相同**、`git diff` 零输出（本轮 lint-staged 格式化未改动
+  任何文件）⇒ 零独有内容，带证据写入 `dispositions`（vue 12→13 枚）并 `--update-baseline` 归档，
+  复检 red=[]。
+- **三仓干净**：提交后 vue / axum 工作区干净；根仓 gitlink 指向 vue `db10803`，`git ls-tree` 核验一致。
+  根仓 `_b*.stdout` 等门禁过程日志未跟踪、不提交（本轮已清理临时 `.bak`/探针文件）。
