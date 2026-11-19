@@ -117,8 +117,12 @@ OperPieWidget keyMap / server option / frontendError option / menu menu / 若干
 
 ## 6 提交与终态
 
-- **子模块 vue**：3 处修复 + 1 新守卫（4 改 1 新增），lint-staged 跑 eslint+prettier 后复验。
-- **根仓 fix**：台账 + 悬挂基线 + gitlink→vue 新提交。
+- **子模块 vue**：`9973e50`（3 处修复 + 1 新守卫，4 改 1 新增；lint-staged 跑 eslint+prettier，
+  commit 后守卫 28/28 复验绿）。
+- **根仓 fix**：`bc5427f`（台账 + 悬挂基线 + gitlink→9973e50）。
 - **子模块 axum**：本轮无源码改动，gitlink 保持 `9b60c02`。
-- **工作区**：三仓 tracked 干净、无 stash；未跟踪 `_b*.stdout`/`_scratch` 为门禁与验证过程日志，历史惯例不提交。
-- **悬挂**：本轮 vue 提交若 lint-staged 留 WIP，回查 tree/diff 确认零独有内容后带证据归档。
+- **工作区**：三仓 tracked 干净、gitlink 逐字符一致、无 stash；未跟踪 `_b*.stdout`/`_scratch`
+  为门禁与验证过程日志，历史惯例不提交。
+- **悬挂**：vue 提交留 WIP `866cb9f`——回查其 tree=`2d13986`、最终提交 tree=`410ee33`，diff 仅
+  `i18nSetupMessage.guard.test.ts` 两处 prettier 折行（2+/7-、无语义变化），带证据写入 dispositions
+  并 `--update-baseline` 归档（vue 14→15），复检 `red=[]`、无新增不可达提交。
