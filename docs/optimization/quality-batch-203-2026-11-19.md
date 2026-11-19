@@ -68,6 +68,22 @@
   （CommandPalette 的 `role=option` 有 `tabindex` + `@keydown.enter`；el-button 原生可聚焦），
   未暴露新违规。
 
+### 1.4 同类横向检索（强制规则 b203 立，本项如实执行）
+
+> 检索键：`^<template` 行首锚定正则 / BOM（U+FEFF）敏感的文本解析。四维度逐条过。
+
+| 维度 | 检索动作 | 命中点与逐点判定 |
+|---|---|---|
+| ① 同一判据 | 全仓 `grep -rn '\^<template'` + BOM 敏感检查 | `vueTemplateRegion`(已修)、`plantInVueTemplate`(已修)、`epModelTabs.guard.test.ts:163` 内联正则(已修) 共 **3 处同缺陷，全部连带修复**；其余命中仅注释提及根因，无第 4 处 |
+| ② 同一入口 | BOM 文件的读取/解析入口 | `collectByExt` 读文件走 `readFileSync(...,'utf8')` 原样保留 BOM ⇒ 不能靠读取层剥离，必须在各判据处容忍；确认无其它读取入口绕过 |
+| ③ 同一渲染分支 | BOM 两个文件的所有模板解析守卫 | a11yClickTarget / blankNoopener / elementIcons / a11yAriaExpanded / clipboard / dialogCloseSemantics / epModelTabs 均经共享刀口或自身正则，逐一确认覆盖；其中 epModelTabs 自带正则故单独修 |
+| ④ 共享工具调用方 | `vueTemplateRegion` / `plantInVueTemplate` 的全部调用点 | 8+ 守卫调用，改后**跑全量 vitest 289 文件**验证级联（正是这一步抓出第一遍漏改的 `epModelTabs`） |
+
+**过程实录（规则的血泪证据）**：第一遍只修 `vueTemplateRegion` → 全量 vitest 仍 4 文件红；
+第二遍补 `plantInVueTemplate` → 降到 1 文件红（`epModelTabs` 内联正则）；第三遍全仓扫净 3 处 → 全绿。
+**若按"只测变化面"跑定向测试，第一遍就会误判完成**——这正是"一处修复必须连带所有同类点"的实证。
+本项已按此规则闭合，三处全部修复 + 各自双向变异实证。
+
 ## 2 判定不落地 / 挂账
 
 - **SCIM create 并发撞键 500（P2）**：`scim_service.rs:500-505` 只把 `DbErr::RecordNotInserted`
