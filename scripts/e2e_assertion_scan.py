@@ -42,6 +42,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # b205 F6：import lib.js_comment
+from lib.js_comment import strip_js_comments_keep_lines  # noqa: E402
+
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace", newline="\n")
 # `newline="\n"` 是刻意的：本仓 `.gitattributes` 写的是 `* text=auto eol=lf`（检出即 LF），
 # 而 `--json` 快照靠 stdout 重定向落盘——Windows 上默认换行翻译会把整份快照写成 CRLF，
@@ -199,8 +202,12 @@ def _negative_capable_names(code_text: str) -> set[str]:
             j += 1
             if ended:
                 break
+        # b205 F6：code_text 已是剥注释后的代码视图（调用方用 lib.js_comment 处理原始全文，
+        # 绝不能在这里二次剥——两次处理会打乱块注释状态机吞掉真哨兵行，本轮实测回归）。
+        # rhs 由多行续行拼接而成，各续行本身已随全文剥过注释，无需再剥；直接判哨兵即可。
         if rhs.strip().startswith("-1") or RE_NEG_MARKER.search(rhs):
             names.add(name)
+    # 成员哨兵在剥注释后的代码视图上收集（同一采集面）
     for m in RE_NEG_SOURCE_MEMBER.finditer(code_text):
         names.add(m.group(1))
     return names
@@ -406,10 +413,11 @@ def scan_file(path: str) -> dict:
 def scan_text(text: str, path: str = "<synthetic>") -> dict:
     lines = text.split("\n")
     findings: list[dict] = []
-    # 先收集"可为负"的名字（判据的例外来源），注释行不参与（否则注释就能给自己开后门）
-    code_only = "\n".join(
-        ln for ln in lines if not ln.strip().startswith("//") and not ln.strip().startswith("*")
-    )
+    # 先收集"可为负"的名字（判据的例外来源），注释不得参与——否则行尾注释 `// findIndex()`
+    # 能给变量开后门让恒真断言永久逃逸（b205 F6）。用 lib.js_comment 对**原始全文**一次剥注释：
+    # 它保行结构、纯注释行变空行、行尾注释截断、字符串内 // 不误伤。绝不能再叠加旧的
+    # "按行过滤 // 与 * 开头"——两次处理会打乱块注释状态机，把真哨兵行一起吞掉（本轮实测回归）。
+    code_only = strip_js_comments_keep_lines(text)
     neg_names = _negative_capable_names(code_only)
 
     # 字面量 true：每行可能有**多处** record 调用（prettier 未拆行时合法，如
@@ -876,6 +884,23 @@ def selftest() -> int:
         problems.append("pw-pseudo-in-dom 未纳入 --strict bad 面（strict_bad_count 漏计）")
     if strict_bad_count({"literal-true": 2, "pw-pseudo-in-dom": 1}) != 3:
         problems.append("strict_bad_count 混合计数错误")
+
+    # —— b205 F6：行尾注释不得给"可为负"例外集开后门 ——
+    # 三种注释形态（findIndex / indexOf / default:-1）各配一条恒真断言，都必须报 ge-zero；
+    # 正控 1：无注释的同形代码也必须报（防止"一律不报"的假修）；
+    # 正控 2：真哨兵（findIndex 在**代码**里）即便带行尾注释仍须豁免，防止"一律报"的反向假修。
+    f6_cases: list[tuple[str, str, int]] = [
+        ("行尾 findIndex 注释", "const n = 3; // locate via findIndex()\nrecord(1,'t', n >= 0, 'x')", 1),
+        ("行尾 indexOf 注释", "const n = 3; // see indexOf()\nrecord(1,'t', n >= 0, 'x')", 1),
+        ("行尾 default:-1 注释", "const n = 3; // default: -1 fallback\nrecord(1,'t', n >= 0, 'x')", 1),
+        ("无注释正控", "const n = 3;\nrecord(1,'t', n >= 0, 'x')", 1),
+        ("真哨兵带注释仍豁免", "const n = texts.findIndex((x) => x) // scan\nrecord(1,'t', n >= 0, 'x')", 0),
+        ("跨行块注释里 findIndex", "const n = 3; /* findIndex\n still comment */\nrecord(1,'t', n >= 0, 'x')", 1),
+    ]
+    for label, src, want in f6_cases:
+        got = sum(1 for f in scan_text(src, "<f6-synth>")["findings"] if f["kind"] == "ge-zero")
+        if got != want:
+            problems.append(f"F6 行尾注释夹具「{label}」：ge-zero 应为 {want}，实得 {got}")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。

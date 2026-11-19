@@ -60,6 +60,8 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # b205 F6：import lib.js_comment
+
 # GBK 控制台下打印中文/箭头必须先换 utf-8（同 §7.11：同一个坑已在三个工具上复发过）
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -141,58 +143,11 @@ def collect_flags(text: str) -> set[str]:
     return found
 
 
-def _strip_js_comments_keep_lines(tree: str) -> str:
-    """逐行剥掉 JS 行注释与块注释，**保留换行/行结构**（行数口径不能变）。
-
-    b186：R2 的立目的是抓"写进去没人读的死字段"，但旧 `config_reads` 在含注释的
-    `tree_text` 上数读点 ⇒ 一句 `// CONFIG.dead is intentionally set here` 就能给死字段
-    背书（实测 `scan_source` 不报）。"注释不得决定刀口"是本仓纪律，读点必须与可执行代码
-    同源。这里做成纯函数供 selftest 直接证伪（注入"仅注释提及"必须报死字段）。
-    """
-    out: list[str] = []
-    in_block = False
-    for line in tree.splitlines():
-        if in_block:
-            end = line.find("*/")
-            if end < 0:
-                out.append("")
-                continue
-            line = line[end + 2:]
-            in_block = False
-        # 行注释：截断（考虑字符串中出现的 // 不误判——本判据只数 CONFIG.x 读点，
-        # 字符串里的 "CONFIG.x" 是否算读另说，保守起见保留字符串内容，只剥真正的 // 注释）
-        res: list[str] = []
-        i = 0
-        quote = ""
-        while i < len(line):
-            ch = line[i]
-            if quote:
-                res.append(ch)
-                if ch == "\\" and i + 1 < len(line):
-                    i += 1
-                    res.append(line[i])
-                elif ch == quote:
-                    quote = ""
-                i += 1
-                continue
-            if ch in ("'", '"', "`"):
-                quote = ch
-                res.append(ch)
-                i += 1
-                continue
-            if ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
-                break
-            if ch == "/" and i + 1 < len(line) and line[i + 1] == "*":
-                end = line.find("*/", i + 2)
-                if end >= 0:
-                    i = end + 2  # 同行块注释：整段跳过（含闭合符）
-                    continue
-                in_block = True  # 跨行块注释：本行剩余全丢，后续行由 in_block 分支处理
-                break
-            res.append(ch)
-            i += 1
-        out.append("".join(res))
-    return "\n".join(out)
+# b205 F6：剥注释纯函数已抽到 lib.js_comment 单一事实源，与 e2e_assertion_scan 共用。
+# 本脚本原有一份逐字符相同的实现，两份并存必然漂移（本轮 F6 就是漂移的实证）——删除本地副本，
+# 保留 _strip_js_comments_keep_lines 这个名字仅为兼容下方调用点，语义完全委托共享库。
+# b186 立据依旧成立：R2 抓"写进去没人读的死字段"，注释提及 CONFIG.x 不得给它背书。
+from lib.js_comment import strip_js_comments_keep_lines as _strip_js_comments_keep_lines  # noqa: E402
 
 
 def config_reads(tree: str, name: str) -> int:
