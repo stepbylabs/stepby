@@ -316,7 +316,21 @@ def is_test_only_attr(stripped_line: str) -> bool:
     return bool(_TEST_ONLY_CFG.match(stripped_line))
 
 
-def _shape_after_attr(lines: list[str], attr_idx: int):
+def code_view(lines: list[str]) -> list[str]:
+    """全文一次推进 raw/块注释 state，产出**唯一**行级代码视图（b219 单源）。
+
+    b215 确立"codes 列表一次推进、所有循环共用"以消除同判据双口径；本函数把它从
+    两把门禁上提到共享库：从文件第 0 行起用双格 state（raw_hashes, block_depth）
+    逐行调 code_of，块注释/raw 跨行态自然贯通。所有"从某行往下看"的辅助函数
+    （_shape_after_attr / close_of_block / iflet 的 _header_and_body_open 等）
+    必须消费本函数的输出，而不是各自从目标行重新起算——后者拿不到进入目标行时
+    已经累积的块注释深度，正是 b219 候选 2/3 的口径漂移根因。
+    """
+    state = [-1, 0]
+    return [code_of(line, state) for line in lines]
+
+
+def _shape_after_attr(lines: list[str], attr_idx: int, codes: list[str] | None = None):
     """属性之后**第一个**出现的 `{` 或 `;` 决定这一段是什么形状。
 
     返回 `("block", 起始行)` / `("decl", 那一行)` / `(None, None)`（读到文件末尾什么都没碰上）。
@@ -327,9 +341,12 @@ def _shape_after_attr(lines: list[str], attr_idx: int):
     这不是假想的形状：`src/lib.rs:78` 就写着 `#[cfg(test)] mod integration_tests;`，
     而 `src/initialize/mod.rs:783` 同理——旧刀口把这两个文件声明之后的所有内容判成测试码。
     方向纪律：认不出形状（`(None, None)`）时**不排除**，宁可多扫一遍测试码。
+
+    b219：`codes` 为全文 code_view 输出时直接消费（块注释态已贯通）；不传时退回
+    旧行为（逐行 code_of、无跨行块注释态），兼容老调用。
     """
     for j in range(attr_idx, len(lines)):
-        for ch in code_of(lines[j]):
+        for ch in (codes[j] if codes is not None else code_of(lines[j])):
             if ch == "{":
                 return ("block", j)
             if ch == ";":
@@ -337,16 +354,19 @@ def _shape_after_attr(lines: list[str], attr_idx: int):
     return (None, None)
 
 
-def close_of_block(lines: list[str], start_idx: int) -> int:
+def close_of_block(lines: list[str], start_idx: int, codes: list[str] | None = None) -> int:
     """从 `{` 所在行起做花括号配对，返回闭合行（0 基）。未闭合时到文件末尾。
 
     `started` 标志不可省：`} else {` 这种"闭合上一个块再开新块"的行是判据最常遇到的一行
     （`iflet_ok_scan` 用它取 else 块），若先数那个 `}` 就把整个 else 块读成"本行即闭合"，
     于是块里的 WARN 永远看不见 ⇒ 合法豁免被判红（b89 自检 ② 实测抓到）。
+
+    b219：`codes` 为全文 code_view 输出时直接消费（块注释/raw 续行的花括号不参与配对）；
+    不传时退回旧行为。raw 续行里的 `} else {` 曾破坏配对（b215 候选 3 同源）。
     """
     depth, started, j = 0, False, start_idx
     while j < len(lines):
-        for ch in code_of(lines[j]):
+        for ch in (codes[j] if codes is not None else code_of(lines[j])):
             if ch == "{":
                 depth += 1
                 started = True
@@ -368,13 +388,16 @@ def prod_spans(text: str) -> list[tuple[int, int]]:
     """
     lines = text.splitlines()
     code_lines = rust_code_lines(text)
+    # b219：属性判定用 rust_code_lines（剥块注释/行注释、保留字符串），
+    # 属性后的形状/块配对用 code_view（剥块注释 + raw 跨行），两者各自单源、互不混用。
+    view = code_view(lines)
     excl: list[tuple[int, int]] = []
     i = 0
     while i < len(lines):
         if is_test_only_attr(code_lines[i].strip()):
-            shape, at = _shape_after_attr(lines, i)
+            shape, at = _shape_after_attr(lines, i, view)
             if shape == "block":
-                excl.append((i, close_of_block(lines, at)))
+                excl.append((i, close_of_block(lines, at, view)))
                 i = at + 1
                 continue
             if shape == "decl":
@@ -412,11 +435,22 @@ def code_of(line: str, state: list | None = None) -> str:
     rust_hygiene_scan / iflet_ok_scan 的逐行循环传入并原地更新。Rust raw 串 `r#"…"#`
     可跨行；此前 code_of 按单行词法处理，raw 续行里的文档示例（`tokio::spawn(...)`、
     `let is_x = false;`）被当真代码 ⇒ 零容忍门禁假红。不传 state 时退化为旧单行行为。
+
+    b219：`state` 扩为 ``[raw_hashes, block_depth]``（第二格 -1 表示"旧调用方未启用块
+    注释态"，>=0 为嵌套深度）。此前 code_of **只剥行注释、不剥块注释**，与单源
+    `lib.rust_lex` 语义分裂：块注释里的 `//` 被当行注释起点（`/* see http://x */` 把
+    语句体的 `{` 吞掉 ⇒ iflet 假绿），块注释内的整段代码被当真判据（iflet 假红）。
+    现在逐行推进块注释深度（含嵌套 `/* /* */ */`），块内字符一律不进代码面；保持
+    "保留字符串字面量内容"的 b193 语义（分布类判据依赖它），仅块注释置空。
+    第二格缺省 -1 时退化为旧行为（仅行注释/raw 单行态），兼容不传 state 的老调用；
+    贯通 state 的调用方需显式初始化 ``[-1, 0]``。
     """
     out: list[str] = []
     i = 0
     n = len(line)
     raw_hashes = state[0] if state is not None else -1
+    # b219：第二格 = 块注释深度；缺省 -1 = 老调用（不启用块注释态）
+    block_depth = state[1] if (state is not None and len(state) > 1) else -1
     # 跨行 raw 串：本行先找闭合 '"' + 等量 '#';闭合前整行不进代码面
     if raw_hashes >= 0:
         close = '"' + "#" * raw_hashes
@@ -431,6 +465,23 @@ def code_of(line: str, state: list | None = None) -> str:
             state[0] = -1
     while i < n:
         ch = line[i]
+        # b219：块注释（含嵌套）——块内字符不进代码面；深度跨行由 state[1] 携带
+        if block_depth >= 0:
+            if block_depth > 0:
+                if ch == "/" and i + 1 < n and line[i + 1] == "*":
+                    block_depth += 1
+                    i += 2
+                    continue
+                if ch == "*" and i + 1 < n and line[i + 1] == "/":
+                    block_depth -= 1
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if ch == "/" and i + 1 < n and line[i + 1] == "*":
+                block_depth += 1
+                i += 2
+                continue
         # 原始字符串 r#"..."# / r"..." —— 找 closing quote + 等量的 '#'
         if ch == 'r' and (i + 1 < n and (line[i + 1] == '"' or line[i + 1] == '#')):
             j = i + 1
@@ -494,6 +545,9 @@ def code_of(line: str, state: list | None = None) -> str:
             break
         out.append(ch)
         i += 1
+    # b219：把本行推进后的块注释深度写回 state，供下一行续用（含嵌套）
+    if state is not None and len(state) > 1:
+        state[1] = block_depth
     body = "".join(out).strip()
     return "" if body.startswith("///") or body.startswith("#[doc") else body
 
@@ -826,6 +880,26 @@ def _selftest() -> int:
         ("字符字面量 `'/'` 后跟真注释仍正确截断",
          code_of("let c = '/'; // tail") == "let c = '/';"),
         ("纯文档注释仍返回空串", code_of("/// doc // with slashes") == ""),
+        # b219：块注释不得被当代码/行注释起点（state 第二格启用块注释态）。
+        ("块注释内的 `//` 不得吞掉同行语句体的 `{`",
+         code_of("if let Ok(x) = f().await /* see http://docs */ {", [-1, 0])
+         == "if let Ok(x) = f().await  {"),
+        ("块注释内的整段代码不进代码面（单行）",
+         code_of("/* if let Ok(x) = f().await { } */ pub fn prod() {}", [-1, 0])
+         == "pub fn prod() {}"),
+        ("跨行块注释深度贯通：续行不进代码面，闭合后生产码恢复",
+         (lambda: (lambda st: [
+             code_of("/* start", st),
+             code_of("if let Ok(x) = f().await { }", st),
+             code_of("*/ pub fn prod() {}", st),
+         ])([-1, 0]))() == ["", "", "pub fn prod() {}"]),
+        ("嵌套块注释 `/* /* */ */` 深度归零后才恢复",
+         (lambda: (lambda st: [
+             code_of("/* outer /* inner */ still comment */ pub fn ok() {}", st),
+         ])([-1, 0]))() == ["pub fn ok() {}"]),
+        ("不传 state 时退化为旧单行行为（兼容老调用）",
+         code_of("/* if let Ok(x) = f() { } */ pub fn prod() {}")
+         == "/* if let Ok(x) = f() { } */ pub fn prod() {}"),
     ])
 
     bad = [d for d, ok in checks if not ok]

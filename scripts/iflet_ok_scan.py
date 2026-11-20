@@ -79,7 +79,7 @@ sys.path.insert(0, str(_HERE))
 from lib.rust_lex import rust_mask_noise  # noqa: E402  （b217：LOUD 判定的字符串抹除单一来源）
 from prod_face import (  # noqa: E402  （采集面与行级刀口的唯一来源）
     close_of_block,
-    code_of,
+    code_view,
     in_prod,
     prod_rust_files,
     prod_spans,
@@ -104,18 +104,22 @@ CHAIN = re.compile(r"&&\s+let\s+(?:mut\s+)?Ok\(")
 LOUD = re.compile(r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::")
 
 
-def _header_and_body_open(lines, start_idx):
+def _header_and_body_open(lines, start_idx, codes):
     """返回 `(语句头, 顶层 `{` 所在行)`；圆括号深度为 0 时遇到的第一个 `{` 即语句体开头。
 
     语句头里保留 `&& let …` 守卫与 `else` 文本，判据据此分辨两种形状。
     找不到（文件截断/宏形状）返回 `(None, None)` ⇒ **不报**（认不出形状不得编一条红，
     但也不会把这一族静默吞掉：`--selftest` 钉住了两种已知形状都能被解析）。
+
+    b219：`codes` 是全文一次推进的代码视图（块注释/raw 跨行态贯通）。块注释里的 `//`
+    会吞掉语句体的 `{`（假绿），块注释里的整段 if-let 会被当真语句头（假红）——两种
+    都只能靠消费贯通态的 code_view 解决，不能在此重新逐行 code_of。
     """
     depth = 0
     parts: list[str] = []
     for j in range(start_idx, min(start_idx + 14, len(lines))):
         cur = []
-        for ch in code_of(lines[j]):
+        for ch in codes[j]:
             if ch == "(":
                 depth += 1
             elif ch == ")":
@@ -128,7 +132,7 @@ def _header_and_body_open(lines, start_idx):
     return None, None
 
 
-def _block_is_loud(lines, open_idx):
+def _block_is_loud(lines, open_idx, codes):
     """`{` 所在行到其配对闭行之间是否有可观测出口。
 
     b217 P2：旧实现 `LOUD.search(code_of(line))` 里 `code_of` **保留字符串字面量内容**
@@ -137,21 +141,24 @@ def _block_is_loud(lines, open_idx):
     字符串被误当代码。改用 `lib.rust_lex.rust_mask_noise` 把整个块的字符串/字符/
     raw string/注释全置空格后再搜 LOUD，与 config_parity / pg_placeholder 单一事实源。
     """
-    end = close_of_block(lines, open_idx)
+    end = close_of_block(lines, open_idx, codes)
     block = rust_mask_noise("\n".join(lines[open_idx : end + 1]))
     return bool(LOUD.search(block))
 
 
-def _first_close(lines, start_idx):
+def _first_close(lines, start_idx, codes):
     """成功体的闭合行 + 该行是否又开了一个块（即 `} else {`）。
 
     必须**逐字符**走到深度归零就返回：`close_of_block` 会把 `} else {` 的 `}` 与 `{`
     算在同一行上继续走，于是返回的是 *else 块* 的闭合行——判据就分不清"有 else 但空着"
     和"根本没有 else"，b89 自检 ② 实测正是这样把合法豁免判成红。
+
+    b219：`codes` 是全文贯通态代码视图。raw 续行里的 `} else {`（raw 文档示例）不得
+    被当真 else 块而放过静默 Err（候选 3 假绿）⇒ 必须消费贯通态 codes。
     """
     depth, started = 0, False
     for j in range(start_idx, len(lines)):
-        code = code_of(lines[j])
+        code = codes[j]
         for pos, ch in enumerate(code):
             if ch == "{":
                 depth += 1
@@ -167,10 +174,11 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
     """返回 `(文件, 行号, 片段)`：Err 被静默折叠的站点。"""
     lines = text.splitlines()
     spans = prod_spans(text)
-    # b215：一次按行推进 raw 串跨行状态，主判据只用这一份 code view；
-    # raw 续行里的文档示例（如 let Ok(..) = f().await）不得被当真语句头（假红）。
-    _raw_state = [-1]
-    codes = [code_of(raw, _raw_state) for raw in lines]
+    # b215→b219：一次按行推进 raw + 块注释跨行状态，产出**唯一** code view，
+    # 主判据与三个辅助函数（_header_and_body_open / _first_close / _block_is_loud）
+    # 全部消费这一份，消除"同一行 code_of 调多次、state 各算各的"口径漂移。
+    # raw 续行文档示例不进代码面（假红），块注释里的 // 与整段代码也不进（假绿/假红）。
+    codes = code_view(lines)
     rows = []
     #: 同一条语句只报一次（见下面的 `continue` 注释）
     reported_open: set[int] = set()
@@ -185,7 +193,7 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
         is_chain = (not is_if_let) and (not is_let_ok) and bool(CHAIN.search(code))
         if not (is_if_let or is_let_ok or is_chain):
             continue
-        header, body_open = _header_and_body_open(lines, idx)
+        header, body_open = _header_and_body_open(lines, idx, codes)
         if header is None or body_open is None:
             continue
         if body_open in reported_open:
@@ -198,7 +206,7 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
             head = header.split(" else ")[0]
             if ".await" not in head:
                 continue
-            if not _block_is_loud(lines, body_open):
+            if not _block_is_loud(lines, body_open, codes):
                 reported_open.add(body_open)
                 rows.append((rel, idx + 1, code[:120]))
             continue
@@ -210,14 +218,14 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
         # 这种**同步**链式不会被邻行的 `.await` 洗成违规（误报一片的判据结局是被放宽，⑯(c)）。
         if ".await" not in header:
             continue
-        close_line, has_else_block = _first_close(lines, body_open)
+        close_line, has_else_block = _first_close(lines, body_open, codes)
         if not has_else_block:
             # 没有 else ⇒ Err 分支结构上不存在，必红（这正是本判据立案的形状）
             reported_open.add(body_open)
             rows.append((rel, idx + 1, code[:120]))
             continue
         # `} else {` 同一行 ⇒ 从该行起算 else 块；块里没有可观测出口才算静默
-        if not _block_is_loud(lines, close_line):
+        if not _block_is_loud(lines, close_line, codes):
             reported_open.add(body_open)
             rows.append((rel, idx + 1, code[:120]))
     return rows
@@ -453,6 +461,24 @@ def _selftest() -> int:
     checks.append(("b215 正控：真静默折叠 if-let 仍须报（防一律洗白）",
                    bool(scan_text("m.rs",
                        "pub fn a() {\n    if let Ok(x) = f().await { work(); }\n}\n"))))
+
+    # b219 候选 1（假绿）：块注释里的 `//`（URL）吞掉语句体的 `{`，静默 Err 逃过判据。
+    checks.append(("b219：块注释内 `//` 不得吞掉 `{`（静默 Err 必报）",
+                   len(scan_text("m.rs",
+                       "pub async fn f() {\n"
+                       "    if let Ok(x) = f().await /* see http://docs */ {\n"
+                       "        do(x);\n    }\n}\n")) == 1))
+    # b219 候选 2（假红）：块注释内的整段 if-let 文档示例不是生产代码。
+    checks.append(("b219：块注释内的 if-let 示例不得当真代码（假红）",
+                   not scan_text("m.rs",
+                       "/*\nif let Ok(x) = f().await {\n    do_something();\n}\n*/\n"
+                       "pub fn prod() {}")))
+    # b219 候选 3（假绿）：raw 续行里的 `} else {` 文档示例被当真 else 块而放过静默 Err。
+    checks.append(("b219：raw 续行里的 `} else {` 不得当真 else 块（静默 Err 必报）",
+                   len(scan_text("m.rs",
+                       'pub async fn f() {\n    if let Ok(x) = f().await {\n'
+                       '        let doc = r#"\n} else {\n    tracing::info!("seen");\n"#;\n'
+                       '    }\n}')) == 1))
 
     bad = [d for d, ok in checks if not ok]
     if bad:

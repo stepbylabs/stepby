@@ -62,8 +62,9 @@ if hasattr(sys.stdout, "reconfigure"):
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
+from lib.rust_lex import rust_mask_noise  # noqa: E402  （b219：spawn body 隔离关键字的字符串抹除单一源）
 from prod_face import (  # noqa: E402  采集面与行级刀口的唯一来源（b89 项 13）
-    code_of,
+    code_view,
     in_prod,
     prod_rust_files,
     prod_spans,
@@ -182,11 +183,16 @@ QUALIFIED: dict[tuple[str, str], str] = {
 
 
 
-def brace_spans(lines: list[str], start_idx: int) -> tuple[int, int]:
-    """从 start_idx 起做花括号配对，返回 (首行, 末行) 闭区间（行号 0 基）。"""
+def brace_spans(lines: list[str], start_idx: int, codes: list[str] | None = None) -> tuple[int, int]:
+    """从 start_idx 起做花括号配对，返回 (首行, 末行) 闭区间（行号 0 基）。
+
+    b219：`codes` 为全文贯通态代码视图时消费它数括号——raw 续行/块注释/字符串里的
+    `{` `}` 不参与配对（否则 `let s = "{";` 使配对提前/延后，闭包边界读错 ⇒ spawn
+    隔离判据扫错范围）。不传时退回原始行逐字符口径（兼容老调用）。
+    """
     depth, j = 0, start_idx
     while j < len(lines):
-        for ch in lines[j]:
+        for ch in (codes[j] if codes is not None else lines[j]):
             if ch == "{":
                 depth += 1
             elif ch == "}":
@@ -197,16 +203,17 @@ def brace_spans(lines: list[str], start_idx: int) -> tuple[int, int]:
     return (start_idx, len(lines) - 1)
 
 
-def masked_spans(text: str, marker_re: re.Pattern) -> list[tuple[int, int]]:
+def masked_spans(text: str, marker_re: re.Pattern, codes: list[str] | None = None) -> list[tuple[int, int]]:
     """marker 出现处起、到其所在闭包/块结束的行区间（用于 spawn_blocking / LazyLock 豁免）。"""
     lines = text.splitlines()
     spans = []
-    _raw_state = [-1]  # b215：raw 串跨行状态，与 scan_text 同口径（续行文档示例不得当标记）
-    codes = [code_of(raw, _raw_state) for raw in lines]
+    # b219：codes 由调用方一次推进产出（raw + 块注释跨行态贯通），不再在此另算一份
+    if codes is None:
+        codes = code_view(lines)
     for idx, raw in enumerate(lines):
         c = codes[idx]
         if c and marker_re.search(c):
-            spans.append(brace_spans(lines, idx))
+            spans.append(brace_spans(lines, idx, codes))
     return spans
 
 
@@ -244,15 +251,15 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
     """单文件判定。合成夹具与真实树**必须走同一条路径**（自检另写一份判定 = 没自检）。"""
     rows: list[tuple[str, str, int, str]] = []
     lines = text.splitlines()
-    # b215：一次按行推进 raw 串跨行状态，产出唯一的行级代码视图；下面所有循环共用，
-    # 消除"同一行 code_of 调多次、raw 跨行状态各算各的"口径漂移（raw 续行文档示例假红）。
-    _raw_state = [-1]
-    codes = [code_of(raw, _raw_state) for raw in lines]
+    # b215→b219：全文一次推进 raw + 块注释跨行状态，产出唯一的行级代码视图；
+    # 下面所有循环与辅助函数共用这一份，消除口径漂移（raw 续行文档示例假红、
+    # 块注释内代码假红、块注释内 // 吞掉结构假绿）。
+    codes = code_view(lines)
     # 读不动的文件不得静默跳过：旧写法 `except Exception: continue` 会让一个非 UTF-8 的
     # 生产文件从采集面消失，而 `open 0` 照常打印、退出码照常 0（errors="replace" 由调用方给）
     spans = prod_spans(text) if "#[cfg(" in text else [(0, max(len(lines) - 1, 0))]
-    blocking = masked_spans(text, BLOCKING_RX)
-    lazyish = masked_spans(text, LAZY_RX)
+    blocking = masked_spans(text, BLOCKING_RX, codes)
+    lazyish = masked_spans(text, LAZY_RX, codes)
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx):
             continue
@@ -270,8 +277,12 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx) or not SPAWN_RX.search(codes[idx]):
             continue
-        a, b = brace_spans(lines, idx)
-        body = " ".join(codes[x] for x in range(a, b + 1))
+        a, b = brace_spans(lines, idx, codes)
+        # b219（候选 4）：body 里的隔离关键字必须是**代码**，不是字符串/注释文本。
+        # codes 保留字符串字面量（b193 故意），直接搜会让 `let m = "catch_unwind(";`
+        # 骗过判据（spawn 无任何隔离却被洗绿）。与 b217 iflet 的 LOUD 判定同口径，
+        # 统一用 lib.rust_lex.rust_mask_noise 掩码后再搜（单一事实源）。
+        body = rust_mask_noise(" ".join(codes[x] for x in range(a, b + 1)))
         # 与 Rust 形状锁 background_spawn_tasks_are_guarded_or_explicitly_exempted **同口径**：
         # 必须"panic 隔离"与"超时"**同时**具备（走 spawn_tracked/run_tracked 视为已具备超时）。
         # 只要其一：脚本与门禁就会各报一半，跨批次差值失去意义。
@@ -289,7 +300,9 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
             continue
         depth, j, hits = 0, idx, []
         while j < len(lines):
-            for ch in lines[j]:
+            # b219：与 brace_spans 同口径，用贯通态 code_view 数括号（字符串/注释里的
+            # 花括号不破坏循环体边界判定）
+            for ch in codes[j]:
                 if ch == "{":
                     depth += 1
                 elif ch == "}":
@@ -517,6 +530,20 @@ def _selftest() -> int:
     checks.append(("b215 正控：真裸 spawn 仍须报（防一律洗白）",
                    "spawn_unguarded" in classes(
                        "pub fn a() {\n    tokio::spawn(async { risky() });\n}\n")))
+
+    # b219 候选 4（假绿）：spawn 闭包里只有字符串形式的 `catch_unwind(` / `timeout(`，
+    # 不得被当成真隔离而洗绿（字符串文本不是代码）。
+    checks.append(("b219：字符串里的 catch_unwind/timeout 不得骗过隔离判据（裸 spawn 必报）",
+                   "spawn_unguarded" in classes(
+                       'pub fn f() {\n    tokio::spawn(async move {\n'
+                       '        let a = "catch_unwind(";\n        let b = "timeout(";\n'
+                       '        do_work();\n    });\n}\n')))
+    # b219 正控：真隔离仍须不报（方向不能反）
+    checks.append(("b219 正控：真 catch_unwind + timeout 仍须不报",
+                   "spawn_unguarded" not in classes(
+                       'pub fn f() {\n    tokio::spawn(async move {\n'
+                       '        let r = AssertUnwindSafe(work()).catch_unwind().await;\n'
+                       '        timeout(SECS, r).await;\n    });\n}\n')))
 
     bad = [d for d, ok in checks if not ok]
     if bad:
