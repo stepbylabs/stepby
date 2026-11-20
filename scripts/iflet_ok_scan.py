@@ -76,6 +76,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
+from lib.rust_lex import rust_mask_noise  # noqa: E402  （b217：LOUD 判定的字符串抹除单一来源）
 from prod_face import (  # noqa: E402  （采集面与行级刀口的唯一来源）
     close_of_block,
     code_of,
@@ -128,9 +129,17 @@ def _header_and_body_open(lines, start_idx):
 
 
 def _block_is_loud(lines, open_idx):
-    """`{` 所在行到其配对闭行之间是否有可观测出口。"""
+    """`{` 所在行到其配对闭行之间是否有可观测出口。
+
+    b217 P2：旧实现 `LOUD.search(code_of(line))` 里 `code_of` **保留字符串字面量内容**
+    （b193 故意如此，避免字符串内 `//` 误截），于是 else 块里只要有一句
+    `let m = "log:: failed";` 这样的文本，就会被当成"有可观测出口"放过静默 Err——
+    字符串被误当代码。改用 `lib.rust_lex.rust_mask_noise` 把整个块的字符串/字符/
+    raw string/注释全置空格后再搜 LOUD，与 config_parity / pg_placeholder 单一事实源。
+    """
     end = close_of_block(lines, open_idx)
-    return any(LOUD.search(code_of(lines[k])) for k in range(open_idx, end + 1))
+    block = rust_mask_noise("\n".join(lines[open_idx : end + 1]))
+    return bool(LOUD.search(block))
 
 
 def _first_close(lines, start_idx):
@@ -385,6 +394,30 @@ def _selftest() -> int:
         "        use(rows);\n"
         "    }\n"
         "}\n") == 1))
+
+    # b217 P2：LOUD 判据不得被字符串字面量骗过（"log:: failed" 是文本，不是可观测出口）。
+    # ① 反控：else 块里只有含 `log::` / `tracing::` / `metrics::` 的字符串 ⇒ 静默折叠仍必红。
+    silent_with_string = [
+        "pub async fn f() {",
+        "    if let Ok(v) = g().await { use(v); } else {",
+        '        let m = "log:: failed tracing:: metrics:: return Err";',
+        "    }",
+        "}",
+    ]
+    silent_rows = scan_text("synth/iflet_string_noise.rs", "\n".join(silent_with_string))
+    checks.append(("b217：字符串里的 log::/tracing::/metrics:: 不算可观测出口（静默 Err 必报）",
+                   len(silent_rows) == 1))
+    # ② 正控：else 块里真有 tracing::warn!() ⇒ 合法出口，必须不报（方向不能反）。
+    loud_real = [
+        "pub async fn f() {",
+        "    if let Ok(v) = g().await { use(v); } else {",
+        '        tracing::warn!("failed");',
+        "    }",
+        "}",
+    ]
+    loud_rows = scan_text("synth/iflet_real_log.rs", "\n".join(loud_real))
+    checks.append(("b217：else 块真 tracing::warn! 仍算合法出口（不得误报）",
+                   len(loud_rows) == 0))
 
     # ⑱ 端到端回归锁（b191）：workspace 成员 crate 里的静默折叠必须被 `scan_crate` 抓到。
     #    这是"缺陷形态"的变异证据：把 scan_crate 改回 `prod_rust_files(root)`，

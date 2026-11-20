@@ -56,44 +56,49 @@ for _stream in (sys.stdout, sys.stderr):
 # 敏感面枚举判据：按"未认证/低权者能用它推断或达成什么"分桶，不按代码归属。
 # 每条 = (桶名, 理由, 路径正则, HTTP 方法集合)
 # ---------------------------------------------------------------------------
+# b217 P2：写方法集合**单一事实源**。此前各桶硬写 ("POST","PUT","DELETE")，
+# 而 WRITE_METHODS 多了 PATCH ⇒ PATCH 路由过第一关却被每个桶拒绝，永远进不了
+# covered/gaps（结构性假绿）。两处口径合一，杜绝再次漂移。
+WRITE_METHODS = ("POST", "PUT", "DELETE", "PATCH")
+
 SENSITIVE_BUCKETS: list[tuple[str, str, str, tuple[str, ...]]] = [
     (
         "credential-change",
         "凭据与第二因子面：改密/重置他人密码/匿名化/TOTP 与 Passkey 生命周期",
         r"(/updatePwd|/resetPwd|/anonymize|/totp/(setup|verify|disable)"
         r"|/webauthn/(register|assertion|delete|remove)|/deleteAll)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "secret-issue-rotate-revoke",
         "机密签发/轮换/吊销：PAT 签发与轮换、OAuth client secret 轮换、第三方解绑",
         r"(/profile/tokens|/tokens/|/rotate|/secret|/unbind)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "session-kill",
         "会话面：吊销他人会话/批量强退/解锁被锁账号（解锁本身是爆破闸门）",
         r"(/forceLogout|/batchLogout|/deleteToken|/unlock/|/revoke|/my-session/)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "destructive-bulk",
         "批量销毁面：各模块 clean/purge、用户与租户删除、批量导入覆写",
         r"(/clean|/purge|^/system/user/\{[^}]+\}$|/removeAll|/importData)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "outbound-probe",
         "出站探测面：webhook/消息渠道/存储/AI 配置的 test 与 switchBackend——"
         "每一次调用都会让服务端向**调用者指定的目标**发一次真实请求（SSRF 面 + 中继滥用面）",
         r"(/test$|/test/|/test-|/testConnection|/switchBackend|/synchDb|/genCode)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "restore-and-backup",
         "恢复与导出面：备份恢复、备份自导出、租户恢复/停用（会即时吊销会话）",
         r"(/restore|/self_export|/selfExport|/backup/|/resume|/suspend)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
     (
         "governance-write",
@@ -103,11 +108,9 @@ SENSITIVE_BUCKETS: list[tuple[str, str, str, tuple[str, ...]]] = [
         "后者可写安全开关与密钥类配置）",
         r"(^/system/rateLimit|/system/tenantPackage|/system/dataRule|/system/role|"
         r"/system/menu|/system/tenant/(domain|nav)|^/system/tenant$|^/system/config$)",
-        ("POST", "PUT", "DELETE"),
+        WRITE_METHODS,
     ),
 ]
-
-WRITE_METHODS = ("POST", "PUT", "DELETE", "PATCH")
 
 
 def read(path: str) -> str:
@@ -347,6 +350,21 @@ def selftest() -> int:
         os.remove(synth3)
         ok_methodfilter = len(mf_hit) == 1 and mf_hit[0]["method"] == "DELETE"
 
+        # b217 P2：PATCH 在 WRITE_METHODS 里，但各桶旧时硬写 ("POST","PUT","DELETE")
+        # ⇒ PATCH 敏感写路由过第一关却被每桶拒绝、永远不进 gaps（假绿）。现在桶方法
+        # 集合与 WRITE_METHODS 同源，PATCH 写路由必须同样被抓。
+        synth4 = os.path.join(dst, "src", "router", "zz_synth_patch_router.rs")
+        io.open(synth4, "w", encoding="utf-8").write(
+            'pub fn synth_patch() {\n'
+            '    Router::new()\n'
+            '        .route("/zz/synth/unlock/patch/{id}", patch(h::e))\n'
+            "}\n"
+        )
+        patch_injected = audit(dst)
+        patch_hit = [g for g in patch_injected["gaps"] if "zz/synth/unlock/patch" in g["path"]]
+        os.remove(synth4)
+        ok_patch = len(patch_hit) == 1 and patch_hit[0]["method"] == "PATCH"
+
         # 采集面自证：往 **off-router** 的 `src/audit/router.rs` 追加同类写路由，
         # 必须同样被抓到。没有这条，"只扫 src/router 的旧实现"照样通过上面那条合成用例。
         audit_copy = os.path.join(dst, "src", "audit", "router.rs")
@@ -368,6 +386,7 @@ def selftest() -> int:
         print("链式写法被抓（get().delete()）: %s" % ok_chain)
         print("全限定名被抓（axum::routing::delete）: %s" % ok_qualified)
         print("F5 MethodFilter 写法被抓（on(MethodFilter::DELETE,h)）: %s" % ok_methodfilter)
+        print("b217 PATCH 敏感写路由被抓: %s" % ok_patch)
         print(
             "合成违规被抓（src/audit，采集面自证）: %s (%s)"
             % (ok_off, off_hit[0]["path"] if off_hit else "无")
@@ -377,7 +396,7 @@ def selftest() -> int:
         return (
             0
             if (common_ok["v"] and ok_synth and ok_chain and ok_qualified
-                and ok_methodfilter and ok_off and ok_clean)
+                and ok_methodfilter and ok_patch and ok_off and ok_clean)
             else 1
         )
     finally:

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T05:11:49Z",
+  "generatedAt": "2026-11-20T05:34:24Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -58,6 +58,13 @@
         "short": "5246658",
         "date": "2026-11-19T13:23:55+08:00",
         "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a",
+        "short": "5d4a407",
+        "date": "2026-11-20T13:33:31+08:00",
+        "subject": "WIP on main: 8a207bb fix(perm,b216): tenant 4处checkPermi快照收敛为computed + 响应式守卫",
         "ancestorOfHead": false
       },
       {
@@ -196,6 +203,7 @@
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "882652ca22aa0abd969b0201b7c6614955806c16",
         "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23",
+        "8d32f4828e84d2bbc76b545f9a864e8a67379a47",
         "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
@@ -249,6 +257,7 @@
         "e710a84b7b3ab89194126b1fde13ec4947b4da5d",
         "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
         "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
+        "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ed13a73c1a6897bd28dad248156088867568109c",
         "f15b1ff04c8819dd07dd791e556f3625c15f2777",
@@ -261,9 +270,7 @@
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
-        "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
-        "8d32f4828e84d2bbc76b545f9a864e8a67379a47"
+        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
       "tip": "6e7d91453fe9ec796cd0d7b85012ea425207d4b5"
@@ -434,6 +441,7 @@
     "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23": "b212 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=13eb767 与提交后 HEAD 663818e^{tree}=13eb767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 c656386（父 3a5c908+8be768e，树=HEAD 13eb767）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "f15b1ff04c8819dd07dd791e556f3625c15f2777": "b213 lint-staged WIP 树哈希尺定性：tree=8711e598 与 HEAD 85143e6^{tree}=8711e598 整树逐字节相同、git diff 空输出，无独有内容；归档包装 f7c5869（父=c656386+f15b1ff，树=HEAD）并入 refs/archive/lint-staged-backups",
     "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a": "b215 lint-staged WIP 树哈希尺定性：WIP^{tree}=477d767 与正式提交 cb6eb15^{tree}=477d767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 8f937c6（父=f7c5869+e84db90，树=HEAD 477d767）并入 refs/archive/lint-staged-backups，无不可逆清理。",
-    "8d32f4828e84d2bbc76b545f9a864e8a67379a47": "b216 lint-staged WIP 树哈希尺定性：WIP^{tree}=71c8c0a7 与正式提交 8a207bb^{tree}=71c8c0a7 整树逐字节相同、git diff 空输出，无独有内容；归档包装 6e7d914（父=8f937c6+8d32f48，树=HEAD 71c8c0a7）并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "8d32f4828e84d2bbc76b545f9a864e8a67379a47": "b216 lint-staged WIP 树哈希尺定性：WIP^{tree}=71c8c0a7 与正式提交 8a207bb^{tree}=71c8c0a7 整树逐字节相同、git diff 空输出，无独有内容；归档包装 6e7d914（父=8f937c6+8d32f48，树=HEAD 71c8c0a7）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a": "b217 提交 stepby-vue（01a2cd3）时 lint-staged 在 prettier --write 之前留下的 WIP（父 8a207bb）。WIP 含全部 4 个改动文件（107+/27-），最终提交 01a2cd3 同为 4 文件。git diff 5d4a407 01a2cd3 完全为空（逐字节一致，本次 prettier 未产生格式变化）⇒ 无任何独有内容丢失。与 5389967(b204)/5246658(b204-full) 同族。"
   }
 }

@@ -262,8 +262,29 @@ function extractFunctions(code) {
  * ——把真生产文件静默剔出采集面是假绿方向，多要求一次人工复核不是。 */
 function stripTests(code) {
   const lines = code.split('\n')
-  const at = lines.findIndex((line) => line.trim() === '#[cfg(test)]')
-  return at < 0 ? code : lines.slice(0, at).join('\n')
+  // b217 S1：旧实现 `lines.slice(0, 第一个属性行)` 对**块形** `#[cfg(test)] mod X { … }`
+  // 正确（整块是测试码），但把**声明形** `#[cfg(test)] mod X;` 之后的生产码整段砍掉——
+  // 与 prod_face.prod_spans 修过的是同一族缺陷（b89）。声明形只排"属性行 + 声明行"两行。
+  //
+  // 为什么块形仍砍到文件末尾、不做花括号配平：本仓测试模块内的字符串/字符字面量
+  // 含 `{`/`}`（实测 api_contract_guard.rs 的花括号配平在 139 行就提前归零，而模块
+  // 到文件末才闭合），提前闭合会把**测试模块内的函数**漏进采集面 ⇒ 误报。块形砍到
+  // EOF 是"宁可多排测试码"的安全方向（测试样本本就不该进采集面），不动这个语义。
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() !== '#[cfg(test)]') continue
+    // 从属性行往后找第一个非注释/非空行，看它以 `{`（块）还是 `;`（声明）收尾
+    for (let j = i + 1; j < lines.length; j++) {
+      const t = lines[j].trim()
+      if (!t || t.startsWith('//')) continue
+      if (t.endsWith(';') && !t.includes('{')) {
+        // 声明形：只砍属性行 + 声明行，其余生产码保留
+        return lines.slice(0, i).concat(lines.slice(j + 1)).join('\n')
+      }
+      break // 块形：走原逻辑砍到 EOF
+    }
+    return lines.slice(0, i).join('\n')
+  }
+  return code
 }
 
 // ---------------------------------------------------------------- 载入白名单
@@ -1558,6 +1579,39 @@ function selftest() {
   // 方向取"宁可多算生产码"：非逐字符等于 `#[cfg(test)]` 的属性一律不截。
   expect('#[cfg(all(test, feature = "x"))] 不参与截断（多算比漏算安全）',
     r3KeyHits('fn a() { format!("report:{}", 1) }\n#[cfg(all(test, feature = "mock"))]\nconst CASES: &str = "report:x";\n').length, 2)
+
+  // b217 S1：声明形 `#[cfg(test)] mod X;` 之后的生产码必须留在采集面。
+  // 旧实现 slice(0, 属性行) 把它整段砍掉——与 prod_face.prod_spans 的 b89 立案同族。
+  const declThenProd = [
+    'fn prod_a() {}',
+    '#[cfg(test)]',
+    'mod fixtures;',
+    'fn build_key(id: i64) -> String { format!("report:{}", id) }',
+  ].join('\n')
+  const declStripped = stripTests(declThenProd)
+  expect('声明形只砍属性+声明两行，其后生产函数仍在视野（b217 S1 反控）',
+    declStripped.includes('fn build_key'), true)
+  expect('声明形下面的测试模块名确实被剔除',
+    declStripped.includes('mod fixtures'), false)
+  expect('声明形截断后 R3 仍能抓到被藏住的无 tid 键（证明已修假绿）',
+    r3KeyHits(declStripped).length, 1)
+  // 块形仍必须整块砍（方向不变：测试样本不得凑候选）
+  const blockForm = [
+    'fn prod_a() {}',
+    '#[cfg(test)]',
+    'mod tests {',
+    '  fn cases() { let _ = "report:x"; }',
+    '}',
+    'fn prod_b() {}',
+  ].join('\n')
+  const blockStripped = stripTests(blockForm)
+  expect('块形仍砍整个测试块（砍到 EOF，不做花括号配平——字面量花括号会提前闭合致误报）',
+    blockStripped.includes('cases()'), false)
+  expect('块形之后的行也不进面（测试模块通常到文件末，安全方向）',
+    blockStripped.includes('fn prod_b'), false)
+  expect('真实 api_contract_guard.rs 的测试模块函数不因本修复漏进采集面（防误报回归）',
+    stripTests(fs.readFileSync('stepby-axum/src/handler/api_contract_guard.rs', 'utf8'))
+      .includes('fn fn_item_ranges'), false)
 
   // --- 采集面：测试专属模块与 migration crate 不参与 R3（b94 立案）---
   // 立的案：`src/integration_tests/**` 只在 `cargo test` 下编译，却被当生产码扫描 ⇒
