@@ -144,9 +144,14 @@ roleName: { label: t('role.column.roleName'), visible: true }, …})` 在 setup 
 
 **浏览器断面**：前端仅组件接线 + 静态守卫，无页面结构变化，属 b204 断面不重跑。
 
-## 7 提交与门禁数（终态回填位）
+## 7 提交与门禁数（终态）
 
-- **提交**：vue `（待回填）`（role 接线 + 守卫扩容）、根仓 `（待回填）`（3 门禁脚本 + 台账 +
-  悬挂基线 + gitlink）；axum 本轮无改动，gitlink 保持 `9b60c02`。
+- **提交**：vue `85143e6`（role 接线 + 守卫扩容，2 文件，lint-staged 后守卫 7/7 复验）/
+  根仓 `9f7703c`（3 门禁脚本 + 台账 + 悬挂基线 + gitlink）；axum 本轮无改动，gitlink 保持 `9b60c02`。
 - **门禁数**：run-gates 111 把不变（本轮修的是既有门禁脚本内部判据，未新增门禁）。
-- **悬挂**：见 §8。
+- **悬挂提交**：vue lint-staged WIP `f15b1ff` 经树哈希尺定性（tree=8711e598 = HEAD 85143e6^{tree}，
+  diff 空、无独有内容），归档包装 `f7c5869`（父 c656386+f15b1ff）并入
+  `refs/archive/lint-staged-backups`；dispositions 160→161、archived 139→140，悬挂回 16 枚、
+  审计 `✅ 无新增不可达提交`。
+- **三仓 tracked 干净**：根仓 `9f7703c` / axum `9b60c02` / vue `85143e6`；gitlink 一致；无 stash。
+  历史 `_b*.stdout` 过程日志未跟踪、按惯例不提交。
