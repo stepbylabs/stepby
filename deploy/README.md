@@ -221,6 +221,24 @@ docker compose -f docker-compose.prod.yml down -v                          # 连
 - 台账与判据清单：`docs/optimization/quality-batch-223-2026-11-20.md`；
   集成用例 `integration_tests::report_dataset_scope`。
 
+#### 升级到 b224+：大屏与数据集之间开始校验引用（2026-11-20）
+
+**改的是什么**：`report_dashboard.layout_json.charts[].datasetId` 现在在**保存**时被校验——
+图表必须绑定一个**本租户可见、未停用、存在**的数据集，且数据集 `params_schema` 里
+`required: true` 的参数必须填齐；否则 400/403 并点名 `chartId`（与缺哪个参数）。
+同时 `DELETE /report/dataset/{ids}` 在数据集**仍被大屏引用**时返回 400 并点名看板。
+
+- **为什么要改**：此前保存不校验 ⇒ 可以存出"指向不存在 / 他租 / 已停用数据集"的画布，运行态每张图
+  永久报错，作者保存时看不到任何提示；删除也不查引用 ⇒ 删掉被引用的数据集，大屏静默坏掉。
+- **升级动作（仅当存量画布已被引用坏时）**：升级后重新保存这类大屏会返回 400，按提示二选一——
+  ① 在设计器里把该图换成存在的数据集；② 删除该图。要删除一个仍被引用数据集时，先移除引用它的图表。
+  这不会改动任何存量行（校验只在写入路径；读取/渲染路径行为不变：坏引用照旧在图上显示错误横幅）。
+- **参数化数据集现在可上大屏**：图表卡片新增 `params` 字段（按 `params_schema` 归型填写），
+  设计器属性面板会按 schema 渲染「查询参数」输入；运行态按配置传参取数，参数变化即重新请求。
+  升级前这类图表恒以空参数取数（必然 400「缺少必填参数」），补上参数即可用。
+- 台账与判据清单：`docs/optimization/quality-batch-224-2026-11-20.md`；
+  集成用例 `integration_tests::report_dashboard_integrity`。
+
 ---
 
 ## 4. 访问与主机名 / Ingress
