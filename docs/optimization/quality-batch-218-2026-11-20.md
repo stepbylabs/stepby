@@ -143,7 +143,10 @@
 ```
 stepby-axum：7da814b  fix(b218): 日期查询参数接受完整时刻 + doc 私有链接修复
 stepby-vue ：3f74bcc  fix(b218): snapshot editable baseline, guard inline config save, clear notice selection, fix TS debt
-根仓       ：__ROOT_HASH__  fix(gates,b218): stripTests 函数形假绿根治 + 台账
+根仓       ：cbfb64b  fix(gates,b218): stripTests 函数形假绿根治 + 台账（修复提交）
 ```
 
-（根仓哈希在 docs 回填提交后填入）
+**悬挂归档**：vue 3 枚 lint-staged WIP（`c11e81e`/`c4e32fb`/`2ce4a92`，树哈希均=HEAD 树
+`0523166`、diff 空）经树哈希尺定性后由归档包装 `b3801aa` 并入
+`refs/archive/lint-staged-backups`；基线 dispositions 164→167、archived 142→145，
+登记后 red=[]。
