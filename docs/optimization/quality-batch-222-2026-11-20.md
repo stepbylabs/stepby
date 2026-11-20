@@ -96,7 +96,7 @@ docdelta（设计为提交前跑，台账未落盘时 UNRUN 属预期）。
 
 ## 5 提交与终态
 
-- **根仓 fix**：`scripts/lib/rust_lex.py`（半成品收尾：_is_one_char_literal 形态判据 +
+- **根仓 fix**：`34d343f`（`scripts/lib/rust_lex.py`（半成品收尾：_is_one_char_literal 形态判据 +
   Unicode 前缀修正 + 2 类夹具）。
 - **子模块 axum/vue**：本轮无源码改动，gitlink 保持 `866fe8d` / `354a1a9`。
 - **工作区**：三仓 tracked 干净、gitlink 逐字符一致、无 stash。
