@@ -244,5 +244,5 @@ b204–b222 二十个增量轮累积的漂移（`docs/optimization/current-basel
   备份 `a6a4a07` 的树与提交树逐字节相同）。
 - **根仓** `7491307`：本台账 + `CHANGELOG.md`（新增 `[Unreleased]` 段）+ `deploy/README.md`（升级小节）+
   `AGENTS.md` / `TESTING.md` / `current-baselines.json` 基线刷新 + 租户审计产物 + 两个 gitlink。
-- 随后一枚 `fix(gates,b223)`：`dangling-audit-baseline.json`（归档登记 + 逐枚证据）。
+- 随后一枚 `fix(gates,b223)` `bc377e4`：`dangling-audit-baseline.json`（归档登记 + 逐枚证据）+ 本台账 §7.4/§7.5。
 - 三仓 tracked 干净、gitlink 逐字符一致（`4702249` / `9d3486e`）、无 stash。
