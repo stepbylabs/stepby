@@ -43,8 +43,11 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 - 为什么"共用查询 + 入口钳制"而不是"给 `list_admin_history` 加一个 `max_size` 参数"：
   后者把两个语义塞进一个签名，下一个调用方还得再想一次该传什么；现在分页上限只出现在
   分页函数里，导出上限只出现在导出函数里，**读签名就能判断语义**。
-- 判据落在**真实行数**上：150 行夹具 ⇒ 页面 100、导出 150。只断言"导出不报错"或
-  "行数 > 0"都抓不到这条缺陷（这正是它活了这么久的原因）。
+- 判据落在**真实行数**上，且分两层：service 单测（150 行 ⇒ 页面 100 / 导出 150）与
+  **HTTP 字节测试**（`integration_tests::ai_history_http`：真实路由 + 150 行夹具 ⇒ 响应 xlsx
+  必须是 1 行表头 + 150 行数据，且未达上限时**不得**置截断标记）。只断言"导出不报错"或
+  "行数 > 0"都抓不到这条缺陷（这正是它活了这么久的原因）；只判 service 返回值则漏掉
+  "DTO 上限 → service → xlsx → 响应头"这条链的后半段。
 
 ## 2 截断标记的消费面（三条通道，两条已接、两条漏）
 
@@ -103,7 +106,7 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 
 | # | 变异 | 期望 | 实测 |
 |---|---|---|---|
-| A | `export_admin_history` 退回调用 `list_admin_history` | 导出 100 ≠ 150 | 红：`left: 100 / right: 150`（文案"导出被分页上限钳住"） |
+| A | `export_admin_history` 退回调用 `list_admin_history` | 导出 100 ≠ 150 | 红两处：service 单测 `left: 100 / right: 150`；HTTP 字节测试 `left: 101 / right: 151`（表头+数据） |
 | B | AI 历史页去掉 `x-export-truncated` 分支 | 警告不出现 | 红：`expected "vi.fn()" to be called with ['common.exportTruncated']` |
 | C | `plugins/download` 去掉截断判定 | 警告不出现 | 红：截断用例失败（其余 27 条仍绿） |
 | D | 页面删掉头名比较（守卫用） | 守卫点名该文件 | 红：`callSitesMissingTruncation` 返回 `['src/views/monitor/aiHistory/index.vue']` |
@@ -114,10 +117,12 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 
 - 后端：`cargo test --lib ai::service::tests` **6 passed**（新增
   `export_admin_history_ignores_page_size_cap`：150 行夹具，页面 100 / 导出 150 /
-  租户 7 只能导出本租 140 行 / 首行为最新一条）。
+  租户 7 只能导出本租 140 行 / 首行为最新一条）；`integration_tests::ai_history_http`
+  **5 passed**（新增 `test_ai_history_export_http_ignores_page_cap`：真实 GET 导出端点，
+  xlsx 解析后 151 行 = 表头 + 150 数据，且无截断头）。
 - 前端：`vitest run src/plugins/download.test.ts src/views/monitor/aiHistory
   src/utils/exportTruncation.guard.test.ts` **37 passed**（download 28 / aiHistory 5 / guard 4）。
-- 全量（在最终字节上整跑）：`cargo test -j 4 --workspace --lib` **2424 passed / 0 failed / 1 ignored**；
+- 全量（在最终字节上整跑）：`cargo test -j 4 --workspace --lib` **2425 passed / 0 failed / 1 ignored**；
   `vitest run` **302 文件 / 2894 例**（b225 为 301 / 2886，本批 +1 文件 +8 例）。
 
 ## 6 兼容性与存量影响
@@ -136,8 +141,8 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 （AI 历史页、通用下载插件、新增守卫）+ 2 份用例。**未触共享工具/扫描刀口**，按十轮规则
 本轮为增量轮：
 
-- 后端全量 lib（在最终字节上整跑）：`cargo test -j 4 --workspace --lib` **2424 passed / 0 failed /
-  1 ignored**，203.79s（governance 24 / migration 15 独立二进制另计）。
+- 后端全量 lib（在最终字节上整跑）：`cargo test -j 4 --workspace --lib` **2425 passed / 0 failed /
+  1 ignored**（governance 24 / migration 15 独立二进制另计）。
 - 前端全量：`vitest run` **302 文件 / 2894 例**，全绿。
 - `cargo fmt --all -- --check` / `cargo clippy -j 4 --workspace --all-targets -- -D warnings` /
   `RUSTDOCFLAGS=-D warnings cargo doc --no-deps --document-private-items` 全 PASS
@@ -149,7 +154,7 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 
 ### 7.2 基线刷新
 
-`libtest` **2424/1**、`vitest` **302 文件 2894 例**写入 `AGENTS.md` / `TESTING.md` /
+`libtest` **2425/1**、`vitest` **302 文件 2894 例**写入 `AGENTS.md` / `TESTING.md` /
 `current-baselines.json`（同一事实三处），`doc_baseline_check` PASS。
 
 ### 7.3 悬挂提交与行尾
@@ -164,8 +169,9 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 
 ### 7.4 提交
 
-- 终态：**stepby-axum `34498fe`** · **stepby-vue `43b418a`** · **根仓**（本台账 + CHANGELOG +
-  基线 + 子模块 gitlink）。三仓 tracked 干净、gitlink 逐字符一致、无 stash。
+- 终态：**stepby-axum `87176f4`**（`34498fe` 服务修复 + `87176f4` HTTP 字节测试）·
+  **stepby-vue `43b418a`** · **根仓**（本台账 + CHANGELOG + 基线 + 子模块 gitlink）。
+  三仓 tracked 干净、gitlink 逐字符一致、无 stash。
 - **stepby-axum**：`src/ai/service.rs`（查询拆分 + 导出上限 + 1 条单测）。
 - **stepby-vue**：`src/views/monitor/aiHistory/index.vue`、`src/plugins/download.ts`、
   `src/utils/exportTruncation.guard.test.ts`（新）+ 两份既有用例。
