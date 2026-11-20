@@ -92,16 +92,37 @@ FN_HEADER = re.compile(
 )
 
 
-def strip_comment_line(line: str, in_block: bool | int = False) -> Tuple[str, int]:
+def strip_comment_line(
+    line: str, in_block: bool | int = False, state: Optional[list] = None
+) -> Tuple[str, int]:
     """代码面 = 去掉行注释 + **块注释**（含跨行/嵌套）+ **去掉字符串字面量内容**（只留引号对）。
 
     返回 ``(code, block_depth_next)``：块注释**深度**跨行传递，由 scan_text 逐行接续。
     b214：Rust 块注释可嵌套（`/* /* */ */`），此前单行遇首个 `*/` 即停，嵌套内层闭合后的
     注释文本（`is_fake: true,`）残留到代码面 ⇒ R2 假红。状态从 bool 升为 int depth，
     兼容传入 bool（True→1）。与注释面 comment_text_per_line 共用嵌套口径。
+
+    b215：`state` 是可选的单元素列表 ``[raw_hashes]``（-1=不在 raw 串内，>=0=hash 数），
+    由 scan_text 逐行传入并原地更新。Rust raw 串 `r#"…"#` 可跨行；此前按普通字符串逐行
+    处理，跨行 raw 续行里的文档示例 `let is_feature = false;` 被当真代码 ⇒ R1 假红
+    （与注释面 comment_text_per_line 的 raw 跨行丢失同根）。不传 state 时退化为旧单行行为，
+    保持 selftest/外部调用兼容。
     """
     depth = int(in_block)
     out, i = [], 0
+    raw_hashes = state[0] if state is not None else -1
+    # 跨行 raw 串：本行先找闭合 '"' + 等量 '#';闭合前整行内容不进代码面
+    if raw_hashes >= 0:
+        close = '"' + "#" * raw_hashes
+        end = line.find(close)
+        if end < 0:
+            if state is not None:
+                state[0] = raw_hashes
+            return "", depth
+        i = end + len(close)
+        raw_hashes = -1
+        if state is not None:
+            state[0] = -1
     while i < len(line):
         ch = line[i]
         nxt = line[i + 1] if i + 1 < len(line) else ""
@@ -122,6 +143,24 @@ def strip_comment_line(line: str, in_block: bool | int = False) -> Tuple[str, in
             depth = 1
             i += 2
             continue
+        # raw 串 r#"…"# / r"…"：输出 r + <str> 哨兵，未闭合则把 hash 数带过下一行
+        if ch == "r" and (nxt == '"' or nxt == "#"):
+            j = i + 1
+            hashes = 0
+            while j < len(line) and line[j] == "#":
+                hashes += 1
+                j += 1
+            if j < len(line) and line[j] == '"':
+                close = '"' + "#" * hashes
+                end = line.find(close, j + 1)
+                out.append("r")
+                out.append("<str>")
+                if end < 0:
+                    if state is not None:
+                        state[0] = hashes
+                    break
+                i = end + len(close)
+                continue
         if ch in ('"', "'"):
             quote = ch
             out.append(quote)
@@ -150,12 +189,28 @@ def comment_text_per_line(lines: list[str]) -> list[str]:
     窗口内的自曝续行被当代码跳过 ⇒ R3 唯一检出点消失（可运行假绿，probe1-C）。
     Rust 块注释可嵌套（`/* /* */ */`），用 depth 计数，归零才结束。
     字符串/`r#"…"#` 内的注释符不算注释（与代码面 strip_comment_line 同口径）。
+
+    b215：raw 字符串 `r#"…"#` 也可跨行。此前只在单行内找闭合、找不到就 `break`，
+    既不记录"处于 raw 串内"的状态，下一行闭合行上的真实行尾注释（`// 写死为 false`）
+    被当 raw 内容跳过 ⇒ 真自曝注释进不了 comments ⇒ R3 假绿（probe_flag_raw2 活体
+    对照：同行闭合命中、跨行闭合消失）。现以 `raw_hashes` 跨行携带 hash 数：闭合前
+    整段不采集，闭合行余下的 `//` 照常采集。
     """
     out: list[str] = []
     block_depth = 0
+    raw_hashes = -1  # -1=不在 raw 串内；>=0=raw 串的 '#' 个数（跨行接续）
     for line in lines:
         parts: list[str] = []
         i = 0
+        # 跨行 raw 串：本行先找闭合 '"' + 等量 '#';闭合前不采集任何字符
+        if raw_hashes >= 0:
+            close = '"' + "#" * raw_hashes
+            end = line.find(close)
+            if end < 0:
+                out.append("")
+                continue
+            i = end + len(close)
+            raw_hashes = -1
         while i < len(line):
             ch = line[i]
             nxt = line[i + 1] if i + 1 < len(line) else ""
@@ -171,14 +226,20 @@ def comment_text_per_line(lines: list[str]) -> list[str]:
                 parts.append(ch)
                 i += 1
                 continue
-            # 原始字符串 r#"..."# / 普通字符串：整段跳过（内部注释符不算注释）
-            if ch == "r" and nxt == "#":
-                h = line.find('"', i + 2)
-                if h >= 0:
-                    end = line.find('"#', h + 1)
+            # 原始字符串 r#"..."# / r"..."：解析 '#' 数，找闭合
+            if ch == "r" and (nxt == '"' or nxt == "#"):
+                j = i + 1
+                hashes = 0
+                while j < len(line) and line[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < len(line) and line[j] == '"':
+                    close = '"' + "#" * hashes
+                    end = line.find(close, j + 1)
                     if end < 0:
+                        raw_hashes = hashes  # 跨行未闭合，状态带到下一行
                         break
-                    i = end + 2
+                    i = end + len(close)
                     continue
             if ch in ('"', "'"):
                 q = ch
@@ -235,11 +296,13 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
     fn_depth = 0  # 进入该函数体**之前**的花括号深度，用于在函数结束时清空
     depth = 0
     block_depth = 0  # b213/b214：块注释**深度**跨行接续（含嵌套，示例字段不得进代码面）
+    # b215：代码面 raw 串 hash 数跨行接续（与注释面 comment_text_per_line 同口径）
+    raw_state = [-1]
     # b214：注释面文本从文件首行逐行推进并缓存，R3 取窗口切片时不再从窗口首行重置状态
     # （此前块注释起始行在窗口外 ⇒ 窗口内自曝续行被当代码 ⇒ R3 假绿）。
     comments = comment_text_per_line(lines)
     for idx, raw in enumerate(lines):
-        code, block_depth = strip_comment_line(raw, block_depth)
+        code, block_depth = strip_comment_line(raw, block_depth, raw_state)
         m_fn = FN_HEADER.search(code)
         if m_fn:
             enclosing_fn = m_fn.group(1)
@@ -379,6 +442,47 @@ SYNTH = [
             "   let done = false;",
         ],
         "expect": {"R3"},
+    },
+    {
+        "name": "④g b215：跨行 raw 串闭合行上的自曝注释必须抓（raw 跨行状态）",
+        "lines": [
+            "   let doc = r#\"第一行",
+            "第二行内容",
+            "第三行\"#; // 当前无过期策略，写死为 false",
+            "   let done = false;",
+        ],
+        "expect": {"R3"},
+    },
+    {
+        "name": "④h b215 正控：跨行 raw 串内无自曝注释不得误报（防一律报）",
+        "lines": [
+            "   let doc = r#\"第一行",
+            "第二行\"#;",
+            "   let done = false;",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "④i b215：跨行 raw 串续行里的能力位文本不得进代码面（R1 假红）",
+        "lines": [
+            "pub fn f() {",
+            "  let doc = r#\"开头",
+            "    let is_feature = false;",  # raw 串内容，不是代码，不得报 R1
+            "  内容\"#;",
+            "}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "④j b215 正控：跨行 raw 闭合后的真能力位仍须抓（对照组防一律洗白）",
+        "lines": [
+            "pub fn f() {",
+            "  let doc = r#\"开头",
+            "  内容\"#;",
+            "  let is_feature = false;",  # 真代码，必须报 R1
+            "}",
+        ],
+        "expect": {"R1"},
     },
     {
         "name": "④b R3 块注释自曝必须抓（b212：/* */ 与 // 一视同仁）",

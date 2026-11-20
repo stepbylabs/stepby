@@ -396,7 +396,7 @@ def in_prod(spans: list[tuple[int, int]], n: int) -> bool:
     return any(a <= n <= b for a, b in spans)
 
 
-def code_of(line: str) -> str:
+def code_of(line: str, state: list | None = None) -> str:
     """去掉行内注释后的代码部分；纯文档注释/`#[doc]` 返回空串（判据不得被注释文本决定，前言 ⑬）。
 
     b193：`//` 只在该行**字符串字面量之外**才是注释起点。原实现 `line.split("//")[0]`
@@ -407,10 +407,28 @@ def code_of(line: str) -> str:
     采集面必须按语义剥离，不能依赖"恰好没人这么写"。这里实现最小 Rust 词法：
     识别 `"…"`（含 `\\"` 转义）、`r#"…"#` / `r##"…"##` 原始字符串、`c`/`'x'` 字符字面量，
     只在字符串外的 `//` 处截断。宁可"少剥"（把可疑行多留一点给门禁判）也不"多剥漏扫"。
+
+    b215：`state` 是可选单元素列表 ``[raw_hashes]``（-1=不在 raw 串，>=0=hash 数），由
+    rust_hygiene_scan / iflet_ok_scan 的逐行循环传入并原地更新。Rust raw 串 `r#"…"#`
+    可跨行；此前 code_of 按单行词法处理，raw 续行里的文档示例（`tokio::spawn(...)`、
+    `let is_x = false;`）被当真代码 ⇒ 零容忍门禁假红。不传 state 时退化为旧单行行为。
     """
     out: list[str] = []
     i = 0
     n = len(line)
+    raw_hashes = state[0] if state is not None else -1
+    # 跨行 raw 串：本行先找闭合 '"' + 等量 '#';闭合前整行不进代码面
+    if raw_hashes >= 0:
+        close = '"' + "#" * raw_hashes
+        end = line.find(close)
+        if end < 0:
+            if state is not None:
+                state[0] = raw_hashes
+            return ""
+        i = end + len(close)
+        raw_hashes = -1
+        if state is not None:
+            state[0] = -1
     while i < n:
         ch = line[i]
         # 原始字符串 r#"..."# / r"..." —— 找 closing quote + 等量的 '#'
@@ -435,6 +453,8 @@ def code_of(line: str) -> str:
                 end = k if closed else n
                 out.append(line[i:end])
                 i = end
+                if not closed and state is not None:
+                    state[0] = hashes  # raw 串跨行未闭合，把 hash 数带到下一行
                 continue
         if ch == '"':
             # 普通字符串：处理反斜杠转义，遇未转义 '"' 结束

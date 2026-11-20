@@ -201,8 +201,10 @@ def masked_spans(text: str, marker_re: re.Pattern) -> list[tuple[int, int]]:
     """marker 出现处起、到其所在闭包/块结束的行区间（用于 spawn_blocking / LazyLock 豁免）。"""
     lines = text.splitlines()
     spans = []
+    _raw_state = [-1]  # b215：raw 串跨行状态，与 scan_text 同口径（续行文档示例不得当标记）
+    codes = [code_of(raw, _raw_state) for raw in lines]
     for idx, raw in enumerate(lines):
-        c = code_of(raw)
+        c = codes[idx]
         if c and marker_re.search(c):
             spans.append(brace_spans(lines, idx))
     return spans
@@ -242,6 +244,10 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
     """单文件判定。合成夹具与真实树**必须走同一条路径**（自检另写一份判定 = 没自检）。"""
     rows: list[tuple[str, str, int, str]] = []
     lines = text.splitlines()
+    # b215：一次按行推进 raw 串跨行状态，产出唯一的行级代码视图；下面所有循环共用，
+    # 消除"同一行 code_of 调多次、raw 跨行状态各算各的"口径漂移（raw 续行文档示例假红）。
+    _raw_state = [-1]
+    codes = [code_of(raw, _raw_state) for raw in lines]
     # 读不动的文件不得静默跳过：旧写法 `except Exception: continue` 会让一个非 UTF-8 的
     # 生产文件从采集面消失，而 `open 0` 照常打印、退出码照常 0（errors="replace" 由调用方给）
     spans = prod_spans(text) if "#[cfg(" in text else [(0, max(len(lines) - 1, 0))]
@@ -250,7 +256,7 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx):
             continue
-        c = code_of(raw)
+        c = codes[idx]
         if not c:
             continue
         for name, rx, _ in PATTERNS:
@@ -262,10 +268,10 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
             rows.append(("regex_outside_lazy", rel, idx + 1, c[:110]))
     # spawn_unguarded：tokio::spawn 闭包体既无 timeout 又无 catch_unwind
     for idx, raw in enumerate(lines):
-        if not in_prod(spans, idx) or not SPAWN_RX.search(code_of(raw)):
+        if not in_prod(spans, idx) or not SPAWN_RX.search(codes[idx]):
             continue
         a, b = brace_spans(lines, idx)
-        body = " ".join(code_of(x) for x in lines[a:b + 1])
+        body = " ".join(codes[x] for x in range(a, b + 1))
         # 与 Rust 形状锁 background_spawn_tasks_are_guarded_or_explicitly_exempted **同口径**：
         # 必须"panic 隔离"与"超时"**同时**具备（走 spawn_tracked/run_tracked 视为已具备超时）。
         # 只要其一：脚本与门禁就会各报一半，跨批次差值失去意义。
@@ -276,7 +282,7 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
         via_helper = "run_tracked(" in body or "spawn_tracked(" in body
         if not (via_helper or (panic_ok and time_ok)):
             rows.append(("spawn_unguarded", rel, idx + 1,
-                         f"panic隔离={panic_ok} 超时={time_ok} helper={via_helper} :: {code_of(raw)[:70]}"))
+                         f"panic隔离={panic_ok} 超时={time_ok} helper={via_helper} :: {codes[idx][:70]}"))
     # N+1：循环体内点查
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx) or not LOOP_RX.match(raw):
@@ -288,7 +294,7 @@ def scan_text(rel: str, text: str) -> tuple[list[tuple[str, str, int, str]], lis
                     depth += 1
                 elif ch == "}":
                     depth -= 1
-            body = code_of(lines[j])
+            body = codes[j]
             if j > idx and depth > 0 and body and DB_RX.search(body):
                 hits.append((j + 1, body[:100]))
             if depth <= 0:
@@ -496,6 +502,21 @@ def _selftest() -> int:
         checks.append(("端到端：workspace 成员 crate 里的裸 spawn 必须被 scan_crate 抓到",
                        any(r[1] == "member/src/lib.rs" and r[0] == "spawn_unguarded" for r in rows)))
         checks.append(("端到端：成员文件必须计入面大小（根 250 + 成员 1 = 251）", face == 251))
+
+    # b215：跨行 raw 串续行里的文档示例不是代码（code_of 的 raw 跨行状态）。
+    # 此前 code_of 逐行词法把 raw 续行的 tokio::spawn 当真代码 ⇒ spawn_unguarded 假红。
+    raw_doc = (
+        "pub fn a() {\n"
+        "    let doc = r#\"示例开始\n"
+        "    tokio::spawn(async { risky() }) 无守卫\n"
+        "    结束\"#;\n"
+        "}\n"
+    )
+    checks.append(("b215 跨行 raw 串续行里的 spawn 文档不得当真代码（假红）",
+                   "spawn_unguarded" not in classes(raw_doc)))
+    checks.append(("b215 正控：真裸 spawn 仍须报（防一律洗白）",
+                   "spawn_unguarded" in classes(
+                       "pub fn a() {\n    tokio::spawn(async { risky() });\n}\n")))
 
     bad = [d for d, ok in checks if not ok]
     if bad:

@@ -47,6 +47,12 @@ import os
 import re
 import sys
 
+# b215：Rust 词法单一事实源——本文件的注释/字符串掩码此前是第 5 份手写副本，
+# 块注释遇首个 `*/` 即停、不认嵌套（`/* /* */ */`），内层闭合后残留的 `}` 被
+# split_structs 当结构体闭合 ⇒ 后续字段整段漏、C1 静默假绿。统一委托 lib.rust_lex。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
+
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -122,84 +128,17 @@ def mask_comments_and_strings(text: str, mask_strings: bool = True) -> str:
 
     b207 F3：花括号配对必须在"代码视图"上做——doc 注释里的不平衡 `}`（如 `/// 见 } 分支`）
     或字符串里的 `{`/`}` 若被当结构边界，会让 split_structs 提前截断、整个 struct 的字段全漏，
-    判据静默假绿。Rust 词法最小实现：行注释 `//`、块注释 `/* */`（可跨行）、普通字符串
-    `"…"`（含 `\\"` 转义）、字符字面量 `'x'`、原始字符串 `r#"…"#`。宁可少剥不误剥。
+    判据静默假绿。
+
+    b215：本函数原是一份手写 Rust 词法（块注释遇首个 `*/` 即停、不认嵌套），是 b214
+    `lib.rust_lex` 单一事实源收口时漏掉的第 5 份副本。嵌套块注释 `/* 外 /* 内 */ 这里有个 } */`
+    内层的 `}` 会残留到代码视图、被 split_structs 当闭合花括号 ⇒ 后续字段整段漏（合成反例
+    实测 C1 从应 FAIL 变假绿 PASS）。现统一委托 rust_lex：等长掩码、块注释嵌套 depth、
+    字符串/字符/raw string 全按 Rust 实在词法处理，与其余门禁逐字节同口径。
+
     `mask_strings=False` 时只剥注释、保留字符串内容（供 struct_fields 解析默认值用）。
     """
-    out: list[str] = []
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        # 行注释：到行尾（换行保留）
-        if c == "/" and i + 1 < n and text[i + 1] == "/":
-            while i < n and text[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        # 块注释：跨行，换行保留
-        if c == "/" and i + 1 < n and text[i + 1] == "*":
-            out.append(" ")
-            out.append(" ")
-            i += 2
-            while i < n:
-                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
-                    out.append(" ")
-                    out.append(" ")
-                    i += 2
-                    break
-                out.append("\n" if text[i] == "\n" else " ")
-                i += 1
-            continue
-        # 原始字符串 r#"…"# / r"…"：找 '"' + hashes 个 '#'
-        if c == "r" and i + 1 < n and (text[i + 1] == '"' or text[i + 1] == "#"):
-            j = i + 1
-            hashes = 0
-            while j < n and text[j] == "#":
-                hashes += 1
-                j += 1
-            if j < n and text[j] == '"':
-                end = j + 1
-                closed = False
-                while end < n:
-                    if text[end] == '"':
-                        tail = end + 1
-                        if all(t < n and text[t] == "#" for t in range(tail, tail + hashes)):
-                            end = tail + hashes
-                            closed = True
-                            break
-                    end += 1
-                if closed:
-                    out.append(" " * (end - i) if mask_strings else text[i:end])
-                    i = end
-                    continue
-        # 普通字符串 "…"：转义跳过
-        if c == '"':
-            end = i + 1
-            while end < n:
-                if text[end] == "\\":
-                    end += 2
-                    continue
-                if text[end] == '"':
-                    end += 1
-                    break
-                end += 1
-            out.append(" " * (end - i) if mask_strings else text[i:end])
-            i = end
-            continue
-        # 字符字面量 'x' / '\n'（仅当作单字符/转义，简单处理）
-        if c == "'" and i + 2 < n:
-            end = i + 1
-            if text[end] == "\\":
-                end += 2
-            else:
-                end += 1
-            if end < n and text[end] == "'":
-                out.append(" " * (end + 1 - i) if mask_strings else text[i : end + 1])
-                i = end + 1
-                continue
-        out.append(c)
-        i += 1
-    return "".join(out)
+    return rust_mask_noise(text) if mask_strings else "\n".join(rust_code_lines(text))
 
 
 def split_structs(text: str) -> dict[str, str]:
@@ -922,6 +861,18 @@ def selftest() -> int:
     check("①c F3 反向正控：两个相邻 struct 仍各自闭合",
           set(f3_two_structs) == {"A", "B"} and "x" in f3_two_structs.get("A", "")
           and "y" not in f3_two_structs.get("A", ""), f"实得 {sorted(f3_two_structs)}")
+    # b215：嵌套块注释 `/* 外 /* 内 */ 误导 } */` 的内层闭合后，残留的 `}` 不得被
+    # split_structs 当结构体闭合（此前手写 mask 遇首个 */ 即停 ⇒ 字段整段漏 ⇒ C1 假绿）。
+    f3_nested = (
+        "pub struct Settings {\n"
+        "    /* 外层 /* 内层说明 */ 这里有个 } 误导花括号配对 */\n"
+        "    pub enabled: bool,\n"
+        "    pub base_dn: String,\n"
+        "}\n"
+    )
+    f3_nested_fields = {n for n, _, _ in struct_fields(split_structs(f3_nested).get("Settings", ""))}
+    check("①d F3 嵌套块注释内的 } 不得截断 struct 体（b215 单一源收口）",
+          f3_nested_fields == {"enabled", "base_dn"}, f"实得字段 {sorted(f3_nested_fields)}")
     code = expand(structs, defaults, tuple_structs(SYNTH_SETTINGS))
     tmpl = toml_template(SYNTH_TEMPLATE)
     doc = doc_tokens(SYNTH_TEMPLATE)

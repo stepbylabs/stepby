@@ -158,13 +158,17 @@ def scan_text(rel: str, text: str) -> list[tuple[str, int, str]]:
     """返回 `(文件, 行号, 片段)`：Err 被静默折叠的站点。"""
     lines = text.splitlines()
     spans = prod_spans(text)
+    # b215：一次按行推进 raw 串跨行状态，主判据只用这一份 code view；
+    # raw 续行里的文档示例（如 let Ok(..) = f().await）不得被当真语句头（假红）。
+    _raw_state = [-1]
+    codes = [code_of(raw, _raw_state) for raw in lines]
     rows = []
     #: 同一条语句只报一次（见下面的 `continue` 注释）
     reported_open: set[int] = set()
     for idx, raw in enumerate(lines):
         if not in_prod(spans, idx):
             continue
-        code = code_of(raw)
+        code = codes[idx]
         is_if_let = bool(IF_LET.match(code))
         is_let_ok = bool(LET_OK.match(code))
         # 链式必须在前两支都没命中时才判：`if let Ok(..) = a.await && let Ok(..) = b.await`
@@ -402,6 +406,20 @@ def _selftest() -> int:
         checks.append(("端到端：workspace 成员 crate 里的静默折叠必须被 scan_crate 抓到",
                        any(r[0] == "member/src/lib.rs" for r in rows)))
         checks.append(("端到端：成员文件必须计入面大小（根 250 + 成员 1 = 251）", face == 251))
+
+    # b215：跨行 raw 串续行里的文档示例不是代码（code_of 的 raw 跨行状态）。
+    raw_doc = (
+        "pub fn a() {\n"
+        "    let doc = r#\"示例开始\n"
+        "    if let Ok(x) = f().await { }\n"
+        "    结束\"#;\n"
+        "}\n"
+    )
+    checks.append(("b215 跨行 raw 串续行里的 if-let 文档不得当真代码（假红）",
+                   not scan_text("m.rs", raw_doc)))
+    checks.append(("b215 正控：真静默折叠 if-let 仍须报（防一律洗白）",
+                   bool(scan_text("m.rs",
+                       "pub fn a() {\n    if let Ok(x) = f().await { work(); }\n}\n"))))
 
     bad = [d for d, ok in checks if not ok]
     if bad:

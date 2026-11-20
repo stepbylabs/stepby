@@ -260,17 +260,19 @@ def _regex_can_start(text: str, slash_idx: int) -> bool:
     return False
 
 
-def _pos_in_string(line: str, pos: int) -> bool:
-    """`pos` 处是否落在字符串/模板字面量内部（b214 候选 5）。
+def _pos_in_string(text: str, pos: int) -> bool:
+    """`pos` 处是否落在字符串/模板字面量内部（b214 候选 5；b215 扩全文）。
 
-    `code_lines` 已剥注释，行内只剩 `'`/`"`/反引号三种引号；逐字符推进维护 quote 状态，
-    转义 `\\` 正确跳过。用于过滤"字符串文本里完整写着一个 record(...,true) 示例"这类
-    假红——它不是判据现场，是文档。避免逼人改文档字符串消警、判据与代码脱钩。
+    `text` 是已剥注释的 **code 视图全文**（不是单行），`pos` 是全文绝对偏移。逐字符推进
+    维护 quote 状态、转义 `\\` 正确跳过。用全文而非单行是 b215 的关键：JS 模板反引号可
+    跨行（形如 const h = 反引号包裹的多行文本），若调用方传单行 + 行内偏移，跨行模板
+    第二行行首 quote="" ⇒ 串内的 record(...,true) 示例被当判据现场假红。全文口径与 lib.js_comment 的跨行
+    剥注释状态机对齐。用于过滤"字符串文本里完整写着 record/check(...,true) 示例"的文档。
     """
     quote = ""
     i = 0
-    while i < pos and i < len(line):
-        ch = line[i]
+    while i < pos and i < len(text):
+        ch = text[i]
         if quote:
             if ch == "\\":
                 i += 2
@@ -527,8 +529,10 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                              "text": _snippet(lines, i), "note": ""})
         line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
         for hit in CALL_RE.finditer(code_lines[i - 1]):
-            # b214：字符串文本里完整写着的 record(...,true) 是文档，不是判据现场（假红）
-            if _pos_in_string(code_lines[i - 1], hit.start()):
+            # b214：字符串文本里完整写着的 record(...,true) 是文档，不是判据现场（假红）。
+            # b215：须用**全文 + 绝对偏移**判——JS 模板反引号可跨行，逐行重起 quote 状态时
+            # 跨行模板第二行必判"不在串内"⇒ 文档里的 record(...,true) 被当判据现场假红。
+            if _pos_in_string(code_text, line_base + hit.start()):
                 continue
             is_skip = hit.group(0).startswith("recordSkip")
             offset = line_base + hit.start()
@@ -564,8 +568,9 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
             continue
         line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
         for hit in RE_CHECK_CALL.finditer(code_lines[i - 1]):
-            # b214：字符串文本里的 check(...,true) 示例是文档，不是判据现场（假红）
-            if _pos_in_string(code_lines[i - 1], hit.start()):
+            # b214：字符串文本里的 check(...,true) 示例是文档，不是判据现场（假红）。
+            # b215：同 record 族，改全文 + 绝对偏移以覆盖跨行模板（见 record 调用点注释）。
+            if _pos_in_string(code_text, line_base + hit.start()):
                 continue
             # 跳过 `function check(` / `const check =(` 定义：实参是形参，不是判据现场
             prefix = code_lines[i - 1][: hit.start()]
@@ -941,6 +946,22 @@ def selftest() -> int:
         problems.append("记账式 check 文件未被识别为断言面（采集面漏 check 族）")
     if has_record_site("function check(x) { return x }"):
         problems.append("普通 check helper 被误当断言面（采集面过宽）")
+
+    # —— b215：跨行模板里的示例 record/check 是文档，不是判据现场（假红）——
+    # 逐行重起 quote 状态时，模板第二行行首必判"不在串内" ⇒ 文档里的 record(...,true)
+    # 被当 literal-true 假红；全文 + 绝对偏移的 _pos_in_string 才能正确识别跨行串。
+    multi_text = "\n".join([
+        "const help = `",  # 第 1 行：模板起
+        "用法: record(1,'x',true,'y') 表示强制通过",  # 第 2 行：串内 document，不得报
+        "用法: check('doc', true) 仅示例",  # 第 3 行：串内 check 文档，不得报
+        "`;",  # 第 4 行：模板闭合
+        "record(2, 'real', true, 'x')",  # 第 5 行：真判据现场，必须报
+    ])
+    multi = scan_text(multi_text, "<multi-template-synth>")
+    multi_lt = sorted(f["line"] for f in multi["findings"] if f["kind"] == "literal-true")
+    if multi_lt != [5]:
+        problems.append(f"跨行模板后的字面 true 命中行应为 [5]，实得 {multi_lt}"
+                        "（跨行模板内的 document 被误判或真判据被漏判）")
 
     # —— b195 基线逐 kind 对账 + strict 面：防"用一种坏换另一种坏"的双重假绿 ——
     # total 不变但 kind 结构恶化（literal-true 修掉 1、pw-pseudo-in-dom 新增 1）也必须红。
