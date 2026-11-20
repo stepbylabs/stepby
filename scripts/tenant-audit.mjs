@@ -270,21 +270,56 @@ function stripTests(code) {
   // 含 `{`/`}`（实测 api_contract_guard.rs 的花括号配平在 139 行就提前归零，而模块
   // 到文件末才闭合），提前闭合会把**测试模块内的函数**漏进采集面 ⇒ 误报。块形砍到
   // EOF 是"宁可多排测试码"的安全方向（测试样本本就不该进采集面），不动这个语义。
+  // b218 P1：属性后必须是 `mod NAME` 才算测试域（与 prod_face._TEST_MOD_DECL 同源）。
+  // 函数/方法形属性（#[cfg(test)] fn / pub(crate) fn / impl 内 fn）的块几行后闭合，
+  // 其后是生产码——旧实现把它当测试模块块砍到 EOF，实测 permission.rs 丢 1643 行、
+  // crypto.rs 丢 576 行、breaker.rs 丢 319 行生产码（R1/R2/R5/R8 采集面假绿）。
+  const MOD_DECL = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+[A-Za-z_][\w]*\s*[{;]/
+  const out = lines.slice()
+  const cut = new Array(lines.length).fill(false)
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim() !== '#[cfg(test)]') continue
-    // 从属性行往后找第一个非注释/非空行，看它以 `{`（块）还是 `;`（声明）收尾
-    for (let j = i + 1; j < lines.length; j++) {
+    // 从属性行往后找第一个非注释/非空行
+    let j = i + 1
+    for (; j < lines.length; j++) {
       const t = lines[j].trim()
-      if (!t || t.startsWith('//')) continue
-      if (t.endsWith(';') && !t.includes('{')) {
-        // 声明形：只砍属性行 + 声明行，其余生产码保留
-        return lines.slice(0, i).concat(lines.slice(j + 1)).join('\n')
-      }
-      break // 块形：走原逻辑砍到 EOF
+      if (!t || t.startsWith('//') || t.startsWith('#')) continue // 跳过空/注释/其它属性
+      break
     }
-    return lines.slice(0, i).join('\n')
+    if (j >= lines.length) { cut[i] = true; continue }
+    const t = lines[j].trim()
+    if (!MOD_DECL.test(t)) {
+      // 函数/方法形（或其它非 mod）：只砍属性行本身，其余全部保留（含函数体，方向=多算）。
+      cut[i] = true
+      continue
+    }
+    if (t.endsWith(';')) {
+      // 声明形 mod NAME;：砍属性行 + 声明行两行
+      cut[i] = true
+      cut[j] = true
+      continue
+    }
+    // 块形 mod NAME {：砍到该模块花括号配平闭合处。
+    // 配平必须用**剥注释+字符串**的代码视图：文档注释里的 `{`/`}`（本仓大量存在）和
+    // 字符串字面量里的花括号若计入深度，会让模块在中间某行"假闭合"，把模块内的测试
+    // 函数漏进采集面（实测 api_contract_guard.rs 用原文配平在 140 行假闭合，真到 EOF）。
+    // 到 EOF 仍未闭合（depth>0）⇒ 砍到 EOF（安全方向：测试模块本就不该进采集面）。
+    cut[i] = true
+    let depth = 0
+    for (let k = j; k < lines.length; k++) {
+      // 先抹字符串/字符字面量，再抹 // 行注释（顺序不能反：// 可能在字符串里）
+      let view = lines[k].replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""')
+      const slash = view.indexOf('//')
+      if (slash >= 0) view = view.slice(0, slash)
+      for (const ch of view) {
+        if (ch === '{') depth++
+        else if (ch === '}') depth--
+      }
+      cut[k] = true
+      if (depth <= 0 && k > j) break
+    }
   }
-  return code
+  return out.filter((_, idx) => !cut[idx]).join('\n')
 }
 
 // ---------------------------------------------------------------- 载入白名单
@@ -1595,6 +1630,23 @@ function selftest() {
     declStripped.includes('mod fixtures'), false)
   expect('声明形截断后 R3 仍能抓到被藏住的无 tid 键（证明已修假绿）',
     r3KeyHits(declStripped).length, 1)
+  // b218 P1：函数/方法形属性（#[cfg(test)] fn）不是测试模块——其后生产码必须留在采集面。
+  // 旧实现把函数形当模块块砍到 EOF，实测 permission.rs 丢 1643 行生产码。
+  const fnShape = [
+    'fn prod_a() {}',
+    '#[cfg(test)]',
+    'pub(crate) fn all_required_perm_keys() -> Vec<&str> { vec![] }',
+    'fn is_login_only_path(path: &str) -> bool { path.starts_with("/login") }',
+    'fn build_key(id: i64) -> String { format!("report:{}", id) }',
+  ].join('\n')
+  const fnStripped = stripTests(fnShape)
+  expect('b218：函数形 cfg(test) 之后的生产函数仍在视野',
+    fnStripped.includes('fn is_login_only_path') && fnStripped.includes('fn build_key'), true)
+  expect('b218：函数形之后 R3 仍抓得到无 tid 键（采集面没被砍空）',
+    r3KeyHits(fnStripped).length, 1)
+  expect('真实 permission.rs 的函数形属性后生产码不被砍（回归）',
+    stripTests(fs.readFileSync('stepby-axum/src/middleware/permission.rs', 'utf8'))
+      .includes('fn is_login_only_path'), true)
   // 块形仍必须整块砍（方向不变：测试样本不得凑候选）
   const blockForm = [
     'fn prod_a() {}',
@@ -1605,10 +1657,23 @@ function selftest() {
     'fn prod_b() {}',
   ].join('\n')
   const blockStripped = stripTests(blockForm)
-  expect('块形仍砍整个测试块（砍到 EOF，不做花括号配平——字面量花括号会提前闭合致误报）',
+  expect('b218：块形砍整个测试块到闭合行（剥注释+字符串配平）',
     blockStripped.includes('cases()'), false)
-  expect('块形之后的行也不进面（测试模块通常到文件末，安全方向）',
-    blockStripped.includes('fn prod_b'), false)
+  expect('b218：块形闭合后的生产码必须恢复进面（修复前一刀砍到 EOF 是假绿）',
+    blockStripped.includes('fn prod_b'), true)
+  // 反控：文档注释里的花括号不得让测试模块"假闭合"——真实文件里 mod 到 EOF 才闭合，
+  // 用原文配平会在 140 行假闭合、把模块内的 fn_item_ranges 漏进采集面（b218 实测）。
+  const commentBrace = [
+    'fn prod_a() {}',
+    '#[cfg(test)]',
+    'mod tests {',
+    '  /// 注释里有个花括号 { 不算代码块',
+    '  fn cases() { let _ = "report:x"; }',
+    '}',
+    'fn prod_b() {}',
+  ].join('\n')
+  expect('b218：注释里的花括号不参与配平，测试函数不漏进面',
+    stripTests(commentBrace).includes('fn cases()'), false)
   expect('真实 api_contract_guard.rs 的测试模块函数不因本修复漏进采集面（防误报回归）',
     stripTests(fs.readFileSync('stepby-axum/src/handler/api_contract_guard.rs', 'utf8'))
       .includes('fn fn_item_ranges'), false)
