@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-20T05:50:02.915Z",
+  "generatedAt": "2026-11-20T11:54:58.477Z",
   "full": true,
-  "scannedFiles": 567,
+  "scannedFiles": 568,
   "skippedFiles": 0,
   "totals": {
     "R6": 1,
@@ -70,7 +70,7 @@
       "file": "stepby-axum/src",
       "line": 0,
       "symbol": "R8 PASS R8.7",
-      "evidence": "R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs）"
+      "evidence": "R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/dataset_scope.rs、stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs）"
     }
   ]
 }

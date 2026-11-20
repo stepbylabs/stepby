@@ -199,6 +199,28 @@ docker compose -f docker-compose.prod.yml down -v                          # 连
   `uploads/0/audit-archive/`（S3 档为对应对象前缀），平台管理员经
   `GET /monitor/operlog/archive/{anchorId}` 下载。
 
+#### 升级到 b223+：租户报表数据集必须带 `tenant_id = :__scope_tid`（2026-11-20）
+
+**改的是什么**：`report_dataset` 归属某个租户（`tenant_id != 0`）时，它的 SQL 模板现在必须对
+**每一张带 `tenant_id` 列的表**加 `tenant_id = :__scope_tid` 过滤（放在 `WHERE`，或该表 `JOIN` 的
+`ON` 里）。`__scope_tid` 由后端按数据集归属租户注入，**前端不填、也不显示**（客户端传同名参数会被
+覆盖）。判定用的"这张表有没有 `tenant_id`、是表还是视图"取自数据库元数据，不是配置项。
+
+- **为什么要改**：此前模板可由租户作者任意写，`SELECT user_name, password FROM sys_user` 会把
+  **所有租户**的行返回给该租户——跨租读。平台数据集（`tenant_id = 0`）不受此限制
+  （跨租统计是既有能力，b183/b186/b206 的裁决不变）。
+- **升级动作**：升级后，缺谓词的租户数据集在**保存**与**试跑**两处都会返回 400，错误信息点名
+  "哪张表缺过滤、谓词该写在哪、有别名要用别名限定"。按提示补谓词即可；不需要改库、不需要迁移。
+  带别名时写 `u.tenant_id = :__scope_tid`；`LEFT JOIN` 请把右表的谓词写进该表 `ON`，否则语义
+  会从"左连接"退化成"内连接"。
+- **同时收紧的两处（同类缺陷）**：模板不允许 `OR`（布尔优先级会让租户谓词只覆盖一个分支，
+  且校验器不支持分组括号）；模板不允许自带 `LIMIT`/`OFFSET`（试跑会统一追加
+  `LIMIT 100` 硬顶，自带会拼成两条子句 ⇒ 此前"保存成功、试跑 500"）。
+- **放开的**：`COUNT(*)` / `SUM(x)` / `COALESCE(a, b)` 等**函数调用**括号现在允许
+  （此前一律拒绝，"报表"做不了聚合）；子查询 `IN (SELECT …)` 与分组括号 `(a OR b)` 仍拒绝。
+- 台账与判据清单：`docs/optimization/quality-batch-223-2026-11-20.md`；
+  集成用例 `integration_tests::report_dataset_scope`。
+
 ---
 
 ## 4. 访问与主机名 / Ingress

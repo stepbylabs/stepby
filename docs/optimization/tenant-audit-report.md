@@ -1,7 +1,7 @@
 # 多租户隔离审计报告（自动扫描候选）
 
-- 生成时间：2026-11-20T05:50:02.920Z
-- 扫描文件：567（跳过未变更 0）
+- 生成时间：2026-11-20T11:54:58.482Z
+- 扫描文件：568（跳过未变更 0）
 - 候选总计：8
 - 规则命中：R6=1，R8=7
 
@@ -48,7 +48,7 @@
 | info | stepby-axum/src | R8 PASS R8.4 | R8.4 已就绪：套餐白名单三处生效点齐备（授权∩ ensure_menus_in_package / 路由剪枝 prune_menu_tree_by_whitelist / 降级收敛 converge_tenant_role_menus） |
 | info | stepby-axum/src | R8 PASS R8.5 | R8.5 已就绪：get_routers 已带租户/套餐维度（&self, user_id: i64, caller_tid: i64, ) -> Result<Vec<RouterVo>, ServiceError> {） |
 | info | stepby-axum/src | R8 PASS R8.6 | R8.6 已就绪：超管判定基于 sys_role.is_system + tenant_id==0（is_platform_super_admin），无 role_key 依赖 |
-| info | stepby-axum/src | R8 PASS R8.7 | R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs） |
+| info | stepby-axum/src | R8 PASS R8.7 | R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/dataset_scope.rs、stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs） |
 
 ## R9 白名单函数的调用点复核锁（R1 函数级豁免的补偿规则）（0）
 
