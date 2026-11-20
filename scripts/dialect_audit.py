@@ -40,6 +40,11 @@ import sys
 import tempfile
 import shutil
 
+# b221：cfg(test) 属性判定必须在"剥掉字符串/raw/字符/注释"的视图上做——raw 串里的
+# 假 `#[cfg(test)]` 曾被 rfind 当成真属性，把后面整段生产 SQL 判成测试面豁免（假绿）。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.rust_lex import rust_mask_noise  # noqa: E402
+
 # ---------- 方言专属 token ----------
 # 每个 token 配"允许出现在哪些方言分支里"，而不是绑死单一方言 —— 否则会把合法写法判成违规：
 #   ON CONFLICT / RETURNING 是 PostgreSQL **和** SQLite 都有（MySQL 8 没有），
@@ -341,8 +346,18 @@ def enclosing_call(code: str, idx: int) -> str | None:
 
 
 def in_cfg_test(code: str, pos: int) -> bool:
-    """当前位置是否在 `#[cfg(test)]` 模块里（从 pos 往前找最近的模块属性，配平判断）。"""
-    head = code[:pos]
+    """当前位置是否在 `#[cfg(test)]` 模块里（从 pos 往前找最近的模块属性，配平判断）。
+
+    b221：判据必须在**剥掉字符串/raw/字符字面量/注释**的等长视图上做。调用方传入的
+    `code` 已是 `strip_comments`（保留 raw 供 SQL 检出）的结果——raw 里若出现
+    `r#"#[cfg(test)]..."#` 这类假属性，旧实现 `head.rfind` 会把它当真属性，随后
+    `head.find("{")` 找到 raw 闭合之后**生产函数**的花括号，配平后判定生产 SQL
+    "在测试模块内" ⇒ 假绿（victim 0 finding）。`rust_mask_noise` 与 lib.rust_lex
+    的其它判据同一单一事实源，抹掉 raw/字符串内容但保持长度与真代码花括号结构，
+    真 `#[cfg(test)] mod tests { … }` 判定不变（selftest 双向夹具锁死）。
+    """
+    view = rust_mask_noise(code)
+    head = view[:pos]
     last = head.rfind("#[cfg(test)]")
     if last == -1:
         return False
@@ -350,7 +365,7 @@ def in_cfg_test(code: str, pos: int) -> bool:
     brace = head.find("{", last)
     if brace == -1:
         return False
-    close = _match_brace(code, brace)
+    close = _match_brace(view, brace)
     return close is not None and close > pos
 
 
@@ -701,6 +716,30 @@ pub fn raw_doc() -> &'static str {
     r#"{"url": "http://example.com/doc", "q": "INSERT OR IGNORE INTO t VALUES (1)"}"#
 }
 ''',
+    # b221：raw 串里的假 `#[cfg(test)]` 不得把后续生产 SQL 判成测试面豁免（假绿）。
+    # 旧 in_cfg_test 在 strip_comments（保留 raw）视图上 rfind 到假属性，再找到生产函数的
+    # 花括号配平 ⇒ victim 报 0；修后在 rust_mask_noise 视图上判，假属性被抹 ⇒ 正确报 1。
+    "raw_fake_cfg_test.rs": '''
+pub fn doc() -> &'static str {
+    r#"#[cfg(test)]
+fn fake()"#
+}
+pub fn prod() {
+    let sql = "INSERT OR IGNORE INTO t VALUES (1)";
+    let _ = sql;
+}
+''',
+    # 对照组：真 `#[cfg(test)] mod tests { … }` 块内的裸 SQL 仍须豁免（防止修法把豁免通道洗掉）。
+    "real_cfg_test_still_exempt.rs": '''
+pub fn prod() {
+    let sql = "INSERT OR IGNORE INTO t VALUES (2)";
+    let _ = sql;
+}
+#[cfg(test)]
+mod tests {
+    fn t() { let s = "INSERT OR IGNORE INTO t VALUES (3)"; let _ = s; }
+}
+''',
 }
 
 EXPECT = {
@@ -723,6 +762,8 @@ EXPECT = {
     "dbbackend_alias.rs": 0,
     "dbbackend_bare.rs": 1,
     "raw_json_url.rs": 1,
+    "raw_fake_cfg_test.rs": 1,
+    "real_cfg_test_still_exempt.rs": 1,
 }
 
 

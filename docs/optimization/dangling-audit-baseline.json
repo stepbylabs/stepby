@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T06:28:09Z",
+  "generatedAt": "2026-11-20T07:52:26Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -180,6 +180,7 @@
         "60566009b145b3c7729a5a44a35cea66f9e555af",
         "611537ee12f48b4c4b7270dd99a2c661be657172",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
+        "63f5e81d4848e78f9155a7fb536ecb55ef95fdde",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
         "656bdede139b6c759ab3d55191ba513935510829",
         "67ad532af50301299c562ed766c3a86fa08486de",
@@ -448,6 +449,7 @@
     "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a": "b217 提交 stepby-vue（01a2cd3）时 lint-staged 在 prettier --write 之前留下的 WIP（父 8a207bb）。WIP 含全部 4 个改动文件（107+/27-），最终提交 01a2cd3 同为 4 文件。git diff 5d4a407 01a2cd3 完全为空（逐字节一致，本次 prettier 未产生格式变化）⇒ 无任何独有内容丢失。与 5389967(b204)/5246658(b204-full) 同族。",
     "c11e81eeb7ae454202fe9a924979caa1b1ca57ea": "b218 提交 stepby-vue（3f74bcc）时 lint-staged/commitlint 失败重试留下的 WIP。WIP^{tree}=0523166 与正式提交 3f74bcc^{tree}=0523166 整树逐字节相同、git diff 空输出，无独有内容；3 枚同族（prettier --write 前 stash），已由归档包装 b3801aa 并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "c4e32fb94ee2d823ebec9451ad6dc12e706903a6": "b218 提交 stepby-vue（3f74bcc）时 lint-staged/commitlint 失败重试留下的 WIP。WIP^{tree}=0523166 与正式提交 3f74bcc^{tree}=0523166 整树逐字节相同、git diff 空输出，无独有内容；3 枚同族（prettier --write 前 stash），已由归档包装 b3801aa 并入 refs/archive/lint-staged-backups，无不可逆清理。",
-    "2ce4a921105fabb457fedcc43ef3f0642d91b6c7": "b218 提交 stepby-vue（3f74bcc）时 lint-staged/commitlint 失败重试留下的 WIP。WIP^{tree}=0523166 与正式提交 3f74bcc^{tree}=0523166 整树逐字节相同、git diff 空输出，无独有内容；3 枚同族（prettier --write 前 stash），已由归档包装 b3801aa 并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "2ce4a921105fabb457fedcc43ef3f0642d91b6c7": "b218 提交 stepby-vue（3f74bcc）时 lint-staged/commitlint 失败重试留下的 WIP。WIP^{tree}=0523166 与正式提交 3f74bcc^{tree}=0523166 整树逐字节相同、git diff 空输出，无独有内容；3 枚同族（prettier --write 前 stash），已由归档包装 b3801aa 并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "63f5e81d4848e78f9155a7fb536ecb55ef95fdde": "b219 提交 stepby-vue（354a1a9）时 lint-staged 在 prettier --write 之前留下的 WIP（父 3f74bcc）。WIP 含全部 4 文件改动（isDark 重绘守卫 chartDarkMode.guard.test.ts + frontendError/index.vue 的 watch([isDark,locale]) + reportBoard/index.vue 的 watch(isDark) + reportBoardSnapshot 的 settings mock，62+/5-），正是 b219 的工作内容。正式提交 354a1a9 已含全部语义（守卫 6 处 isDark 判据 / 两页 isDark watch / 测试桩 mock 均在 HEAD）。git diff 63f5e81 354a1a9 仅 2 文件 17+/9- 差异：chartDarkMode.guard.test.ts 的 codeOnly 调用折行 + reportBoard/index.vue 的 watch 回调折行，逐行核对全为 prettier 折行格式差异、无任何独有代码/注释丢失（与 5389967(b204)/5d4a407(b217) 同族）。已按树哈希尺并入 refs/archive/lint-staged-backups（新 tip 810d9c6，tree=HEAD a2436a9），无不可逆清理。"
   }
 }
