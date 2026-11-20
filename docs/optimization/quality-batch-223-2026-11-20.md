@@ -221,7 +221,14 @@ b204–b222 二十个增量轮累积的漂移（`docs/optimization/current-basel
 
 ### 7.4 悬挂提交与行尾
 
-- `dangling_audit.py`：三仓**新增不可达提交 0 枚**（vue 17 枚全在基线内、归档引用 ref 逐枚核对）。
+- `dangling_audit.py` 首跑**判红 1 枚**：`stepby-vue a6a4a07`——它是本批前端提交时
+  husky/lint-staged 用 `git stash create` 生成的备份（subject `WIP on main: 354a1a9`）。
+  **内容回查（树哈希尺）**：`git diff --stat a6a4a07 HEAD` **空输出** ⇒ 该备份整树 =
+  已提交的 `9d3486e` 整树，lint-staged 的 `prettier --write` / `eslint --fix` 一个字节都没改。
+  处置按 b86 §12 / b91 的既有通道：`commit-tree`（parent = 上一归档 tip + 该备份）生成
+  `d310f91 archive(b223): …` 并 `update-ref refs/archive/lint-staged-backups`；再把逐枚证据写进
+  baseline 的 `dispositions`（`--update-baseline` 会**拒绝**没有证据的登记，这正是 b107 立的口径）。
+  复跑：**无新增不可达提交**（合计 17 枚全在基线、归档引用覆盖 147 枚逐枚 `rev-list` 核对）。
 - `eol_discipline.py`：三仓工作树/索引行尾**全部等于 `.gitattributes` 声明**。
 - `tenant-audit` 门禁**自动重生成**了 `docs/optimization/tenant-audit.{json,md}`：`scannedFiles`
   567→568（新模块进采集面），R8.7 的 evidence 列表自动带上 `common/dataset_scope.rs`，
@@ -229,11 +236,13 @@ b204–b222 二十个增量轮累积的漂移（`docs/optimization/current-basel
 
 ### 7.5 提交
 
-- **根仓**：本台账 + `CHANGELOG.md`（新增 `[Unreleased]` 段）+ `deploy/README.md`（升级小节）+
-  `AGENTS.md` / `TESTING.md` / `current-baselines.json` 基线刷新 + 租户审计产物 + 子模块 gitlink。
-- **stepby-axum**：`common/dataset_scope.rs`（新）、`common/dataset_sql.rs`、`common/mod.rs`、
+- **stepby-axum** `4702249`：`common/dataset_scope.rs`（新）、`common/dataset_sql.rs`、`common/mod.rs`、
   `service/report_dataset_service.rs`、`integration_tests/{mod,report_dataset_scope}.rs`、
   `locales/{zh-CN,en-US}.yml`。
-- **stepby-vue**：`views/report/dataset/{index.vue,sqlBackfill.test.ts}`、
-  `i18n/locales/{zh-CN,en-US}/system.ts`。
-- 三仓 tracked 干净、gitlink 逐字符一致、无 stash。
+- **stepby-vue** `9d3486e`：`views/report/dataset/{index.vue,sqlBackfill.test.ts}`、
+  `i18n/locales/{zh-CN,en-US}/system.ts`（husky 钩子跑过 eslint --fix + prettier --write，
+  备份 `a6a4a07` 的树与提交树逐字节相同）。
+- **根仓** `7491307`：本台账 + `CHANGELOG.md`（新增 `[Unreleased]` 段）+ `deploy/README.md`（升级小节）+
+  `AGENTS.md` / `TESTING.md` / `current-baselines.json` 基线刷新 + 租户审计产物 + 两个 gitlink。
+- 随后一枚 `fix(gates,b223)`：`dangling-audit-baseline.json`（归档登记 + 逐枚证据）。
+- 三仓 tracked 干净、gitlink 逐字符一致（`4702249` / `9d3486e`）、无 stash。
