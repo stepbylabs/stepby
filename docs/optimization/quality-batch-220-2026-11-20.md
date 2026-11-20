@@ -130,7 +130,7 @@
 **终态提交**（三仓按文件 add、UTF-8 无 BOM、无悬挂提交）：
 ```
 根仓（修复）：dd14725  fix(gates,b220): prod_spans 双视图 raw 口径漂移 + dialect_audit raw 假绿根治
-根仓（台账）：见本文件后续提交
+根仓（台账）：7e85acf  docs(b220): 台账 —— b219 双视图残留根治 + 方言 raw 假绿 + 报表跨租方案定稿
 stepby-axum：无改动（报表 SQL 跨租维持挂账，方案已定稿）
 stepby-vue ：无改动
 ```
