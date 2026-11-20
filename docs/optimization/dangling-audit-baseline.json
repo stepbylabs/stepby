@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T04:16:39Z",
+  "generatedAt": "2026-11-20T05:11:49Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -262,10 +262,11 @@
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
-        "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a"
+        "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
+        "8d32f4828e84d2bbc76b545f9a864e8a67379a47"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "8f937c6722f913ceda1b653b1271ba625387ce2b"
+      "tip": "6e7d91453fe9ec796cd0d7b85012ea425207d4b5"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -432,6 +433,7 @@
     "a7cac2e36cfa45a1d4187524e8a1069e9b6d6a58": "b211 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=a120a3b 与提交后 HEAD 579a3ef^{tree}=a120a3b 整树逐字节相同、git diff 空输出，无独有内容；归档包装 3a5c908（父 d8e7f03+a7cac2e，树=HEAD a120a3b）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23": "b212 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=13eb767 与提交后 HEAD 663818e^{tree}=13eb767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 c656386（父 3a5c908+8be768e，树=HEAD 13eb767）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "f15b1ff04c8819dd07dd791e556f3625c15f2777": "b213 lint-staged WIP 树哈希尺定性：tree=8711e598 与 HEAD 85143e6^{tree}=8711e598 整树逐字节相同、git diff 空输出，无独有内容；归档包装 f7c5869（父=c656386+f15b1ff，树=HEAD）并入 refs/archive/lint-staged-backups",
-    "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a": "b215 lint-staged WIP 树哈希尺定性：WIP^{tree}=477d767 与正式提交 cb6eb15^{tree}=477d767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 8f937c6（父=f7c5869+e84db90，树=HEAD 477d767）并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a": "b215 lint-staged WIP 树哈希尺定性：WIP^{tree}=477d767 与正式提交 cb6eb15^{tree}=477d767 整树逐字节相同、git diff 空输出，无独有内容；归档包装 8f937c6（父=f7c5869+e84db90，树=HEAD 477d767）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "8d32f4828e84d2bbc76b545f9a864e8a67379a47": "b216 lint-staged WIP 树哈希尺定性：WIP^{tree}=71c8c0a7 与正式提交 8a207bb^{tree}=71c8c0a7 整树逐字节相同、git diff 空输出，无独有内容；归档包装 6e7d914（父=8f937c6+8d32f48，树=HEAD 71c8c0a7）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

@@ -155,5 +155,26 @@
 | 门禁电池 | run-gates.py --quiet（修复后） | PASS 104 / FAIL 1 / UNRUN 6 —— 唯一 FAIL 是 recover：本台账 §2.1 曾把探针临时夹具写成 `scripts/…mjs` 路径形状，被 recovery_gap 判文档级悬挂未定性；改措辞后单独复跑 `--gate --strict-docs` EXIT=0（未定性 0），终态等价 PASS 105 / FAIL 0 / UNRUN 6 |
 | 前端静态 | vue-tsc / eslint / prettier | EXIT=0 / 0 error / 归一后全过 |
 
-## 7 终态回填（提交后填写）
-- 待填：根仓/axum/vue 提交哈希、门禁电池 PASS/FAIL/UNRUN、悬挂审计、gitlink 一致性。
+## 7 终态回填
+
+| 项 | 值 |
+|---|---|
+| 根仓修复提交 | `9e9d7d6`（2 门禁 + gitlink + 台账） |
+| axum 子仓提交 | `4548a73`（Webhook 重试载荷保真） |
+| vue 子仓提交 | `8a207bb`（4 处 checkPermi 快照收敛 + 守卫） |
+| 门禁电池 | 终态等价 PASS 105 / FAIL 0 / UNRUN 6（唯一 FAIL recover 因台账措辞，修后 EXIT=0） |
+| clippy / vue-tsc / eslint / prettier | 全 0（cargo fmt 归一后 --check exit 0） |
+| 文档守卫 | doc_heading / md_table / n_claim / doc_dup 4 项全过 |
+| 悬挂审计 | 提交后 1 枚 lint-staged WIP `8d32f48`，树哈希尺定性归档 `6e7d914`，red=[] 回 16 枚基线 |
+| gitlink 一致性 | axum `4548a73` / vue `8a207bb`，与子仓 HEAD 一致 |
+
+### 7.1 悬挂提交核查与归档
+- 提交后 `dangling_audit.py --json` 报 1 枚新增悬挂 `8d32f48`（vue lint-staged WIP，base=cb6eb15）。
+  树哈希尺定性：`8d32f48^{tree}=71c8c0a7` 与正式提交 `8a207bb^{tree}=71c8c0a7` 整树逐字节相同、
+  `git diff` 空输出，**无独有内容**。
+- 归档：包装提交 `6e7d914`（父 = 上一归档 tip `8f937c6` + WIP `8d32f48`，树 = HEAD `71c8c0a7`）
+  并入 `refs/archive/lint-staged-backups`；baseline dispositions 162→163、archived 141→142。
+  归档后重跑审计 `red=[]`，悬挂回 16 枚基线，无不可逆清理。
+- **E0 防复发**：本轮再次更新 baseline 时改用**二进制写 LF**（`open(p,'wb')`），
+  避免 `json.dump` 文本模式在 core.autocrlf=true 下再次产生工作树 CRLF（eol 门禁复跑 [OK]）。
+- 三仓 tracked 干净、gitlink 一致，无未合并的实质悬挂提交。
