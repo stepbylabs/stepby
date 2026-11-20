@@ -514,6 +514,50 @@ def _is_code_line(stripped: str) -> bool:
     )
 
 
+def _code_before_comment(line: str, suffix: str) -> str:
+    """b216：剥掉**行尾注释**后的代码部分——判 `--selftest` 派发的承重件。
+
+    `_is_code_line` 只认"整行以注释符开头"，行尾注释完全逃逸：未登记的脚本只要在
+    `const x = 1; // 用法：node x --selftest` 或 `X = 1  # 见 --selftest` 里提到它，
+    就会被扫成派发面、被 carrier_gaps 判 FATAL「写了没接线」（可运行假红，probe_A）。
+    真实树已有 11 处这种形态（docstring/行尾注释），只因脚本恰好登记才未暴雷——
+    判据错误被"登记掩盖"不等于判据正确。
+
+    按后缀认注释符：JS/TS 认 `//`、Python/shell 认 `#`；字符串字面量内的注释符不算
+    （`'http://x'` 的 `//` 不剥），转义正确跳过。与 lib.js_comment 的跨行口径对齐，
+    但这里判的是**单行**派发（行尾注释），不引入块注释状态机（派发行不会是块注释续行）。
+    """
+    marker = "//" if suffix.endswith((".mjs", ".js", ".ts")) else "#"
+    out: list[str] = []
+    i, n = 0, len(line)
+    quote = ""
+    esc = False
+    while i < n:
+        c = line[i]
+        if quote:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == quote:
+                quote = ""
+            out.append(c)
+            i += 1
+            continue
+        if c in ('"', "'"):
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if marker == "//" and c == "/" and i + 1 < n and line[i + 1] == "/":
+            break
+        if marker == "#" and c == "#":
+            break
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def derived_face_dirs(gates: list[tuple[str, str, list[str], str | None]]) -> tuple[str, ...]:
     """b206 P1：从**清单登记脚本的实际所在目录**派生扫描面，并入固定 `MANIFEST_FACES`。
 
@@ -584,7 +628,11 @@ def selftest_face(root: str, gates: list[tuple[str, str, list[str], str | None]]
                 rel = os.path.relpath(full, root).replace(os.sep, "/")
                 for no, line in enumerate(lines, start=1):
                     s = line.strip()
-                    if "--selftest" in s and _is_code_line(s):
+                    # b216：两道掩码都必须承重——
+                    # ① `_is_code_line` 排整行注释/docstring（`* node x --selftest` 用法示例）；
+                    # ② `_code_before_comment` 剥行尾注释（`X = 1  # 见 --selftest` 不是派发）。
+                    # 少任何一道都会让未登记脚本被假 FATAL（可运行假红，probe_A）。
+                    if _is_code_line(s) and "--selftest" in _code_before_comment(line, name):
                         found.append((rel, no, s[:160]))
                         break
     return found
@@ -902,6 +950,19 @@ def run_selftest() -> int:
          and not _is_code_line("* node x.mjs --selftest")
          and not _is_code_line("// 实测 --selftest 打进对方的 SYNTH_OK")
          and _is_code_line("if (args.includes('--selftest')) process.exit(selftest())")),
+        ("④-b b216 行尾注释里的 --selftest 不算派发（假红：未登记脚本被判 FATAL）",
+         "--selftest" not in _code_before_comment(
+             "const x = 1; // 用法：node x.mjs --selftest", "x.mjs")
+         and "--selftest" not in _code_before_comment(
+             "MIN_HELP_SERIES = 25  # 见 --selftest 的真树正控", "x.py")
+         and "--selftest" not in _code_before_comment(
+             "echo hi # 跑 --selftest", "x.sh")),
+        ("④-c b216 正控：真代码派发与字符串内 // 不得被误剥（防一律洗绿）",
+         "--selftest" in _code_before_comment(
+             "if (args.includes('--selftest')) process.exit(selftest())", "x.mjs")
+         and "--selftest" in _code_before_comment(
+             "const s = 'http://x'; run('--selftest')", "x.mjs")
+         and _is_code_line("# 用法：跑 --selftest") is False),
         ("④ 真树反证：两份共享实现只在文档注释里提过 --selftest，不得被扫进派发面",
          not any(("dataset-window" in rel) for rel, _n, _t in _real_face)
          and not any(("console-allowlist." in rel) for rel, _n, _t in _real_face)),

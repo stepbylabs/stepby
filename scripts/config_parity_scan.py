@@ -330,6 +330,34 @@ def strip_option(ty: str) -> str:
     return m.group(1) if m else ty
 
 
+def _toml_value_part(raw: str) -> str:
+    """取 TOML 值部分（去掉**字符串外**的行尾注释），保引号原样供 C3 值对账。
+
+    b216：此前用 `raw.split("#")[0]`，违反 TOML 规范——引号字符串里的 `#` 不是注释。
+    合法值 `k = "a#b"` / `secret = "p#w#d"` 被裸截成 `"a` / `"p`，C3 随即把"代码默认与
+    模板一致"误报成 value-diff（可运行假红，probe_B）。现按引号状态推进：只在 quote=""
+    时遇到 `#` 才截断，`\\` 转义正确跳过（与代码侧 lib.rust_lex 的"字符串内符号不算
+    分隔符"同口径）。
+    """
+    quote = ""
+    esc = False
+    for i, ch in enumerate(raw):
+        if quote:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            continue
+        if ch == "#":
+            return raw[:i].strip()
+    return raw.strip()
+
+
 def toml_template(text: str) -> dict[str, str]:
     """模板 → {"段.键": 原始字面量}；顶层 `key = value` 的段名为 ""。
 
@@ -350,7 +378,7 @@ def toml_template(text: str) -> dict[str, str]:
         if m:
             key = m.group(1).strip('"')
             path = f"{section}.{key}" if section else key
-            out[path] = m.group(2).split("#")[0].strip()
+            out[path] = _toml_value_part(m.group(2))
     return out
 
 
@@ -929,6 +957,15 @@ def selftest() -> int:
           dead == ["gamma.stray"], f"实得 {dead}")
     diff = [x[0] for x in value_diffs(code, tmpl)[0]]
     check("⑫ C3 值对账：模板写 7070 而默认 8080 ⇒ 必须报这一条", diff == ["alpha.port"], f"实得 {diff}")
+    # b216：字符串内的 '#' 不是 TOML 注释，值对账不得把它裸截成假差异（probe_B 假红）。
+    hash_tmpl = toml_template('k = "a#b"\nsecret = "p#w#d"\nplain = 1 # 行尾注释\n')
+    check("⑫c TOML 值：引号内 # 不截断、字符串外 # 才截（b216 假红修复）",
+          hash_tmpl == {"k": '"a#b"', "secret": '"p#w#d"', "plain": "1"},
+          f"实得 {hash_tmpl}")
+    hash_code = {"k": '"a#b"'}
+    check("⑫d C3 正控：代码默认与模板字符串值一致（含 #）不得报差异",
+          value_diffs(hash_code, toml_template('k = "a#b"'))[0] == [],
+          f"实得 {value_diffs(hash_code, toml_template('k = \"a#b\"'))[0]}")
     bad_tmpl = dict(tmpl)
     bad_tmpl["alpha.ttl_secs"] = "1"
     check("⑫b 算式默认值真进了 C3：模板把 2592000 写成 1 ⇒ 两条一起报",
