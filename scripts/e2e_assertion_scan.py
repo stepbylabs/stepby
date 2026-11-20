@@ -474,16 +474,27 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
     # "按行过滤 // 与 * 开头"——两次处理会打乱块注释状态机，把真哨兵行一起吞掉（本轮实测回归）。
     code_only = strip_js_comments_keep_lines(text)
     neg_names = _negative_capable_names(code_only)
+    # b213 F6 补齐：code_only 此前**只**喂给 neg_names，其余判据仍打原始 text ⇒
+    # 注释能造假绿（`true /* keep */`）也能造假红（`// ... || true`、块注释里的 record）。
+    # 判据一律走 code 视图（保行结构，行号与原始 lines 对齐）；报告 snippet 仍取原文。
+    code_lines = code_only.split("\n")
+    # strip_js_comments_keep_lines 用 splitlines() 重建，末尾 \n 不产生空元素；
+    # 这里按原始 lines 数补齐，保证两者行号严格一一对应（否则末尾行 i 会越界）。
+    while len(code_lines) < len(lines):
+        code_lines.append("")
+    code_text = code_only
 
     # 字面量 true：每行可能有**多处** record 调用（prettier 未拆行时合法，如
     # `if(x) record(1,...,true); else record(2,...,true)`）。旧实现每行只 re.search 一次且
     # recordSkip 优先，行内第一处之后的调用全逃逸（b188）。改为 finditer 逐处按各自偏移解析。
     CALL_RE = re.compile(r"\brecord(?:Soft|Skip)?\s*\(")
-    for i, line in enumerate(lines, start=1):
-        stripped = line.strip()
+    for i in range(1, len(lines) + 1):
+        stripped = code_lines[i - 1].strip()
+        # 纯注释行一律跳过（双保险）：code 视图里未闭合的跨行模板串可能让文档注释行
+        # 以字符串身份残留（b213 真树 deep-e2e.mjs 5 处即此形态），它们不是判据现场。
         if stripped.startswith("//") or stripped.startswith("*"):
             continue
-        if not CALL_RE.search(line):
+        if not CALL_RE.search(code_lines[i - 1]):
             continue
         if RE_OR_TRUE.search(stripped):
             findings.append({"kind": "or-true", "file": path.replace(os.sep, "/"), "line": i,
@@ -491,22 +502,22 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
         if RE_SUSPECT_TAUTOLOGY.search(stripped):
             findings.append({"kind": "or-ge-zero", "file": path.replace(os.sep, "/"), "line": i,
                              "text": _snippet(lines, i), "note": ""})
-        line_base = sum(len(x) + 1 for x in lines[: i - 1])
-        for hit in CALL_RE.finditer(line):
+        line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
+        for hit in CALL_RE.finditer(code_lines[i - 1]):
             is_skip = hit.group(0).startswith("recordSkip")
             offset = line_base + hit.start()
-            open_paren = text.index("(", offset)
+            open_paren = code_text.index("(", offset)
             if is_skip:
-                if _skip_fake_200(text, open_paren):
+                if _skip_fake_200(code_text, open_paren):
                     findings.append({"kind": "skip-fake-200", "file": path.replace(os.sep, "/"),
                                      "line": i, "text": _snippet(lines, i), "note": ""})
                 continue  # recordSkip 第三参是 reason，不走 record 判据
-            if _literal_true_arg(text, open_paren):
+            if _literal_true_arg(code_text, open_paren):
                 findings.append({"kind": "literal-true", "file": path.replace(os.sep, "/"),
                                  "line": i, "text": _snippet(lines, i), "note": ""})
             # 恒真比较只按**判定实参**判（b79 订正）：detail 参数里 `rowCount >= 0 ? ', rows=' : ''`
             # 是显示三元（rowCount 用 -1 表示"读取失败"，本身可假），报成恒真会逼人改用例消警。
-            args_ge, ok_ge = _call_args(text, open_paren)
+            args_ge, ok_ge = _call_args(code_text, open_paren)
             judge_ge = args_ge[2] if ok_ge and len(args_ge) >= 3 else stripped
             for m2 in RE_GE_ZERO.finditer(judge_ge):
                 name = m2.group(1)
@@ -519,18 +530,20 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
 
     # b194：check 记账族（第二参是判据）。真树三文件当前 0 处违规；这里把判据补上，
     # 否则这三年一旦有人写 check('x', foo || true) 会永久逃过本门禁。
-    for i, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        if stripped.startswith("//") or stripped.startswith("*") or not RE_CHECK_CALL.search(line):
+    for i in range(1, len(lines) + 1):
+        stripped = code_lines[i - 1].strip()
+        if stripped.startswith("//") or stripped.startswith("*"):
             continue
-        line_base = sum(len(x) + 1 for x in lines[: i - 1])
-        for hit in RE_CHECK_CALL.finditer(line):
+        if not RE_CHECK_CALL.search(code_lines[i - 1]):
+            continue
+        line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
+        for hit in RE_CHECK_CALL.finditer(code_lines[i - 1]):
             # 跳过 `function check(` / `const check =(` 定义：实参是形参，不是判据现场
-            prefix = line[: hit.start()]
+            prefix = code_lines[i - 1][: hit.start()]
             if re.search(r"\bfunction\s+$|\b(?:const|let|var)\s+$", prefix):
                 continue
-            open_paren = text.index("(", line_base + hit.start())
-            args, ok = _call_args(text, open_paren)
+            open_paren = code_text.index("(", line_base + hit.start())
+            args, ok = _call_args(code_text, open_paren)
             if not ok or len(args) < 2:
                 continue
             judge = args[1].strip()
@@ -552,10 +565,9 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                     findings.append({"kind": "ge-zero", "file": path.replace(os.sep, "/"),
                                      "line": i, "text": _snippet(lines, i), "note": ge.group(1)})
 
-    for m3 in RE_CATCH_TRUE_EXPR.finditer(text):
-        ln = _line_of(text, m3.start())
-        # 注释行里出现的 `.catch(() => true)` 是**文档引用**（说明旧写法为什么错），不是现场代码；
-        # 不跳过会让"写清楚为什么改"反而被罚，久而久之没人敢写注释。
+    for m3 in RE_CATCH_TRUE_EXPR.finditer(code_text):
+        ln = _line_of(code_text, m3.start())
+        # code 视图里注释已被剥成空串，finditer 不再命中文档引用；保留 _is_comment 作双保险。
         if _is_comment(lines, ln):
             continue
         findings.append(
@@ -567,8 +579,8 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                 "note": ".catch(() => true)",
             }
         )
-    for m4 in RE_CATCH_BLOCK_TRUE.finditer(text):
-        ln = _line_of(text, m4.start())
+    for m4 in RE_CATCH_BLOCK_TRUE.finditer(code_text):
+        ln = _line_of(code_text, m4.start())
         if _is_comment(lines, ln):
             continue
         findings.append(
@@ -582,8 +594,8 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
         )
 
     # Playwright 专有伪类出现在原生 DOM 查询里 ⇒ 运行时必抛 SyntaxError
-    for m5 in RE_PW_PSEUDO_IN_DOM.finditer(text):
-        ln = _line_of(text, m5.start())
+    for m5 in RE_PW_PSEUDO_IN_DOM.finditer(code_text):
+        ln = _line_of(code_text, m5.start())
         if _is_comment(lines, ln):
             continue
         findings.append(
@@ -598,7 +610,7 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
 
     # 去重（同类同行只留一条）
     uniq: dict[tuple, dict] = {}
-    for f in findings + _readout_scan(text, path, lines):
+    for f in findings + _readout_scan(code_text, path, lines):
         uniq.setdefault((f["kind"], f["file"], f["line"]), f)
     findings = sorted(uniq.values(), key=lambda x: (x["file"], x["line"]))
 

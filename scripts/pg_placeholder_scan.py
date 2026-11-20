@@ -90,6 +90,69 @@ def string_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+def mask_code_noise(text: str) -> str:
+    """把字符串字面量内容、行注释 `//`、块注释 `/* */` 替换为等长空格（保留换行）。
+
+    b213：S1/S2/S3 判据此前打在裸文本窗口上，`// 参见 common::sql_dialect::stmt`、
+    `/* DatabaseBackend::Postgres */`、乃至"为另一条 SQL 服务的 stmt(...) 调用"只要落在
+    邻近窗口就能把裸 `?` 洗绿（可运行复现见台账 b213）。判据只应看**代码结构**：
+    字符串里的 `?`/`ph(` 不算 SQL 占位符/方言助手，注释里的 `Postgres` 不算方言 match arm。
+    等长替换保住所有偏移，call_text / wide 切片下标仍可直接用。
+    """
+    out = list(text)
+    n = len(text)
+
+    def blank(a: int, b: int) -> None:
+        for j in range(a, b):
+            if out[j] != "\n":
+                out[j] = " "
+
+    i = 0
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        # 原始字符串 r#"..."# / r"..."：整段跳过（内部 // 与 /* 不算注释）
+        if c == "r" and nxt == "#":
+            h = text.find('"', i + 2)
+            if h >= 0:
+                end = text.find('"#', h + 1)
+                stop = n if end < 0 else end + 2
+                blank(i, stop)
+                i = stop
+                continue
+        if c == '"':
+            start = i
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            blank(start, i)
+            continue
+        if c == "/" and nxt == "/":
+            start = i
+            while i < n and text[i] != "\n":
+                i += 1
+            blank(start, i)
+            continue
+        if c == "/" and nxt == "*":
+            start = i
+            i += 2
+            while i < n:
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    i += 2
+                    break
+                i += 1
+            blank(start, i)
+            continue
+        i += 1
+    return "".join(out)
+
+
 def call_close(text: str, open_paren: int) -> int:
     """返回与 `(` 配对的 `)` 下标（跳过字符串字面量）；找不到返回 -1。"""
     spans = string_spans(text)
@@ -124,11 +187,18 @@ def classify(text: str, m: re.Match) -> str | None:
     call_text = text[m.start() : close + 1]
     if not has_placeholder_literal(call_text):
         return "S0-无占位符"
-    head = text[max(0, m.start() - 400) : m.start()]
-    wide = text[max(0, m.start() - 1500) : close + 1]
-    if "sql_dialect::stmt" in head or "sql_dialect::stmt" in call_text:
+    # b213：方言安全声明必须在**代码结构**上成立，不能靠邻近裸文本：
+    #  - S1 只认调用实参内出现 sql_dialect::stmt（删掉此前 head 400 字邻近——
+    #    一句 `// 参见 common::sql_dialect::stmt` 注释即可洗绿）；
+    #  - S2 的 ph( 可能在构造 SQL 的上游语句里（s2_ph_closure：SQL 由 format!+ph 拼出），
+    #    故保留有限邻近窗，但改在掩码视图上搜——注释里的 `// ph(...)` 不再能洗绿；
+    #  - S3 在剥掉字符串/注释的掩码视图上搜方言 match arm（此前裸文本里
+    #    `/* DatabaseBackend::Postgres */` 块注释即可洗绿）。
+    code_call = mask_code_noise(call_text)
+    wide = mask_code_noise(text[max(0, m.start() - 1500) : close + 1])
+    if "sql_dialect::stmt" in code_call:
         return "S1-共享事实源"
-    if "ph(" in call_text or "ph(" in wide[-700:]:
+    if "ph(" in code_call or "ph(" in wide[-700:]:
         return "S2-本地方言助手"
     if DIALECT_BRANCH.search(wide):
         return "S3-方言分支"
@@ -212,6 +282,27 @@ SYNTH: list[tuple[str, str, int]] = [
         '/// 说明：`#[cfg(test)]` 里的用例不算违规\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
         1,
     ),
+    # b213：方言安全声明必须在代码结构上成立，注释/无关调用不得洗绿
+    (
+        "s1_helper_comment_cannot_wash_green",
+        '// 参见 common::sql_dialect::stmt 的用法\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
+    (
+        "s1_other_call_cannot_wash_green",
+        'let other = crate::common::sql_dialect::stmt(backend, "SELECT 1", []);\nlet s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]);\n',
+        1,
+    ),
+    (
+        "s3_block_comment_cannot_wash_green",
+        '/* 参考 DatabaseBackend::Postgres 分支写法 */\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
+    (
+        "s3_line_comment_cannot_wash_green",
+        '// DatabaseBackend::Postgres 在这里分支\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
 ]
 
 
@@ -245,7 +336,8 @@ def run_selftest() -> int:
     live = scan()
     print(
         f"SYNTH_OK：{len(SYNTH)} 组双向通过（S1/S2/S3 各一条、无占位符与 Rust `?` 控制组、"
-        f"cfg(test) 截断与注释字面量两条刀口控制组）；真实仓当前违规 {len(live)} 处"
+        f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例）；"
+        f"真实仓当前违规 {len(live)} 处"
     )
     return 0
 

@@ -36,7 +36,7 @@ import json
 import os
 import re
 import sys
-from typing import Optional
+from typing import Optional, Tuple
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -92,17 +92,33 @@ FN_HEADER = re.compile(
 )
 
 
-def strip_comment_line(line: str) -> str:
-    """代码面 = 去掉行注释 + **去掉字符串字面量内容**（只留引号对）。
+def strip_comment_line(line: str, in_block: bool = False) -> Tuple[str, bool]:
+    """代码面 = 去掉行注释 + **块注释**（含跨行）+ **去掉字符串字面量内容**（只留引号对）。
 
-    两件事缺一不可：注释里的示例代码（`// 写 is_x: false`）与字符串里的同形状文本
-    都不是注册点。自检 ⑥⑦ 一对一钉住这两支（少一支就是"刀口被文本决定"的老形态）。
+    返回 ``(code, in_block_next)``：块注释状态跨行传递，由 scan_text 逐行接续。
+    两件事缺一不可：注释里的示例代码（`// 写 is_x: false` / `/* is_x: false, */`）与字符串里的
+    同形状文本都不是注册点。b213：原实现只认 `//`，等价的块注释整类逃过代码面剥离——
+    与注释面 extract_comment_text（b212 已认 `/* */`）口径不一，`/* is_x: true, */` 会造假红。
+    这里与 extract_comment_text 共用 Rust 词法口径：`//`/`/* */` 一视同仁，字符串/`r#\"...\"#`
+    内的注释符不算注释（原始串由 extract_comment_text 处理，代码面按普通字符保留即可）。
     """
     out, i = [], 0
     while i < len(line):
         ch = line[i]
-        if ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+        nxt = line[i + 1] if i + 1 < len(line) else ""
+        if in_block:
+            end = line.find("*/", i)
+            if end < 0:
+                return "".join(out), True  # 整行仍在块注释内：代码面为空，状态续到下一行
+            i = end + 2  # 同行闭合：跳过闭合符后继续
+            in_block = False
+            continue
+        if ch == "/" and nxt == "/":
             break  # 行注释及其后内容全部丢弃
+        if ch == "/" and nxt == "*":
+            in_block = True
+            i += 2
+            continue
         if ch in ('"', "'"):
             quote = ch
             out.append(quote)
@@ -120,7 +136,7 @@ def strip_comment_line(line: str) -> str:
             continue
         out.append(ch)
         i += 1
-    return "".join(out)
+    return "".join(out), in_block
 
 
 def extract_comment_text(lines: list[str]) -> str:
@@ -204,8 +220,9 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
     enclosing_fn: Optional[str] = None
     fn_depth = 0  # 进入该函数体**之前**的花括号深度，用于在函数结束时清空
     depth = 0
+    in_block = False  # b213：块注释状态跨行接续（/* ... */ 里的示例字段不得进代码面）
     for idx, raw in enumerate(lines):
-        code = strip_comment_line(raw)
+        code, in_block = strip_comment_line(raw, in_block)
         m_fn = FN_HEADER.search(code)
         if m_fn:
             enclosing_fn = m_fn.group(1)
@@ -360,6 +377,32 @@ SYNTH = [
             "fn ok() {}",
         ],
         "expect": set(),
+    },
+    {
+        "name": "⑥b b213：块注释里的示例字段不得触发 R1/R2（跨行）",
+        "lines": [
+            "/* 历史结构体示例（已废弃）：",
+            "   is_fake: true,",
+            "*/",
+            "fn ok() {}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑥c b213：单行块注释里的示例字段不得触发 R2",
+        "lines": [
+            "const X: u8 = 1; /* 旧写法 is_fake: true, x */",
+            "fn ok() {}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑥d b213：块注释闭合后的真实代码仍须被抓（变异活性）",
+        "lines": [
+            "/* 注释 start */ let is_live = false; // tail",
+            "fn ok() {}",
+        ],
+        "expect": {"R1"},
     },
     {
         "name": "⑦ 正控：字符串里的同形状文本不得触发",
