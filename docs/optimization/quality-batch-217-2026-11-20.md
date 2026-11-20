@@ -182,7 +182,7 @@ b204 建的 `windowOpenNoopener.guard.test.ts` 用 `hasExplicitOpenerClear(整�
 ```
 stepby-vue：01a2cd3  fix(b217): close tenant-audit stripTests and e2e role-binding false-green gaps
 stepby-axum：无代码改动（沿用 b216 起点 4548a73）
-根仓：       （收尾回填）
+根仓：       298fefd  fix(gates,b217): close stripTests/PATCH/iflet false-green gaps + ledger
 ```
 
 **悬挂归档**：vue lint-staged WIP `5d4a407` 与最终提交 `01a2cd3` 逐字节一致（diff 为空、
