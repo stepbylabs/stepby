@@ -170,7 +170,7 @@ export_admin_history(caller_tid, tenant_filter, max_rows)
 ### 7.4 提交
 
 - 终态：**stepby-axum `87176f4`**（`34498fe` 服务修复 + `87176f4` HTTP 字节测试）·
-  **stepby-vue `43b418a`** · **根仓**（本台账 + CHANGELOG + 基线 + 子模块 gitlink）。
+  **stepby-vue `43b418a`** · **根仓 `5910651`**（本台账 + CHANGELOG + 基线 + 子模块 gitlink）。
   三仓 tracked 干净、gitlink 逐字符一致、无 stash。
 - **stepby-axum**：`src/ai/service.rs`（查询拆分 + 导出上限 + 1 条单测）。
 - **stepby-vue**：`src/views/monitor/aiHistory/index.vue`、`src/plugins/download.ts`、
