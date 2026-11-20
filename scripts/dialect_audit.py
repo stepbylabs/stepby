@@ -119,6 +119,39 @@ def strip_comments(text: str) -> str:
                 in_str = False
             i += 1
             continue
+        # b220：raw string `r"…"` / `r#"…"#` / `r##"…"##` / `br"…"` 必须整体原样保留。
+        # 此前不认 raw：raw 里 JSON 的裸 `"` 被当普通字符串起点，随后的 URL `//` 被判行注释，
+        # 把同一行后面的真 SQL（`INSERT OR IGNORE INTO …`）一并剥掉 ⇒ 假绿（victim 0 finding，
+        # control 把 // 改 XX 就报）。raw 串内注释符不是注释，整体跳过即修复；保留内容以维持
+        # 本函数"字符串内容可读（SQL 可检）"的语义——与 lib.rust_lex 的 raw 边界口径一致。
+        raw_start = -1
+        j = i
+        if ch in "rb" and i + 1 < n and text[i + 1] in 'r"#':
+            j = i + 2 if text[i + 1] == "r" else i + 1
+        elif ch == "r":
+            j = i + 1
+        if j > i or ch == "r":
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                raw_start = i
+        if raw_start >= 0:
+            # 找闭合 '"' + 等量 '#'
+            k = j + 1
+            close = -1
+            while k < n:
+                if text[k] == '"':
+                    tail = k + 1
+                    if all(t < n and text[t] == "#" for t in range(tail, tail + hashes)):
+                        close = tail + hashes
+                        break
+                k += 1
+            end = close if close >= 0 else n
+            out.append(text[i:end])  # 原样保留（含换行，保住行号）
+            i = end
+            continue
         if ch == "'":
             # Rust 里 `'` 有两种身份：**字符字面量** `'"'` / `'\n'` 与 **生命周期** `'static。
             # 把生命周期当字符串起点会让扫描器从此瞎掉（selftest 抓到过：`-> &'static str`
@@ -661,6 +694,13 @@ pub async fn bb(db: &DatabaseConnection) -> Result<(), DbErr> {
     .await
 }
 ''',
+    # b220：raw string 里的 JSON 含 URL（http://）时，// 不得被当行注释把后面的裸 SQL 洗掉。
+    # 这是"假绿"——旧 strip_comments 不认 raw，victim 报 0、control（// 改 XX）才报。
+    "raw_json_url.rs": '''
+pub fn raw_doc() -> &'static str {
+    r#"{"url": "http://example.com/doc", "q": "INSERT OR IGNORE INTO t VALUES (1)"}"#
+}
+''',
 }
 
 EXPECT = {
@@ -682,6 +722,7 @@ EXPECT = {
     "placeholder_partial.rs": 1,
     "dbbackend_alias.rs": 0,
     "dbbackend_bare.rs": 1,
+    "raw_json_url.rs": 1,
 }
 
 

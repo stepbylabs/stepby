@@ -66,7 +66,7 @@ from typing import NoReturn
 
 # b214：Rust 块注释词法单一事实源——保证作为脚本直跑与被 import 两种情况下 lib 都可见。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib.rust_lex import rust_code_lines, selftest as rust_lex_selftest  # noqa: E402
+from lib.rust_lex import selftest as rust_lex_selftest  # noqa: E402  （b220：prod_spans 已统一用 code_view）
 
 # GBK 控制台下打印中文必须先换 UTF-8（N-11，`py_console_discipline.py` 常驻判这一条）。
 if hasattr(sys.stdout, "reconfigure"):
@@ -381,20 +381,22 @@ def close_of_block(lines: list[str], start_idx: int, codes: list[str] | None = N
 def prod_spans(text: str) -> list[tuple[int, int]]:
     """生产代码行区间（闭区间，0 基）：只剔"确定为测试专用"的属性块/声明。
 
-    b214：属性判定走 `rust_code_lines` 的代码视图——块注释（含嵌套）内的行被置空格，
-    独立成行的 `#[cfg(test)]` 若处在 `/* … */` 里就不再被当真刀（此前只 `line.strip()`
-    字面匹配，块注释内属性行把后续整段生产码剔出视野，下游三把门禁假绿）。
-    code_of 保持单行词法（它的职责是"行内 "//" 截断"），跨行块注释统一由 rust_code_lines 管。
+    b214：属性判定走代码视图——块注释（含嵌套）内的行被置空格，独立成行的 `#[cfg(test)]`
+    若处在 `/* … */` 里就不再被当真刀（此前只 `line.strip()` 字面匹配，块注释内属性行把
+    后续整段生产码剔出视野，下游三把门禁假绿）。
+    b220：属性判定与形状/配对判定**统一消费 code_view 这唯一一份视图**。此前属性判定用
+    `rust_code_lines`（按语义**保留** raw string 内容），而形状/配对用 `code_view`（raw 跨行
+    置空格）——raw 串里独占一行的 `#[cfg(test)]` 文档文本被前者当真属性、后者又看不到它，
+    于是把 raw 闭合后的真生产块整段剔出采集面（iflet/rusthyg 双双假绿）。属性是语法结构，
+    本就不该在字符串/raw 内判定，统一用剥 raw 的 code_view 即从根上消除双视图口径漂移。
     """
     lines = text.splitlines()
-    code_lines = rust_code_lines(text)
-    # b219：属性判定用 rust_code_lines（剥块注释/行注释、保留字符串），
-    # 属性后的形状/块配对用 code_view（剥块注释 + raw 跨行），两者各自单源、互不混用。
+    # b220：唯一代码视图——属性判定 + 形状 + 块配对全部消费这一份，杜绝跨视图口径漂移。
     view = code_view(lines)
     excl: list[tuple[int, int]] = []
     i = 0
     while i < len(lines):
-        if is_test_only_attr(code_lines[i].strip()):
+        if is_test_only_attr(view[i].strip()):
             shape, at = _shape_after_attr(lines, i, view)
             if shape == "block":
                 excl.append((i, close_of_block(lines, at, view)))
@@ -901,6 +903,21 @@ def _selftest() -> int:
          code_of("/* if let Ok(x) = f() { } */ pub fn prod() {}")
          == "/* if let Ok(x) = f() { } */ pub fn prod() {}"),
     ])
+    # b220：prod_spans 级双向夹具（此前 selftest 只测 code_of 单函数，是"自我循环论证"盲区）。
+    # raw 串里独占一行的 `#[cfg(test)]` 是文档文本，不得把 raw 闭合后的生产码剔出采集面。
+    raw_attr_src = (
+        "fn doc() -> &'static str {\n"
+        "    r#\"\n#[cfg(test)]\n\"#\n}\n"
+        "fn prod() {\n"
+        "    let x = 1;\n"
+    )
+    raw_attr_spans = prod_spans(raw_attr_src)
+    checks.append(("b220：raw 串内独占行的 `#[cfg(test)]` 不得吞掉 raw 后的生产码（假绿）",
+                   in_prod(raw_attr_spans, 4) and in_prod(raw_attr_spans, 5)))
+    real_test_block = "fn doc() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn kept() {}\n"
+    real_test_spans = prod_spans(real_test_block)
+    checks.append(("b220 对照：真 `#[cfg(test)] mod tests{}` 块内的测试码须被剔除、块外生产码保留（防一律放行）",
+                   not in_prod(real_test_spans, 3) and in_prod(real_test_spans, 5)))
 
     bad = [d for d, ok in checks if not ok]
     if bad:
