@@ -87,7 +87,7 @@
 | `resolve_user_tenant(...)` 的 `None` 分支 | `add_user`、`edit_user`（仅两处） | 同一句"无部门 ⇒ 0"喂给两个入口 ⇒ 改成 `fallback_tid` 参数（新增=操作者、编辑=现有），两处同步 |
 | "部门名 → (dept_id, tenant_id)" | 仅导入一处（`dept_map`） | 与新增走同一条 `tenant_allowed` 语义；歧义改显式错误 |
 | `find_active_all(None)`（全租户加载后内存匹配） | 全仓 grep：**仅导入一处** | 已收窄为 `tenant_scope`；其余 `find_active_all(...)` 调用方都显式传了 scope（`sys_dept_service` 的 None 分支有注释说明并已修） |
-| "无 X ⇒ 平台租户 0" 的写法 | `resolve_user_tenant` 旧实现、导入 `None => (None, 0)` | 两处同源，本轮一起消灭；全仓 grep `=> (None, 0)` / `Ok(0)` 无其它业务归属点 |
+| "无 X ⇒ 平台租户 0" 的写法 | `resolve_user_tenant` 旧实现、导入 `None => (None, 0)` | 两处同源，本轮一起消灭。全仓 `return Ok(0)` 另 9 处**逐处抽查**（op_recording 步骤序号、config/msg/notice/operlog 的"空集 ⇒ 删除 0 条"计数）均非租户归属，不属同类 |
 | 行数/大小上限 | `op_recording::import_recording`（`MAX_STEPS_PER_RECORDING`）、导出（`EXPORT_MAX_ROWS`） | 同族守卫已存在；导入是缺的那一处，本轮补齐 |
 
 ### ② 同一入口 / 同一业务键的分层口径
@@ -169,5 +169,5 @@ runner 退出码因"有 UNRUN"为 1，属三态设计本意，不是回归）。
   `refs/archive/lint-staged-backups`，逐枚证据写进 baseline `dispositions` 后 `--update-baseline` 登记。
   复跑：**无新增不可达提交**（合计 17 枚全在基线、归档引用覆盖 149 枚逐枚核对）。
 - `eol_discipline.py`：三仓工作树/索引行尾与 `.gitattributes` 声明一致。
-- 终态提交：**stepby-axum `2edc191`** · **stepby-vue `d544200`** · **根仓**（本台账 + CHANGELOG + 基线 +
-  子模块 gitlink）。三仓 tracked 干净、gitlink 逐字符一致、无 stash。
+- 终态提交：**stepby-axum `2edc191`** · **stepby-vue `d544200`** · **根仓 `68c0b18`**（本台账 + CHANGELOG +
+  基线 + 子模块 gitlink）。三仓 tracked 干净、gitlink 逐字符一致（`2edc191` / `d544200`）、无 stash。
