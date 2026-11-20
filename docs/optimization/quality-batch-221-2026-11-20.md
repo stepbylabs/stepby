@@ -141,7 +141,7 @@
 stepby-axum：866fe8d  fix(b221): 清理区间 end 边界单源化根治多删/漏删
 stepby-vue ：无改动（QuickEntryPanel 权限疑点经 checkPermi 契约证伪）
 根仓（修复）：db07dbb  fix(gates,b221): cfg(test) raw假绿根治 + 悬挂归档 + gitlink
-根仓（台账）：<本提交>（回填后见 git log）
+根仓（台账）：660adf1  docs(b221): 台账
 ```
 
 **悬挂核查**：归档 `63f5e81` 后 `git fsck --no-reflogs --unreachable` 三仓无未登记新增，审计 red=[]。
