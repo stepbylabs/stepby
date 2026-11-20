@@ -38,6 +38,29 @@ def _blank_range(chars: list[str], start: int, end: int) -> None:
             chars[j] = " "
 
 
+def _is_one_char_literal(inner: str) -> bool:
+    """inner（引号之间、不含两端 `'`）是否恰好是一个 Rust char 字面量内容。
+
+    b222：`'x'` / `'中'`（单字符）、`'\\n'` / `'\\''` / `'\\\\'`（简单转义）、
+    `'\\x41'`（两位 hex）、`'\\u{1F600}'`（Unicode 花括号）才是字符字面量。
+    `'a>(x: &'` 这类多字符 inner 是生命周期误配，必须返回 False。
+    """
+    if not inner:
+        return False
+    if inner[0] != "\\":
+        return len(inner) == 1
+    if len(inner) == 2:
+        return inner[1] in "nrt0\\'\""
+    if len(inner) == 4 and inner[1] == "x":
+        return all(c in "0123456789abcdefABCDEF" for c in inner[2:])
+    # b222 主审修正：inner 是引号内原文，含前导反斜杠（源码 `'\u{1b}'` ⇒ inner=`\u{1b}`）。
+    # 半成品误写 startswith("u{")（无前导 `\`）⇒ 合法 Unicode 转义被判为生命周期而不 mask，
+    # 在 rust_mask_noise 视图里留下字符字面量内容 ⇒ 取不到当没有的假绿。这里同时校正前缀与切片。
+    if inner.startswith("\\u{") and inner.endswith("}") and len(inner) > 4:
+        return all(c in "0123456789abcdefABCDEF" for c in inner[3:-1])
+    return False
+
+
 def _scan(text: str, *, mask_strings: bool) -> str:
     """统一词法状态机。mask_strings=True → rust_mask_noise；False → rust_code_lines 的逐行基础。"""
     out = list(text)
@@ -120,7 +143,11 @@ def _scan(text: str, *, mask_strings: bool) -> str:
             i = k
             continue
 
-        # --- 字符字面量 'x' / '\'' （有闭合引号才算；`'a` 生命周期按普通字符） ---
+        # --- 字符字面量 'x' / '\'' ---
+        # b222：找到闭合 `'` 后必须验证引号内**恰好一个逻辑字符**。旧实现见到任意闭合
+        # 就当字符字面量吞，于是 `&'a str, b: &'a str` 从首个 `'` 到第二个 `'` 的
+        # `<'a str, b: &` 被整段吞成空格（生命周期误配）——判据关键字若落在其间即假绿。
+        # 验证后：`'a` 这种多字符 inner 判为生命周期，首个 `'` 当普通字符发射继续扫描。
         if ch == "'":
             k = i + 1
             closed = -1
@@ -129,16 +156,18 @@ def _scan(text: str, *, mask_strings: bool) -> str:
                     k += 2
                     continue
                 if text[k] == "'":
-                    closed = k + 1
+                    closed = k
                     break
                 if text[k] == "\n":
                     break
                 k += 1
-            if closed >= 0:
+            if closed >= 0 and _is_one_char_literal(text[i + 1 : closed]):
+                end = closed + 1
                 if mask_strings:
-                    _blank_range(out, i, closed)
-                i = closed
+                    _blank_range(out, i, end)
+                i = end
                 continue
+            # 否则（无闭合 / inner 非单字符）按普通字符继续，让后续词法正常推进
 
         # --- 行注释 // ---
         if ch == "/" and nxt == "/":
@@ -192,6 +221,18 @@ def selftest() -> int:
         ("char_slash", "let c = '/'; // tail\npub fn prod() {}", "keeps_char", "code"),
         # 行注释截断
         ("line_comment", "let x = 1; // #[cfg(test)]\npub fn prod() {}", "keeps_prod", "code"),
+        # b222：生命周期标注不得被误当字符字面量吞掉（假绿入口）。
+        # old: 首个 ' 到下一个 ' 之间的 `'a, 'b>(a: &` 被吞成空格；new: 原样保留。
+        ("lifetime_between_code",
+         "fn f<'a, 'b>(a: &'a str, b: &'b str) { tokio::spawn(work()); }",
+         "keeps_lifetimes", "mask"),
+        # 对照组：合法字符字面量仍须被 mask 吞（新验证不得把它们误判成生命周期而保留）。
+        # b222 主审补 `\x41` / `\u{1b}` / `\u{1F600}`：半成品的 unicode 前缀判据漏前导反斜杠，
+        # 会让这类字面量残留到掩码视图（假绿），夹具必须钉死它们也被吞。
+        ("char_escape_still_masked",
+         "fn f() { let a = '\\n'; let b = '\\\\'; let c = '\\''; let d = '\\x41'; "
+         "let e = '\\u{1b}'; let g = '\\u{1F600}'; }",
+         "no_char_lit", "mask"),
     ]
     bad: list[str] = []
     for label, src, want, mode in cases:
@@ -214,6 +255,12 @@ def selftest() -> int:
             bad.append(f"{label}: 真生产码被误剥")
         if want == "keeps_char" and "'/'" not in joined:
             bad.append(f"{label}: 字符字面量被误剥")
+        if want == "keeps_lifetimes" and "'a, 'b" not in got_mask:
+            bad.append(f"{label}: 生命周期标注被误当字符字面量吞掉（假绿入口，中间真代码随lost）")
+        if want == "no_char_lit" and any(
+            lit in got_mask for lit in ("'\\n'", "'\\\\'", "'\\''", "'\\x41'", "'\\u{1b}'", "'\\u{1F600}'")
+        ):
+            bad.append(f"{label}: 合法转义字符字面量未被 mask（新验证误判成生命周期）")
     # 嵌套深度活性：三个 /* 配三个 */ 后生产码必须回来
     deep = "/* a /* b /* c */ d */ e */\n#[cfg(test)]\nmod t;\npub fn ok() {}"
     deep_code = "\n".join(rust_code_lines(deep))
