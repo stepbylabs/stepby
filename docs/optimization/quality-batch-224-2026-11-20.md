@@ -252,6 +252,8 @@ b223 作用域）——平台数据集与租户作用域路径未被引用校验
 
 ### 7.4 提交
 
+- 终态：**stepby-axum `372f6d5`** · **stepby-vue `56e7c2b`** · **根仓 `9c267de`**（前序：本台账/基线/CHANGELOG）。
+  三仓 tracked 干净、gitlink 逐字符一致（`372f6d5` / `56e7c2b`）、无 stash。
 - **stepby-axum**：`service/report_dataset_service.rs`（引用完整性 + 删除守卫 + 单测）、
   `integration_tests/{mod,report_dashboard_integrity}.rs`、`locales/{zh-CN,en-US}.yml`。
 - **stepby-vue**：`views/report/params.ts`（新）+ `params.test.ts`、`views/report/designer/{index.vue,canvasLayout.ts}`、
