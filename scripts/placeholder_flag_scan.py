@@ -92,31 +92,34 @@ FN_HEADER = re.compile(
 )
 
 
-def strip_comment_line(line: str, in_block: bool = False) -> Tuple[str, bool]:
-    """代码面 = 去掉行注释 + **块注释**（含跨行）+ **去掉字符串字面量内容**（只留引号对）。
+def strip_comment_line(line: str, in_block: bool | int = False) -> Tuple[str, int]:
+    """代码面 = 去掉行注释 + **块注释**（含跨行/嵌套）+ **去掉字符串字面量内容**（只留引号对）。
 
-    返回 ``(code, in_block_next)``：块注释状态跨行传递，由 scan_text 逐行接续。
-    两件事缺一不可：注释里的示例代码（`// 写 is_x: false` / `/* is_x: false, */`）与字符串里的
-    同形状文本都不是注册点。b213：原实现只认 `//`，等价的块注释整类逃过代码面剥离——
-    与注释面 extract_comment_text（b212 已认 `/* */`）口径不一，`/* is_x: true, */` 会造假红。
-    这里与 extract_comment_text 共用 Rust 词法口径：`//`/`/* */` 一视同仁，字符串/`r#\"...\"#`
-    内的注释符不算注释（原始串由 extract_comment_text 处理，代码面按普通字符保留即可）。
+    返回 ``(code, block_depth_next)``：块注释**深度**跨行传递，由 scan_text 逐行接续。
+    b214：Rust 块注释可嵌套（`/* /* */ */`），此前单行遇首个 `*/` 即停，嵌套内层闭合后的
+    注释文本（`is_fake: true,`）残留到代码面 ⇒ R2 假红。状态从 bool 升为 int depth，
+    兼容传入 bool（True→1）。与注释面 comment_text_per_line 共用嵌套口径。
     """
+    depth = int(in_block)
     out, i = [], 0
     while i < len(line):
         ch = line[i]
         nxt = line[i + 1] if i + 1 < len(line) else ""
-        if in_block:
-            end = line.find("*/", i)
-            if end < 0:
-                return "".join(out), True  # 整行仍在块注释内：代码面为空，状态续到下一行
-            i = end + 2  # 同行闭合：跳过闭合符后继续
-            in_block = False
+        if depth:
+            if ch == "/" and nxt == "*":
+                depth += 1
+                i += 2
+                continue
+            if ch == "*" and nxt == "/":
+                depth -= 1
+                i += 2
+                continue
+            i += 1  # 块注释内字符不进代码面
             continue
         if ch == "/" and nxt == "/":
             break  # 行注释及其后内容全部丢弃
         if ch == "/" and nxt == "*":
-            in_block = True
+            depth = 1
             i += 2
             continue
         if ch in ('"', "'"):
@@ -136,32 +139,37 @@ def strip_comment_line(line: str, in_block: bool = False) -> Tuple[str, bool]:
             continue
         out.append(ch)
         i += 1
-    return "".join(out), in_block
+    return "".join(out), depth
 
 
-def extract_comment_text(lines: list[str]) -> str:
-    """提取一组（窗口内）源码行里的**注释文本**：`//` 行注释 + `/* … */` 块注释（含跨行）。
+def comment_text_per_line(lines: list[str]) -> list[str]:
+    """逐行返回该行的**注释文本**（`//` 行注释 + `/* … */` 块注释含嵌套跨行）。
 
-    b212：R3「注释自曝」此前只认以 `//` 开头的整行，等价的 `/* 当前无… */` 整类逃逸——
-    与 strip_comment_line（代码面）口径不一致：一处把注释剥掉、另一处只认一种注释形态。
-    这里统一按 Rust 词法提取：字符串字面量（含 `r#"…"#`）内的 `//`/`/*` 不算注释，
-    块注释跨行续到 `*/`，只返回注释文本本身供 GIVEAWAY 匹配（代码面文本不参与，防假红）。
+    b214：状态必须从**文件首行**逐行推进并缓存，R3 才能取窗口切片。此前
+    `extract_comment_text(window)` 每次从 in_block=False 开始，块注释起始行在窗口外时，
+    窗口内的自曝续行被当代码跳过 ⇒ R3 唯一检出点消失（可运行假绿，probe1-C）。
+    Rust 块注释可嵌套（`/* /* */ */`），用 depth 计数，归零才结束。
+    字符串/`r#"…"#` 内的注释符不算注释（与代码面 strip_comment_line 同口径）。
     """
     out: list[str] = []
-    in_block = False
+    block_depth = 0
     for line in lines:
+        parts: list[str] = []
         i = 0
         while i < len(line):
             ch = line[i]
             nxt = line[i + 1] if i + 1 < len(line) else ""
-            if in_block:
-                end = line.find("*/", i)
-                if end < 0:
-                    out.append(line[i:])
-                    break
-                out.append(line[i:end])
-                in_block = False
-                i = end + 2
+            if block_depth:
+                if ch == "/" and nxt == "*":
+                    block_depth += 1
+                    i += 2
+                    continue
+                if ch == "*" and nxt == "/":
+                    block_depth -= 1
+                    i += 2
+                    continue
+                parts.append(ch)
+                i += 1
                 continue
             # 原始字符串 r#"..."# / 普通字符串：整段跳过（内部注释符不算注释）
             if ch == "r" and nxt == "#":
@@ -185,14 +193,20 @@ def extract_comment_text(lines: list[str]) -> str:
                     i += 1
                 continue
             if ch == "/" and nxt == "/":
-                out.append(line[i + 2:])
+                parts.append(line[i + 2:])
                 break
             if ch == "/" and nxt == "*":
-                in_block = True
+                block_depth = 1
                 i += 2
                 continue
             i += 1
-    return "\n".join(out)
+        out.append("".join(parts))
+    return out
+
+
+def extract_comment_text(lines: list[str]) -> str:
+    """一组行的注释文本（薄包装，兼容 selftest/外部调用；状态口径见 comment_text_per_line）。"""
+    return "\n".join(comment_text_per_line(lines))
 
 
 def production_lines(path: str) -> list[str]:
@@ -220,9 +234,12 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
     enclosing_fn: Optional[str] = None
     fn_depth = 0  # 进入该函数体**之前**的花括号深度，用于在函数结束时清空
     depth = 0
-    in_block = False  # b213：块注释状态跨行接续（/* ... */ 里的示例字段不得进代码面）
+    block_depth = 0  # b213/b214：块注释**深度**跨行接续（含嵌套，示例字段不得进代码面）
+    # b214：注释面文本从文件首行逐行推进并缓存，R3 取窗口切片时不再从窗口首行重置状态
+    # （此前块注释起始行在窗口外 ⇒ 窗口内自曝续行被当代码 ⇒ R3 假绿）。
+    comments = comment_text_per_line(lines)
     for idx, raw in enumerate(lines):
-        code, in_block = strip_comment_line(raw, in_block)
+        code, block_depth = strip_comment_line(raw, block_depth)
         m_fn = FN_HEADER.search(code)
         if m_fn:
             enclosing_fn = m_fn.group(1)
@@ -249,8 +266,7 @@ def scan_text(lines: list[str]) -> list[tuple[int, str, str]]:
         # b212：注释面提取统一走 extract_comment_text——`//` 与 `/* */`（含跨行）一视同仁，
         # 与代码面 strip_comment_line 共用"字符串内不算注释"的同一口径，消除块注释逃逸。
         if R3_VALUE.search(code):
-            window = lines[max(0, idx - 3) : idx + 1]
-            comment_text = extract_comment_text(window)
+            comment_text = "\n".join(comments[max(0, idx - 3) : idx + 1])
             if comment_text and GIVEAWAY.search(comment_text):
                 hits.append((idx + 1, "R3", code.strip()))
         depth += code.count("{") - code.count("}")
@@ -346,6 +362,25 @@ SYNTH = [
         "expect": {"R3"},
     },
     {
+        "name": "④e b214：R3 跨行块注释窗口边界——起始行在窗口外、自曝续行在窗口内仍须抓",
+        "lines": [
+            "/* 注释起始",                 # 0 窗口外（对第 4 行而言 idx-3=1）
+            "   当前无过期策略",           # 1 窗口内，自曝词
+            "   第三行",                   # 2
+            "*/",                          # 3
+            "   let done = false;",        # 4 占位（R1/R2 不命中，只有 R3 能抓）
+        ],
+        "expect": {"R3"},
+    },
+    {
+        "name": "④f b214：嵌套块注释内的自曝词不得漏（Rust 块注释可嵌套）",
+        "lines": [
+            "/* outer /* inner */ 当前无过期策略 */",
+            "   let done = false;",
+        ],
+        "expect": {"R3"},
+    },
+    {
         "name": "④b R3 块注释自曝必须抓（b212：/* */ 与 // 一视同仁）",
         "lines": ["    /* 当前无过期策略，先用 false 占位 */", "    let done = false;"],
         "expect": {"R3"},
@@ -392,6 +427,14 @@ SYNTH = [
         "name": "⑥c b213：单行块注释里的示例字段不得触发 R2",
         "lines": [
             "const X: u8 = 1; /* 旧写法 is_fake: true, x */",
+            "fn ok() {}",
+        ],
+        "expect": set(),
+    },
+    {
+        "name": "⑥c2 b214：单行嵌套块注释内的示例字段不得触发 R2（Rust 块注释可嵌套）",
+        "lines": [
+            "const X: u8 = 1; /* outer /* inner */ is_fake: true, */",
             "fn ok() {}",
         ],
         "expect": set(),

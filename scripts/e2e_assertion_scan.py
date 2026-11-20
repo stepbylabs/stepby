@@ -260,6 +260,29 @@ def _regex_can_start(text: str, slash_idx: int) -> bool:
     return False
 
 
+def _pos_in_string(line: str, pos: int) -> bool:
+    """`pos` 处是否落在字符串/模板字面量内部（b214 候选 5）。
+
+    `code_lines` 已剥注释，行内只剩 `'`/`"`/反引号三种引号；逐字符推进维护 quote 状态，
+    转义 `\\` 正确跳过。用于过滤"字符串文本里完整写着一个 record(...,true) 示例"这类
+    假红——它不是判据现场，是文档。避免逼人改文档字符串消警、判据与代码脱钩。
+    """
+    quote = ""
+    i = 0
+    while i < pos and i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        i += 1
+    return bool(quote)
+
+
 def _call_args(text: str, open_paren: int) -> tuple[list[str], bool]:
     """按**括号平衡**取出 `record(` 的顶层实参列表（从函数体内左括号的下标开始）。
 
@@ -504,6 +527,9 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                              "text": _snippet(lines, i), "note": ""})
         line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
         for hit in CALL_RE.finditer(code_lines[i - 1]):
+            # b214：字符串文本里完整写着的 record(...,true) 是文档，不是判据现场（假红）
+            if _pos_in_string(code_lines[i - 1], hit.start()):
+                continue
             is_skip = hit.group(0).startswith("recordSkip")
             offset = line_base + hit.start()
             open_paren = code_text.index("(", offset)
@@ -538,6 +564,9 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
             continue
         line_base = sum(len(x) + 1 for x in code_lines[: i - 1])
         for hit in RE_CHECK_CALL.finditer(code_lines[i - 1]):
+            # b214：字符串文本里的 check(...,true) 示例是文档，不是判据现场（假红）
+            if _pos_in_string(code_lines[i - 1], hit.start()):
+                continue
             # 跳过 `function check(` / `const check =(` 定义：实参是形参，不是判据现场
             prefix = code_lines[i - 1][: hit.start()]
             if re.search(r"\bfunction\s+$|\b(?:const|let|var)\s+$", prefix):
@@ -841,6 +870,10 @@ def selftest() -> int:
             # —— b188：同一行多处调用，第二处也必须被判（旧 finditer 缺失时只查第一处）——
             "if (x) record(35, 'a', true); else record(36, 'b', true)",  # 两处都 literal-true
             "recordSkip(37, 'a', '无数据', null); recordSkip(38, 'b', '无数据', true)",  # 第二处 skip-fake-200
+            # —— b214：整条 record 调用写在字符串里是文档，不是判据现场（假红）——
+            'const doc40 = "示例 record(1,\'x\',true) 仅用于说明"',  # not报：双引号
+            "const doc41 = '示例 record(1,\"x\",true) 仅用于说明'",  # not报：单引号
+            "const doc42 = `示例 record(1,'x',true) 仅用于说明`",  # not报：模板串
             "",
         ]
     )

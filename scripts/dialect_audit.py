@@ -146,8 +146,18 @@ def strip_comments(text: str) -> str:
             i = j
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
-            j = text.find("*/", i + 2)
-            j = n if j == -1 else j + 2
+            # b214：Rust 块注释可嵌套（/* /* */ */）。此前 find("*/") 遇首个闭合即停，
+            # 嵌套内层闭合后的注释文本（含 SQL 关键字）残留到代码面 ⇒ 假红。
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text[j : j + 2] == "/*":
+                    depth += 1
+                    j += 2
+                elif text[j : j + 2] == "*/":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
             out.append("".join(c if c == "\n" else " " for c in text[i:j]))
             i = j
             continue

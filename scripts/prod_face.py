@@ -58,10 +58,15 @@ b82 已经为 e2e 侧改过一次（补 `modules/` 目录），Rust 侧这三把
 自检：`python scripts/prod_face.py --selftest`（合成夹具双向 + 真实文件正控，不读库）。
 """
 
+import os
 import re
 import sys
 from pathlib import Path
 from typing import NoReturn
+
+# b214：Rust 块注释词法单一事实源——保证作为脚本直跑与被 import 两种情况下 lib 都可见。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.rust_lex import rust_code_lines, selftest as rust_lex_selftest  # noqa: E402
 
 # GBK 控制台下打印中文必须先换 UTF-8（N-11，`py_console_discipline.py` 常驻判这一条）。
 if hasattr(sys.stdout, "reconfigure"):
@@ -354,12 +359,19 @@ def close_of_block(lines: list[str], start_idx: int) -> int:
 
 
 def prod_spans(text: str) -> list[tuple[int, int]]:
-    """生产代码行区间（闭区间，0 基）：只剔"确定为测试专用"的属性块/声明。"""
+    """生产代码行区间（闭区间，0 基）：只剔"确定为测试专用"的属性块/声明。
+
+    b214：属性判定走 `rust_code_lines` 的代码视图——块注释（含嵌套）内的行被置空格，
+    独立成行的 `#[cfg(test)]` 若处在 `/* … */` 里就不再被当真刀（此前只 `line.strip()`
+    字面匹配，块注释内属性行把后续整段生产码剔出视野，下游三把门禁假绿）。
+    code_of 保持单行词法（它的职责是"行内 "//" 截断"），跨行块注释统一由 rust_code_lines 管。
+    """
     lines = text.splitlines()
+    code_lines = rust_code_lines(text)
     excl: list[tuple[int, int]] = []
     i = 0
     while i < len(lines):
-        if is_test_only_attr(lines[i].strip()):
+        if is_test_only_attr(code_lines[i].strip()):
             shape, at = _shape_after_attr(lines, i)
             if shape == "block":
                 excl.append((i, close_of_block(lines, at)))
@@ -715,6 +727,29 @@ def _selftest() -> int:
     checks.append(("注释与字符串里的 `#[cfg(test)]` 字面量不得决定刀口（前言 ⑬ 的行级形状）",
                    all(in_prod(cp, i) for i in (0, 1, 2))))
 
+    # b214：块注释（含嵌套）内**独立成行**的属性不得决定刀口。此前只 line.strip() 字面匹配，
+    # `/* \n #[cfg(test)] \n */` 里的属性被当真刀，后续整段生产码被剔出三把门禁视野（假绿）。
+    block_attr_src = "\n".join([
+        "/*",                              # 0
+        "#[cfg(test)]",                    # 1 块注释内属性（无 * 前缀）
+        "*/",                              # 2
+        "pub async fn prod() {",           # 3 生产码
+        "    if let Ok(v) = f().await {}", # 4
+        "}",                               # 5
+    ])
+    bp2 = prod_spans(block_attr_src)
+    checks.append(("块注释内独立成行的 #[cfg(test)] 不得决定刀口（b214，下游三门禁同此源）",
+                   all(in_prod(bp2, i) for i in range(6))))
+    nested_attr_src = "\n".join([
+        "/* outer /* inner */ still comment",  # 0 嵌套：首个 */ 后仍在块内
+        "#[cfg(test)]",                        # 1 仍在嵌套块注释内
+        "*/",                                  # 2 归零
+        "pub fn prod() {}",                    # 3
+    ])
+    np = prod_spans(nested_attr_src)
+    checks.append(("嵌套块注释内的 #[cfg(test)] 不得决定刀口（b214 Rust 块注释可嵌套）",
+                   all(in_prod(np, i) for i in range(4))))
+
     # 真实文件正控（⑬ 的同一条课：**"锁的输入非空且形状对"与"锁的结论对"是两件事**）：
     # 这两行都在"声明形属性"之后，旧刀口把它们连同整段文件尾部一起判成测试码。
     #
@@ -782,7 +817,9 @@ def _selftest() -> int:
     print(f"PRODFACE_SYNTH_OK 采集面 {len(checks)} 条双向"
           f"（文件级由声明派生 + 行级排除方向为'宁可多扫' + 缺根/缺量必 FATAL；"
           f"其中真实树正控 {real_checks} 条）")
-    return 0
+    # b214：共享词法库的 selftest 挂在本门禁的 selftest 链上（prodsynth 在电池里），
+    # 否则 rust_lex 的夹具只能手动跑 ⇒ "写了没接线"的假绿隐患。门禁数不变。
+    return rust_lex_selftest()
 
 
 if __name__ == "__main__":

@@ -46,9 +46,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+# b214：Rust 块注释词法单一事实源（块注释内属性不得当刀口）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
 
 # 仓库根 = 本脚本位置反推（不得写死任何副本树）
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,66 +96,14 @@ def string_spans(text: str) -> list[tuple[int, int]]:
 
 
 def mask_code_noise(text: str) -> str:
-    """把字符串字面量内容、行注释 `//`、块注释 `/* */` 替换为等长空格（保留换行）。
+    """把字符串/字符/raw string/行注释/块注释（含嵌套）替换为等长空格（保留换行）。
 
-    b213：S1/S2/S3 判据此前打在裸文本窗口上，`// 参见 common::sql_dialect::stmt`、
-    `/* DatabaseBackend::Postgres */`、乃至"为另一条 SQL 服务的 stmt(...) 调用"只要落在
-    邻近窗口就能把裸 `?` 洗绿（可运行复现见台账 b213）。判据只应看**代码结构**：
-    字符串里的 `?`/`ph(` 不算 SQL 占位符/方言助手，注释里的 `Postgres` 不算方言 match arm。
-    等长替换保住所有偏移，call_text / wide 切片下标仍可直接用。
+    b213：S1/S2/S3 判据此前打在裸文本窗口上被邻近注释洗绿；b214：本地那份词法又漏了
+    Rust 块注释嵌套（`/* /* */ */` 里首个 `*/` 即停 ⇒ 注释内 Postgres 残留 ⇒ S3 假绿）。
+    两份实现同根漂移，现统一委托 lib.rust_lex 单一事实源——等长掩码保住偏移，
+    call_text / wide 切片下标仍可直接用。判据只应看代码结构。
     """
-    out = list(text)
-    n = len(text)
-
-    def blank(a: int, b: int) -> None:
-        for j in range(a, b):
-            if out[j] != "\n":
-                out[j] = " "
-
-    i = 0
-    while i < n:
-        c = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        # 原始字符串 r#"..."# / r"..."：整段跳过（内部 // 与 /* 不算注释）
-        if c == "r" and nxt == "#":
-            h = text.find('"', i + 2)
-            if h >= 0:
-                end = text.find('"#', h + 1)
-                stop = n if end < 0 else end + 2
-                blank(i, stop)
-                i = stop
-                continue
-        if c == '"':
-            start = i
-            i += 1
-            while i < n:
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    i += 1
-                    break
-                i += 1
-            blank(start, i)
-            continue
-        if c == "/" and nxt == "/":
-            start = i
-            while i < n and text[i] != "\n":
-                i += 1
-            blank(start, i)
-            continue
-        if c == "/" and nxt == "*":
-            start = i
-            i += 2
-            while i < n:
-                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
-                    i += 2
-                    break
-                i += 1
-            blank(start, i)
-            continue
-        i += 1
-    return "".join(out)
+    return rust_mask_noise(text)
 
 
 def call_close(text: str, open_paren: int) -> int:
@@ -206,15 +159,19 @@ def classify(text: str, m: re.Match) -> str | None:
 
 
 def prod_view(text: str) -> str:
-    """生产视图：在**代码行**上的 `#[cfg(test)]` 处截断（注释里的字面量不得当刀）。"""
+    """生产视图：在**代码行**上的 `#[cfg(test)]` 处截断（注释里的字面量不得当刀）。
+
+    b214：判据改走 rust_lex 单一事实源——字符串/字符/raw string/行注释/块注释（含嵌套）
+    全部在掩码视图里置空格，只有真代码行上的属性才截断。此前逐行 `line.strip()` 匹配，
+    块注释内独立成行的 `#[cfg(test)]`（无 `*` 前缀）被当真刀，其后裸 `?` SQL 整段漏报。
+    掩码等长保偏移，截断下标直接可在原文 text 上定位。
+    """
+    mask = rust_mask_noise(text)
     start = 0
     for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith(("//", "/*", "*")):
-            start += len(line)
-            continue
-        if "#[cfg(test)]" in stripped:
-            return text[: start + line.find("#[cfg(test)]")]
+        masked_line = mask[start : start + len(line)]
+        if "#[cfg(test)]" in masked_line:
+            return text[: start + masked_line.find("#[cfg(test)]")]
         start += len(line)
     return text
 
@@ -303,6 +260,22 @@ SYNTH: list[tuple[str, str, int]] = [
         '// DatabaseBackend::Postgres 在这里分支\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
         1,
     ),
+    # b214：块注释（含嵌套）内的东西不得决定刀口/洗绿
+    (
+        "s3_nested_block_comment_cannot_wash_green",
+        '/* outer /* inner */ DatabaseBackend::Postgres */\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
+    (
+        "block_comment_cfg_attr_is_not_a_cut",
+        '/*\n#[cfg(test)]\n*/\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
+    (
+        "nested_block_comment_cfg_attr_is_not_a_cut",
+        '/* outer /* inner */ still comment\n#[cfg(test)]\n*/\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
 ]
 
 
@@ -336,8 +309,8 @@ def run_selftest() -> int:
     live = scan()
     print(
         f"SYNTH_OK：{len(SYNTH)} 组双向通过（S1/S2/S3 各一条、无占位符与 Rust `?` 控制组、"
-        f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例）；"
-        f"真实仓当前违规 {len(live)} 处"
+        f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例、"
+        f"b214 三条嵌套块注释反例）；真实仓当前违规 {len(live)} 处"
     )
     return 0
 
