@@ -216,5 +216,25 @@
 | B1 | cargo test --lib scim_external_id_uniqueness... | 见下方终态回填 |
 | 门禁电池 | `run-gates.py --quiet` | 见下方终态回填 |
 
-## 8 终态回填（提交后填写）
-- 待填：根仓/axum/vue 提交哈希、门禁电池 PASS/FAIL/UNRUN、悬挂审计、gitlink 一致性。
+## 8 终态回填
+
+| 项 | 值 |
+|---|---|
+| 根仓修复提交 | `82e2d65`（6 脚本 + gitlink + 台账） |
+| axum 子仓提交 | `b63e7bb`（fail_closed_guard SCIM 采集面扩 group） |
+| vue 子仓提交 | `cb6eb15`（6 文件含新守卫 chartDarkMode.guard.test.ts） |
+| 门禁电池 | PASS 105 / FAIL 0 / UNRUN 6（共 111，854s，无真红；基线 PASS104/FAIL0/UNRUN7，本轮多 1 把跑起来） |
+| clippy / vue-tsc / eslint / prettier | 0 error / 0 warning（含新增守卫文件格式化后复验） |
+| 文档守卫 | doc_heading / md_table / n_claim / doc_dup 4 项全过 |
+| 悬挂审计 | 提交前 red=0；提交后见下方归档记录 |
+| gitlink 一致性 | axum `b63e7bb` / vue `cb6eb15`，与子仓 HEAD 一致 |
+
+### 8.1 悬挂提交核查
+- 提交前 `dangling_audit.py --json`：red=0，悬挂集合全在既有基线（16 枚），无新增。
+- 提交后审计发现 1 枚新增悬挂 `e84db90`（vue 子仓 lint-staged 在 cb6eb15 时产生的 WIP stash）。
+  树哈希尺定性：`e84db90^{tree}=477d767` 与正式提交 `cb6eb15^{tree}=477d767` 整树逐字节相同、
+  `git diff` 空输出，**无独有内容**——WIP 内容已完整着落在正式提交中。
+- 归档：包装提交 `8f937c6`（父 = 上一归档 tip `f7c5869` + WIP `e84db90`，树 = HEAD `477d767`）
+  并入 `refs/archive/lint-staged-backups`；baseline dispositions 161→162、archived 140→141。
+  归档后重跑审计 `red=[]`，悬挂回 16 枚基线，无不可逆清理。
+- 三仓 tracked 干净，gitlink 一致（axum b63e7bb / vue cb6eb15），无未合并的实质悬挂提交。
