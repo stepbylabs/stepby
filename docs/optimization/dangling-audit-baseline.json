@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T02:07:11Z",
+  "generatedAt": "2026-11-21T03:16:11Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -237,6 +237,7 @@
         "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4",
         "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242",
         "bf374f7f69b9b0c082d4c1fab58d7ee37f106c59",
+        "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779",
         "c11e81eeb7ae454202fe9a924979caa1b1ca57ea",
         "c4e32fb94ee2d823ebec9451ad6dc12e706903a6",
         "c591ac848e8a46f54c34b9777b1c198d70c65858",
@@ -291,6 +292,8 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779": "b230 提交 ae285ce 时首次 commitlint 失败产生的 lint-staged 备份：git rev-parse bf8b313^{tree} 与 ae285ce^{tree} 逐字符相同（394817d5873c0a27b8f12a8ad1c1fb429fbff535），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
+    "dbc52adbb4d95257569d1d088b2a235b6f0a24cd": "b230 提交 ae285ce 成功时 lint-staged 备份：树哈希同为 394817d5873c0a27b8f12a8ad1c1fb429fbff535，git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
     "0126df6401ccc561773e8a3528060e05662bea31": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "1e15bdce37a8d6d53b189ca048a31f0834f0c77c": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "249fd9d57a66a7947e18ae4a98392880e366d823": "b91 提交 stepby-vue（2d201c4）时 lint-staged 留下的备份：git rev-parse 249fd9d^{tree} 与 HEAD^{tree} 逐字符相同（e7b4ce7fe123091936905300a7f9f4c738602f26），且 git diff --name-only 249fd9d HEAD 文件数为 0 ⇒ 备份未携带任何未提交内容，钩子在提交时一字未改（与 b88 §11 同一条树哈希纪律）",

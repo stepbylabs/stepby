@@ -171,7 +171,10 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
   `a11yAriaExpanded.guard.test.ts`（`@click="x = !x"` 这类布尔取反型控件必须绑 `:aria-expanded`，b88 项 E：焦点没变、可访问名没变、没有任何 ARIA 变化 ⇒ 读屏用户只能猜箭头）/
   `webStorage.guard.test.ts`（浏览器存储只能经 `utils/webStorage` 这一条通道，裸 `localStorage.*` / `sessionStorage.*` 必须 0 处且**豁免逐条带理由**，b89 项 8）/
   `blankNoopener.guard.test.ts`（`target="_blank"` 必须带 `rel="noopener"`，b89 项 10）/
-  `useMobileFilter.binding.test.ts`（移动端筛选接线按控件点逐个对账）/ `i18n-keys.test.ts`（`t('a.b')` 字面键在 zh/en 双侧可解析）。
+  `useMobileFilter.binding.test.ts`（移动端筛选接线按控件点逐个对账）/ `i18n-keys.test.ts`（`t('a.b')` 字面键在 zh/en 双侧可解析）/
+  `desensitizeDomGuard.test.ts`（脱敏元素的原文不得写进 DOM 属性，e2e 必须从 API 响应取样，b230）/
+  `fakeRequiredField.guard.test.ts`（`<el-form-item required>` 必须配 `prop` + 真实 `:rules`，b230）/
+  `outboundSyncGate.guard.test.ts`（真实出站动作的处理器必须有排在异步之前的同步在途闸，b230）。
   每一把都带三类用例：**真实树 0 违规** + **合成违规必须被抓** + **合规反例不得误报**；只写前两类的守卫等于"恒绿的字符串匹配"，
   第三类是防"换个写法就漏 / 顺手把无关代码判红"的唯一手段（b87 的 msg 腿就是只收 `.ts` 时被真变异抓出来的）。
 
