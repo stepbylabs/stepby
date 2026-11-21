@@ -54,7 +54,19 @@ if hasattr(sys.stdout, "reconfigure"):
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
-SCOPE_DIRS = ["scripts", os.path.join("deploy", "scripts")]
+SCOPE_DIRS = [
+    "scripts",
+    os.path.join("deploy", "scripts"),
+    # b239：子仓里**已入库**的 Python 工具同属"会打印中文的脚本"这一族——
+    # 原作用域只看根仓两处，`stepby-axum/_start_server.py` 与
+    # `stepby-axum/scripts/e2e_sso_oidc.py` 两句中文 print 在 GBK 控制台上照样会崩，
+    # 而它们一直是"判据看不见 ⇒ 永远合规"。目录级只收 `scripts/`（根级零散 .py 里混着
+    # 未入库的一次性探针，把它们判成门禁失败等于让没提交的东西决定门禁颜色）。
+    os.path.join("stepby-axum", "scripts"),
+    os.path.join("stepby-vue", "scripts"),
+]
+# 根级零散脚本：只列**已入库**且需要覆盖的少数几个（目录级扫描会带进未跟踪探针）。
+SCOPE_FILES = [os.path.join("stepby-axum", "_start_server.py")]
 MIN_FILES = 20
 
 # 两种合规写法都认，且**不要求接收者写成 `sys.stdout`**：仓里更常见的形状是
@@ -76,8 +88,66 @@ def is_non_ascii(text: str) -> bool:
     return bool(NON_ASCII_RE.search(text))
 
 
+def code_only(text: str) -> str:
+    """把**注释与字符串字面量**抹成空白，只留可执行代码（b239）。
+
+    # 立案的形状
+
+    `has_guard` 原先是裸正则扫全文：把守卫注释掉（`# sys.stdout.reconfigure(...)`）、
+    或把它写进一个字符串（提示文案/日志样例），正则照样命中 ⇒ 判据认为"已合规"，
+    而真正的第一行中文 print 仍会在 GBK 控制台上抛 `UnicodeEncodeError`。
+    "写了守卫"与"守卫会被执行"是两件事，判据必须打在后者上。
+
+    # 为什么只用于 has_guard，不用于 is_non_ascii
+
+    `is_non_ascii` 取宽（含注释也算非 ASCII）是**有意**的（见上方 NON_ASCII_RE 注释：
+    精确区分"打印 vs 注释"是会漏的形状）。本函数只回答"这行守卫会不会执行"，
+    在该问题上注释与字符串**必须**排除，方向与前者相反且互不替代。
+
+    tokenize 失败（语法残缺的一次性脚本）⇒ 回落到原文：宁可承认一个缺席的守卫
+    （多要求三行代码），也不因解析失败而把"注释里的守卫"当合规。
+    """
+    import tokenize
+
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return text
+    lines = text.splitlines(keepends=True)
+    if not lines:
+        return text
+    # 按行列把待抹区间落成字符下标；同一行可能有多个区间（注释/字符串），从后往前改不串位。
+    spans: list[tuple[int, int]] = []
+    offset = 0
+    line_starts = [0]
+    for ln in lines:
+        offset += len(ln)
+        line_starts.append(offset)
+
+    def pos(row: int, col: int) -> int:
+        r = max(0, min(row - 1, len(line_starts) - 2))
+        return min(line_starts[r] + col, len(text))
+
+    for tok in tokens:
+        if tok.type not in (tokenize.COMMENT, tokenize.STRING):
+            continue
+        start = pos(*tok.start)
+        end = pos(*tok.end)
+        if end > start:
+            spans.append((start, end))
+    if not spans:
+        return text
+    out = list(text)
+    for start, end in spans:
+        for i in range(start, end):
+            if out[i] not in ("\n", "\r"):
+                out[i] = " "
+    return "".join(out)
+
+
 def has_guard(text: str) -> bool:
-    return bool(RECONFIGURE_RE.search(text) or TEXTIOWRAP_RE.search(text))
+    code = code_only(text)
+    return bool(RECONFIGURE_RE.search(code) or TEXTIOWRAP_RE.search(code))
 
 
 def py_files(base: str, rel_dir: str) -> list:
@@ -94,10 +164,16 @@ def scan(root: str, min_files: int = MIN_FILES):
     found_any_dir = False
     files = []
     for rel_dir in SCOPE_DIRS:
+        # 子仓作用域允许缺省（根仓单检出时没有 stepby-axum/）：至少要有根仓那两处之一。
         d = os.path.join(root, rel_dir)
         if os.path.isdir(d):
             found_any_dir = True
         files.extend(py_files(root, rel_dir))
+    for rel in SCOPE_FILES:
+        p = os.path.join(root, rel.replace("/", os.sep))
+        if os.path.isfile(p):
+            files.append(rel.replace(os.sep, "/"))
+    files = sorted(set(files))
     if not found_any_dir:
         return None, {"fatal": f"作用域目录一个都不存在：{[os.path.join(root, s) for s in SCOPE_DIRS]}"}
     if len(files) < min_files:
@@ -213,6 +289,30 @@ FIXTURES = [
         "min_files": 99,
     },
     {
+        "name": "S9 守卫被注释掉 ⇒ 必须报（b239：注释里的守卫不会执行）",
+        "files": {
+            "scripts/a.py": (
+                "import sys\n"
+                '# sys.stdout.reconfigure(encoding="utf-8", errors="replace")\n'
+                'print("判据通过 ✅")\n'
+            )
+        },
+        "expect": ["scripts/a.py"],
+        "min_files": 1,
+    },
+    {
+        "name": "S10 守卫只出现在字符串里 ⇒ 必须报（文案里的守卫同样不执行）",
+        "files": {
+            "scripts/a.py": (
+                "import sys\n"
+                'hint = "# sys.stdout.reconfigure(encoding=utf-8)"\n'
+                'print("判据通过 ✅")\n'
+            )
+        },
+        "expect": ["scripts/a.py"],
+        "min_files": 1,
+    },
+    {
         # 本守卫最重要的一条反脆弱：全部脚本都是 ASCII 时，"零违规"是假的——
         # 那是"非 ASCII 识别坏了"，不是"大家都合规"。
         "name": "S8 一份含非 ASCII 的脚本都扫不到 ⇒ 必须 FATAL（不得把空采集面读成干净）",
@@ -282,8 +382,8 @@ def selftest() -> int:
         return 1
     print(
         f"SYNTH_OK py_console_discipline {len(FIXTURES) + 2} 条双向"
-        f"（合成 {len(FIXTURES)} 组：2 种合规写法 + 纯 ASCII 不要求 + 豁免需保留/豁免脱节两向 + "
-        f"3 类 FATAL 正控；另 2 条真实树自证：含非 ASCII 的脚本数下限、当前零违规）"
+        f"（合成 {len(FIXTURES)} 组：2 种合规写法 + 纯 ASCII 不要求 + 注释/字符串里的守卫不算合规 + "
+        f"豁免需保留/豁免脱节两向 + 3 类 FATAL 正控；另 2 条真实树自证：含非 ASCII 的脚本数下限、当前零违规）"
     )
     return 0
 
@@ -299,7 +399,8 @@ def main() -> int:
     if findings is None:
         print(f"[FATAL] {stats.get('fatal')}")
         return 2
-    print(f"控制台码页守卫：作用域 {stats['files']} 个 .py（{', '.join(SCOPE_DIRS)}）")
+    extra = f" + 根级 {len(SCOPE_FILES)} 个" if SCOPE_FILES else ""
+    print(f"控制台码页守卫：作用域 {stats['files']} 个 .py（{', '.join(SCOPE_DIRS)}{extra}）")
     if findings:
         print("❌ 判据脚本缺 stdio 编码守卫：")
         for f in findings:

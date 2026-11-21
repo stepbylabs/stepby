@@ -59,7 +59,10 @@ from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 AXUM = ROOT / "stepby-axum"
 # 采集根：后端生产码。相对 `AXUM`，这样合成夹具能复用同一个 scan()。
-ROOTS = ["src", "migration/src"]
+# b239：补 `governance/src` —— 同工作区的第二个 crate 里同样会写裸 SQL。
+# `dialect_audit.py` 的采集面早已含它（`stepby-axum/governance/src`），两把尺口径不一致时
+# 新文件落进哪一边全凭运气：本锁漏扫却报"零违规"，是最难发现的那种假绿。
+ROOTS = ["src", "migration/src", "governance/src"]
 # 判据自己的家必然含被禁形态的示例串（同 prod_scan 的 SCANNER_SELF 纪律）
 SELF_EXEMPT = {"src/common/sql_dialect.rs"}
 CALL_RE = re.compile(r"from_sql_and_values\s*\(")

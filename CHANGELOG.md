@@ -28,6 +28,30 @@
 
 ### 修复
 
+- **数据规则「编辑」是假入口**（b239）：新增与编辑原先共用 `POST /system/dataRule`，而后端路由权限表
+  对该端点只认 `system:dataRule:add`，前端按钮却按 `system:dataRule:edit` 显示 ⇒ "有 edit 无 add" 的
+  角色看得见按钮、点了必 403。现拆出 `PUT /system/dataRule/{id}`（映射 `system:dataRule:edit`，
+  路径 id 为准），前端按 `ruleId` 分流；该族四条路由也补进了 `PROTECTED_ROUTES` 清单（此前整族漏登记）。
+- **「新增」走到更新接口 ⇒ 记录建不出来**（b239）：`useCrudTable.submitForm` 原按 `form[idField] != null`
+  推断新增/修改，页面在 `defaultForm` 里给 id 填占位值（录制页 `recordingId: 0`）时 `0 != null` 成立，
+  点「新增」提交会带 id=0 调 update ⇒ 后端 404。现弹窗身份由 `handleAdd` / `handleUpdate` **显式登记**，
+  未登记的自定义流程仍按 id 推断（不改存量行为），并补三条行为测试。
+- **DST 歧义/空档的本地墙钟被判成"格式非法"**（b239，结清 b229 挂账 D2）：`parse_query_date` /
+  `parse_query_end` / 服务启动时间展示原用 `LocalResult::single()`（或只认 `Single` 分支），把
+  "回拨日同一墙钟出现两次"与"前拨日墙钟不存在"一起折叠成 400 / 空串。现三态收敛：歧义按区间方向取
+  最早（起点）/最晚（终点）一次，空档向后探测到第一个合法瞬间；纯日期分流判据改为**语法**判定
+  （合法日历日不再因本地转换失败被误判成完整时刻）。
+- **模糊搜索转义契约在 service 层漏网**（b239）：`like_escape` 的文档写明"所有 `.like(format!("%{}%", …))`
+  都要转义"，但形状锁只扫 `src/repository/`，报表数据集/看板的 3 处 `Column::*.contains()`（无转义，
+  输入 `%` 命中全表）从未进面。现三处改走 `like_escape`，守卫采集面扩到 repository ∪ service，
+  有意例外（数据规则 like 的管理员通配符）进白名单并要求"登记必须命中"。
+- **文档标题守卫看不见手册的大半标题**（b239）：`doc_delta_guard` 的标题正则只认"数字 + 空格 + 文本"，
+  `## 1. 后端（…）`（编号带点）、`## 全局铁律（…）`（无编号）、`### A. 架构与资源（…）` 全在采集面外
+  ⇒ 删掉整节也照样绿。现编号改为可选、吸收 `.`/`、`，并补双向自检（退回旧正则立即红）。
+- **注释里的守卫被当成"已合规"**（b239）：`py_console_discipline` 用裸正则扫全文，把守卫注释掉或写进
+  字符串仍然命中 ⇒ GBK 控制台上第一条中文 print 照样崩。现判据走 tokenize 后的代码视图（注释/字符串
+  不计），并补两条反例自检。`pg_placeholder_scan` 的采集根同时补上 `governance/src`（与 `dialect_audit`
+  口径对齐，此前新 crate 的裸 SQL 无人判）。
 - **确认框连点双写**（b238）：`confirmAction` 包装器此前无重入闸，删除/恢复/导出/设主/批量删除等 8+
   站点的按钮无 `:loading`，连点会叠两个确认框、各发一遍写请求；且这些站点用「包装器 + 裸 `request()`」，
   从 `confirmActionGate` 采集面隐身。现闸在唯一出口：确认框在途时并发调用同步折叠为"取消"，
