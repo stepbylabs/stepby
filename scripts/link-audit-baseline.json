@@ -2,7 +2,7 @@
   "generatedBy": "scripts/verify/link-audit.mjs",
   "counts": {
     "tables": 68,
-    "routes": 442,
+    "routes": 443,
     "apis": 358,
     "pages": 134
   }

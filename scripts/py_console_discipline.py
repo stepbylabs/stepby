@@ -104,15 +104,18 @@ def code_only(text: str) -> str:
     精确区分"打印 vs 注释"是会漏的形状）。本函数只回答"这行守卫会不会执行"，
     在该问题上注释与字符串**必须**排除，方向与前者相反且互不替代。
 
-    tokenize 失败（语法残缺的一次性脚本）⇒ 回落到原文：宁可承认一个缺席的守卫
-    （多要求三行代码），也不因解析失败而把"注释里的守卫"当合规。
+    b241：tokenize 失败（语法残缺的脚本）必须 **fail-closed** —— 回落到原文是错的：
+    原文里被注释掉的 `# sys.stdout.reconfigure(...)` 会被下面的裸正则认成"守卫存在"，
+    与本节开头"注释里的守卫不算合规"的声明方向完全相反（实测可复现）。
+    解析不出来 ⇒ 无法证明守卫可执行 ⇒ 返回**空视图**（判缺席、要求补三行守卫），
+    绝不因解析失败而放宽。真实树当前 0 份 tokenize 失败脚本，故不会引入假红。
     """
     import tokenize
 
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError):
-        return text
+        return ""
     lines = text.splitlines(keepends=True)
     if not lines:
         return text
@@ -220,6 +223,21 @@ def scan(root: str, min_files: int = MIN_FILES):
 # （判据工具自己写着合成样本路径，与 config_structure_audit / db_state_audit 等五把同一口径），
 # 不是给旧号加豁免表条目：那等于把"这条引用是真的"签下来。
 FIXTURES = [
+    {
+        # b241：tokenize 失败时若回落到原文，注释里的守卫会被裸正则认成"已合规"，
+        # fail-open 与本判据声明方向相反。语法残缺的脚本必须判缺席（要求补真守卫）。
+        "name": "S0b tokenize 失败 + 注释里的守卫 ⇒ 必须报（fail-closed）",
+        "files": {
+            "scripts/a.py": (
+                'import sys\n'
+                '# sys.stdout.reconfigure(encoding="utf-8")\n'
+                'print("判据通过 ✅")\n'
+                'x = """未闭合的三引号 -> TokenError\n'
+            )
+        },
+        "expect": ["scripts/a.py"],
+        "min_files": 1,
+    },
     {
         "name": "S1 含中文且无守卫 ⇒ 必须报",
         "files": {"scripts/a.py": 'import sys\nprint("判据通过 ✅")\n'},

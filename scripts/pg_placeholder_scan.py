@@ -67,6 +67,16 @@ ROOTS = ["src", "migration/src", "governance/src"]
 SELF_EXEMPT = {"src/common/sql_dialect.rs"}
 CALL_RE = re.compile(r"from_sql_and_values\s*\(")
 DIALECT_BRANCH = re.compile(r"DatabaseBackend::Postgres|DbBackend::Postgres")
+# b241：S2 的 `ph(` 必须是**真函数调用**——裸子串会把 `graph(` / `seraph(` 这类
+# 无关标识符的尾部当成方言助手，洗绿后接的裸 `?` SQL（真树 flow_graph.rs 里
+# `graph(` 有 30+ 处，已具备触发条件）。负向先行断言要求左侧不是标识符字符。
+PH_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])ph\s*\(")
+# b241：S3 的方言声明必须在**同一个函数体**内。此前取调用点前固定 1500 字符的
+# 宽窗，前一个无关函数里的 `DatabaseBackend::Postgres =>` 就能洗绿后一个函数的
+# 裸 `?` SQL（两调用相距 90 字符即可复现）。函数起点在掩码视图上找，避免字符串
+# 里的 `fn foo(` 干扰；找不到函数起点时才退回固定窗。
+FN_START_RE = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+[A-Za-z0-9_]+\s*\(")
+WIDE_FALLBACK_CHARS = 1500
 
 
 def string_spans(text: str) -> list[tuple[int, int]]:
@@ -151,10 +161,16 @@ def classify(text: str, m: re.Match) -> str | None:
     #  - S3 在剥掉字符串/注释的掩码视图上搜方言 match arm（此前裸文本里
     #    `/* DatabaseBackend::Postgres */` 块注释即可洗绿）。
     code_call = mask_code_noise(call_text)
-    wide = mask_code_noise(text[max(0, m.start() - 1500) : close + 1])
+    # 掩码等长 ⇒ 同一份视图上定位函数起点，下标直接切原文掩码。
+    masked = mask_code_noise(text)
+    fn_starts = [x.start() for x in FN_START_RE.finditer(masked[: m.start()])]
+    # S3/S2 的"上游视野"必须止于本函数起点：跨函数的方言分支/助手与这条 SQL 无关。
+    # 找不到函数起点（自由函数外的宏体等）才退回固定窗，保持原有覆盖面。
+    scope_start = fn_starts[-1] if fn_starts else max(0, m.start() - WIDE_FALLBACK_CHARS)
+    wide = masked[scope_start : close + 1]
     if "sql_dialect::stmt" in code_call:
         return "S1-共享事实源"
-    if "ph(" in code_call or "ph(" in wide[-700:]:
+    if PH_CALL_RE.search(code_call) or PH_CALL_RE.search(wide):
         return "S2-本地方言助手"
     if DIALECT_BRANCH.search(wide):
         return "S3-方言分支"
@@ -277,6 +293,23 @@ SYNTH: list[tuple[str, str, int]] = [
     (
         "nested_block_comment_cfg_attr_is_not_a_cut",
         '/* outer /* inner */ still comment\n#[cfg(test)]\n*/\nfn a() { let s = Statement::from_sql_and_values(backend, "SELECT ?", [v.into()]); }\n',
+        1,
+    ),
+    # b241：无关标识符的尾部 `ph(` 不得洗绿（真树 flow_graph.rs 的 graph( 已具触发条件）
+    (
+        "s2_graph_suffix_cannot_wash_green",
+        'fn a() {\n    let _ = graph(node);\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
+        1,
+    ),
+    (
+        "s2_real_ph_call_still_washes_green",
+        'fn a() {\n    let sql = format!("DELETE FROM u WHERE id = {}", ph(1));\n    let s = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\n',
+        0,
+    ),
+    # b241：上一个函数里的方言分支不得洗绿下一个函数的裸 SQL
+    (
+        "s3_cross_function_cannot_wash_green",
+        'fn safe() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\nfn vulnerable() {\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
         1,
     ),
 ]
