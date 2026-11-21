@@ -46,7 +46,31 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)+)\s")
-FENCE_RE = re.compile(r"^\s*```")
+# b231：CommonMark 允许 ``` 与 ~~~ 两种代码围栏；原判据只认 ```，围栏里的伪标题/伪 § 引用
+# 被当成真标题/真引用 ⇒ find_duplicates/broken_refs 假红。与 md_table_guard.fenced() 同源。
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def fenced_lines(text: str) -> list[bool]:
+    """逐行是否在围栏代码块内（含围栏行本身）。按**围栏字符**配对：
+    ``` 只能由 ``` 闭合、~~~ 只能由 ~~~ 闭合，且闭合符长度不得短于开启符（CommonMark）。
+    这是 find_duplicates / any_headings / broken_refs 三处共用的单一事实源。
+    """
+    out: list[bool] = []
+    opener: str | None = None
+    for line in text.split("\n"):
+        m = FENCE_RE.match(line)
+        if opener is None:
+            if m:
+                opener = m.group(1)[0] * 3  # 记字符与最小长度起点
+                out.append(True)
+                continue
+            out.append(False)
+        else:
+            if m and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener):
+                opener = None
+            out.append(True)
+    return out
 # R2 寻址用的**宽**口径：`## 7.`、`### 7.29`、`#### 3.60.4` 都是可被引用的编号
 ANY_HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)*)[.\s]")
 REF_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")
@@ -97,12 +121,10 @@ def living_targets(root: str) -> list[str]:
 def find_duplicates(text: str) -> dict[str, list[int]]:
     """返回 {编号: [行号…]}，只含出现两遍及以上的。围栏代码块内的伪标题不参与。"""
     seen: dict[str, list[int]] = {}
-    fence = False
-    for i, line in enumerate(text.split("\n"), 1):
-        if FENCE_RE.match(line):
-            fence = not fence
-            continue
-        if fence:
+    lines = text.split("\n")
+    fenced = fenced_lines(text)
+    for i, line in enumerate(lines, 1):
+        if fenced[i - 1]:
             continue
         m = HEADING_RE.match(line)
         if m:
@@ -131,12 +153,9 @@ def any_headings(text: str) -> set[str]:
     围栏代码块内的伪标题同样不参与。
     """
     out: set[str] = set()
-    fence = False
-    for line in text.split("\n"):
-        if FENCE_RE.match(line):
-            fence = not fence
-            continue
-        if fence:
+    fenced = fenced_lines(text)
+    for line, in_fence in zip(text.split("\n"), fenced):
+        if in_fence:
             continue
         m = ANY_HEADING_RE.match(line)
         if m:
@@ -219,12 +238,9 @@ def broken_refs(text: str, current_rel: str, index: dict[str, list[str]],
     msgs: list[tuple[int, str]] = []
     judged = 0
     skipped = 0
-    fence = False
+    fenced = fenced_lines(text)
     for i, line in enumerate(text.split("\n"), 1):
-        if FENCE_RE.match(line):
-            fence = not fence
-            continue
-        if fence:
+        if fenced[i - 1]:
             continue
         for m in REF_RE.finditer(line):
             num = m.group(1)

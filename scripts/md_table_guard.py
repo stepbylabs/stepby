@@ -69,6 +69,20 @@ def fenced(text: str):
     return inside
 
 
+def _has_unescaped_pipe(line: str) -> bool:
+    """行内是否含未转义的 `|`（GFM 表格的分隔符）。转义的 `\\|` 不算，反引号内的按字面仍需计数——
+    单元格里写 `a|b` 正是本守卫要抓的缺陷，不能因为它在代码 span 里就跳过。"""
+    i = 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line) and line[i + 1] == "|":
+            i += 2
+            continue
+        if line[i] == "|":
+            return True
+        i += 1
+    return False
+
+
 def check_file(path: str) -> list[str]:
     lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
     fenced_mask = fenced(lines)
@@ -76,12 +90,28 @@ def check_file(path: str) -> list[str]:
     i = 0
     while i < len(lines):
         line = lines[i]
-        if fenced_mask[i] or not line.lstrip().startswith("|"):
+        # b231：GFM 允许省略行首/行尾竖线（`A | B` / `--- | ---`）。旧采集门
+        # `startswith("|")` 把这类合法表格整段跳过 ⇒ 单元格里的字面竖线撑破列却不报（假绿）。
+        # 放宽为"含未转义竖线"，再由下一行是否分隔行确认是表格——普通文本行不会误判。
+        if fenced_mask[i] or not _has_unescaped_pipe(line):
             i += 1
             continue
-        # 收集连续表格行
+        # 确认是表格块，二选一：① 下一行是分隔行（覆盖无前导竖线的 GFM 表格）；
+        # ② 两行都以 `|` 开头（保留"缺分隔行/坏分隔行"的检测——它们第二行本就不是分隔行，
+        #    若强制要求 SEP_RE 就永远走不到报错分支，判据自相矛盾）。
+        # 普通 prose 里两行都含 `|` 但既非分隔行、又都不以 `|` 开头 ⇒ 跳过，不误报。
+        nxt = lines[i + 1] if i + 1 < len(lines) else None
+        is_table = (
+            nxt is not None
+            and not fenced_mask[i + 1]
+            and (SEP_RE.match(nxt) or (line.lstrip().startswith("|") and nxt.lstrip().startswith("|")))
+        )
+        if not is_table:
+            i += 1
+            continue
+        # 收集连续表格行（同样放宽到"含未转义竖线"，覆盖无前导竖线的后续行）
         block = []
-        while i < len(lines) and lines[i].lstrip().startswith("|") and not fenced_mask[i]:
+        while i < len(lines) and _has_unescaped_pipe(lines[i]) and not fenced_mask[i]:
             block.append((i + 1, lines[i]))
             i += 1
         if len(block) < 2:
@@ -150,11 +180,24 @@ def selftest() -> int:
     bad3 = os.path.join(tmp, "bad3.md")
     io.open(bad3, "w", encoding="utf-8").write("| A | B |\n| | |\n| x | y |\n")
     hit3 = check_file(bad3)
+    # b231：无前导竖线的 GFM 表格——坏表（单元格字面竖线撑破列）必须被抓，
+    # 好表（列数一致）不得误报。旧采集门 startswith("|") 对这两者整段跳过（假绿）。
+    bad4 = os.path.join(tmp, "bad4.md")
+    io.open(bad4, "w", encoding="utf-8").write(
+        "A | B\n--- | ---\n`(\\?|$)` | 正则改\n"  # 第一行表头 2 列，数据行因 `(\?|$)` 变 3 列
+    )
+    hit4 = check_file(bad4)
+    good2 = os.path.join(tmp, "good2.md")
+    io.open(good2, "w", encoding="utf-8").write("A | B\n--- | ---\nx | y\np | q\n")
+    clean2 = check_file(good2)
     print("合成违规被抓（单元格内字面竖线）: %s" % (len(hit) == 1))
     print("干净样本零误报: %s" % (len(clean) == 0))
     print("缺分隔行被抓: %s" % (len(hit2) >= 1))
     print("b228 空分隔行被抓（无横线不得冒充分隔行）: %s" % (len(hit3) >= 1))
-    ok = len(hit) == 1 and len(clean) == 0 and len(hit2) >= 1 and len(hit3) >= 1
+    print("b231 无前导竖线坏表被抓: %s" % (len(hit4) >= 1))
+    print("b231 无前导竖线好表零误报: %s" % (len(clean2) == 0))
+    ok = (len(hit) == 1 and len(clean) == 0 and len(hit2) >= 1 and len(hit3) >= 1
+          and len(hit4) >= 1 and len(clean2) == 0)
     print("SYNTH_OK" if ok else "SYNTH_FAIL")
     return 0 if ok else 1
 

@@ -478,7 +478,10 @@ SELFTEST_ONLY: dict[str, str] = {
 # 有了这张表却不核载体，它就变成一条永久豁免——所以**载体文案必须在指定文件里找得到**，
 # 找不到就报「该撤下」（与 b85 那张「未命中的豁免必须报撤销」同一取向）。
 EXTERNAL_SELFTEST: dict[str, tuple[str, str, str]] = {
-    "tests/e2e/collect-warnings.mjs": (
+    # b231：键与 selftest_face 同口径（相对**仓根**的 posix 路径）。旧写法 `tests/e2e/…`
+    # 相对 vue 仓 cwd，与派发面 `stepby-vue/tests/e2e/…` 不同口径，靠 _covers 的后缀近似
+    # 才碰巧覆盖；精确归一后必须写全仓根相对路径。
+    "stepby-vue/tests/e2e/collect-warnings.mjs": (
         "import 即执行、且 `test-config.mjs` 在 import 期 fail-fast 要凭据 ⇒ 不能进每批电池"
         "（免凭据的判据是「是否需要浏览器」，前言 ⑫ 第二条）。载体是 RUN-RECIPE 的跑批配方。",
         os.path.join("stepby-vue", "tests", "e2e", "RUN-RECIPE.md"),
@@ -700,24 +703,51 @@ def selftest_face(root: str, gates: list[tuple[str, str, list[str], str | None]]
     return found
 
 
+def _norm_repo_path(script: str, cwd: str) -> str:
+    """把「登记写法（相对各自 cwd）」归一成相对仓根的 posix 路径，供精确相等比较。
+
+    b231：旧 `_covers` 用 `rel.endswith("/" + p)` 近似，跨仓同名相对路径会假覆盖——
+    新增 `stepby-vue/scripts/run-gates.py`（登记里已有根仓 `scripts/run-gates.py`）会被
+    误判为"已登记"，④-A/④-B 两道闸照常全绿，真"写了没接线"不产生红。
+    cwd 为空串（合成夹具/无 cwd 登记）时按仓根解释；跨盘符归一失败时回退原写法
+    （此时精确相等可能判"未覆盖"，fail-closed 方向是报缺口而不是假绿）。
+    """
+    try:
+        base = cwd if cwd else REPO
+        abs_path = os.path.normpath(os.path.join(base, script))
+        return os.path.relpath(abs_path, REPO).replace(os.sep, "/")
+    except (ValueError, TypeError):
+        return script.replace("\\", "/")
+
+
 def _registered_paths(
     gates: list[tuple[str, str, list[str], str | None]],
     selftest_only: dict[str, str],
     external: dict[str, tuple[str, str, str]],
 ) -> list[str]:
-    """清单「提及」过的脚本路径（本体条目 + 自检条目 + 两张登记表），按登记时的写法原样取。"""
+    """清单「提及」过的脚本路径（本体 + 自检 + 两张登记表），**归一到相对仓根的 posix 路径**。
+
+    b231：GATES 的 script 相对各自 cwd，必须连同 cwd 一起归一；两张登记表的键本就相对仓根，
+    用仓根作 cwd 归一是恒等。返回归一值后 `_covers` 才能做精确相等，而不是会被跨仓同名
+    路径骗过的后缀匹配。
+    """
     listed = [
-        script
-        for script in (_script_of(list(cmd)) for _n, _c, cmd, _k in gates)
+        _norm_repo_path(script, cwd)
+        for _n, cwd, cmd, _k in gates
+        for script in [_script_of(list(cmd))]
         if script
     ]
-    return listed + list(selftest_only) + list(external)
+    # 两张登记表按仓根归一（键已是相对仓根写法）
+    listed += [_norm_repo_path(p, REPO) for p in selftest_only]
+    listed += [_norm_repo_path(p, REPO) for p in external]
+    return listed
 
 
 def _covers(registered: list[str], rel: str) -> bool:
-    """登记写法是**相对各自 cwd** 的（`tests/e2e/main.mjs`），扫到的是相对仓根的
-    （`stepby-vue/tests/e2e/main.mjs`）⇒ 只能按后缀判是不是同一个文件。"""
-    return any(rel == p or rel.endswith("/" + p) for p in registered)
+    """`registered` 与 `rel` 都是相对仓根的 posix 路径 ⇒ 精确相等。
+    旧后缀近似（b231 前）会把跨仓同名相对路径误判为已覆盖，制造门禁假绿。
+    """
+    return rel in registered
 
 
 def carrier_gaps_from(
@@ -749,7 +779,8 @@ def carrier_gaps_from(
     # （电池里没有 gatesynth 条目），所以那条死锁一直活到本批才被发现的。
     face_paths = [rel for rel, _no, _text in face]
     for script, (_why, carrier_file, needle) in external.items():
-        if not any(_covers([script], rel) for rel in face_paths):
+        # b231：external 键按仓根归一后再精确比较（与 _covers 的新口径一致）
+        if not any(_covers([_norm_repo_path(script, REPO)], rel) for rel in face_paths):
             problems.append(
                 f"EXTERNAL_SELFTEST 登记的 `{script}` 已不再有 `--selftest` 派发"
                 "（派发面扫不到它）⇒ 这条豁免描述的是不存在的事，要么撤下，"
@@ -776,13 +807,16 @@ def synth_carrier_paths(
     这里只收：GATES 里 `_is_selftest_cmd` 为真的条目 + 两张登记表——它们才真正执行自检。
     """
     paths = [
-        script
-        for _n, _c, cmd, _k in gates
+        _norm_repo_path(script, cwd)
+        for _n, cwd, cmd, _k in gates
         if _is_selftest_cmd(list(cmd))
         for script in [_script_of(list(cmd))]
         if script
     ]
-    return paths + list(selftest_only) + list(external)
+    # b231：与 _registered_paths 同一归一口径，两张登记表按仓根归一
+    paths += [_norm_repo_path(p, REPO) for p in selftest_only]
+    paths += [_norm_repo_path(p, REPO) for p in external]
+    return paths
 
 
 def synth_carrier_gaps_from(
@@ -956,7 +990,8 @@ def run_selftest() -> int:
     # EXTERNAL_SELFTEST 的三种形状**各有自己的用例**：登记的路径不在派发面（该撤）、
     # 路径在而载体文案没了（不再成立）、两者都对（合规正控）。
     # 旧夹具只造了第三种，而前两支当时的判据写法使它们结构上打不中（见 `carrier_gaps_from`）。
-    _ext_reg = {_new_key: ("理由", _jp("docs", "none" + ".md"), "needle")}
+    # b231：EXTERNAL 键与派发面同口径（相对仓根），故合成夹具也用 _new_rel 而非 vue cwd 相对写法
+    _ext_reg = {_new_rel: ("理由", _jp("docs", "none" + ".md"), "needle")}
     _c4_ext_ok = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, _ext_reg, _live_true)
     _c4_ext_dead = carrier_gaps_from(_pad_face + [_new_script_hit], _pad_gates, {}, _ext_reg, _live_false)
     _c4_ext_stale = carrier_gaps_from(_pad_face, _pad_gates, {}, _ext_reg, _live_true)
@@ -1002,10 +1037,20 @@ def run_selftest() -> int:
              _pad_face + [_new_script_hit],
              _pad_gates + [("xnew", VUE, ["{node}", _new_key, "--selftest"], "node")],
              {}, {}, _live_true) == []),
+        ("④ b231 跨仓同名不得假覆盖：根仓登记 scripts/run-gates.py 不能覆盖 vue 仓同名脚本",
+         # 旧后缀近似 `rel.endswith("/" + p)` 会把 stepby-vue/scripts/run-gates.py
+         # 误判为已被 scripts/run-gates.py 覆盖 ⇒ ④-A/④-B 假绿。精确归一只认同仓同路径。
+         (lambda face: any("无 synth 载体" in p for p in synth_carrier_gaps_from(
+             face, _pad_gates, {}, {})))(
+             _pad_face + [(_jp("stepby-vue", "scripts", "run-gates.py"), 3,
+                           'if "--selftest" in sys.argv: pass')])
+         and _norm_repo_path(_jp("scripts", "run-gates.py"), REPO)
+         != _norm_repo_path(_jp("scripts", "run-gates.py"), VUE)),
         ("④ 只在 SELFTEST_ONLY 带理由登记 ⇒ 同样不得报（第三类合法登记）",
          carrier_gaps_from(
              _pad_face + [_new_script_hit], _pad_gates,
-             {_new_key: "本体要两份全量日志，电池里没有稳定输入对"},
+             # b231：SELFTEST_ONLY 键与派发面同口径（仓根相对），不能用 vue cwd 相对写法
+             {_new_rel: "本体要两份全量日志，电池里没有稳定输入对"},
              {}, _live_true) == []),
         ("④ 注释／文档行里的 --selftest 不算派发（掩码必须承重）",
          not _is_code_line("# 用法：跑 --selftest")
@@ -1074,21 +1119,24 @@ def run_selftest() -> int:
         ("④-B 反例：脚本有自检派发+本体条目但无 synth ⇒ 必须报（b192 linkaudit 原形）",
          any("无 synth 载体" in p for p in synth_carrier_gaps_from(
              _pad_face + [_new_script_hit],
-             _pad_gates + [("bodyonly", "", ["{node}", _new_key, "--gate"], "node")],
+             # b231：cwd 显式给 VUE，与派发面 stepby-vue/... 同口径（旧 "" 靠后缀近似碰巧覆盖）
+             _pad_gates + [("bodyonly", VUE, ["{node}", _new_key, "--gate"], "node")],
              {}, {}))),
         ("④-B 正控：补上 synth 条目后同一派发点不再报",
          synth_carrier_gaps_from(
              _pad_face + [_new_script_hit],
-             _pad_gates + [("new synth", "", ["{node}", _new_key, "--selftest"], "node")],
+             _pad_gates + [("new synth", VUE, ["{node}", _new_key, "--selftest"], "node")],
              {}, {}) == []),
         ("④-B 对照：登记进 SELFTEST_ONLY 的同形状也视为有载体",
          synth_carrier_gaps_from(
              _pad_face + [_new_script_hit], _pad_gates,
-             {_new_key: "载体在配方里"}, {}) == []),
+             # b231：SELFTEST_ONLY 键用仓根相对口径
+             {_new_rel: "载体在配方里"}, {}) == []),
         ("④-B 真树正控：link-audit/mdtablesynth 等已补载体的脚本不在缺口里（否则本判据空转）",
-         not any(("link-audit" in rel or "md_table_guard" in rel) for rel, _n, _t in
-                 [(r, n, t) for r, n, t in
-                  synth_carrier_gaps_from(_real_face, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST)])),
+         # b231：synth_carrier_gaps_from 返回 list[str]（问题文案），旧代码误当 3 元组解包；
+         # 缺口为空时 any 不进循环体而幸免，一旦真有缺口就 ValueError 把门禁自己搞崩。
+         not any(("link-audit" in p or "md_table_guard" in p) for p in
+                 synth_carrier_gaps_from(_real_face, GATES, SELFTEST_ONLY, EXTERNAL_SELFTEST))),
         # 三条各只命中自己那一支：`不再成立` 只由 carrier_live 决定、`已不再有派发` 只由派发面决定、
         # 正控要求两支同时成立时**一条都不报**（缺正控则"恒报"的退化也能同时满足前两条）。
         ("④ EXTERNAL_SELFTEST 的载体文案在指定文件里找不到 ⇒ 必须且只报「不再成立」",

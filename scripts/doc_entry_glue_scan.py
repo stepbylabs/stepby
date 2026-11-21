@@ -78,12 +78,20 @@ def scan_text(text: str):
     """返回 (行首条目头数, [(行号, 命中的条目头片段)])。围栏代码块内的伪条目不参与。"""
     heads = 0
     glued = []
-    in_fence = False
+    # b231：CommonMark 两种围栏（```/~~~）都要认，并按字符配对（~~~ 不能用 ``` 闭合）。
+    # 原判据只认 ``` 且用裸布尔切换，~~~ 围栏里的伪条目会被当成真条目 ⇒ 假红。
+    # 与 doc_heading_guard.fenced_lines / md_table_guard.fenced 同源。
+    fence_opener: str | None = None
     for idx, raw in enumerate(text.split("\n"), start=1):
-        if raw.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
+        fm = re.match(r"^\s*(`{3,}|~{3,})", raw)
+        if fence_opener is None:
+            if fm:
+                fence_opener = fm.group(1)[0] * 3
+            # 围栏外的行继续往下做条目检测（不能 continue——否则整份文档都不进面）
+        else:
+            # 围栏内：仅当同字符且长度足够的闭合符出现时退出围栏；围栏行本身不检测条目
+            if fm and fm.group(1)[0] == fence_opener[0] and len(fm.group(1)) >= len(fence_opener):
+                fence_opener = None
             continue
         line = strip_quote(raw)
         matches = list(ENTRY_HEAD.finditer(line))
