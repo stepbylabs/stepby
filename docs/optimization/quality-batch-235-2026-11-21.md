@@ -146,9 +146,12 @@ Redis 不可达失败（连接超时，重试 3 次）——环境缺位非代�
 
 ## 5 终态回填
 
-- **提交哈希**：stepby-axum `fbe4cfd` → stepby-vue `7393ae0` → 根仓（本次提交，台账 + 2 gitlink）。
-- **悬挂审计**：提交后跑 `dangling_audit.py`，vue lint-staged WIP `af3fea4` 若树=HEAD 空 diff
-  则归档包装并入 refs/archive、写逐枚证据；终态应 red=[]、无新增。
+- **提交哈希**：stepby-axum `fbe4cfd` → stepby-vue `7393ae0` → 根仓 `41aba9d`（台账 +
+  TESTING.md + 2 gitlink）→ 悬挂基线回填（本次收口提交）。
+- **悬挂审计**：vue 提交生成 WIP `af3fea4`（tree=`c2612f5`=HEAD `7393ae0` 整树，diff 空）
+  ⇒ 无独有内容；归档包装 `2b8affd`（父=`0858441`+`af3fea4`，树=`c2612f5`）并入
+  `refs/archive/lint-staged-backups`（覆盖 159→160 枚），逐枚证据写入 dispositions。
+  终态审计 17 枚 red=[]、无新增；eol 三仓全合规。
 - **三路深审最终裁决**：后端 3 项全立项（B1/B2 P1、B3 P2）；前端 2 项证伪不立
   （健康页字段是 string、双击窗口微任务级）；门禁 2 项暂缓（sensitive_route 当前无真实
   victim、fieldLimits 全集对账会误报）；主审自发现 1 项（dataRule 隐藏旧值，b234 连锁面）。
