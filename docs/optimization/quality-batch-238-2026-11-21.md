@@ -74,7 +74,7 @@
 - **提交序（子仓先行，根仓 gitlink 跟随后回填）**：
   - `stepby-vue` `cd00753`（confirmAction 重入闸本体 + 行为测试 + 形状守卫）
   - `stepby-axum` `e684cc5`（日历日 end 单一事实源 + 3 测试）
-  - 根仓 `（本批提交）`（台账 + TESTING 守卫清单 + CHANGELOG + 2 gitlink）
+  - 根仓 `008c2b7`（台账 + TESTING 守卫清单 + CHANGELOG + 2 gitlink）→ 本哈希回填 `（见下一提交）`。
 - **悬挂**：终点审计 17 枚历史归档、无新增；commit 前后 tracked 三仓干净、gitlink 逐字符一致。
 - 变更文件：
   - `stepby-vue/src/utils/confirm.ts`（重入闸本体）
