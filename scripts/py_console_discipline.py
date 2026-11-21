@@ -157,9 +157,20 @@ def py_files(base: str, rel_dir: str) -> list:
     d = os.path.join(base, rel_dir)
     if not os.path.isdir(d):
         return []
-    # 报告里的路径一律正斜杠：`os.path.join` 在 Windows 上产出 `scripts\a.py`，
-    # 而判据文案、自检期望与跨平台 diff 都用 `scripts/a.py`——两套写法必然对不上。
-    return sorted((os.path.join(rel_dir, f).replace(os.sep, "/")) for f in os.listdir(d) if f.endswith(".py"))
+    # b246：原实现 `os.listdir(d)` 只看一层，`scripts/lib/*.py`（rust_lex / js_comment /
+    # sensitive_tiers / __init__）整族不在采集面——它们的 selftest 打印中文、却没有编码守卫，
+    # 在 GBK 控制台上第一条中文 print 就会抛 UnicodeEncodeError，而判据一直看不见。
+    # 改为递归遍历，排除 `__pycache__` / `.git` 等虚拟环境目录（与全仓其它门禁的采集面
+    # 同口径）；仍然只收 `.py`，且报告路径一律正斜杠（Windows 上 os.path.join 产出
+    # `scripts\lib\a.py`，与判据文案/自检期望的 `scripts/lib/a.py` 对不上）。
+    out: list[str] = []
+    for dp, dirs, files in os.walk(d):
+        dirs[:] = sorted(x for x in dirs if x not in {"__pycache__", ".git", ".venv", "venv", "node_modules"})
+        for f in files:
+            if f.endswith(".py"):
+                rel = os.path.relpath(os.path.join(dp, f), base)
+                out.append(rel.replace(os.sep, "/"))
+    return sorted(out)
 
 
 def scan(root: str, min_files: int = MIN_FILES):
@@ -242,6 +253,15 @@ FIXTURES = [
         "name": "S1 含中文且无守卫 ⇒ 必须报",
         "files": {"scripts/a.py": 'import sys\nprint("判据通过 ✅")\n'},
         "expect": ["scripts/a.py"],
+        "min_files": 1,
+    },
+    {
+        # b246：子目录 .py 必须进采集面。旧 os.listdir 只看一层，scripts/lib/x.py 这类
+        # 嵌套脚本里的中文 print 永远看不见 ⇒ 假绿。这里把违规放在子目录，旧实现本夹具
+        # 会漏报（expect 不命中），新实现递归后必须报。
+        "name": "S1b 子目录里含中文且无守卫 ⇒ 必须报（递归采集面）",
+        "files": {"scripts/lib/nested.py": 'import sys\nprint("判据通过 ✅")\n'},
+        "expect": ["scripts/lib/nested.py"],
         "min_files": 1,
     },
     {

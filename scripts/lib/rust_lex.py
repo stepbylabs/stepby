@@ -30,6 +30,12 @@ b212/b213 连续给三把门禁补"注释不得决定刀口"，但各写各的�
 
 from __future__ import annotations
 
+# b246：selftest 打印中文，GBK 控制台上首条即 UnicodeEncodeError；本门禁要求所有含非 ASCII 的脚本显式设 UTF-8。
+import sys as _pcd_sys
+if hasattr(_pcd_sys.stdout, "reconfigure"):
+    _pcd_sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    _pcd_sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 
 def _blank_range(chars: list[str], start: int, end: int) -> None:
     """把 [start, end) 内置空格，换行保留（保行号/保偏移）。"""

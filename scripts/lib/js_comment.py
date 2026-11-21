@@ -25,6 +25,12 @@
 
 from __future__ import annotations
 
+# b246：selftest 打印中文，GBK 控制台上首条即 UnicodeEncodeError；本门禁要求所有含非 ASCII 的脚本显式设 UTF-8。
+import sys as _pcd_sys
+if hasattr(_pcd_sys.stdout, "reconfigure"):
+    _pcd_sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    _pcd_sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 
 def strip_js_comments_keep_lines(text: str) -> str:
     """逐行剥掉 JS/TS 行注释与块注释，保留换行/行结构（行数口径不变）。

@@ -41,6 +41,7 @@ from pathlib import Path
 # 都源于两把门禁各写一份而漂移。sys.path 插入是 scripts/ 下脚本的既有惯例（见 md_table_guard 等）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.sensitive_tiers import sensitive_tier_patterns  # noqa: E402
+from lib.rust_lex import rust_mask_noise  # noqa: E402
 
 # Windows 控制台缺省 GBK：本报告用 ✗/⇒ 标记缺口，GBK 不可编码 ⇒ print 直接抛
 # UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
@@ -133,19 +134,35 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     文件被移走/改名时采集面自行缩小，必须由人改本脚本，不得静默放行。
     """
     routes: list[tuple[str, str, str]] = []
-    router_dir = os.path.join(AXUM_ROOT, "src", "router")
-    files = [
-        (os.path.join(router_dir, name), name)
-        for name in sorted(os.listdir(router_dir))
-        if name.endswith(".rs")
-    ]
-    audit_router = os.path.join(AXUM_ROOT, "src", "audit", "router.rs")
-    if not os.path.isfile(audit_router):
+    src_root = os.path.join(AXUM_ROOT, "src")
+    if not os.path.isdir(src_root):
         raise SystemExit(
-            "[sensitive_route_audit] 找不到 src/audit/router.rs —— 该文件被移走/改名，"
-            "采集面会静默缩小；先修本脚本的路由清单再跑判据"
+            "[sensitive_route_audit] 找不到 src/ —— 采集根不存在，本锁没跑（不是通过）"
         )
-    files.append((audit_router, os.path.join("audit", "router.rs")))
+    # b246：原实现只扫 `src/router/*.rs` + `src/audit/router.rs` 两份**硬编码清单**。
+    # `middleware/ak_sign.rs` 的 `ak_protected_routes()` 里 `.route("/open/v1/profile", get(..))`
+    # 就落在清单外——今天它是 GET（非敏感写）故无当前缺口，但与 b95 给 audit/router.rs
+    # 立项同一条理由："今天恰好没有敏感写端点"与"这个文件不在视野里"是两件事，后者会在
+    # 下次有人往里加写端点时静默漏判。改为**全 src 递归**扫描，任何位置注册路由自动进面。
+    # 两个已知载体仍在（router/ 与 audit/router.rs），保留对它们的存在性 fail-closed 检查：
+    # 文件被移走/改名说明路由表结构变了，必须由人确认，不得静默缩面。
+    for required in (
+        os.path.join(src_root, "router"),
+        os.path.join(src_root, "audit", "router.rs"),
+    ):
+        if not os.path.exists(required):
+            raise SystemExit(
+                f"[sensitive_route_audit] 必需采集点不存在：{required} —— 路由表结构变化，"
+                "先修本脚本再跑判据（不得静默缩面）"
+            )
+    files: list[tuple[str, str]] = []
+    for dp, dirs, names in os.walk(src_root):
+        dirs[:] = sorted(d for d in dirs if d not in {"__pycache__", "integration_tests", "tests"})
+        for name in sorted(names):
+            if name.endswith(".rs"):
+                full = os.path.join(dp, name)
+                files.append((full, os.path.relpath(full, AXUM_ROOT).replace(os.sep, "/")))
+    files.sort(key=lambda x: x[1])
     # b200：原判据 `\.route("p", (get|post|put|delete|patch)\s*\(` 只认"紧跟在第二个参数
     # 首位的裸方法名"，漏掉两种**完全合法**的 axum 写法：
     #   ① 链式组合：`.route("p", get(h).delete(h2))` —— DELETE 是 `.delete(...)`，不在参数首位；
@@ -154,7 +171,12 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     # 修法：正则只定位 `.route("path", <参数起点>`，随后**括号平衡**抽出第二个参数的完整
     # 表达式段，再在段内逐方法识别 `method(`（可选 `routing::` 前缀）。这样既采全链式/全限定名，
     # 又不会把 handler 名或注释里的 `delete` 误当方法（只在 method-routing 表达式段内找 `method(`）。
-    route_head = re.compile(r"\.route\(\s*\"([^\"]+)\"\s*,\s*", re.S | re.I)
+    # b246：全树扫描时，测试模块里的 `.route("/ok", get(..))`（middleware 各 guard 的
+    # cfg(test) 夹具）与文档注释里的路由示例都会落进采集面。生产形态判据必须在
+    # `#[cfg(test)]` 截断 + 掩码视图上做：截断去掉测试夹具，掩码让注释/字符串里的
+    # `fn`/`.route(` 不再是假边界（与 pg_placeholder.prod_view / lib.rust_lex 同源）。
+    route_open = re.compile(r"\.route\(", re.S)
+    path_after_route = re.compile(r'\s*"([^"]+)"\s*,', re.S)
     # b204 F5：除 `method(` 写法外，还要认 axum 的 `.on(MethodFilter::DELETE, h)` 形态——
     # 方法名是大写枚举、后跟 `,`，旧正则漏采 ⇒ 一条完全合法的敏感 DELETE 路由若用它注册，
     # 就不会进 SENSITIVE_BUCKETS 命中集，即使没有自有档位也不报 gap（真实假绿）。
@@ -164,28 +186,41 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     )
     method_filter = re.compile(r"MethodFilter\s*::\s*(get|post|put|delete|patch)\b", re.I)
     for path, name in files:
-        text = read(path)
+        full_text = read(path)
+        # 生产视图：在真代码行的 `#[cfg(test)]` 处截断。掩码视图上定位截断刀——
+        # 注释/字符串里写着的 `#[cfg(test)]` 不得当刀（同 pg_placeholder.prod_view b214）。
+        view_all = rust_mask_noise(full_text)
+        cut = view_all.find("#[cfg(test)]")
+        text = full_text[:cut] if cut != -1 else full_text
+        masked = view_all[:cut] if cut != -1 else view_all
         pos = 0
         while True:
-            head = route_head.search(text, pos)
-            if not head:
+            # 在掩码视图找 `.route(` 左括号（等长，偏移可直接切原文）；路径字面量从原文读
+            # （掩码把字符串抹成空格，读不到值），方法表达式仍在掩码视图上判（注释不得洗绿）。
+            open_m = route_open.search(masked, pos)
+            if not open_m:
                 break
+            pm = path_after_route.match(text, open_m.end())
+            if not pm:
+                pos = open_m.end()
+                continue
+            route_path = pm.group(1)
             # 从第二个参数首字符起做括号平衡，抽出 method-routing 表达式段（到匹配的 ')'）。
-            start = head.end()
+            start = pm.end()
             depth = 1
             j = start
-            while j < len(text) and depth > 0:
-                ch = text[j]
+            while j < len(masked) and depth > 0:
+                ch = masked[j]
                 if ch == "(":
                     depth += 1
                 elif ch == ")":
                     depth -= 1
                 j += 1
-            expr = text[start : j - 1]
+            expr = masked[start : j - 1]
             found_methods = {mc.group(1).upper() for mc in method_call.finditer(expr)}
             found_methods |= {mf.group(1).upper() for mf in method_filter.finditer(expr)}
             for method in found_methods:
-                routes.append((method, head.group(1), name))
+                routes.append((method, route_path, name))
             pos = j
     # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
     return routes
@@ -381,6 +416,27 @@ def selftest() -> int:
         io.open(audit_copy, "w", encoding="utf-8").write(original)
         off_restored = audit(dst)
         ok_off = len(off_hit) == 1
+
+        # b246：采集面从两份硬编码文件扩到全 src 后，**任意新目录**里的敏感写路由
+        # 都必须被抓。旧实现（只扫 router/ + audit/router.rs）下本夹具永远不可见 ⇒
+        # 假绿。用 middleware/ 下一个新文件模拟"未来有人在别处注册路由"。
+        os.makedirs(os.path.join(dst, "src", "middleware"), exist_ok=True)
+        off_tree = os.path.join(dst, "src", "middleware", "zz_synth_route.rs")
+        io.open(off_tree, "w", encoding="utf-8").write(
+            'pub fn zz() {\n'
+            '    Router::new().route("/zz/middleware/unlock/{id}", delete(h::x));\n'
+            '}\n'
+            '#[cfg(test)]\n'
+            'mod t {\n'
+            '    // 测试夹具里的同类路由不得进采集面\n'
+            '    fn t() { Router::new().route("/zz/test/unlock/{id}", delete(h::y)); }\n'
+            '}\n'
+        )
+        tree_injected = audit(dst)
+        tree_hit = [g for g in tree_injected["gaps"] if "zz/middleware" in g["path"]]
+        test_hit = [g for g in tree_injected["gaps"] if "zz/test" in g["path"]]
+        os.remove(off_tree)
+        ok_tree = len(tree_hit) == 1 and len(test_hit) == 0
         ok_clean = len(off_restored["gaps"]) == len(baseline["gaps"])
         print("合成违规被抓（src/router）: %s (%s)" % (ok_synth, hit[0]["path"] if hit else "无"))
         print("链式写法被抓（get().delete()）: %s" % ok_chain)
@@ -391,12 +447,16 @@ def selftest() -> int:
             "合成违规被抓（src/audit，采集面自证）: %s (%s)"
             % (ok_off, off_hit[0]["path"] if off_hit else "无")
         )
+        print(
+            "任意新目录敏感写路由被抓 + cfg(test) 夹具不进面（b246 全树采集面）: %s"
+            % ok_tree
+        )
         print("移除后回归基线: %s" % ok_clean)
         print("真实仓当前缺口数: %d" % len(baseline["gaps"]))
         return (
             0
             if (common_ok["v"] and ok_synth and ok_chain and ok_qualified
-                and ok_methodfilter and ok_patch and ok_off and ok_clean)
+                and ok_methodfilter and ok_patch and ok_off and ok_tree and ok_clean)
             else 1
         )
     finally:

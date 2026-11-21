@@ -27,6 +27,12 @@
 
 from __future__ import annotations
 
+# b246：本库脚本纳入控制台码页守卫的递归采集面；含非 ASCII 文案即需显式 UTF-8 输出。
+import sys as _pcd_sys
+if hasattr(_pcd_sys.stdout, "reconfigure"):
+    _pcd_sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    _pcd_sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 import re
 from pathlib import Path
 
