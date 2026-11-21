@@ -210,6 +210,7 @@
         "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
+        "95e66a42d9d8d484c9a130bb7630483c8c4e0d95",
         "9610e5511884f0237e133bbdb135d956133af32f",
         "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
         "975dc1f46d5bd67af0c143e51eb12edd70179526",
@@ -458,6 +459,7 @@
     "a6a4a079b65bad13aa87e6a548bb79099e1efbe2": "树哈希尺：git diff --stat a6a4a07 HEAD 空输出（该备份整树 = 已提交 b223 前端提交 9d3486e 整树），lint-staged 的 prettier/eslint --fix 未改动任何字节；归档提交 d310f91 已挂 refs/archive/lint-staged-backups",
     "ce0f9928dddd06ec506bed21da7564ac2effedf5": "树哈希尺：git diff --stat ce0f992 HEAD 空输出（该备份整树 = 已提交 b224 前端提交 56e7c2b 整树），lint-staged 的 prettier --write / eslint --fix 未改动任何字节；归档提交 74728bf 已挂 refs/archive/lint-staged-backups",
     "975dc1f46d5bd67af0c143e51eb12edd70179526": "树哈希尺：git diff --stat 975dc1f HEAD 空输出（该备份整树 = 已提交 b225 前端提交 d544200 整树），lint-staged 的 prettier --write / eslint --fix 未改动任何字节；归档提交 4cda363 已挂 refs/archive/lint-staged-backups",
-    "2e1a565bd795b3a143bd9b4236d4a6060c4d281f": "树哈希尺：git diff --stat 2e1a565 HEAD 空输出（该备份整树 = 已提交 b226 前端提交 43b418a 整树），lint-staged 的 prettier --write / eslint --fix 未改动任何字节；归档提交 4865742 已挂 refs/archive/lint-staged-backups"
+    "2e1a565bd795b3a143bd9b4236d4a6060c4d281f": "树哈希尺：git diff --stat 2e1a565 HEAD 空输出（该备份整树 = 已提交 b226 前端提交 43b418a 整树），lint-staged 的 prettier --write / eslint --fix 未改动任何字节；归档提交 4865742 已挂 refs/archive/lint-staged-backups",
+    "95e66a42d9d8d484c9a130bb7630483c8c4e0d95": "b217 提交 stepby-vue（93d4ddd）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP（git stash create 同形，父 43b418a）。WIP^{tree}=c8762bd087a64a96387cb951b906ecc7f5a5b319 与正式提交 93d4ddd^{tree} 逐字符相同，git diff 95e66a4 93d4ddd 零输出 ⇒ 备份未携带任何独有内容，钩子未改一字（同 b226 2e1a565 树哈希纪律）；归档包装 aaaa962（父=4865742+95e66a4，树=HEAD c8762bd）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

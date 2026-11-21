@@ -25,7 +25,10 @@ import re
 import sys
 import tempfile
 
-SEP_RE = re.compile(r"^\s*\|?[\s:|-]+\|[\s:|-]*$")
+# b228 G5：分隔行必须至少含一个 `-`。旧正则 `[\s:|-]+` 允许 `| | |` / `| : | : |`
+# 这类"只有空格/冒号"的行冒充分隔行 ⇒ 表头下写一行垃圾就被当成合法表格，后续列数
+# 校验照常通过（假绿）。Markdown 表格分隔行的定义就是横线，无横线即无分隔。
+SEP_RE = re.compile(r"^\s*\|?[\s:|-]*-[\s:|-]*\|[\s:|-]*$")
 
 
 def split_row(line: str) -> list[str]:
@@ -143,10 +146,15 @@ def selftest() -> int:
     bad2 = os.path.join(tmp, "bad2.md")
     io.open(bad2, "w", encoding="utf-8").write("| A | B |\n| x | y |\n| p | q |\n")
     hit2 = check_file(bad2)
+    # b228 G5：只有空格/冒号的"分隔行"不得冒充分隔行（旧 SEP_RE 假绿）
+    bad3 = os.path.join(tmp, "bad3.md")
+    io.open(bad3, "w", encoding="utf-8").write("| A | B |\n| | |\n| x | y |\n")
+    hit3 = check_file(bad3)
     print("合成违规被抓（单元格内字面竖线）: %s" % (len(hit) == 1))
     print("干净样本零误报: %s" % (len(clean) == 0))
     print("缺分隔行被抓: %s" % (len(hit2) >= 1))
-    ok = len(hit) == 1 and len(clean) == 0 and len(hit2) >= 1
+    print("b228 空分隔行被抓（无横线不得冒充分隔行）: %s" % (len(hit3) >= 1))
+    ok = len(hit) == 1 and len(clean) == 0 and len(hit2) >= 1 and len(hit3) >= 1
     print("SYNTH_OK" if ok else "SYNTH_FAIL")
     return 0 if ok else 1
 

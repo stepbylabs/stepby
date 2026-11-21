@@ -162,7 +162,24 @@ def strip_comment_line(
                 i = end + len(close)
                 continue
         if ch in ('"', "'"):
+            # b228 G3：Rust 生命周期 `'a` / `&'static` 里的 `'` 不是字符串/字符字面量。
+            # 旧实现见 `'` 就一路找下一个 `'`，把 `let label: &'static str = "x"; let f = false;`
+            # 吞成 `let label: '<str>` —— 同行后面的 `let f = false;` 从代码面消失，R1/R2 假绿。
+            # 判据：`'` 只在**字符字面量形态**（紧跟 1 个字符或转义后再跟 `'`）时才当字面量；
+            # 双引号无条件是字符串（Rust 里 `"…"` 无歧义）。
             quote = ch
+            is_char = quote == "'"
+            if is_char:
+                j = i + 1
+                if j < len(line) and line[j] == "\\":
+                    j += 2  # 转义字符 '\n' / '\''
+                else:
+                    j += 1  # 单字符 'x'
+                is_char = j < len(line) and line[j] == "'"
+            if quote == "'" and not is_char:
+                out.append(ch)  # 生命周期撇号：当普通标点，继续逐字符扫描
+                i += 1
+                continue
             out.append(quote)
             out.append("<str>")  # 哨兵：不能抹成空串，否则 `= "***"` 会被 R3 读成"空串占位"
             i += 1
@@ -472,6 +489,17 @@ SYNTH = [
             "}",
         ],
         "expect": set(),
+    },
+    {
+        # b228 G3：生命周期 &'a / &'static 里的撇号不是字符字面量；旧实现拿它一路找
+        # 下一个 `'`（含注释里的 it's），把同行后续代码整段吞掉 ⇒ R1/R2 假绿。
+        "name": "④j-1 b228：Rust 生命周期撇号不得吞掉同行能力位（假绿根治）",
+        "lines": [
+            "fn f() {",
+            "  let x: &'static str = \"v\"; Label { is_feature_enabled: false }",
+            "}",
+        ],
+        "expect": {"R2"},
     },
     {
         "name": "④j b215 正控：跨行 raw 闭合后的真能力位仍须抓（对照组防一律洗白）",

@@ -66,7 +66,10 @@ from typing import NoReturn
 
 # b214：Rust 块注释词法单一事实源——保证作为脚本直跑与被 import 两种情况下 lib 都可见。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib.rust_lex import selftest as rust_lex_selftest  # noqa: E402  （b220：prod_spans 已统一用 code_view）
+from lib.rust_lex import (  # noqa: E402  （b220：prod_spans 已统一用 code_view）
+    _is_one_char_literal,  # b228 同类横查 F1：字符字面量判据单一事实源
+    selftest as rust_lex_selftest,
+)
 
 # GBK 控制台下打印中文必须先换 UTF-8（N-11，`py_console_discipline.py` 常驻判这一条）。
 if hasattr(sys.stdout, "reconfigure"):
@@ -524,27 +527,47 @@ def code_of(line: str, state: list | None = None) -> str:
                     break
                 i += 1
             continue
+        # b228 G2：行注释必须**先于**字符字面量解析。旧顺序里 `&'a str = v; // it's …`
+        # 的生命周期 `'` 会一路找到注释里 `it's` 的 `'`，把整段（含 `//`）当字符字面量吞掉，
+        # 注释里的 `.unwrap()` / `tokio::spawn` 于是进了代码视图 ⇒ rust_hygiene_scan /
+        # iflet_ok_scan 两把零容忍门禁假红。合法字符字面量不含 `//`（`'/'` 只有一个 `/`），
+        # 故在字符串/raw/块注释态之外见到 `//` 立即截断是正确词法优先级；selftest 的
+        # `let c = '/'; // tail` 不受影响。
+        if ch == '/' and i + 1 < n and line[i + 1] == '/':
+            break
         if ch == "'":
             # 字符字面量（含转义 / Unicode）：`'/'` 里的 '/' 不得触发注释。
-            # 简单向前找未转义的收尾 `'`；找不到（如生命周期 `'a` 后无配对）则当普通字符。
+            # b228 G2：收尾 `'` 的查找**不得跨越代码态的 `//`**。旧实现让 `&'a str = v; // it's`
+            # 的生命周期 `'` 一路找到注释里 `it's` 的 `'`，把整段当字符字面量吞掉 ⇒ 注释里的
+            # `.unwrap()`/`tokio::spawn` 泄漏进代码视图，两把零容忍门禁假红。
             j = i + 1
             closed = False
             while j < n:
                 if line[j] == '\\':
                     j += 2
                     continue
+                if line[j] == '/' and j + 1 < n and line[j + 1] == '/':
+                    break  # 行注释起点：字符字面量不可能跨越它
+                # b228 同类横查 F1：块注释 `/* ... */` 同理——`&'a str; /* it's */` 的
+                # 生命周期 `'` 不得跨过 `/*` 找到注释里的撇号，否则注释内容泄漏进代码视图。
+                if line[j] == '/' and j + 1 < n and line[j + 1] == '*':
+                    break
                 if line[j] == "'":
                     closed = True
                     break
                 if line[j] == '\n':
                     break
                 j += 1
+            # b228 同类横查 F1：找到收尾 `'` 后，必须用共享单源验证引号内确实是一个
+            # 合法 char 字面量（'x' / '\n' / '\u{…}' / '中'），否则 `&'a str; v = 'b';`
+            # 的生命周期 `'` 会把 `'a str; v = '` 整段当 char 吞掉 ⇒ 中间真代码丢失假绿。
+            # 与 lib.rust_lex、placeholder_flag_scan 共用 `_is_one_char_literal` 判据。
+            if closed and not _is_one_char_literal(line[i + 1:j]):
+                closed = False
             if closed:
                 out.append(line[i:j + 1])
                 i = j + 1
                 continue
-        if ch == '/' and i + 1 < n and line[i + 1] == '/':
-            break
         out.append(ch)
         i += 1
     # b219：把本行推进后的块注释深度写回 state，供下一行续用（含嵌套）
@@ -881,6 +904,20 @@ def _selftest() -> int:
          code_of(r'let s = "a\"//b"; f();') == r'let s = "a\"//b"; f();'),
         ("字符字面量 `'/'` 后跟真注释仍正确截断",
          code_of("let c = '/'; // tail") == "let c = '/';"),
+        # b228 G2：注释里的英文撇号不得让生命周期 `'` 跨过 `//` 吞整行（真红防护）
+        ("b228 生命周期撇号 + 注释内 it's：注释必须照常截断",
+         code_of("let x: &'a str = v; // it's then .unwrap() and tokio::spawn(z)")
+         == "let x: &'a str = v;"),
+        ("b228 正控：只含正常注释的行仍返回纯代码（防一律洗绿）",
+         code_of("let n = 3; // check if let Ok(x) = f()") == "let n = 3;"),
+        # b228 同类横查 F1：块注释里的撇号不得让生命周期 `'` 跨过 `/*` 吞整行
+        ("b228 F1 生命周期撇号 + 块注释内 it's：块注释照常剥离、代码保留",
+         code_of("let x: &'a str = v; /* it's here */ if let Ok(y) = g() {}", [-1, 0])
+         == "let x: &'a str = v;  if let Ok(y) = g() {}"),
+        # b228 同类横查 F1：生命周期 `'` 不得把后续真字符字面量整段吞掉（复用单源校验）
+        ("b228 F1 生命周期撇号不得吞掉后面的真字符字面量",
+         code_of("let a: &'b str = x; let c = 'z'; if let Ok(k) = f() {}")
+         == "let a: &'b str = x; let c = 'z'; if let Ok(k) = f() {}"),
         ("纯文档注释仍返回空串", code_of("/// doc // with slashes") == ""),
         # b219：块注释不得被当代码/行注释起点（state 第二格启用块注释态）。
         ("块注释内的 `//` 不得吞掉同行语句体的 `{`",

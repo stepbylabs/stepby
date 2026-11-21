@@ -127,14 +127,20 @@ RE_LITERAL_TRUE = re.compile(
     r"\brecord(?:Soft)?\s*\([^;]*?,\s*true\s*(?:,|\))", re.S
 )
 # 2) 恒真比较：count()/length/rows 与 0 的">="或"> -1"
-RE_GE_ZERO = re.compile(r"\b([A-Za-z_$][\w$.]*)\s*(?:>=\s*0|>\s*-1)\b")
+# b228 G6 + 同类横查 F3：`0` / `-1` 后必须是比较表达式的结束，否则 `n >= 0.5`
+# 会被截断成 `n >= 0` 误判成恒真。负向先行用 `[\w.]` 覆盖：小数点（0.5）、其它进制整
+# 字面量（0x10 / 0b10 / 0o7）、BigInt 后缀（0n）——它们都不是"与 0 比较"的形状。
+# 与 RE_SUSPECT_TAUTOLOGY 同一判据（恒真比较的 0 后不得接词字符/小数点）。
+RE_GE_ZERO = re.compile(r"\b([A-Za-z_$][\w$.]*)\s*(?:>=\s*0|>\s*-1)(?![\w.])")
 # 3) 异常路径算通过
 RE_CATCH_TRUE_EXPR = re.compile(r"\.catch\s*\(\s*\(\s*\)\s*=>\s*true\s*\)")
 RE_CATCH_BLOCK_TRUE = re.compile(r"catch\s*(?:\([^)]*\))?\s*\{[^{}]{0,200}?record(?:Soft)?\s*\([^;]{0,300}?,\s*true\s*,", re.S)
 # 4) 逻辑恒真（`|| true` / `|| 任意>0`）
 RE_OR_TRUE = re.compile(r"\|\|\s*true\b")
 # 5) 记录名与判据无关：record(M,'X', hasAnything || count >= 0)
-RE_SUSPECT_TAUTOLOGY = re.compile(r"\|\|\s*[A-Za-z_$][\w$.]*\s*>=\s*0\b")
+# b228 同类横查 F2：`>= 0.5` 里 `0\b` 因 `.` 是非词字符仍成立 ⇒ 假红。与 RE_GE_ZERO
+# 同判据加 `(?![\d.])`（单一判据：恒真比较的 0 后不得接数字/小数点）。
+RE_SUSPECT_TAUTOLOGY = re.compile(r"\|\|\s*[A-Za-z_$][\w$.]*\s*>=\s*0(?![\d.])")
 # 6) 综合判断的"按名回读"与被回读记录脱钩（b73 轮20 实测：改名 reloadXdb 用例后，
 #    功能19 的 9 项聚合只回读到 8 项 ⇒ 聚合恒判失败，而失败原因看起来像"业务没通过"）
 RE_RECORD_CALL = re.compile(r"\brecord(?:Soft)?\s*\(")
@@ -1025,11 +1031,35 @@ def selftest() -> int:
         # 反向正控：除号 / 不得被误当正则起始吞掉真代码（否则 count>=0 判据消失）。
         ("除号表达式不得误当正则跳过",
          "record(3,'t', total / count >= 0, 'x')", 1),
+        # b228 同类横查 F3：`0.5` / `0x10` / `0n` 后接词字符/小数点，不是"与 0 比较"，
+        # 旧 `0\b` / `(?![\d.])` 会把它们截断成恒真 ⇒ 假红。must not report。
+        ("小数比较不得截成恒真",
+         "record(4,'t', rate >= 0.5, 'x')", 0),
+        ("十六进制整数字面量不得截成恒真",
+         "record(5,'t', mask >= 0x10, 'x')", 0),
+        ("BigInt 字面量不得截成恒真",
+         "record(6,'t', big >= 0n, 'x')", 0),
+        ("正控：与 0 比较仍须报（防一律洗白）",
+         "record(7,'t', rows.length >= 0, 'x')", 1),
+        ("正控：与 -1 比较仍须报",
+         "record(8,'t', idx > -1, 'x')", 1),
     ]
     for label, src, want in f6_cases:
         got = sum(1 for f in scan_text(src, "<f6-synth>")["findings"] if f["kind"] == "ge-zero")
         if got != want:
-            problems.append(f"F6/F1/b208 夹具「{label}」：ge-zero 应为 {want}，实得 {got}")
+            problems.append(f"F6/F1/b208/b228 夹具「{label}」：ge-zero 应为 {want}，实得 {got}")
+
+    # —— b228 同类横查 F2：RE_SUSPECT_TAUTOLOGY 的 `|| x >= 0` 同样不得被 `>= 0.5` 假红 ——
+    f2_cases: list[tuple[str, str, int]] = [
+        ("or-ge-zero 小数不得误报", "record(1,'t', hasAny || rate >= 0.5, 'x')", 0),
+        ("or-ge-zero 正控仍须报", "record(2,'t', hasAny || count >= 0, 'x')", 1),
+    ]
+    for label, src, want in f2_cases:
+        got = sum(
+            1 for f in scan_text(src, "<f2-synth>")["findings"] if f["kind"] == "or-ge-zero"
+        )
+        if got != want:
+            problems.append(f"b228 F2 夹具「{label}」：or-ge-zero 应为 {want}，实得 {got}")
 
     # —— 采集面自证（b83）：面必须跟着**事实**（有没有记录点）走，不跟着名字/目录走。
     # 只判"报告里 0 处"是不够的：面掉了一个目录时报告同样是 0 处，且比红更难看红。
