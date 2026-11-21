@@ -1,7 +1,15 @@
 {
-  "generatedAt": "2026-11-21T16:48:25Z",
+  "generatedAt": "2026-11-21T16:50:55Z",
   "repos": {
-    "": [],
+    "": [
+      {
+        "sha": "4682cf91c30e856d123b942b15de0e774da9aeb5",
+        "short": "4682cf9",
+        "date": "2026-11-22T00:49:39+08:00",
+        "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
+        "ancestorOfHead": false
+      }
+    ],
     "stepby-axum": [],
     "stepby-vue": [
       {
@@ -302,6 +310,7 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "4682cf91c30e856d123b942b15de0e774da9aeb5": "b242 根仓 amend 修正提交信息头部误入的 @ 字符后，原提交 4682cf9 变为不可达。git rev-parse 4682cf9^{tree} = HEAD(a05b343)^{tree} = 89924745bafe4b3e81c8f81d5aef531e2764a829（逐字符相同），git diff --name-only 4682cf9 HEAD 为 0 文件 ⇒ amend 只改提交信息正文，未改任何文件，内容与当前 HEAD 完全一致、无独有内容缺失。按树哈希尺（b86 §12）定性为已落地，登记为已知悬挂（根仓无 archive ref 机制）。",
     "192ac2209c735f4198056a7bdd435f74bd6e4ac5": "b242 悬挂审计：stepby-vue 这枚 WIP（两父 9a70c52 HEAD + index，git stash create 同形）是 b241 提交 9374f0a 时 lint-staged 留下的备份。git rev-parse 192ac22^{tree} 与 HEAD^{tree} 逐字符相同（均为 460e54b9074ff485dfe326bfb0df4432165b266d），git diff --name-only 192ac22 HEAD 为空 ⇒ 备份未携带任何未提交内容（dataRule 字面量端点拆分 + 守卫测试已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip 4f7c3a0 与本枚为父生成 baaedb1（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
     "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779": "b230 提交 ae285ce 时首次 commitlint 失败产生的 lint-staged 备份：git rev-parse bf8b313^{tree} 与 ae285ce^{tree} 逐字符相同（394817d5873c0a27b8f12a8ad1c1fb429fbff535），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
     "dbc52adbb4d95257569d1d088b2a235b6f0a24cd": "b230 提交 ae285ce 成功时 lint-staged 备份：树哈希同为 394817d5873c0a27b8f12a8ad1c1fb429fbff535，git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",

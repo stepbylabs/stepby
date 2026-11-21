@@ -51,15 +51,19 @@
 | dialect selftest | `python scripts/dialect_audit.py --selftest` | 22 类样本 + 豁免通道全绿；新增 crossfn 夹具旧判据红/新判据绿 |
 | dialect 本体 | `python scripts/dialect_audit.py --gate` | 659 文件 0 finding；合规 289 / 测试豁免 55 |
 | 变化面门禁（9 把） | `run-gates.py --only {dialect,docgate,docdelta,docnum,manualnum}` | PASS 8 / FAIL 0 / UNRUN 1（docdelta 需提交后 git diff，本轮无 delta） |
-| 悬挂审计 | `python scripts/dangling_audit.py` / `run-gates.py --only dangaudit` | 起点新增 1 枚 WIP，已归档（§7）；终点 17 枚历史归档、无新增，门禁 PASS |
+| 悬挂审计 | `python scripts/dangling_audit.py` / `run-gates.py --only dangaudit` | 起点新增 1 枚 vue WIP + 提交后新增 1 枚根仓 amend 悬挂，均已按树哈希尺定性登记（§7）；终点门禁 PASS、无新增 |
 
 ## 6 提交
 
 - 提交序：根仓单仓提交（本轮仅改 `scripts/dialect_audit.py` + CHANGELOG + 台账 + 悬挂审计基线，无子仓代码改动），无需 gitlink 更新。
+  - 主提交 `a05b343`（dialect 修复 + CHANGELOG + 台账 + 悬挂基线首轮登记）。
+  - 尾随提交（悬挂基线二次落盘：amend 旧提交 `4682cf9` 登记 + 台账 §7 收口说明）。
 - 悬挂：终点审计无新增悬挂提交；tracked 干净、无残留进程。
 
 ## 7 悬挂提交处理（用户要求"分析悬挂提交，有则合并处理"）
 
 - **发现**：起点悬挂审计判红——stepby-vue 新增 1 枚不可达提交 `192ac220`（`WIP on main: 9a70c52 fix(frontend,b239)`，2026-11-22T00:06:37，两父 = 9a70c52 HEAD + index，`git stash create` 同形，即 lint-staged 提交钩子备份）。
 - **内容回查（b86 §12 树哈希尺）**：`git rev-parse 192ac22^{tree}` = `HEAD^{tree}` = `460e54b9…`（逐字符相同），`git diff --name-only 192ac22 HEAD` 空输出 ⇒ 未携带任何未提交内容。其改动（dataRule `submitRule` 三元 URL 拆两条字面量分支 + `dataRuleEndpoint.guard.test.ts` 载体无关化）正是 **b241 已落地内容**，当前 HEAD `9374f0a` 逐字符一致，无内容缺失，无需合并任何代码。
-- **归档处理**：以旧归档 tip `4f7c3a0` + 该 WIP 为双父、`tree = HEAD^{tree}` 生成归档包装 `baaedb1`，前移 `refs/archive/lint-staged-backups`（192ac22 从归档可达）；在 `dangling-audit-baseline.json.dispositions` 写树哈希定性证据，`--update-baseline` 自动并入 archived 段（164→165 枚）。终点门禁复跑 PASS：17 枚历史归档、无新增，不需重做内容回查。
+- **归档处理**：以旧归档 tip `4f7c3a0` + 该 WIP 为双父、`tree = HEAD^{tree}` 生成归档包装 `baaedb1`，前移 `refs/archive/lint-staged-backups`（192ac22 从归档可达）；在 `dangling-audit-baseline.json.dispositions` 写树哈希定性证据，`--update-baseline` 自动并入 archived 段（164→165 枚）。
+- **根仓 amend 悬挂**：收口提交时首次提交信息尾部误入 `@` 字面量，`git commit --amend -F -` 修正后旧提交 `4682cf9` 变为不可达。树哈希尺核对：`4682cf9^{tree}` = `a05b343^{tree}` = `89924745…`（逐字符相同）、`git diff --name-only` 0 文件 ⇒ amend 只改提交信息、内容全落地；在 dispositions 写证据、`--update-baseline` 登记进 `repos[""]`（根仓无 archive ref 机制，按"已知悬挂"而非"归档"处置）。
+- **终点**：悬挂门禁 PASS——stepby-vue 17 枚历史归档 + 根仓 1 枚已登记 amend 悬挂，无新增，不需重做内容回查。
