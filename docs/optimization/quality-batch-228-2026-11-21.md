@@ -152,14 +152,31 @@
 ## 5 悬挂提交与落地核查
 
 - **悬挂审计**（`dangling_audit.py` 三仓只读）：合计 17 枚全在基线，归档引用
-  `refs/archive/lint-staged-backups` 覆盖 151 枚（逐枚 rev-list 核对），
-  `✅ 无新增不可达提交 ⇒ 不需要重做 b86 §12 内容回查`。本轮未用 `git stash`，无需合并处理。
-  半成品 diff 已把 `95e66a4`（b217 前端提交钩子 WIP，树哈希尺 `git diff 95e66a4 93d4ddd`
-  空输出、归档包装 `aaaa962`）登记进 baseline dispositions，本轮核对一致。
+  `refs/archive/lint-staged-backups` 覆盖 152 枚（逐枚 rev-list 核对），
+  `✅ 无新增不可达提交 ⇒ 不需要重做 b86 §12 内容回查`。本轮未用 `git stash`。
+  b228 前端提交（56ffbd3）触发钩子备份 WIP `6acadb5`（父 93d4ddd），树哈希尺
+  `git diff 6acadb5 56ffbd3` 空输出（`6acadb5^{tree}=eb9cba3=56ffbd3^{tree}`）⇒ 无独有内容、
+  钩子未改一字；归档包装 `e60e1fa`（父 aaaa962+6acadb5）挂 refs/archive/lint-staged-backups，
+  逐枚证据写进 baseline dispositions 后 `--update-baseline` 登记。另 `95e66a4`（b217 WIP）核对一致。
 - **落地核查**：无占位/TODO/mock/假功能；所有新函数有真实实现 + 可证伪测试
   （export 单测 / 脚本双向夹具 / 两个静态守卫）。
 - **临时探针与 `_*` 输出**：未跟踪证据文件，按项目惯例不入库。
 
 ## 6 终态回填
 
-（提交完成后回填：三仓终态哈希、提交序列、门禁终态、错误警告终态。）
+- **三仓终态哈希**：stepby-vue `56ffbd3` / stepby-axum `5f0639e` / 根仓 `e19b095`
+  （台账哈希回填为随后的 docs 提交）。
+- **提交序列**：前端 `56ffbd3`（6 文件：F2/F3/A1-L4 + 新守卫）→ 后端 `5f0639e`
+  （handler status 透传 + service 全量导出 + 证伪测试）→ 根仓 `e19b095`
+  （4 门禁脚本 + dangling baseline + 本台账 + CHANGELOG + 2 gitlink）。gitlink 指向子仓终态，三仓一致。
+- **门禁终态**：变化面门禁子集 **PASS 65 / FAIL 0 / UNRUN 0**（10 类匹配 65 把，423s，
+  含 tsexport 本体 188s cargo）；文档门禁 PASS 6 / UNRUN 1（docdelta 需 live 环境）。
+  按约定本轮不作全量，留待第 10 轮会话。
+- **悬挂**：审计 17 枚全在基线、归档覆盖 152 枚、无新增；b228 前端提交钩子 WIP `6acadb5`
+  树哈希尺核对无独有内容，归档包装 `e60e1fa` 已挂 refs/archive/lint-staged-backups。
+- **错误与警告**：cargo check/clippy 0 error / 0 warning；vue-tsc 0；eslint 0；prettier 全合规；
+  4 脚本 selftest 全 SYNTH_OK。
+- **落地完整性**：B1/B2/G2/G3/G5/G6/F2/F3/A1-L4 九项（含 3 项同类横查新增 G2-F1/G6-F2/G6-F3）
+  全部真实落地，每项含四维度同类横查；每项均有可证伪测试（export 单测 6 断言 /
+  脚本双向夹具 / 两个静态守卫）；无占位、TODO、mock、假功能。
+  存疑挂账 4 项（G6-F4 / 可靠性-租户配置兜底 / 2 处并发写唯一约束兜底）维持不动并附理由。
