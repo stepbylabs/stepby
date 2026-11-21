@@ -9,7 +9,7 @@
 
 ## 2 复核方法（深审项一律回码坐实）
 
-- **后端路 5 条**：全部回码复核，4 条成立（见 §3-B2 与本轮未立项清单），1 条判为设计取舍。
+- **后端路 5 条**：全部回码复核，3 条成立（1 条本轮落地、2 条无当前受害者/需专项）、2 条证伪。
   - `verify_chain` 无资源闸：**成立**，b89 立闸时漏了这条全表读入口（已落地 B2）。
   - `probe_columns_via_temp_view` 临时视图跨连接：回码后确认 `CREATE TEMPORARY VIEW` 与后续
     `PRAGMA table_info` 各取一次池连接，**SQLite 下临时视图是连接级作用域** ⇒ 探针可能永远读不到
@@ -25,8 +25,10 @@
     租户套餐默认不含该菜单，属于"能力位默认关"的既定形态，不是缺陷。
 - **前端路 6 条**：3 条路径/前提不成立（`RedisInfo.vue` 不存在、`confirmAction` 清空逻辑在成功
   分支、通知"全部已读"走 `markAllUnreadRead` → `refreshTopNotices` 会刷新 `unreadCount`），
-  2 条属低价值（cookie 标签折叠、user 页表单重置），1 条部分成立（MonitorServer 无
-  `latestRequest` 守卫，但有 `useVisiblePolling` 的在途不叠加 + 采样语义，判不立项）。
+  1 条未确证（单输入框搜索表单的原生隐式提交——17 个候选页面里 `el-select` 内部的 input 是否
+  参与 blocking field 未实测，且回车是搜索框最常用操作、无任何用户反馈），2 条属低价值
+  （cookie 标签折叠、user 页表单重置），1 条部分成立但判不立项（MonitorServer 无
+  `latestRequest` 守卫，却有 `useVisiblePolling` 的在途不叠加 + 采样语义）。
   **前端本轮 0 项**。
 - **门禁路 6 条**：2 条函数/文件不存在（`lib_face`、`doc_num_check.py`），1 条证伪
   （`metrics_doc_coverage` 是**族级**口径，一个 `# HELP` 覆盖该族全部 label，不是 per-entry），
@@ -197,7 +199,9 @@ b78 已为 `run-gates` 的 GATES 条数立过"条数不在任何注释里手写"
 
 ## 7 终态
 
-- 提交顺序：axum `51fc584`（B1+B2，4 文件 +236/−73）→ 根仓（D1 + 台账 + CHANGELOG +
+- 提交顺序：axum `51fc584`（B1+B2，4 文件 +236/−73）→ 根仓 `42ad35f`（D1 + 台账 + CHANGELOG +
   TESTING + 文档数字）→ 本回填提交。
-- 悬挂提交：本批无新增（起点 17 枚全部为历史归档，`red=[]`）。
+- 终态哈希：axum **`51fc584`** / vue **`9a70c52`**（本轮无前端改动，与 b239 终态一致）/
+  根仓 **`42ad35f`**。
+- 悬挂提交：本批无新增（起点 17 枚全部为历史归档，`red=[]`；本批提交后复跑仍 17 枚）。
 - 三仓 tracked 干净、gitlink 逐字符一致；无残留 cargo 进程。
