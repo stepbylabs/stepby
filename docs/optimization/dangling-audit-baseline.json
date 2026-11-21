@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T03:16:11Z",
+  "generatedAt": "2026-11-21T05:08:50Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -224,6 +224,7 @@
         "a2dc51c7c3e2c351962b15397f2299a95c5da641",
         "a4d188d84210c63c50f0c402b4d49a3f8630a12b",
         "a6a4a079b65bad13aa87e6a548bb79099e1efbe2",
+        "a6e9aabf1bfaf98f18c0f02d414e161093cc0a91",
         "a7b0271c5282f8cade66b00ff841ad047a78b979",
         "a7cac2e36cfa45a1d4187524e8a1069e9b6d6a58",
         "aa6ab056e6131b6d9cd4163b23a01d41451720c7",
@@ -469,6 +470,8 @@
     "95e66a42d9d8d484c9a130bb7630483c8c4e0d95": "b217 提交 stepby-vue（93d4ddd）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP（git stash create 同形，父 43b418a）。WIP^{tree}=c8762bd087a64a96387cb951b906ecc7f5a5b319 与正式提交 93d4ddd^{tree} 逐字符相同，git diff 95e66a4 93d4ddd 零输出 ⇒ 备份未携带任何独有内容，钩子未改一字（同 b226 2e1a565 树哈希纪律）；归档包装 aaaa962（父=4865742+95e66a4，树=HEAD c8762bd）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "6acadb5c0cea3afed5d111a2798e2b0a0ff76b38": "b228 提交 stepby-vue（56ffbd3）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP（git stash create 同形，父 93d4ddd）。WIP^{tree}=eb9cba31c7c6c02bc993ba360ed2cfeb7a98f62a 与正式提交 56ffbd3^{tree} 逐字符相同，git diff 6acadb5 56ffbd3 零输出 ⇒ 备份未携带任何独有内容，钩子未改一字（同 b217 95e66a4 树哈希纪律）；归档包装 e60e1fa（父=aaaa962+6acadb5，树=HEAD eb9cba3）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "3cc7d8bed464206a8e30a571836df8a2219ba055": "b229 提交 stepby-vue 时 lint-staged pre-commit 留下的 WIP（父 56ffbd3）——该次 commit 因 commitlint subject-case 失败未成，但钩子备份已生成。WIP^{tree}=b2c7a9bd8ae8cb7127db89d3d8b53bfc7bb79950 与随后成功提交 a468c3d^{tree} 逐字符相同，git diff 3cc7d8b a468c3d 零输出 ⇒ 无独有内容；归档包装 9f90aaf（父=9f90aaf 前序+3cc7d8b+ce6d16f，树=b2c7a9b）并入 refs/archive/lint-staged-backups。",
-    "ce6d16f94c37ec07924d31f25f28ee6e2227d67c": "b229 提交 stepby-vue（a468c3d）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP（git stash create 同形，父 56ffbd3）。WIP^{tree}=b2c7a9bd8ae8cb7127db89d3d8b53bfc7bb79950 与正式提交 a468c3d^{tree} 逐字符相同，git diff ce6d16f a468c3d 零输出 ⇒ 备份未携带任何独有内容；与 3cc7d8b 同批由归档包装 9f90aaf 挂 refs/archive/lint-staged-backups，无不可逆清理。"
+    "ce6d16f94c37ec07924d31f25f28ee6e2227d67c": "b229 提交 stepby-vue（a468c3d）时 lint-staged 在 prettier --write / eslint --fix 之前留下的 WIP（git stash create 同形，父 56ffbd3）。WIP^{tree}=b2c7a9bd8ae8cb7127db89d3d8b53bfc7bb79950 与正式提交 a468c3d^{tree} 逐字符相同，git diff ce6d16f a468c3d 零输出 ⇒ 备份未携带任何独有内容；与 3cc7d8b 同批由归档包装 9f90aaf 挂 refs/archive/lint-staged-backups，无不可逆清理。",
+    "f4a7268b934747c3b64107e5023d86b9436d2f13": "b231 lint-staged 备份：树哈希 9f2efe8 = HEAD 3a10710 整树，git diff 空输出，无独有内容，已并入归档 c52c306",
+    "a6e9aabf1bfaf98f18c0f02d414e161093cc0a91": "b231 lint-staged 备份：树哈希 9f2efe8 = HEAD 3a10710 整树，git diff 空输出，无独有内容，已并入归档 c52c306"
   }
 }

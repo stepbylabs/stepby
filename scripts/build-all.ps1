@@ -97,8 +97,34 @@ if (-not (Test-Path (Join-Path $VueDir 'package.json'))) { Fail "缺少 $VueDir/
 if (-not (Test-Path (Join-Path $AxumDir 'Cargo.toml')))  { Fail "缺少 $AxumDir/Cargo.toml" }
 # .env.embedded 缺失时 vite 只是"读不到变量"，构建**照样成功**，产物里 baseURL 变成
 # undefined —— 这类静默失配只有在这里挡住才不会一路带到运行时。
-if (-not $SkipFrontend -and -not (Test-Path (Join-Path $VueDir '.env.embedded'))) {
+$embeddedEnv = Join-Path $VueDir '.env.embedded'
+if (-not $SkipFrontend -and -not (Test-Path $embeddedEnv)) {
     Fail "缺少 stepby-vue/.env.embedded：build:embedded 会静默产出 VITE_APP_BASE_API=undefined 的包（嵌入形态请求全打到 undefined/…）"
+}
+# b232：只验"文件存在"挡不住内容被改坏——把 VITE_APP_BASE_API 改成 '/prod-api'（或整行删掉）
+# 时构建照样成功，但嵌入产物被 rust-embed 挂在根路径、请求却多了前缀，运行时全 404。
+# 这里验的是那条**契约行**仍在且仍是空基址（允许空格/单双引号差异，不允许非空值）。
+# b232-B2：只验"存在一行空基址"仍可被后置重复键绕过——dotenv 后写胜出，
+# `VITE_APP_BASE_API=''` 之后再写一行 `='/prod-api'` 时正则仍 PASS 但生效值是后者。
+# 改为取**最后一个**赋值行（= 实际生效值）判空；同时禁止重复定义（多写本身就是隐患）。
+if (-not $SkipFrontend) {
+    $envText = Get-Content -Raw -LiteralPath $embeddedEnv
+    # 逐行收集所有 VITE_APP_BASE_API 赋值（跳过注释行），dotenv 语义以最后一条为准
+    $baseApiLines = @(
+        [regex]::Matches($envText, '(?m)^\s*VITE_APP_BASE_API\s*=\s*(.+?)\s*$') |
+            ForEach-Object { $_.Groups[1].Value.Trim() }
+    )
+    if ($baseApiLines.Count -eq 0) {
+        Fail "stepby-vue/.env.embedded 缺少 VITE_APP_BASE_API 契约行：嵌入形态会产出 baseURL=undefined 的包"
+    }
+    if ($baseApiLines.Count -gt 1) {
+        Fail "stepby-vue/.env.embedded 的 VITE_APP_BASE_API 定义了 $($baseApiLines.Count) 次：dotenv 后写胜出，重复定义易让生效值漂移，请只保留一条"
+    }
+    # 生效值必须恰好是空基址（两个单引号或双引号），'/prod-api' 等非空前缀一律拒绝
+    $effectiveBaseApi = $baseApiLines[-1]
+    if ($effectiveBaseApi -ne "''" -and $effectiveBaseApi -ne '""') {
+        Fail "stepby-vue/.env.embedded 的 VITE_APP_BASE_API 必须是空基址（'' 或 \"\"），实测为 '$effectiveBaseApi'：嵌入形态由后端挂在根路径，非空前缀会让所有 API 请求 404"
+    }
 }
 foreach ($tool in @('node', 'pnpm')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Fail "PATH 里找不到 $tool" }

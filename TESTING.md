@@ -331,6 +331,16 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 > ①发布预检 `deploy/scripts/preflight-check.sh §7`（需 SQLite 运行库的两把），②每批次收尾时人工执行
 > 下表全部命令并在台账留凭证。要让 ci.yml 真正生效，需用户明确指示后把根仓推送到 `stepbylabs/stepby`。
 
+> **b232 增量守卫（2026-11-21）**：新增四把常驻判据，改动对应面必跑——
+> ① `stepby-axum/src/service/sys_report_service.rs::report_push_is_guarded_before_any_delivery`
+> 与 `report_email_delivery_distinguishes_off_from_broken`（订阅推送闸 + 邮件三态）；
+> ② `stepby-axum/src/service/sys_web_hook_service.rs::webhook_retry_is_guarded_before_delivery`（WebHook 重试闸）；
+> ③ `stepby-vue/src/layout/components/TagsView/contextMenuEsc.guard.test.ts`（右键菜单 Esc 关菜单 +
+> 焦点归还接线与顺序）；④ `stepby-vue/src/utils/fieldLimits.guard.test.ts` 的 L5 腿（个人资料页
+> nickName 必须走 FIELD_LIMITS 单一事实源）。构建闸两条：`node tests/e2e/build-freshness.mjs --selftest`
+> 现含 svg/public 采集面夹具（29 组双向）；`scripts/build-all.ps1` 的 `.env.embedded` 契约校验改为
+> 取最后一条赋值行并禁重复定义（dotenv 后写胜出）。详见 `docs/optimization/quality-batch-232-2026-11-21.md`。
+
 ---
 
 ## 4. CI 自动化参考
