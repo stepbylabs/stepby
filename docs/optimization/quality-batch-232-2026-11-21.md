@@ -198,4 +198,7 @@
 - **预先存在问题一并修复**：`cargo fmt --all --check` 暴露 b231 遗留的
   `src/handler/report_dataset_handler.rs` 注释对齐漂移（非本批改动），一并 fmt 归一；
   fmt 后复验 clippy 0 warning、三把形状锁全绿。
-- **提交哈希**：vue → axum → 根仓 → 台账哈希回填，按批次惯例顺序（落定后补）。
+- **提交哈希**：stepby-axum `6d06a76` → stepby-vue `7ab2d87` → 根仓 `ca5635f`（脚本+TESTING+
+  baseline+台账+2 gitlink）→ 本轮回填 `dangling-audit-baseline.json`（b232 lint-staged WIP
+  `9027daa` 树哈希尺：tree=958134d=HEAD 7ab2d87 整树，diff 空，归档包装 `112e02c`）。
+  三仓 tracked 干净、gitlink 逐字符一致；悬挂审计 17 枚全归档、无新增、覆盖 157 枚。
