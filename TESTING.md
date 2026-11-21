@@ -365,6 +365,19 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 > 规则值输入框可见性与必填同源（op=in 不再隐藏必填框）。
 > 详见 `docs/optimization/quality-batch-234-2026-11-21.md`。
 
+> **b235 增量判据（2026-11-21）**：三项后端 + 一项前端连锁修复，改动对应面必跑——
+> ① `stepby-axum/src/service/global_search_service.rs::sanitized_query` + 两条单测：
+> 全局搜索的净化 + 最短长度判据收敛为单一入口（handler/global_search 共用），
+> `%_`/`%%`/`a%` 净化后不足 2 字符一律不打 DB（否则 `LIKE '%%'` 全表扫描）；
+> ② `stepby-axum/src/handler/monitor_cache_handler.rs::key_prefix` + `key_in_allowlist`：
+> 缓存前缀按完整键白名单最长匹配分组，getNames/prefixStats 同口径——SSO 缓存不再因
+> 首冒号 `sso:` 不在白名单而从列表消失；原假绿测试（手工塞组名）改为喂真实键走真实分组；
+> ③ `stepby-axum/src/service/sms_provider.rs::tc3_signature_uses_a_single_time_snapshot`：
+> 静态守卫钉死 TC3 签名的 ts/date 来自同一 `Utc::now()` 快照（跨 UTC 零点验签失败）；
+> ④ `stepby-vue/src/utils/dataRuleRules.guard.test.ts` 的 L3b 腿：dataRule 提交时规则值
+> 必须走 `ruleValueRequired` 判据，非必填态不得把隐藏旧值写回库。
+> 四项均有变异实证（旧形态精确转红、还原绿）。详见 `docs/optimization/quality-batch-235-2026-11-21.md`。
+
 ---
 
 ## 4. CI 自动化参考
