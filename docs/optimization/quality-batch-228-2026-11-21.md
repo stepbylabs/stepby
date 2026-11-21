@@ -17,13 +17,13 @@
 | B2 | P1 | **（本轮深审新增）** webhook 导出 handler 把 `query.status.unwrap_or_default()` 折成 `Some("")` ⇒ repository 加 `status=''` 过滤 ⇒ **导出恒空**（list 端点直接透传 `query`，status=None 不过滤），同一入口两端口径相反 | 回码 `sys_web_hook_handler.rs:214/477`；`grep 'Some(.*unwrap_or_default())'` 全 handler 仅此 2 处 |
 | G2 | P1 | `prod_face.py::code_of` 生命周期撇号吞注释里 `it's`，`.unwrap()`/`tokio::spawn` 泄漏进代码视图（半成品已修 `//` 截断） | 半成品 diff + selftest 夹具 |
 | G3 | P1 | `placeholder_flag_scan.py::strip_comment_line` 同族生命周期撇号吞同行代码致 R1/R2 假绿（半成品已修） | 半成品 diff + SYNTH ④j-1 |
-| G5 | P1 | `md_table_guard.py::SEP_RE` 允许无横线的 `| | |` 冒充分隔行 ⇒ 假绿（半成品已修） | 半成品 diff + SYNTH bad3 |
+| G5 | P1 | `md_table_guard.py::SEP_RE` 允许无横线的 `&#124; &#124; &#124;` 冒充分隔行 ⇒ 假绿（半成品已修） | 半成品 diff + SYNTH bad3 |
 | G6 | P2 | `e2e_assertion_scan.py::RE_GE_ZERO` 的 `>= 0` 无右边界，`>= 0.5` 被截成恒真误判（半成品已修 `(?![\d.])`） | 半成品 diff |
 | F2 | P1 | 租户状态开关确认框文案判断用反：点停用（新值 '1'）弹"确认启用？启用后可登录"，与破坏性动作完全相反（半成品已修） | 回码 `tenant/index.vue:816` vs 后端 `tenant.rs:106-108` |
 | F3 | P2 | 事件目录翻页竞态：`loading` 早退挡掉快速连翻 + 旧响应覆盖新页（半成品已修单调 reqId） | 回码 `EventCatalogSection.vue::loadEventCatalog` |
 | A1-L4 | P2 | 登录/注册 username 规则写死 max=20（后端 garde 2..30，fieldLimits.ts 单一事实源），登录页只 required（半成品已修 + 守卫加 L4） | 回码 `login.vue`/`register.vue` vs `fieldLimits.ts` |
 | G2-F1 | P1 | **（本轮同类横查新增）** `prod_face.py::code_of` 字符字面量收尾查找不挡 `/*`，且不用 `_is_one_char_literal` 验证 ⇒ `&'a str; /* it's */` 与 `'b`...`'z'` 两类假绿（G2 只修了 `//`） | 探针：`code_of("let a: &'b str = x; let c = 'z'; ...")` 改前吞掉 `let c` |
-| G6-F2 | P2 | **（本轮同类横查新增）** `e2e_assertion_scan.py::RE_SUSPECT_TAUTOLOGY` 用 `\b`，`|| count >= 0.5` 假红（G6 只修了 RE_GE_ZERO） | 正则 `0\b` 遇 `.` 仍成立 |
+| G6-F2 | P2 | **（本轮同类横查新增）** `e2e_assertion_scan.py::RE_SUSPECT_TAUTOLOGY` 用 `\b`，`&#124;&#124; count >= 0.5` 假红（G6 只修了 RE_GE_ZERO） | 正则 `0\b` 遇 `.` 仍成立 |
 | G6-F3 | P2 | **（本轮同类横查新增）** G6 的 `(?![\d.])` 不挡 `0x10`/`0b10`/`0o7`/`0n`，`>= 0x10` 被截成恒真假红 | 正则 `(?![\d.])` 遇 `x` 放行 |
 
 ### 存疑挂账（本轮不动，理由记录）
