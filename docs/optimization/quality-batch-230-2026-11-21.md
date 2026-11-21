@@ -143,7 +143,7 @@
 
 ## 6 终态回填
 
-- **三仓终态哈希**：stepby-vue `ae285ce` / stepby-axum `85946fe` / 根仓待回填（台账哈希回填为随后的 docs 提交）。
+- **三仓终态哈希**：stepby-vue `ae285ce` / stepby-axum `85946fe` / 根仓 `e52a1f4`（台账哈希回填为随后的 docs 提交）。
 - **提交序列**：前端 `ae285ce`（S1/S2/S3 + 三把守卫 + e2e 改道）→ 后端 `85946fe`（S4 + 两条单测 + fmt）
   → 根仓（本台账 + CHANGELOG + TESTING + dangling baseline + 2 gitlink）。
 - **门禁终态**：变化面门禁 4/4 PASS；文档门禁 12/12 PASS；`cargo check`/`clippy`/`vue-tsc`/`eslint`/`fmt`
