@@ -60,7 +60,11 @@ DEFAULT_DOCS = os.path.join(REPO_ROOT, "docs", "optimization")
 MIN_LEDGERS = 10
 
 LEDGER_RE = re.compile(r"^quality-batch-(\d+)-.*\.md$")
-NKEY_RE = re.compile(r"\bN-(\d{1,3})\b")
+# b217 G3：Python `\w` 含 CJK，`\b` 在 `N-11未开工` / `第N-11项` 的 `1`|`未` 之间不成立，
+# 编号采不到 ⇒ "声明矛盾"整类漏报（假绿，同一事实仅因排版不同结论相反）。边界改为
+# 前拒字母数字、后拒数字：CJK 紧邻视为正文延续（应采到），数字连写不得截断（N-111 不被
+# 截成 N-11）。下面 LANDING_* 两处同族一并改，避免"声明侧采到、落地侧采不到"的新假绿。
+NKEY_RE = re.compile(r"(?<![0-9A-Za-z])N-(\d{1,3})(?![0-9])")
 # 声明"这一项还没做"的措辞。加词要谨慎：`未做` 会命中"本批未做 X"这种范围说明，
 # 而范围说明未必指向某个 N 项——所以只认下面这几个在台账里稳定出现的说法。
 OPEN_MARKERS = [
@@ -79,9 +83,9 @@ QUOTED_RES = [re.compile(r"[%s]\s*%s" % (QUOTE_OPEN, m)) for m in OPEN_MARKERS] 
 BACKTICK_RES = [re.compile(r"`[^`]*%s[^`]*`" % m) for m in OPEN_MARKERS]
 
 # 落地证据 ①：章节标题里点名 N-x（`## 2. N-9：通知已读半连接…`）
-LANDING_HEADING_RE = re.compile(r"^#{2,4}\s.*\bN-(\d{1,3})\b\s*[：:]")
+LANDING_HEADING_RE = re.compile(r"^#{2,4}\s.*(?<![0-9A-Za-z])N-(\d{1,3})(?![0-9])\s*[：:]")
 # 落地证据 ②：表格状态行 `| N-14 | **收口（本批第三轮，见 §7.24）** …`
-LANDING_ROW_RE = re.compile(r"^\s*\|\s*\*{0,2}(?:b\d+\s+)?N-(\d{1,3})\s*\*{0,2}\s*\|\s*\*{0,2}\s*收口")
+LANDING_ROW_RE = re.compile(r"^\s*\|\s*\*{0,2}(?:b\d+\s+)?N-(\d{1,3})(?![0-9])\s*\*{0,2}\s*\|\s*\*{0,2}\s*收口")
 
 
 def read(path: str) -> str:
@@ -293,6 +297,32 @@ SELF_CASES = [
             "quality-batch-81-2026-10-20.md": "措辞 `N-9 记为后续候选` 只作说明，N-9\n",
         },
         "expect": [],
+    },
+    {
+        # b217 G3：N-11 紧邻 CJK 的三种排版必须结论一致（旧 \b 对前两种采不到⇒假绿）
+        "name": "S12 b217：N-K 紧邻 CJK（未开工/第…项）编号必须采到并报矛盾",
+        "files": {
+            "quality-batch-80-2026-10-19.md": "## 2. N-11：落地章节\n",
+            "quality-batch-81-2026-10-20.md": "后端 N-11未开工，需排期。\n",
+        },
+        "expect": ["N-11"],
+    },
+    {
+        "name": "S12b b217：第N-K项排版同样采到（与空格排版结论一致）",
+        "files": {
+            "quality-batch-80-2026-10-19.md": "## 2. N-11：落地章节\n",
+            "quality-batch-81-2026-10-20.md": "第N-11项未开工，需排期。\n",
+        },
+        "expect": ["N-11"],
+    },
+    {
+        # 反脆弱：落地侧标题 `## 2. N-11：…` 若尾部边界失配会采不到 ⇒ 上面两条变假绿
+        "name": "S12c b217：落地章节标题的 N-K 紧邻全角冒号仍须采到（落地侧同源）",
+        "files": {
+            "quality-batch-80-2026-10-19.md": "## 2. N-11：落地章节\n",
+            "quality-batch-81-2026-10-20.md": "## 5. N-11未开工：说明\n",
+        },
+        "expect": ["N-11"],
     },
 ]
 

@@ -237,7 +237,9 @@ def audit_file(path: str, rel: str, text: str) -> list[tuple[str, str]]:
         if mb:
             bn, bd = mb.group(1), mb.group(2)
             top = "\n".join([ln for ln in text.split("\n")[:12] if ln.strip()])
-            other_batch = re.findall(r"批[次]?\s*(\d{2,3})\b", top)
+            # b217 G3：Python `\w` 含 CJK，`\b` 在 `批次71台账` 的 `1`|`台` 间不成立⇒批次号
+            # 采不到、错配漏报（与 n_claim_check 的 N-K 边界同族）。尾部只拒数字连写。
+            other_batch = re.findall(r"批[次]?\s*(\d{2,3})(?![0-9])", top)
             other_date = re.findall(r"20\d{2}-\d{2}-\d{2}", top)
             if other_batch and bn.lstrip("0") not in {b.lstrip("0") for b in other_batch}:
                 out.append(("md-title", f"文件名是批次 {bn}，正文标题却是批次 {other_batch[:3]}"))
@@ -281,6 +283,9 @@ SELFTEST_CASES = [
     ("docs/blob.json.md", '{"a": 1, "b": [1,2,3]}' + "\n// 填充长度\n" * 40, "type-mismatch"),
     ("docs/optimization/quality-batch-73-2026-10-17.md",
      "# 批次七十一质量台账（2026-10-15）\n\n正文与文件名不同源。\n", "md-title"),
+    # b217 G3：批次号紧邻 CJK（`批次71台账`）必须采到，与带空格排版结论一致
+    ("docs/optimization/quality-batch-73-2026-10-18.md",
+     "# 批次71台账\n\n此处正文批次号与文件名（73）不符。\n", "md-title"),
 ]
 
 

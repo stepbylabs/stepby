@@ -514,48 +514,109 @@ def _is_code_line(stripped: str) -> bool:
     )
 
 
-def _code_before_comment(line: str, suffix: str) -> str:
-    """b216：剥掉**行尾注释**后的代码部分——判 `--selftest` 派发的承重件。
+def _new_lex_state() -> list:
+    """跨行词法状态：`[py_triple, js_block, js_template]`。可变列表便于逐行原地推进。"""
+    return ["", False, False]
 
-    `_is_code_line` 只认"整行以注释符开头"，行尾注释完全逃逸：未登记的脚本只要在
-    `const x = 1; // 用法：node x --selftest` 或 `X = 1  # 见 --selftest` 里提到它，
-    就会被扫成派发面、被 carrier_gaps 判 FATAL「写了没接线」（可运行假红，probe_A）。
-    真实树已有 11 处这种形态（docstring/行尾注释），只因脚本恰好登记才未暴雷——
-    判据错误被"登记掩盖"不等于判据正确。
 
-    按后缀认注释符：JS/TS 认 `//`、Python/shell 认 `#`；字符串字面量内的注释符不算
-    （`'http://x'` 的 `//` 不剥），转义正确跳过。与 lib.js_comment 的跨行口径对齐，
-    但这里判的是**单行**派发（行尾注释），不引入块注释状态机（派发行不会是块注释续行）。
+def _selftest_line_view(raw: str, name: str, state: list) -> str:
+    """本行的**代码视图**，并原地推进 `state` 到行尾——判 `--selftest` 派发的唯一词法实现。
+
+    b217 G1：`_code_before_comment`（b216）逐行重起 quote、且不认反引号/三引号/块注释，
+    两类假判（可运行复现 `_b217_probe_g1.py`）：
+      A 假 FATAL —— Python `\"\"\"…\"\"\"` docstring 与 JS 反引号模板串的**续行**里写
+        `node x --selftest`（用法说明），被当成真派发扫进 face，未登记脚本被 carrier_gaps 点名；
+      B 假绿 —— 反引号内的 `//` 被误认行注释（`const base = `http://x`; if (…'--selftest')`），
+        同行真派发被截掉。
+    本函数按字符推进一个**跨行**状态机，把 docstring / 模板串 / 块注释内部统一折叠为空串
+    （其中的 `--selftest` 是文档文本，不是 argv 派发）；单/双引号字符串内容**保留**
+    （真派发 `if (args.includes('--selftest'))` 就在里面，剥掉等于一律洗绿）；转义正确跳过。
+    `_code_before_comment` 与 `selftest_code_views` 都委托本函数，杜绝第二份实现漂移。
+
+    与 `scripts/lib/js_comment.py::strip_js_comments_keep_lines` 的分工：那份是**通用** JS 注释
+    剥离（保留模板串内容、供判据在代码视图上取数）；这份是**派发判定专用**（模板/docstring
+    内容必须折叠为空）。两者语义不同，不为"共用"而牺牲任一侧的刀口。
     """
-    marker = "//" if suffix.endswith((".mjs", ".js", ".ts")) else "#"
-    out: list[str] = []
-    i, n = 0, len(line)
+    is_js = name.endswith((".mjs", ".js", ".ts", ".jsx", ".tsx"))
+    py_triple, js_block, js_template = state
+    view: list[str] = []
+    i, n = 0, len(raw)
     quote = ""
     esc = False
     while i < n:
-        c = line[i]
+        c = raw[i]
+        # ---- 跨行结构内部：整段吞掉（内容不算代码派发），只找闭合符 ----
+        if py_triple:
+            if raw.startswith(py_triple, i):
+                py_triple = ""
+                i += 3
+            else:
+                i += 1
+            continue
+        if js_block:
+            if c == "*" and i + 1 < n and raw[i + 1] == "/":
+                js_block = False
+                i += 2
+            else:
+                i += 1
+            continue
+        if js_template:
+            if c == "\\" and i + 1 < n:
+                i += 2
+            elif c == "`":
+                js_template = False
+                i += 1
+            else:
+                i += 1
+            continue
+        # ---- 单行字符串（含转义）：内容保留，--selftest 必须能留在视图里 ----
         if quote:
+            view.append(c)
             if esc:
                 esc = False
             elif c == "\\":
                 esc = True
             elif c == quote:
                 quote = ""
-            out.append(c)
+            i += 1
+            continue
+        # ---- 代码态：识别本行开启的跨行结构 / 行尾注释 ----
+        if not is_js and c in ('"', "'") and raw.startswith(c * 3, i):
+            py_triple = c * 3
+            i += 3
+            continue
+        if is_js and c == "/" and i + 1 < n and raw[i + 1] == "*":
+            js_block = True
+            i += 2
+            continue
+        if is_js and c == "`":
+            js_template = True
             i += 1
             continue
         if c in ('"', "'"):
             quote = c
-            out.append(c)
+            view.append(c)
             i += 1
             continue
-        if marker == "//" and c == "/" and i + 1 < n and line[i + 1] == "/":
+        if is_js and c == "/" and i + 1 < n and raw[i + 1] == "/":
             break
-        if marker == "#" and c == "#":
+        if not is_js and c == "#":
             break
-        out.append(c)
+        view.append(c)
         i += 1
-    return "".join(out)
+    state[0], state[1], state[2] = py_triple, js_block, js_template
+    return "".join(view)
+
+
+def selftest_code_views(text: str, name: str) -> list[str]:
+    """整份源文件 → 每行的代码视图（与 `text.splitlines()` 一一对应，行号口径不变）。"""
+    state = _new_lex_state()
+    return [_selftest_line_view(raw, name, state) for raw in text.splitlines()]
+
+
+def _code_before_comment(line: str, suffix: str) -> str:
+    """单行视图 = 跨行状态机在初始态下跑一行（b217 G1：不再是第二份逐行实现）。"""
+    return _selftest_line_view(line, suffix, _new_lex_state())
 
 
 def derived_face_dirs(gates: list[tuple[str, str, list[str], str | None]]) -> tuple[str, ...]:
@@ -622,17 +683,18 @@ def selftest_face(root: str, gates: list[tuple[str, str, list[str], str | None]]
                 full = os.path.join(dirpath, name)
                 try:
                     with open(full, encoding="utf-8", errors="replace") as fh:
-                        lines = fh.read().splitlines()
+                        text = fh.read()
                 except OSError:
                     continue
                 rel = os.path.relpath(full, root).replace(os.sep, "/")
-                for no, line in enumerate(lines, start=1):
+                # b217 G1：跨行视图一次算好（state 逐行推进），docstring/模板/块注释续行
+                # 的内容被折叠为空，行尾注释被剥；单/双引号字符串内的真派发保留。
+                views = selftest_code_views(text, name)
+                for no, (line, view) in enumerate(zip(text.splitlines(), views), start=1):
                     s = line.strip()
-                    # b216：两道掩码都必须承重——
-                    # ① `_is_code_line` 排整行注释/docstring（`* node x --selftest` 用法示例）；
-                    # ② `_code_before_comment` 剥行尾注释（`X = 1  # 见 --selftest` 不是派发）。
-                    # 少任何一道都会让未登记脚本被假 FATAL（可运行假红，probe_A）。
-                    if _is_code_line(s) and "--selftest" in _code_before_comment(line, name):
+                    # 两道掩码都承重：① `_is_code_line` 排整行注释；② 跨行视图已剥注释/
+                    # docstring/模板内容。少任何一道都会让未登记脚本被假 FATAL（probe_A/G1-A）。
+                    if _is_code_line(s) and "--selftest" in view:
                         found.append((rel, no, s[:160]))
                         break
     return found
@@ -963,6 +1025,27 @@ def run_selftest() -> int:
          and "--selftest" in _code_before_comment(
              "const s = 'http://x'; run('--selftest')", "x.mjs")
          and _is_code_line("# 用法：跑 --selftest") is False),
+        # ---- b217 G1：跨行词法状态机的双向夹具（docstring/模板续行不算派发、反引号真派发不丢）----
+        ("④-d b217 docstring 续行里的 --selftest 不算派发（假 FATAL 根治）",
+         "--selftest" not in selftest_code_views(
+             'def f():\n    """\n    node x --selftest\n    """\n' + "    if '--selftest' in sys.argv: pass\n", "x.py")[2]
+         and "--selftest" in selftest_code_views(
+             'def f():\n    """\n    node x --selftest\n    """\n' + "    if '--selftest' in sys.argv: pass\n", "x.py")[4]),
+        ("④-e b217 跨行模板串续行里的 --selftest 不算派发（假 FATAL 根治）",
+         "--selftest" not in selftest_code_views(
+             'const u = `\nnode x --selftest\n`;\nif (args.includes("--selftest")) pass\n', "x.mjs")[1]
+         and "--selftest" in selftest_code_views(
+             'const u = `\nnode x --selftest\n`;\nif (args.includes("--selftest")) pass\n', "x.mjs")[3]),
+        ("④-f b217 反引号内 // 不得误剥同行真派发（假绿根治）",
+         "--selftest" in _code_before_comment(
+             "const base = `http://x`; if (args.includes('--selftest')) run()", "x.mjs")
+         and "--selftest" in selftest_code_views(
+             "const base = `http://x`; if (args.includes('--selftest')) run()", "x.mjs")[0]),
+        ("④-g b217 块注释续行不算派发且闭合后恢复（跨行状态机承重）",
+         "--selftest" not in selftest_code_views(
+             "/*\n node x --selftest\n*/\nif (a === '--selftest') pass\n", "x.mjs")[1]
+         and "--selftest" in selftest_code_views(
+             "/*\n node x --selftest\n*/\nif (a === '--selftest') pass\n", "x.mjs")[3]),
         ("④ 真树反证：两份共享实现只在文档注释里提过 --selftest，不得被扫进派发面",
          not any(("dataset-window" in rel) for rel, _n, _t in _real_face)
          and not any(("console-allowlist." in rel) for rel, _n, _t in _real_face)),

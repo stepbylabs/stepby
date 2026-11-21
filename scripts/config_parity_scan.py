@@ -358,6 +358,19 @@ def _toml_value_part(raw: str) -> str:
     return raw.strip()
 
 
+def _toml_code_line(raw: str) -> str:
+    """TOML 行的代码部分（引号感知地剥行尾注释）——段头识别的单一事实源。
+
+    b217 G2：`[scim] # identity` 这类带行尾注释的段头，旧正则 `^\\[…\\]$` 要求行尾
+    紧邻 `]`，整段漏识 ⇒ 段级 missing-section + 键级 template-only 双假红。与键值的
+    `_toml_value_part` 同源地剥注释（不另写正则副本），两侧口径不再漂移。
+    """
+    stripped = raw.strip()
+    if not stripped or stripped.startswith("#"):
+        return ""
+    return _toml_value_part(stripped).strip()
+
+
 def toml_template(text: str) -> dict[str, str]:
     """模板 → {"段.键": 原始字面量}；顶层 `key = value` 的段名为 ""。
 
@@ -367,8 +380,8 @@ def toml_template(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
     section = ""
     for raw in text.split("\n"):
-        line = raw.strip()
-        if not line or line.startswith("#"):
+        line = _toml_code_line(raw)
+        if not line:
             continue
         m = re.match(r"^\[\[?([A-Za-z0-9_.\"-]+)\]?\]?$", line)
         if m:
@@ -558,11 +571,15 @@ def value_diffs(code: dict[str, str], tmpl: dict[str, str]) -> tuple[list[str], 
 
 
 def toml_sections(text: str) -> set[str]:
-    """模板里**生效的** `[段]` / `[a.b]` 段名集合（注释里的 `# [x]` 不算）。"""
+    """模板里**生效的** `[段]` / `[a.b]` 段名集合（注释里的 `# [x]` 不算）。
+
+    b217 G2：段头带行尾注释（`[scim] # identity`）时，先经 `_toml_code_line` 剥注释
+    再认段，与 `toml_template` 同源——两处不再各写一份"行首/行尾"口径。
+    """
     out: set[str] = set()
     for raw in text.split(NL):
-        line = raw.strip()
-        if not line or line.startswith("#"):
+        line = _toml_code_line(raw)
+        if not line:
             continue
         m = re.match(r"^\[([A-Za-z0-9_.\"-]+)\]$", line)
         if m:
@@ -1024,6 +1041,16 @@ def selftest() -> int:
     rec3 = reconcile(sec_code, toml_template(sec_text), sec_doc, toml_sections(sec_text), [])
     check("⑲a 整段缺席必须由段级点名（本仓实测：模板里一个 [scim] 都没有）",
           rec3["dead_sections"] == ["scim"], f"实得 段={rec3['dead_sections']} 键={rec3['missing']}")
+    # b217 G2：段头带行尾注释不得整段漏识（否则段级/键级双假红）。与真实 config.toml.example
+    # 里 `[scim] # identity` 同形；正控证明剥注释后段名与键都在。
+    sec_cmt = '[database] # 存储' + NL + 'url = "sqlite://x" # 连接串' + NL
+    check("⑲c b217 段头带行尾注释必须识别到段（段正则与键值同源剥注释）",
+          "database" in toml_sections(sec_cmt)
+          and set(toml_template(sec_cmt)) == {"database.url"},
+          f"实得 段={toml_sections(sec_cmt)} 键={set(toml_template(sec_cmt))}")
+    check("⑲d b217 引号内 # 不得被当作行尾注释误剥（防一律洗绿）",
+          toml_template('k = "a#b" # note' + NL) == {"k": '"a#b"'},
+          f"实得 {toml_template('k = \"a#b\" # note' + NL)}")
     m4 = reconcile(sec_code, toml_template(sec_text), sec_doc, {"database", "scim"}, [])["missing"]
     check("⑲b 键级口径确实看不见整段：段存在时它只报 bearer_token，enabled 被别处注释洗掉"
           "⇒ 两腿各判各的，谁也不冗余",

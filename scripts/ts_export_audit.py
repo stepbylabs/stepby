@@ -112,28 +112,40 @@ def cargo_env_declarations(root: str) -> dict:
     与 b85 ⑰（cargo fmt 折行被当成事实）同族：判据把工具链的注入通道当成了不存在。
     """
     path = os.path.join(root, AXUM, ".cargo", "config.toml")
-    out = {}
     if not os.path.isfile(path):
-        return out
-    in_env = False
+        return {}
     with open(path, "r", encoding="utf-8") as fh:
-        for raw in fh:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("["):
-                in_env = line == "[env]"
-                continue
-            if not in_env or "=" not in line:
-                continue
-            key, val = line.split("=", 1)
-            key = key.strip()
-            val = val.strip()
-            m = re.search(r'value\s*=\s*"([^"]*)"', val)
-            if m:
-                out[key] = m.group(1)
-            elif val.startswith('"') and val.endswith('"'):
-                out[key] = val[1:-1]
+        return cargo_env_from_text(fh.read())
+
+
+def cargo_env_from_text(text: str) -> dict:
+    """从 `.cargo/config.toml` 文本解析 `[env]` 表（纯函数，便于 selftest 双向证伪）。
+
+    b217 G2 同类横查：段头 `line == "[env]"` 与 config_parity 的段正则同族——带行尾注释
+    （`[env] # 环境变量`）时整段漏识、注入自证失效却报"前端契约陈旧"。这里统一先剥
+    引号感知的行尾注释再认段，与 config_parity `_toml_code_line` 同源口径。
+    """
+    out = {}
+    in_env = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        # 段头：剥行尾注释后判 `[env]`（值可能是 `{ value = "..." # note }`，此处只判段名）
+        if line.startswith("["):
+            head = re.sub(r"\s+#.*$", "", line).strip() if not line.startswith('[["') else line
+            in_env = head == "[env]"
+            continue
+        if not in_env or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        m = re.search(r'value\s*=\s*"([^"]*)"', val)
+        if m:
+            out[key] = m.group(1)
+        elif val.startswith('"') and val.endswith('"'):
+            out[key] = val[1:-1]
     return out
 
 
@@ -323,6 +335,12 @@ def selftest() -> int:
         "gen",
     )
     assert findings == [], f"默认名导出被误判为孤儿: {findings}"
+    # b217 G2：[env] 段头带行尾注释不得整段漏识（与 config_parity 同族）。
+    _env_cfg = '[env] # 环境变量\nTS_RS_LARGE_INT = "number"\nTS_RS_EXPORT_DIR = { value = "../gen", relative = true }\n[alias]\nts = "run"\n'
+    assert cargo_env_from_text(_env_cfg) == {
+        "TS_RS_LARGE_INT": "number", "TS_RS_EXPORT_DIR": "../gen"
+    }, f"[env] 带注释段头解析失败: {cargo_env_from_text(_env_cfg)}"
+    assert cargo_env_from_text('[alias]\nts = "run"\n') == {}, "非 [env] 段不得混入"
     # ⑤ 声明集扫描器：两种落盘形态都要收进来
     got = scan_declarations(
         '#[ts(export, rename = "SysFlowLog", export_to = "SysFlowLog.ts")]\npub struct Model {}\n'
