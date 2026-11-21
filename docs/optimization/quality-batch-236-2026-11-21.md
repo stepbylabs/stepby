@@ -93,6 +93,6 @@
 
 ## 5 终态回填
 
-- **提交哈希**：stepby-axum `__AXUM_HASH__` → stepby-vue `__VUE_HASH__` → 根仓 `__ROOT_HASH__`（脚本 + 台账 + TESTING + 2 gitlink）→ 悬挂基线回填（本次收口提交）。
-- **悬挂审计**：无新增不可达提交；17 枚历史归档维持不动，覆盖 160 枚。
+- **提交哈希**：stepby-axum `e729967` → stepby-vue `5b0ed41` → 根仓 `ade5154`（脚本 + 台账 + TESTING + 2 gitlink）→ 悬挂基线回填（本次收口提交）。
+- **悬挂审计**：vue 提交 `5b0ed41` 时 lint-staged 生成 WIP `b428a87`（tree=`d53d095`=HEAD 整树、diff 空 ⇒ 无独有内容），归档包装 `65ef6df`（父=`2b8affd`+`b428a87`，树=`d53d095`）并入 `refs/archive/lint-staged-backups`（覆盖 160→161 枚），逐枚证据写入 dispositions；终态审计 17 枚 red=[]、eol 三仓全合规。
 - **三路深审最终裁决**：后端 1 项挂账（幂等 cancel-after-commit）+ 1 项证伪（HTTP 200 误判）+ 其余证伪；前端 1 项立项（F1）+ 6 项证伪；门禁 2 项立项（G1/G2，均变异实证非虚锁）；主审独立扫描 + 全量基线发现 1 项预先存在必改（D0）。
