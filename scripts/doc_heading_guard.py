@@ -46,31 +46,11 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="repla
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)+)\s")
-# b231：CommonMark 允许 ``` 与 ~~~ 两种代码围栏；原判据只认 ```，围栏里的伪标题/伪 § 引用
-# 被当成真标题/真引用 ⇒ find_duplicates/broken_refs 假红。与 md_table_guard.fenced() 同源。
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-
-
-def fenced_lines(text: str) -> list[bool]:
-    """逐行是否在围栏代码块内（含围栏行本身）。按**围栏字符**配对：
-    ``` 只能由 ``` 闭合、~~~ 只能由 ~~~ 闭合，且闭合符长度不得短于开启符（CommonMark）。
-    这是 find_duplicates / any_headings / broken_refs 三处共用的单一事实源。
-    """
-    out: list[bool] = []
-    opener: str | None = None
-    for line in text.split("\n"):
-        m = FENCE_RE.match(line)
-        if opener is None:
-            if m:
-                opener = m.group(1)[0] * 3  # 记字符与最小长度起点
-                out.append(True)
-                continue
-            out.append(False)
-        else:
-            if m and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener):
-                opener = None
-            out.append(True)
-    return out
+# b234：围栏状态机上移为双门禁共享的单一事实源 scripts/md_fence.py。
+# md_table_guard 曾持有一份朴素副本（任何围栏行都翻转、不按字符配对），在混合
+# ``` / ~~~ 围栏下同时产生假红（块内示例表格被当真表格）与假绿（闭合后真表格被跳过）。
+# 两个消费方现共用 fenced_lines，结构上不再能产生第三份漂移副本。
+from md_fence import fenced_lines
 # R2 寻址用的**宽**口径：`## 7.`、`### 7.29`、`#### 3.60.4` 都是可被引用的编号
 ANY_HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)*)[.\s]")
 REF_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")

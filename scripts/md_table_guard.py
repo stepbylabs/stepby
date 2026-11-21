@@ -25,6 +25,10 @@ import re
 import sys
 import tempfile
 
+# b234：围栏状态机上移为双门禁共享的单一事实源 scripts/md_fence.py。
+# 本地朴素副本 fenced() 在混合 ``` / ~~~ 围栏下同时造成假红与假绿（详见 md_fence 文档）。
+from md_fence import fenced_lines
+
 # b228 G5：分隔行必须至少含一个 `-`。旧正则 `[\s:|-]+` 允许 `| | |` / `| : | : |`
 # 这类"只有空格/冒号"的行冒充分隔行 ⇒ 表头下写一行垃圾就被当成合法表格，后续列数
 # 校验照常通过（假绿）。Markdown 表格分隔行的定义就是横线，无横线即无分隔。
@@ -56,19 +60,6 @@ def split_row(line: str) -> list[str]:
     return cells
 
 
-def fenced(text: str):
-    """把代码块标记出来，避免 ``` 内的示例表格被误判。返回逐行是否处于围栏内。"""
-    inside = [False] * len(text)
-    active = False
-    for idx, line in enumerate(text):
-        if line.lstrip().startswith("```") or line.lstrip().startswith("~~~"):
-            inside[idx] = True  # 围栏行本身不校验
-            active = not active
-            continue
-        inside[idx] = active
-    return inside
-
-
 def _has_unescaped_pipe(line: str) -> bool:
     """行内是否含未转义的 `|`（GFM 表格的分隔符）。转义的 `\\|` 不算，反引号内的按字面仍需计数——
     单元格里写 `a|b` 正是本守卫要抓的缺陷，不能因为它在代码 span 里就跳过。"""
@@ -84,8 +75,11 @@ def _has_unescaped_pipe(line: str) -> bool:
 
 
 def check_file(path: str) -> list[str]:
-    lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
-    fenced_mask = fenced(lines)
+    raw = io.open(path, encoding="utf-8", errors="replace").read()
+    lines = raw.split("\n")
+    # b234：围栏掩码改用与 doc_heading_guard 共享的配对状态机（md_fence），
+    # 与 fenced_lines 内部 split("\n") 同口径，行号逐行对齐。
+    fenced_mask = fenced_lines(raw)
     problems: list[str] = []
     i = 0
     while i < len(lines):

@@ -431,6 +431,10 @@ SELFTEST_ONLY: dict[str, str] = {
         "本体按 deploy/README.md 在发布前由人跑 `--strict`，凭证写进发布台账。",
     "scripts/view_reachability_selftest.py":
         "整份文件就是自检（合成夹具双向）；本体是另一支脚本 view_reachability_scan.py，条目名 `viewreach`。",
+    "scripts/md_fence.py":
+        "b234：纯函数派生模块，自己不出「文档是否合格」的结论；消费它的判据是 mdtable/heading 两把本体门禁。"
+        "常驻的 fencesynth 自检钉的是混合 ``` / ~~~ 围栏的配对状态机本身没退化（假绿假红的根因），"
+        "本体结论由共享它的两把门禁各自给出。",
     "tests/e2e/build-freshness.mjs":
         "本体不是电池里的一行，而是四个浏览器入口（deep-e2e / main / a11y-full / action-inventory）段首的预检调用——"
         "把它做成独立条目就会拿跑批开始前的瞬时断面判陈旧，与段首预检重复且更松。",
@@ -1339,6 +1343,9 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 自检从未被电池执行（CI  carrier 因根仓无 remote 也从不生效）。补 synth 载体。
     ("mdtablesynth", REPO, ["{py}", "scripts/md_table_guard.py", "--selftest"], "py"),
     ("mdtable",     REPO, ["{py}", "scripts/md_table_guard.py"], "py"),
+    # b234：md_table_guard 与 doc_heading_guard 的围栏状态机上移为共享单源 scripts/md_fence.py。
+    # 单独跑它的合成夹具（混合 ``` / ~~~ 围栏、短闭合符、未闭合），防止共享单源自身漂移。
+    ("fencesynth",   REPO, ["{py}", "scripts/md_fence.py", "--selftest"], "py"),
     # 章节编号唯一性（b83 新增）：同一份现行文档里 `§3.68` 出现两次，引用就无法确定指向——
     # 上线第一跑就抓回 6 处（RUN-RECIPE 的 3.6/3.7×2/3.8/3.50/3.68 与 deploy/README 的 3.4），
     # 其中 `main.mjs` 那句"分片跑法见 §3.7"指的其实是第二个 3.7（已重编号并按引用改掉）。
