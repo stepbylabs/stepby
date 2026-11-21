@@ -341,6 +341,15 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 > 现含 svg/public 采集面夹具（29 组双向）；`scripts/build-all.ps1` 的 `.env.embedded` 契约校验改为
 > 取最后一条赋值行并禁重复定义（dotenv 后写胜出）。详见 `docs/optimization/quality-batch-232-2026-11-21.md`。
 
+> **b233 增量守卫（2026-11-21）**：新增两把常驻判据 + 一份采集面自证，改动对应面必跑——
+> ① `stepby-axum/src/common/datetime.rs::all_query_date_parse_arms_guard_empty_string`：
+> 扫全 service 源码，任何无空串守卫的 `Some(x) => Some(parse_query_date/end(x))` match arm 一律判红
+> （清空日期筛选不得 400；带 guard 的 arm 必须配 `_ => None` 才穷尽）；
+> ② `stepby-vue/src/utils/formatFileSize.guard.test.ts`：字节格式化单一事实源——全 src 不得再有本地
+> `formatBytes`/`formatSize` 定义，6 个消费点必须 import `formatFileSize`（L2 采集面自证 + L3 合成双向）。
+> `formatFileSize` 本身（`utils/index.ts`）覆盖 number|string、非有限值/负数→'—'、1024 止于 TB。
+> 详见 `docs/optimization/quality-batch-233-2026-11-21.md`。
+
 ---
 
 ## 4. CI 自动化参考
