@@ -4,7 +4,7 @@
 
 - 起点：根仓 `fdc21d5` / stepby-axum `e729967` / stepby-vue `5b0ed41`，三仓 tracked 干净，无跨会话半成品。
 - 本轮性质：**第十轮完整全量测试（按"每十轮一次全量"纪律）+ 三路深审 + 主审独立扫描 + 全量暴露的失败与预先问题修复**。刻意避开 b236 的 docgate/useEchartsWidget/prod_face/md_fence。
-- 悬挂提交：起点与终点审计均 17 枚历史归档（refs/archive 覆盖 161 枚），无新增。
+- 悬挂提交：起点与终点审计均 17 枚历史归档（refs/archive 覆盖 162 枚），无新增。
 - 全量断面：上一全量 b226（2026-11-20）；b228–b236 为 9 个变化面轮，本轮 b237 执行完整全量。
 
 ## 2 全量测试发现（本轮核心）
@@ -82,7 +82,7 @@ UNRUN 9 把为环境缺位（libtest Redis 缺位、actgate/perfthrottle/backend
 
 ## 5 终态回填
 
-- **提交哈希**：stepby-vue `__VUE_HASH__` → 根仓 `__ROOT_HASH__`（台账 + TESTING + gitlink）→ 悬挂基线回填（本次收口提交）。axum 本轮无源码改动，HEAD 仍 `e729967`。
-- **悬挂审计**：无新增不可达提交；17 枚历史归档维持不动，覆盖 161 枚。
+- **提交哈希**：stepby-vue `b998a13` → 根仓 `811c96b`（台账 + TESTING + gitlink）→ 悬挂基线回填（本次收口提交）。axum 本轮无源码改动，HEAD 仍 `e729967`。
+- **悬挂审计**：无新增不可达提交；17 枚历史归档维持不动，覆盖 162 枚。
 - **全量裁决**：vitest 全绿；libtest 406 失败均为 Redis 环境缺位（非代码缺陷）；门禁全集见终态提交后复验。
 - **未立项（证伪/挂账维持）**：三路深审中后端 5 项、前端 6 项、门禁候选（引用了不存在的 `load-test/smoke.sh` 与 smoke job，定位错误）全部证伪不立；b236 幂等 cancel-after-commit、Pagination 双请求等 14 项长期挂账理由仍成立、无新 victim。

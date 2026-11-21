@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T10:03:35Z",
+  "generatedAt": "2026-11-21T10:59:25Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -289,10 +289,11 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
         "098054a4ed39144e839f9dd04ae0cea2277adc8e",
         "af3fea4054b2cd6308b73522bc4209eb0570fecd",
-        "b428a87908d18435a03907955eb9c0da8ba300c5"
+        "b428a87908d18435a03907955eb9c0da8ba300c5",
+        "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "65ef6df50a8de61fc57e0171671f46d270da276f"
+      "tip": "d216138445dd74d8295f25e43feb7fc2baebf650"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -482,6 +483,7 @@
     "3471d907162ec7f4e7fe1bfc0268e425cedebf0d": "b233 提交 stepby-vue（5a18780）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=990e35f3a8befb41bfbad70b4cc551c451de5e20 与正式提交 5a18780^{tree} 逐字符相同，git diff 3471d90 5a18780 零输出 ⇒ 无独有内容，钩子未改一字（同 b231/b232 树哈希纪律）；归档包装 6bf4c1b5802fd3ddca9846eef48b9ec502738aea（父=112e02c+3471d90，树=HEAD 990e35f）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "098054a4ed39144e839f9dd04ae0cea2277adc8e": "b234 提交 vue aceb2ef 时 lint-staged 生成的 WIP 备份：git rev-parse 098054a^{tree} 与 aceb2ef^{tree} 逐字符相同（a6554405551daa5e9e822103f7556d1a6be726f1），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 0858441。",
     "af3fea4054b2cd6308b73522bc4209eb0570fecd": "b235 提交 vue 7393ae0 时 lint-staged 生成的 WIP 备份：git rev-parse af3fea4^{tree} 与 7393ae0^{tree} 逐字符相同（c2612f591b77ff624b63f1195bde5d5e3c3a7cba），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 2b8affd。",
-    "b428a87908d18435a03907955eb9c0da8ba300c5": "b236 提交 vue 5b0ed41 时 lint-staged 生成的 WIP 备份：git rev-parse b428a87^{tree} 与 5b0ed41^{tree} 逐字符相同（d53d0956809d7e1e7f12742a16c6123773f6b400），git diff --name-only b428a87 5b0ed41 空输出 ⇒ 无独有内容；已并入归档包装 65ef6df（覆盖 160→161 枚）。"
+    "b428a87908d18435a03907955eb9c0da8ba300c5": "b236 提交 vue 5b0ed41 时 lint-staged 生成的 WIP 备份：git rev-parse b428a87^{tree} 与 5b0ed41^{tree} 逐字符相同（d53d0956809d7e1e7f12742a16c6123773f6b400），git diff --name-only b428a87 5b0ed41 空输出 ⇒ 无独有内容；已并入归档包装 65ef6df（覆盖 160→161 枚）。",
+    "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357": "b237 提交 vue b998a13 时 lint-staged 生成的 WIP 备份：git rev-parse a27ccf8^{tree} 与 b998a13^{tree} 逐字符相同（4e8440b1907467d595f408a636fe677fe3fac608），git diff --name-only a27ccf8 b998a13 空输出 ⇒ 无独有内容；已并入归档包装 d216138（覆盖 161→162 枚）。"
   }
 }
