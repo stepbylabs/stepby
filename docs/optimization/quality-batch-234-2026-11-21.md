@@ -132,9 +132,13 @@
 
 ## 5 终态回填
 
-- **提交哈希**：stepby-axum `c5487a6` → stepby-vue `aceb2ef` → 根仓（本次提交，台账 + TESTING.md +
-  AGENTS.md + .gitignore + run-gates.py + 2 gitlink）→ 本轮 baseline 回填。
-- **悬挂审计**：提交后跑 `dangling_audit.py`，新增 WIP 归档后应回到 red=[]、无新增。
+- **提交哈希**：stepby-axum `c5487a6` → stepby-vue `aceb2ef` → 根仓 `62a961d`（台账 + TESTING.md +
+  AGENTS.md + .gitignore + run-gates.py + 2 gitlink）→ 悬挂基线回填随本轮收口提交（与台账同批，
+  哈希见 git log 中 `docs(b234)` 之后的回填提交）。
+- **悬挂审计**：vue 提交生成 WIP `098054a`（tree=`a655440`=HEAD `aceb2ef` 整树，diff 空）⇒ 无独有
+  内容；归档包装 `0858441`（父=`6bf4c1b`+`098054a`，树=`a655440`）并入
+  `refs/archive/lint-staged-backups`（覆盖 158→159 枚），逐枚证据写入 dispositions。
+  终态审计 17 枚 red=[]、无新增。三仓 tracked 干净、gitlink 逐字符一致。
 - **三路深审最终裁决**：后端 1 P1（步骤上限竞态，已修并横查）；前端 1 P2（dataRule 零校验 +
   op=in 隐藏必填框，已修并横查，另报 aiConfig/uploadConfig 零 prop 证伪不立）；门禁 1 P1
   （md_table 围栏朴素副本，已单源化并横查）。
