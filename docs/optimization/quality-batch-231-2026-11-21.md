@@ -193,7 +193,9 @@
 
 ## 5 悬挂、提交与落地核查
 
-- 悬挂：本轮不新增悬挂提交；三仓 `git fsck --unreachable` 审计见 §1，无新增（vue 19 枚历史备份维持归档覆盖）。
-- 提交链：vue `3a10710` → axum `297eb9b` → 根仓 `b1013a2`（脚本 + 台账 + CHANGELOG + 2 gitlink）→ 本条哈希回填。
+- 悬挂：lint-staged 在本轮 vue 提交时产生 2 枚 WIP/index 备份（`f4a7268`/`a6e9aab`，树哈希均 = HEAD
+  `9f2efe8` 整树、diff 空输出），已并入 `refs/archive/lint-staged-backups` 归档链（新归档 `c52c306`），
+  两枚均已可达；其余 32 枚为 11-08～11-20 历史备份（起点已存在，非本轮新增），维持既有归档覆盖。
+- 提交链：vue `3a10710` → axum `297eb9b` → 根仓 `b1013a2`（脚本 + 台账 + CHANGELOG + 2 gitlink）→ 哈希回填 `1c5f3b5`。
 - 落地核查：每项均有"改前实测证据 → 更优方案 → 落地 → 四维度横查 → 改后验证"闭环，无占位/TODO/mock。
 - 终态：三仓 tracked 干净、gitlink 逐字符一致；变化面全绿（§4），全量轮按十轮节奏留待后续。
