@@ -178,5 +178,10 @@
     "verdict": "判据夹具（按设计不存在）",
     "reason": "b81 给 `doc_baseline_check.py` 的派生项通道立的**反脆弱夹具**：自检里那条「③ 取不到数必须走 FATAL 而不是跳过这一项」拿 `python scripts/definitely_not_a_real_gate.py --count` 当「派生命令取不到数」的输入，断言 `derived_value()` 必须回 `(None, 原因)` 而不是 `(值, '')`——否则「算不出来」会被读成「没有漂移」，正是 AGENTS 前言 ⑧ 的 `NaN > 容差` 恒 false 一族。文件名里的 `definitely_not_a_real` 就是它的自证：它**必须**不存在，创建它反而会让那条自检失效（命令成功返回 ⇒ 断言不成立）。所以这不是恢复缺失，也不是文档抄错路径，而是判据自己的合成输入。登记为定性而**不是**把它加进任何清单或补一个空文件：补空文件等于把反脆弱用例变成恒绿用例（前言 ⑥）。",
     "refs": "scripts/doc_baseline_check.py:284"
+  },
+  "stepby-vue/scripts/run-gates.py": {
+    "verdict": "判据反例路径（注释里按设计不存在）",
+    "reason": "b231 在 scripts/run-gates.py 的 `_norm_repo_path` 注释与 selftest 夹具里写入 `stepby-vue/scripts/run-gates.py` 作为「跨仓同名假覆盖」的反例路径——它**必须不存在**：门禁判据靠它验证『根仓 scripts/run-gates.py 的登记不得误覆盖 vue 仓同名脚本』，真在 vue 仓建一个同名文件会让那条反脆弱自检退化（参同族 `scripts/definitely_not_a_real_gate.py` 的登记理由）。这不是恢复缺失，也不是文档抄错路径，而是判据自己的合成输入。b231–b236 只跑变化面子集未覆盖 recover，b237 第十轮全量首次暴露；登记为定性而不是补空文件（补文件等于把反例变成恒绿）。",
+    "refs": "scripts/run-gates.py:714、scripts/run-gates.py:1045、docs/optimization/quality-batch-231-2026-11-21.md:35"
   }
 }

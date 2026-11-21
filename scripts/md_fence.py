@@ -87,4 +87,13 @@ def _selftest() -> int:
 
 
 if __name__ == "__main__":
+    # b237：本模块注释含中文（BOM 判据说明），GBK 控制台上 selftest 的中文 FATAL 行会
+    # UnicodeEncodeError；与 scripts/config_structure_audit.py 等同族脚本同口径设置 stdio。
+    import sys
+
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     raise SystemExit(_selftest())

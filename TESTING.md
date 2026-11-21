@@ -393,6 +393,23 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 > b234 建围栏单源时漏收的 b203 同类维；`fencesynth` 加 2 条双向夹具（5→7），`mdtable`/`heading` 两消费方受益。
 > ②③④ 均有变异实证（旧形态精确转红、还原绿）。详见 `docs/optimization/quality-batch-236-2026-11-21.md`。
 
+> **b237 增量判据（2026-11-21，第十轮全量）**：全量 vitest 暴露 4 个跨批漂移 + 主审发现 1 个 P1——
+> ① `stepby-vue/src/views/system/dataRule/index.vue::submitRule`：`saving` 占闸移到校验 await 之前
+> （b234 曾把它推到 await 后 ⇒ 连点重复提交），本仓 flow/tenant 同范式，`busyGateOrder.guard` 钉死；
+> ② `stepby-vue/src/utils/i18nSetupMessage.guard.test.ts::stripExecutableBodies`：新增 `blankArrowCallBodies`
+> 抹白"无参数箭头 + 直接调用体"（`() => t(...,{field:t()})`），修两个 i18n 守卫对 userInfo.vue 的假红；
+> 限定 `()` 空参数以免抹掉 i18nFactoryTranslation 要抓的 `(key)=>t(key)` 冻结坏形状；
+> ③ `stepby-vue/src/views/flow/designer/addEdgeReset.guard.test.ts`：从 `onClosed` 回调名定位函数体、
+> 钉"复位 from/to 两端"（载体无关，适配 reactive `newEdgeForm` 重构），删任一端点即红；
+> ④ `stepby-vue/src/components/FileUpload/index.vue` + `ImageUpload/index.vue`：多文件/多图共用单遮罩
+> （`number` 兼作在飞引用计数，首个开/归零关，失败走 endUploadMask），修默认 limit=5/multiple 下残留
+> `lock:true` 遮罩卡死；新增 `FileUpload/multiFileMask.test.ts`（运行时计数）+ `components/multiFileMask.guard.test.ts`
+> （静态钉两副本）。5 项均有变异实证。libtest 406 FAIL 经抽样确认为本机 Redis 缺位（环境非代码）。
+> 全量门禁 112 把首轮 4 FAIL 亦全修：`md_fence.py` 补 stdio UTF-8 编码（修 b236 加中文注释引入的
+> pcdisc/pcdsynth 回归）、删 gitignored 的 `_b*.json` 日志垃圾（cfgstruct）、
+> `recovery_gap_allow.json` 登记 b231"跨仓同名假覆盖"反例路径为按设计不存在（recover）；4 把 + 相关
+> synth 复验 8/8 PASS。详见 `docs/optimization/quality-batch-237-2026-11-21.md`。
+
 ---
 
 ## 4. CI 自动化参考
