@@ -198,4 +198,13 @@
 
 ## 6 终态回填
 
-（提交后回填三仓哈希与终态门禁）
+- **三仓终态哈希**：根仓 `3763aaa` / stepby-axum `4b1584b` / stepby-vue `93d4ddd`。
+- **提交序列**：前端 `93d4ddd`（12 文件：F1/F2/A1）→ 后端 `4b1584b`（B1）→ 根仓 `3763aaa`
+  （5 门禁脚本 + 台账 + 2 gitlink）。gitlink 指向子仓终态提交，三仓一致。
+- **门禁终态**：基线 `_b217_baseline_gates.log` PASS 101 / FAIL 0 / UNRUN 10（UNRUN 全环境缺位）；
+  变化面门禁子集 12/12 PASS / 0 FAIL / 0 UNRUN。按约定本轮不作全量，留待第 10 轮会话。
+- **悬挂**：审计 17 枚均为历史已归档 WIP/备份、无新增，无需合并处理。
+- **错误与警告**：cargo clippy（--lib）0 warning / 0 error；vue-tsc 0；eslint 0；prettier 全合规。
+- **落地完整性**：G1/G2/G3/F1/F2/B1/A1 七项全部真实落地，每项含四维度同类横查；每项均有可证伪
+  测试（探针 / 双向夹具 / 单测 / 守卫）；无占位、TODO、mock、假功能。存疑挂账 4 项（F3/B-ak/
+  B-login/password 策略）维持不动并附理由。
