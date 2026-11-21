@@ -1489,6 +1489,12 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 判据方向只朝一个：声明未开工 + 更早批次有证据 ⇒ 红；晚于本批的落地不算矛盾（那是排期）。
     ("nclaimsynth", REPO, ["{py}", "scripts/n_claim_check.py", "--selftest"], "py"),
     ("nclaim",      REPO, ["{py}", "scripts/n_claim_check.py"], "py"),
+    # 手册"实测规模数字"与代码事实对账（b240）：AGENTS.md 的「X 个接线文件 / Y 条接线点」
+    # 长期写着 18/23，而 b140/b147/b240 三次扩员后代码实为 21/28——下一个加闸的人会按错的
+    # 规模去核对。判据两侧都从事实读（代码 registry 条目数/去重文件数 vs 手册自述），
+    # 注释先剥再数（registry 注释里就引用着 `"HeavyEntry::X",` 字面量）。
+    ("manualnumsynth", REPO, ["{py}", "scripts/doc_num_guard.py", "--selftest"], "py"),
+    ("manualnum",      REPO, ["{py}", "scripts/doc_num_guard.py"], "py"),
     # 自述式登记号**有没有载体**（b150 新增，收 b149 那条"代码注释自述的登记没有载体"的
     # 可判那一半）：代码/判据/配方里写"按实登记 …"、"见台账 …"的那些编号，必须在台账里以
     # **登记形态**（加粗条目头 / 标题行 / 表格首格）出现过。上一批靠人工回查抓到三处注释指向

@@ -17,6 +17,12 @@
 
 ### 新增
 
+- **手册规模数字与代码事实对账**（b240）：`AGENTS.md` 的「现 X 个接线文件 / Y 条接线点」长期写着
+  18 / 23，而 b140/b147/b240 三次扩员后代码实为 **21 / 28**——下一个加资源闸的人会按错的规模核对。
+  新增门禁 `manualnum`（含 `--selftest`）：代码侧从 `resource_gate.rs` 的 registry 段数条目与去重文件
+  （注释先剥再数，registry 注释里就引用着 `"HeavyEntry::X",` 字面量），文档侧读 AGENTS 的自述数字，
+  同时交叉校验 `files.len()` 等式、`ENTRY_COUNT` 与 `label()` 分支数；任一侧读不到即 EXIT=2。
+  顺带订正手册里的口径（"b90 扩到 13 个入口"→"b140/b147/b240 扩到 17 个"）。
 - **参数化数据集可上大屏**：图表卡片新增 `params`（按 `params_schema` 归型为 string/number/boolean），
   设计器属性面板按 schema 渲染「查询参数」输入并在改参数后重探列；运行态图表按图表配置传参取数，
   参数变化即重新请求。此前两处恒传 `{}` ⇒ 任何声明了必填参数的数据集在大屏上一律 400「缺少必填参数」，
@@ -28,6 +34,19 @@
 
 ### 修复
 
+- **全局搜索把字面 `_` / `%` 当通配符吃掉**（b240）：净化函数原把 `%` **和** `_` 一起删掉。
+  `%` 确实要处理（一个 `%` 打穿全表），但 `_` 是单字符通配符，删掉它等于改写用户搜的词——
+  搜 `sys_user` 变成搜 `sysuser`，**永远搜不到 `sys_user` 自己**（配置键、字典类型、用户名
+  `zhang_san` 全是下划线命名）；`50%` 同理会变 `50` 而命中 `500`。现改为按 LIKE 规则转义
+  `\` / `%` / `_` 并生成带 `ESCAPE '\'` 的匹配表达式（SeaQuery 三方言一致；SQLite 的 LIKE
+  没有默认转义符，只转义不加 ESCAPE 比不转义更糟），长度判据仍打在剔除通配符后的实质字符数上
+  （`%_` / `___` 这类纯通配输入照旧不打 DB）。新增内存 SQLite 运行态用例：`zhang_san` 必须命中
+  自己且不得命中 `zhangxsan`。
+- **操作日志链校验没有并发上限**（b240）：`GET /monitor/operlog/verify-chain` 从链首**全表读 +
+  逐条重算 HMAC**（链哈希跨租户串联，不能只验子集），成本随日志量线性增长，却从未进
+  `common/resource_gate` 的闸。现新增 `operlog:chain-verify`（4 permits：三条 verify-chain
+  集成测试会并发跑，取 1~2 会让门禁绿红由并行度决定），接线排在 `verify_chain()` 之前，
+  `/metrics` 与接线反查表同步扩员（`HeavyEntry::ALL` 17 项 / 28 条接线点）。
 - **数据规则「编辑」是假入口**（b239）：新增与编辑原先共用 `POST /system/dataRule`，而后端路由权限表
   对该端点只认 `system:dataRule:add`，前端按钮却按 `system:dataRule:edit` 显示 ⇒ "有 edit 无 add" 的
   角色看得见按钮、点了必 403。现拆出 `PUT /system/dataRule/{id}`（映射 `system:dataRule:edit`，
