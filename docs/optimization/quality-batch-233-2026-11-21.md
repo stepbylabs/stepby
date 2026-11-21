@@ -97,10 +97,12 @@
 
 ## 5 终态回填
 
-- **提交哈希**：stepby-axum `c25d629` → stepby-vue `5a18780` → 根仓（台账 + TESTING.md +
-  2 gitlink）→ 悬挂归档回填。
-- **lint-staged WIP**：vue 提交生成 `3471d90`，树哈希尺比对 HEAD `5a18780` 整树，diff 空则
-  无独有内容，归档并入 `refs/archive/lint-staged-backups`（详见 baseline dispositions）。
+- **提交哈希**：stepby-axum `c25d629` → stepby-vue `5a18780` → 根仓 `bb6e83d`（台账 +
+  TESTING.md + 2 gitlink）→ 本轮 baseline 回填。
+- **lint-staged WIP**：vue 提交生成 `3471d90`，tree=`990e35f`=HEAD `5a18780` 整树，diff 空
+  ⇒ 无独有内容；归档包装 `6bf4c1b`（父=`112e02c`+`3471d90`，树=`990e35f`）并入
+  `refs/archive/lint-staged-backups`（覆盖 157→158 枚），详见 baseline dispositions。
+- **终态**：三仓 tracked 干净、gitlink 逐字符一致；悬挂审计 17 枚 red=[]、无新增。
 - **三路深审最终裁决**：后端 2 P2（notice 空串已修并横查扩至 4 文件 8 处；PageDomain.limit
   无下界——`page_size` 是 u64 且经 `page_args_capped` 钳制，纯 0 值仅返回空页不越权，挂账）、
   前端 1 P2（格式化收敛已落地）、基础设施 2 P2（ts_export `--gate` 候选经查 CI 用
