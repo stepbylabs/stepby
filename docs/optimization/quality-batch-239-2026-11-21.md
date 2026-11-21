@@ -142,4 +142,6 @@
 
 ## 7 终态
 
-（提交后回填三仓哈希与悬挂审计结论）
+- 提交顺序：axum `f8bf1a1`（后端四项）→ vue `9a70c52`（前端两项 + 子仓守卫）→ 根仓 `21e4c8b`（台账 / CHANGELOG / TESTING / 三把脚本 / 悬挂基线）→ 本回填提交。
+- 悬挂提交：本批 vue 提交时 lint-staged 生成的 WIP `2cc59e0`，树哈希尺 `tree=6c260fc = HEAD 9a70c52` 整树、diff 空输出；归档包装 `4f7c3a0`（覆盖 163→164 枚），复验 **17 枚 red=[]**。
+- 三仓 tracked 干净、根仓 gitlink 与两子仓 HEAD 逐字符一致；无残留 cargo 进程、无临时库（冒烟用的 `_b239_smoke.db` 已删除）。
