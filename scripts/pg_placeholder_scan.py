@@ -75,7 +75,18 @@ PH_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])ph\s*\(")
 # 宽窗，前一个无关函数里的 `DatabaseBackend::Postgres =>` 就能洗绿后一个函数的
 # 裸 `?` SQL（两调用相距 90 字符即可复现）。函数起点在掩码视图上找，避免字符串
 # 里的 `fn foo(` 干扰；找不到函数起点时才退回固定窗。
-FN_START_RE = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+[A-Za-z0-9_]+\s*\(")
+# b245：函数起点判据**不认 `fn name(` 的正则**——它匹配不上泛型/生命周期函数
+# `fn foo<T: Clone>(` / `fn bar<'a>(`，于是这类函数里的裸 `?` SQL 找不到本函数起点，
+# 回退固定窗后把上一个函数的方言分支当成本函数的声明而洗绿（端到端合成复现：
+# 泛型函数的裸 `?` findings=0、改成非泛型同名函数 findings=1）。改为在掩码视图上
+# `rfind("fn ")` 直接定位最近的 `fn ` 关键字——与 `dialect_audit.function_scope_end`
+# 同一口径：泛型/lifetime/const/async/pub 一视同仁，且字符串/注释已被掩码置空不会干扰。
+def fn_scope_start(masked: str, pos: int, fallback_chars: int) -> int:
+    """`pos` 所在函数的 `fn ` 关键字起点（掩码视图），找不到才退回固定窗。"""
+    at = masked.rfind("fn ", 0, pos)
+    return at if at != -1 else max(0, pos - fallback_chars)
+
+
 WIDE_FALLBACK_CHARS = 1500
 
 
@@ -163,10 +174,10 @@ def classify(text: str, m: re.Match) -> str | None:
     code_call = mask_code_noise(call_text)
     # 掩码等长 ⇒ 同一份视图上定位函数起点，下标直接切原文掩码。
     masked = mask_code_noise(text)
-    fn_starts = [x.start() for x in FN_START_RE.finditer(masked[: m.start()])]
     # S3/S2 的"上游视野"必须止于本函数起点：跨函数的方言分支/助手与这条 SQL 无关。
-    # 找不到函数起点（自由函数外的宏体等）才退回固定窗，保持原有覆盖面。
-    scope_start = fn_starts[-1] if fn_starts else max(0, m.start() - WIDE_FALLBACK_CHARS)
+    # b245：起点用掩码视图的 rfind("fn ")（见 fn_scope_start），不用"fn name(" 正则——
+    # 后者匹配不上泛型函数，会把上一个函数的方言分支误当本函数声明而洗绿。
+    scope_start = fn_scope_start(masked, m.start(), WIDE_FALLBACK_CHARS)
     wide = masked[scope_start : close + 1]
     if "sql_dialect::stmt" in code_call:
         return "S1-共享事实源"
@@ -312,6 +323,18 @@ SYNTH: list[tuple[str, str, int]] = [
         'fn safe() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\nfn vulnerable() {\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
         1,
     ),
+    # b245：泛型/生命周期函数里的裸 ? SQL 不得被上一个函数的方言分支洗绿。
+    # 旧 FN_START_RE 要求 `fn name(`，匹配不上 `fn name<T>(` ⇒ 起点回退到上一个函数 ⇒ 假绿。
+    (
+        "s3_generic_fn_cannot_wash_green",
+        'fn safe() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\nfn vulnerable<T: Clone>(x: T) {\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
+        1,
+    ),
+    (
+        "s3_lifetime_fn_cannot_wash_green",
+        'fn safe() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\nfn vulnerable<\'a>(x: &\'a str) {\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
+        1,
+    ),
 ]
 
 
@@ -346,7 +369,7 @@ def run_selftest() -> int:
     print(
         f"SYNTH_OK：{len(SYNTH)} 组双向通过（S1/S2/S3 各一条、无占位符与 Rust `?` 控制组、"
         f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例、"
-        f"b214 三条嵌套块注释反例）；真实仓当前违规 {len(live)} 处"
+        f"b214 三条嵌套块注释反例、b245 两条泛型/生命周期函数洗绿反例）；真实仓当前违规 {len(live)} 处"
     )
     return 0
 

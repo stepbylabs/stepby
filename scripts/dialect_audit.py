@@ -45,6 +45,71 @@ import shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_mask_noise  # noqa: E402
 
+
+def enclosing_string_literal(code: str, pos: int) -> tuple[int, int] | None:
+    """`pos` 所在字符串字面量（含引号/raw 定界符）的半开区间 `[start, end)`，否则 None。
+
+    b245：SQL marker 的"像不像 SQL"判定原来取命中点前后固定 220 字符窗，长 SQL 的
+    `$n`（如几十列的 `UPDATE … SET c0=?,… WHERE id=$1`，`$1` 离 `UPDATE … SET` 可超
+    500 字符）落在窗外 ⇒ 被当成"非 SQL 文本里的 $n"放过（端到端合成复现：长 SQL
+    findings=0、同形态短 SQL findings=1）。固定窗两头都不对：放大它会让隔壁字符串的
+    marker 洗绿本串的 `$n`，按语句界又会串台。故改为**按结构定位到本字符串字面量**：
+    marker 与 `$n` 必须在同一串里才算 SQL 上下文，跨串一律不算。这样长 SQL 无论多长
+    都整串纳入，短日志文案仍由 LOG_MACRO + "本串无 marker"两道挡住。
+
+    与 `strip_comments`（本文件）及 `lib.rust_lex` 的 raw string 边界口径一致：
+    `r"…"` / `r#"…"#` / `br"…"` 整体识别，普通串内 `\\` 转义跳过下一个字符。
+    """
+    i, n = 0, len(code)
+    while i < n:
+        j = i
+        if code[i] in "rb" and i + 1 < n and code[i + 1] in 'r"':
+            j = i + 1
+        if code[j] == "r":
+            k = j + 1
+            hashes = 0
+            while k < n and code[k] == "#":
+                hashes += 1
+                k += 1
+            if k < n and code[k] == '"':
+                start = i
+                m = k + 1
+                while m < n:
+                    if code[m] == '"':
+                        tail = m + 1
+                        if all(t < n and code[t] == "#" for t in range(tail, tail + hashes)):
+                            end = tail + hashes
+                            if start <= pos < end:
+                                return (start, end)
+                            i = end
+                            break
+                    m += 1
+                else:
+                    i = k + 1
+                    continue
+                continue
+        if code[i] == '"':
+            start = i
+            m = i + 1
+            while m < n:
+                if code[m] == "\\":
+                    m += 2
+                    continue
+                if code[m] == '"':
+                    end = m + 1
+                    if start <= pos < end:
+                        return (start, end)
+                    i = end
+                    break
+                m += 1
+            else:
+                i = start + 1
+                continue
+            continue
+        i += 1
+    return None
+
+
 # ---------- 方言专属 token ----------
 # 每个 token 配"允许出现在哪些方言分支里"，而不是绑死单一方言 —— 否则会把合法写法判成违规：
 #   ON CONFLICT / RETURNING 是 PostgreSQL **和** SQLite 都有（MySQL 8 没有），
@@ -372,6 +437,34 @@ def function_scope_end(code: str, at_pos: int, fallback_chars: int) -> int:
     return close + 1
 
 
+def format_fed_to_adapt(code: str, quote: int) -> bool:
+    """字面量起点 `quote` 是否处在一个被 `adapt_placeholders` 消费的 `format!` 里。
+
+    b245：SQL marker 判定从固定 220 窗改为"本字符串字面量"后，真树
+    `m20260801_000002` 的 `adapt_placeholders(backend, format!("…$1…", now).as_str())`
+    浮出水面——`$1` 是格式串里的占位符、结果整体喂给适配器，是合法写法，但旧的
+    `enclosing_call` 只看最内层调用（`format!`）认不出它（旧窗因 marker 不在窗内
+    直接跳过了该 token，属"错有错着"的假绿）。这里补上这一形态的结构化识别：
+    在字面量所在**语句**内，`adapt_placeholders(` 出现在本串最近的 `format!(` 之前、
+    且两者之间只有 backend 实参，即判为已适配。语句边界 + 实参数集两道约束使
+    "别的语句的 adapt" 与 "中间的额外表达式"都不能洗绿。
+
+    仅作 `$1` 的补充豁免路径；直接实参形态仍走 `enclosing_call == adapt_placeholders`。
+    """
+    stmt_start = code.rfind(";", 0, quote) + 1
+    seg = code[stmt_start:quote]
+    fmt = seg.rfind("format!(")
+    if fmt == -1:
+        return False
+    before = seg[:fmt]
+    ap = before.rfind("adapt_placeholders(")
+    if ap == -1:
+        return False
+    between = before[ap + len("adapt_placeholders("):]
+    # adapt 与 format 之间只能是 backend 实参（标识符/逗号/空白/换行）
+    return all(ch.isalnum() or ch in "_:, \n\t\r" for ch in between)
+
+
 def in_cfg_test(code: str, pos: int) -> bool:
     """当前位置是否在 `#[cfg(test)]` 模块里（从 pos 往前找最近的模块属性，配平判断）。
 
@@ -481,9 +574,16 @@ def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
                 line_start = stripped.rfind("\n", 0, pos) + 1
                 if LOG_MACRO.search(stripped[line_start:pos]):
                     continue
-                # 只看像 SQL 的上下文：命中点前后 220 字符内要有真正的 SQL 语句
-                window = stripped[max(0, pos - 220):pos + 220]
-                if not SQL_MARKERS.search(window):
+                # 只看像 SQL 的上下文：b245 起按**本字符串字面量**判定，不再用固定 220 窗。
+                # 长 SQL 里 `$n` 离 `UPDATE … SET` 可超 500 字符，固定窗会把它洗绿（合成复现
+                # 坐实）；marker 与 `$n` 同串才算 SQL，跨串的 marker 不得替本串背书。
+                # 落不到任何字面量里的 token（形态异常）退回旧窗，保持覆盖面不缩。
+                lit = enclosing_string_literal(stripped, pos)
+                if lit is not None:
+                    ctx = stripped[lit[0]:lit[1]]
+                else:
+                    ctx = stripped[max(0, pos - 220):pos + 220]
+                if not SQL_MARKERS.search(ctx):
                     continue
                 # migration::lib.rs 的 adapt_placeholders(backend, "…$1…") 是**官方适配口**：
                 # 它把 $n 改写成 ? （非 PG 后端），所以写 $n 是正确用法而不是方言漏判。
@@ -495,6 +595,10 @@ def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
                     q = stripped.rfind('"', 0, pos)
                     # 结构化判定：这个字面量本身是不是 adapt_placeholders(…) 的实参
                     adapted = q != -1 and (enclosing_call(stripped, q) or "") == "adapt_placeholders"
+                    # b245：字面量是 format!("…$1…") 的一部份、其结果整体喂给
+                    # adapt_placeholders(backend, format!(...).as_str()) 的形态。
+                    if not adapted and q != -1:
+                        adapted = format_fed_to_adapt(stripped, q)
                     if not adapted:
                         # 另一形态（m20260802_000004 实测）：`let sql = format!("… $1 …", now);`
                         # 之后 `adapt_placeholders(backend, &sql)`。要求**同一个变量名**被喂给适配器
@@ -682,6 +786,19 @@ pub async fn bp(db: &DatabaseConnection) -> Result<(), DbErr> {
     .await
 }
 ''',
+    # 合规（b245）：adapt_placeholders(backend, format!("…$1…", now).as_str()) ——
+    #   字面量是 format! 的一部分、结果整体喂给适配器。SQL marker 按字面量判定后该形态
+    #   浮出水面，须由 format_fed_to_adapt 认出，否则整条真迁移被误报。
+    "placeholder_inline_format_adapted.rs": '''
+pub async fn pifa(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(), DbErr> {
+    let now = "NOW()";
+    conn.execute_raw(Statement::from_sql_and_values(
+        backend,
+        adapt_placeholders(backend, format!("INSERT INTO sys_menu (a) VALUES ($1, {})", now).as_str()),
+        vec![],
+    )).await
+}
+''',
     # 合规：官方适配口 adapt_placeholders(backend, "…$1…") 自带方言换算
     "placeholder_adapted.rs": '''
 pub async fn pa(conn: &C, backend: DatabaseBackend) -> Result<(), DbErr> {
@@ -725,6 +842,26 @@ pub async fn pp(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(),
         "UPDATE sys_role SET b = $1 WHERE id = $2".to_string(),
         vec![],
     )).await
+}
+''',
+    # 违规 8（b245）：长 SQL 里的 `$n` 距 `UPDATE … SET` marker 超过旧固定 220 字符窗 ⇒
+    #   旧判据把整条方言漏判洗绿（findings=0）；按"本字符串字面量"判定后整串纳入，
+    #   `$1` 必须报。这是与 b241 pgscan 固定窗、b242 adapt 固定窗同族的第三处固定窗漏网。
+    "placeholder_long_sql.rs": '''
+pub async fn pls(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let sql = "UPDATE bigtable SET c0 = 0, c1 = 1, c2 = 2, c3 = 3, c4 = 4, c5 = 5, c6 = 6, c7 = 7, c8 = 8, c9 = 9, c10 = 10, c11 = 11, c12 = 12, c13 = 13, c14 = 14, c15 = 15, c16 = 16, c17 = 17, c18 = 18, c19 = 19, c20 = 20, c21 = 21, c22 = 22, c23 = 23, c24 = 24, c25 = 25, c26 = 26, c27 = 27, c28 = 28, c29 = 29 WHERE id = $1";
+    db.execute_unprepared(sql).await
+}
+''',
+    # 合规反证（b245）：marker 在 A 串、`$n` 在 B 串，同函数同语句相邻 ⇒ 不得互相背书。
+    #   两处串均无 SQL marker 的那一半不能借隔壁的 marker 洗绿；本夹具两串合起来整体仍应
+    #   各自判定——A 串无 `$n` 不计，B 串有 `$n` 但无 marker ⇒ 旧固定 220 窗会借到 A 的
+    #   `SELECT … FROM` 而洗绿，新字符串界方案 B 串独立无 marker ⇒ 仍不触发 finding（因
+    #   整条被跳过），故此夹具期望 0 用于钉"marker 不跨串洗绿"的结构，不作为违规计数。
+    "placeholder_marker_other_literal.rs": '''
+pub fn pmol() {
+    let _a = "SELECT x FROM t";
+    let _b = "cost is $1 each";
 }
 ''',
     # 合规：`DbBackend` 别名下的方言分支（ai/service.rs 的真实写法）。分支识别必须认这个
@@ -807,10 +944,13 @@ EXPECT = {
     "wildcard_wrong.rs": 1,
     "dialect_enum.rs": 0,
     "bare_placeholder.rs": 1,
+    "placeholder_inline_format_adapted.rs": 0,
     "placeholder_adapted.rs": 0,
     "placeholder_via_var.rs": 0,
     "placeholder_crossfn.rs": 1,
     "placeholder_partial.rs": 1,
+    "placeholder_long_sql.rs": 1,
+    "placeholder_marker_other_literal.rs": 0,
     "dbbackend_alias.rs": 0,
     "dbbackend_bare.rs": 1,
     "raw_json_url.rs": 1,
