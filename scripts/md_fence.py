@@ -23,7 +23,14 @@ from __future__ import annotations
 import re
 
 #: 围栏起始行：行首可有缩进，``` / ~~~ 均为合法围栏（CommonMark），长度 >= 3。
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+#:
+#: b236：首行允许一个 UTF-8 BOM（U+FEFF）。消费方 md_table_guard / doc_heading_guard
+#: 用 `encoding="utf-8"`（非 utf-8-sig）读文件，BOM 会留在文本首字符；若围栏恰好在
+#: 文件第一行（文档开头就是代码块），`^\s*` 不匹配 BOM ⇒ 开启行被当普通文本，其后
+#: 围栏内的表格被当真表格校验（假红）或围栏状态整段错位（假绿）。b203 已在 Vue SFC
+#: 扫描侧修过同一 BOM 维，这里 b234 建单源时漏收，本轮按"修一类"补上。BOM 只在文本
+#: 最前出现一次（BOM 定义即文件首字符），故用 `\ufeff?` 而非逐行 strip。
+FENCE_RE = re.compile(r"^\ufeff?\s*(`{3,}|~{3,})")
 
 
 def fenced_lines(text: str) -> list[bool]:
@@ -64,6 +71,11 @@ def _selftest() -> int:
          [True, True, True, True, True, False]),
         # 未闭合围栏延续到文末。
         ("a\n```\nb\nc", [False, True, True, True]),
+        # b236：文件首行 BOM + 首行就是围栏（消费方以 utf-8 读取，BOM 留在文本首字符）。
+        # 旧 FENCE_RE `^\s*` 不匹配 BOM ⇒ 开启行被当普通文本，其后整段围栏状态错位。
+        ("\ufeff```\n| a | b |\n```\nafter", [True, True, True, False]),
+        # 对照：BOM 后是普通文本行，不得被误判为围栏。
+        ("\ufeff# Title\n```\ncode\n```", [False, True, True, True]),
     ]
     for i, (doc, expect) in enumerate(cases):
         got = fenced_lines(doc)

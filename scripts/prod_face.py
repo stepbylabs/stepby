@@ -133,15 +133,22 @@ def test_module_map(root: Path):
     for declaring in sorted([p for p in src.rglob("*.rs") if p.name in ("mod.rs", "lib.rs", "main.rs")]):
         dirkey = declaring.parent.relative_to(root).as_posix()
         lines = declaring.read_text(encoding="utf-8", errors="replace").splitlines()
-        for i, line in enumerate(lines):
+        # b236：判据必须在**代码视图**上做，不能用原始行。此前这里逐行 `line.strip()`，
+        # 块注释（含嵌套）/raw string 里独立成行的假 `#[cfg(test)]` 被当真刀：
+        # `/*\n#[cfg(test)]\n*/\nmod fixture;` 会把 src/fixture.rs 整文件剔出采集面，
+        # 下游 iflet_ok / rust_hygiene 两把零容忍门禁从此看不见它（假绿）。这与 b214 在
+        # prod_spans（行级）修的是同一族，只是这里是文件级副本，当时漏网。code_view 是
+        # b219 建立的唯一行级代码视图（prod_spans 已用），此处委托它消除双口径。
+        codes = code_view(lines)
+        for i, line in enumerate(codes):
             if line.strip() != _TEST_ATTR:
                 continue
             j = i + 1
-            while j < len(lines) and (not lines[j].strip() or lines[j].strip().startswith(("//", "/*", "*"))):
+            while j < len(codes) and not codes[j].strip():
                 j += 1
-            if j >= len(lines):
+            if j >= len(codes):
                 break
-            m = _TEST_MOD_DECL.match(lines[j])
+            m = _TEST_MOD_DECL.match(codes[j])
             if m:
                 out.setdefault(dirkey, set()).add(m.group(1))
     return out
@@ -645,6 +652,35 @@ def _selftest() -> int:
         rels_nd = [r for r, _ in prod_rust_files(root)]
         checks.append(("只有声明文件能产生排除：非声明文件里的属性不得剔掉真生产码",
                        "src/ghost.rs" in rels_nd))
+        # 反证 ①b（b236）：块注释（含嵌套）内**独立成行**的假 `#[cfg(test)]` 不得产生排除。
+        # 旧实现逐行 `line.strip()`，把块注释里的假属性当真刀 ⇒ src/fixture_block.rs
+        # 整文件被剔出采集面，下游 iflet_ok / rust_hygiene 两把零容忍门禁从此看不见它（假绿）。
+        # 与 b214 在 prod_spans 修的是同一族，这里是文件级副本。
+        (src / "edge").mkdir()
+        (src / "edge" / "mod.rs").write_text(
+            "/*\n#[cfg(test)]\n*/\nmod fixture_block;\n", encoding="utf-8"
+        )
+        (src / "edge" / "fixture_block.rs").write_text("fn f() {}", encoding="utf-8")
+        rels_cb = [r for r, _ in prod_rust_files(root)]
+        checks.append(("块注释内假 #[cfg(test)] 不得剔掉真生产文件（b236，文件级采集面副本）",
+                       "src/edge/fixture_block.rs" in rels_cb))
+        # 嵌套块注释同族：首个 */ 后仍在块内，其间的假属性同样不得当刀
+        (src / "edge" / "mod.rs").write_text(
+            "/* outer /* inner */ #[cfg(test)]\nstill comment */\n"
+            "pub(crate) mod fixture_nested;\n", encoding="utf-8"
+        )
+        (src / "edge" / "fixture_nested.rs").write_text("fn f() {}", encoding="utf-8")
+        rels_cn = [r for r, _ in prod_rust_files(root)]
+        checks.append(("嵌套块注释内假 #[cfg(test)] 不得剔掉真生产文件（b236）",
+                       "src/edge/fixture_nested.rs" in rels_cn))
+        # 正控：块注释之外的真 `#[cfg(test)] mod x;` 仍必须排除（防止修法把排除通道整个洗掉）
+        (src / "edge" / "mod.rs").write_text(
+            "#[cfg(test)]\nmod really_test_only;\n", encoding="utf-8"
+        )
+        (src / "edge" / "really_test_only.rs").write_text("fn f() {}", encoding="utf-8")
+        rels_ctrl = [r for r, _ in prod_rust_files(root)]
+        checks.append(("正控：块注释之外的真 `#[cfg(test)] mod x;` 仍排除该文件",
+                       "src/edge/really_test_only.rs" not in rels_ctrl))
         # 反证 ②：同一形状把**声明文件**的属性行改成 `#[cfg(all(test, feature = "x"))]`
         # 必须**照常算生产码**（刀口取逐字符相等，见本模块 docstring 的取向）。
         decl_before = (src / "main.rs").read_text(encoding="utf-8")

@@ -378,6 +378,21 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 > 必须走 `ruleValueRequired` 判据，非必填态不得把隐藏旧值写回库。
 > 四项均有变异实证（旧形态精确转红、还原绿）。详见 `docs/optimization/quality-batch-235-2026-11-21.md`。
 
+> **b236 增量判据（2026-11-21）**：一项预先存在必改 + 三项深审落地，改动对应面必跑——
+> ① `stepby-axum/src/repository/op_recording.rs`：三处（+同文档块一处）指向私有/pub(crate) 项的
+> intra-doc 链接降级为行内代码，`docgate`（`cargo doc` + `RUSTDOCFLAGS=-D warnings`）由红转绿，
+> 不提升私有 helper 可见性以免污染公共 API；
+> ② `stepby-vue/src/composables/useEchartsWidget.ts::refresh` + `useEchartsWidget.test.ts`：
+> 起始同时重置 `error` 与 `empty`（"本次取数结局"两维度同起点），杜绝「上次空数据 + 本次刷新失败」
+> 时「暂无数据」与「陈旧数据」两个互斥空态并存、失败被掩盖；新增组合序列单测（含容器可见性断言），
+> 一处覆盖 LoginTrend/OperPie/UserTrend 三 widget；
+> ③ `scripts/prod_face.py::test_module_map`：文件级测试模块声明判定改走 `code_view` 代码视图，
+> 块注释/嵌套块注释/raw 串里独立成行的假 `#[cfg(test)]` 不得把真生产文件剔出采集面（下游
+> `iflet_ok`/`rust_hygiene` 两把零容忍门禁此前因此假绿）；`prodsynth` 加 3 条双向夹具（60→63）；
+> ④ `scripts/md_fence.py::FENCE_RE`：首行容忍 UTF-8 BOM（消费方以 `utf-8` 读取，BOM 留在文本首字符），
+> b234 建围栏单源时漏收的 b203 同类维；`fencesynth` 加 2 条双向夹具（5→7），`mdtable`/`heading` 两消费方受益。
+> ②③④ 均有变异实证（旧形态精确转红、还原绿）。详见 `docs/optimization/quality-batch-236-2026-11-21.md`。
+
 ---
 
 ## 4. CI 自动化参考
