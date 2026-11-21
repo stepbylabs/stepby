@@ -139,8 +139,8 @@
 
 ## 6 终态回填
 
-- **三仓终态哈希**：stepby-vue `a468c3d` / stepby-axum `8aced1c` / 根仓见随后哈希回填提交
-  （本台账无法记录自己的提交哈希，按项目惯例由后续 docs 提交回填真值）。
+- **三仓终态哈希**：stepby-vue `a468c3d` / stepby-axum `8aced1c` / 根仓 `9d8dfa3`
+  （台账哈希回填为随后的 docs 提交）。
 - **提交序列**：前端 `a468c3d`（409 分支 + 409 测试 + 流程连线 form + 四腿守卫）
   → 后端 `8aced1c`（query end 单一事实源 22 处 + 端到端/守卫测试 + 分页 offset + 形状锁
   + migration 索引幂等）→ 根仓（本台账 + CHANGELOG + b228 台账竖线修复 + 2 gitlink）。
@@ -148,8 +148,10 @@
   门禁读到了格式化前的 request.retry.test.ts）→ 格式化后复验 PASS 1/1 ⇒ 全绿；
   文档门禁复验 6/6 PASS（含 pre-existing b228 台账字面竖线修复）。
   按约定本轮不作全量，留待第 10 轮会话。
-- **悬挂**：本轮若前端提交触发钩子 WIP，按 b86 §12 树哈希尺回查 + 归档
-  refs/archive/lint-staged-backups + baseline 登记（提交后审计确认）。
+- **悬挂**：vue 提交触发钩子备份两枚 WIP `3cc7d8b`（commitlint 失败的首次尝试）+ `ce6d16f`
+  （成功提交），树哈希尺 `WIP^{tree}=b2c7a9b=a468c3d^{tree}`、diff 空输出 ⇒ 无独有内容；
+  归档包装 `9f90aaf` 挂 refs/archive/lint-staged-backups，逐枚证据入 baseline dispositions
+  后 `--update-baseline` 登记。复跑审计：17 枚全在基线、归档覆盖 154 枚、无新增。
 - **错误与警告**：cargo check/clippy 0 error/0 warning（含 migration）；vue-tsc 0；
   eslint 0；prettier 全合规；eol 三仓全合规（批量替换后归一 14 文件行尾）。
 - **落地完整性**：P1/D1/D3/F1/M1 五项全部真实落地，每项含四维度同类横查；
