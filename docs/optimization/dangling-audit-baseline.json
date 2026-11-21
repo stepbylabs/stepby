@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T16:50:55Z",
+  "generatedAt": "2026-11-21T19:45:45Z",
   "repos": {
     "": [
       {
@@ -170,6 +170,7 @@
         "2e60fb56d9fea0ce465191d17263f9b5b24f9816",
         "2ed201b650fa9e2095d593c2fa4a82dba7f234f0",
         "3471d907162ec7f4e7fe1bfc0268e425cedebf0d",
+        "34c00f71afe724dd3c572172774ac25898853250",
         "3563057929a427c55c3f1a7540e50f2514dafd2b",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
         "3cc7d8bed464206a8e30a571836df8a2219ba055",
@@ -205,6 +206,7 @@
         "70bd35a196c48e3835ffd5f813d9ee68d6e486a1",
         "72ccbc3503fdf184c44485861e53c6452b99f2f2",
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
+        "732281b97a61ea3c6491c6f1844003dca18b2f9e",
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "76b6419a2b1270527c73bb58176a91011c5a14d2",
@@ -499,6 +501,8 @@
     "b428a87908d18435a03907955eb9c0da8ba300c5": "b236 提交 vue 5b0ed41 时 lint-staged 生成的 WIP 备份：git rev-parse b428a87^{tree} 与 5b0ed41^{tree} 逐字符相同（d53d0956809d7e1e7f12742a16c6123773f6b400），git diff --name-only b428a87 5b0ed41 空输出 ⇒ 无独有内容；已并入归档包装 65ef6df（覆盖 160→161 枚）。",
     "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357": "b237 提交 vue b998a13 时 lint-staged 生成的 WIP 备份：git rev-parse a27ccf8^{tree} 与 b998a13^{tree} 逐字符相同（4e8440b1907467d595f408a636fe677fe3fac608），git diff --name-only a27ccf8 b998a13 空输出 ⇒ 无独有内容；已并入归档包装 d216138（覆盖 161→162 枚）。",
     "d3c8f421910c7a1d37912fabc8e5b8eab8aa38b5": "b238 提交 vue cd00753 时 lint-staged 生成的 WIP 备份：git rev-parse d3c8f42^{tree} 与 cd00753^{tree} 逐字符相同（9330f6612521c65e62be33fcfdf5e0199f7fcec7），git diff --name-only HEAD d3c8f42 空输出 ⇒ 无独有内容；已并入归档包装 179989d（覆盖 162→163 枚）。",
-    "2cc59e040a399e1faf91ec737a275e4a23e15744": "b239 提交 vue 9a70c52 时 lint-staged 生成的 WIP 备份：git rev-parse 2cc59e0^{tree} 与 9a70c52^{tree} 逐字符相同（6c260fca13c5aca88fd029447a78b07cb1d4ba55），git diff --name-only HEAD 2cc59e0 空输出 ⇒ 无独有内容；已并入归档包装 4f7c3a0（覆盖 163→164 枚）。"
+    "2cc59e040a399e1faf91ec737a275e4a23e15744": "b239 提交 vue 9a70c52 时 lint-staged 生成的 WIP 备份：git rev-parse 2cc59e0^{tree} 与 9a70c52^{tree} 逐字符相同（6c260fca13c5aca88fd029447a78b07cb1d4ba55），git diff --name-only HEAD 2cc59e0 空输出 ⇒ 无独有内容；已并入归档包装 4f7c3a0（覆盖 163→164 枚）。",
+    "732281b97a61ea3c6491c6f1844003dca18b2f9e": "b246 lint-staged 在 vue 仓提交钩子内生成的两枚 WIP 备份（732281b/34c00f7，subject 均为 'WIP on main: 9374f0a'，两父=HEAD+index，即 git stash create 同形）。git rev-parse 732281b^{tree} = HEAD(b44e439)^{tree} = 7037ff1f95e75bd05d007ef339bfa21ab745909c（逐字符相同），34c00f7^{tree} 同值；git diff --name-only 各 0 文件 ⇒ 两枚 WIP 未携带任何未提交内容，本轮 index.scss 盖帽 + drawerViewportCap.guard.test.ts 已全部落在 HEAD b44e439。按树哈希尺（b86 §12）定性为已落地，双父包装归档 d068e1b/446c951 前移 refs/archive/lint-staged-backups（两枚 WIP 从归档可达）。",
+    "34c00f71afe724dd3c572172774ac25898853250": "b246 lint-staged 在 vue 仓提交钩子内生成的两枚 WIP 备份（732281b/34c00f7，subject 均为 'WIP on main: 9374f0a'，两父=HEAD+index，即 git stash create 同形）。git rev-parse 732281b^{tree} = HEAD(b44e439)^{tree} = 7037ff1f95e75bd05d007ef339bfa21ab745909c（逐字符相同），34c00f7^{tree} 同值；git diff --name-only 各 0 文件 ⇒ 两枚 WIP 未携带任何未提交内容，本轮 index.scss 盖帽 + drawerViewportCap.guard.test.ts 已全部落在 HEAD b44e439。按树哈希尺（b86 §12）定性为已落地，双父包装归档 d068e1b/446c951 前移 refs/archive/lint-staged-backups（两枚 WIP 从归档可达）。"
   }
 }

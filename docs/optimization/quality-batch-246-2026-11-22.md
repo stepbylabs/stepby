@@ -64,7 +64,15 @@
 | 行尾 | `python scripts/eol_discipline.py` | 三仓全绿（修复中途 CRLF 后） |
 | 悬挂审计 | `python scripts/dangling_audit.py` | 18 枚已登记、无新增 |
 
-## 6 提交
+## 6 悬挂提交处理（用户要求"分析悬挂提交，有则合并处理"）
 
-- 提交序：stepby-vue 先行（index.scss + 新守卫测试），根仓随后（两门禁脚本 + 四个 lib 守卫 + CHANGELOG + 本台账 + gitlink）；axum 无改动。
+- **发现**：vue 仓 hook（husky lint-staged）在本轮 vue 提交时生成 2 枚不可达 WIP `732281b`/`34c00f7`（subject 均 `WIP on main: 9374f0a`，两父 = HEAD + index，git stash create 同形）。
+- **内容回查（b86 §12 树哈希尺）**：`732281b^{tree}` = `34c00f7^{tree}` = `b44e439^{tree}` = `7037ff1f…`（逐字符相同），`git diff --name-only` 各 0 文件 ⇒ 两枚 WIP 未携带任何未提交内容，本轮改动已全部落地 HEAD。
+- **归档处理**：以旧 archive tip `baaedb1` + 两枚 WIP 为双父、tree = HEAD 生成两枚归档包装 `d068e1b`/`446c951`，前移 `refs/archive/lint-staged-backups`（两枚 WIP 从归档可达）；在 `dangling-audit-baseline.json.dispositions` 写树哈希定性证据，`--update-baseline` 自动并入 archived 段（165→167 枚）。
+- **终点**：悬挂门禁 PASS——167 枚归档 + 根仓 1 枚已登记 amend 悬挂，无新增。
+- **提交环境**：vue 仓 husky hook 是 POSIX sh，PowerShell 下 git 找不到 sh（`/usr/bin/env: sh: No such file`）；改用 Git Bash 执行提交（hook 内 prettier/lint-staged 全绿），消息文件由 Bash heredoc 落在仓内路径（PowerShell Write 的文件 Git Bash 视角不可见）。
+
+## 7 提交
+
+- 提交序：stepby-vue 先行 `b44e439`（index.scss + 新守卫测试），根仓 `d705e04`（两门禁脚本 + 四个 lib 守卫 + CHANGELOG + 台账 + gitlink），悬挂基线尾随提交；axum 无改动。
 - 三仓 tracked 干净、无残留进程。
