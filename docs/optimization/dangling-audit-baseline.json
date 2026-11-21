@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-21T14:13:58Z",
+  "generatedAt": "2026-11-21T16:48:25Z",
   "repos": {
     "": [],
     "stepby-axum": [],
@@ -139,6 +139,7 @@
         "0f4995724a8d2727652473d8ed0c5ad00099a0f2",
         "156bf5319e96aad47eeb1fc7a5da44a061e2fde8",
         "16b2d35ed686d719bf699e3fafa7ce942e233eb0",
+        "192ac2209c735f4198056a7bdd435f74bd6e4ac5",
         "1b9711639dec1b7438bee1e38aaa784889558cb4",
         "1c38f317a552d2934d27ba86ac0934309d3c03ce",
         "1c8997f92f9b221286c9ab95be59c5fa0ef54718",
@@ -301,6 +302,7 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "192ac2209c735f4198056a7bdd435f74bd6e4ac5": "b242 悬挂审计：stepby-vue 这枚 WIP（两父 9a70c52 HEAD + index，git stash create 同形）是 b241 提交 9374f0a 时 lint-staged 留下的备份。git rev-parse 192ac22^{tree} 与 HEAD^{tree} 逐字符相同（均为 460e54b9074ff485dfe326bfb0df4432165b266d），git diff --name-only 192ac22 HEAD 为空 ⇒ 备份未携带任何未提交内容（dataRule 字面量端点拆分 + 守卫测试已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip 4f7c3a0 与本枚为父生成 baaedb1（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
     "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779": "b230 提交 ae285ce 时首次 commitlint 失败产生的 lint-staged 备份：git rev-parse bf8b313^{tree} 与 ae285ce^{tree} 逐字符相同（394817d5873c0a27b8f12a8ad1c1fb429fbff535），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
     "dbc52adbb4d95257569d1d088b2a235b6f0a24cd": "b230 提交 ae285ce 成功时 lint-staged 备份：树哈希同为 394817d5873c0a27b8f12a8ad1c1fb429fbff535，git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
     "0126df6401ccc561773e8a3528060e05662bea31": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",

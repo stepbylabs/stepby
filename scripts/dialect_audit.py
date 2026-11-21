@@ -345,6 +345,33 @@ def enclosing_call(code: str, idx: int) -> str | None:
     return None
 
 
+def function_scope_end(code: str, at_pos: int, fallback_chars: int) -> int:
+    """`at_pos` 所在函数体的结束下标（含右花括号），供 `adapt_placeholders` 豁免窗使用。
+
+    b242：`let sql = format!("…$n…")` 的适配口 `adapt_placeholders(backend, &sql)` 只可能在
+    **同一个函数**里合法出现。旧判据取 `stripped[pos:pos+1500]` 固定向后窗，跨函数的同名
+    变量（`fn a` 里未适配的 `$1` + `fn b` 里的 `&sql`）会落进窗内 ⇒ 洗绿（端到端合成复现：
+    近邻 adapt findings=0、拉远/删除 findings=1）。这里改为在 `rust_mask_noise` 等长视图上
+    定位函数体边界：从 `at_pos` 往前找最近的 `fn ` 定义，取其后第一个 `{`，`_match_brace`
+    配平得函数体结束；找不到（宏体/自由语句等无明确函数边界）才退回固定窗，保持覆盖面。
+
+    用掩码视图而非原文定位，避免字符串/注释里的 `fn ` / `{` 假边界（与 in_cfg_test 同源）。
+    """
+    view = rust_mask_noise(code)
+    head = view[:at_pos]
+    fn_at = head.rfind("fn ")
+    if fn_at == -1:
+        return min(len(code), at_pos + fallback_chars)
+    brace = view.find("{", fn_at)
+    if brace == -1 or brace > at_pos:
+        # 找到 fn 关键字但函数体左花括号在 at_pos 之后（异常形态），退回固定窗
+        return min(len(code), at_pos + fallback_chars)
+    close = _match_brace(view, brace)
+    if close is None or close <= at_pos:
+        return min(len(code), at_pos + fallback_chars)
+    return close + 1
+
+
 def in_cfg_test(code: str, pos: int) -> bool:
     """当前位置是否在 `#[cfg(test)]` 模块里（从 pos 往前找最近的模块属性，配平判断）。
 
@@ -473,9 +500,19 @@ def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
                         # 之后 `adapt_placeholders(backend, &sql)`。要求**同一个变量名**被喂给适配器
                         # 才豁免 —— 只看"附近有没有 adapt_placeholders"会把同函数里另一条没适配的
                         # 语句一起放过，那是漏报。
-                        mv = re.search(r"let\s+(?:mut\s+)?(\w+)\s*=\s*format!\(", stripped[max(0, pos - 300):pos])
+                        # b242：豁免窗从固定 1500 字符改为**止于 let 所在函数体结束**——
+                        # 跨函数的同名 &sql 适配口不得洗绿本函数未适配的 $1。
+                        let_from = max(0, pos - 300)
+                        # 取离 pos 最近（窗口内最后一个）的 `let … = format!`：跨函数时
+                        # 窗口里可能有上一个函数的同名 let，取第一个会把本函数的 $n
+                        # 关联到错误函数体（b242 实测假红）。
+                        let_matches = list(re.finditer(
+                            r"let\s+(?:mut\s+)?(\w+)\s*=\s*format!\(", stripped[let_from:pos]))
+                        mv = let_matches[-1] if let_matches else None
                         if mv:
-                            ahead = stripped[pos:pos + 1500]
+                            let_abs = let_from + mv.start()
+                            scope_end = function_scope_end(stripped, let_abs, 1500)
+                            ahead = stripped[pos:scope_end]
                             adapted = bool(re.search(
                                 r"adapt_placeholders\([^)]*&" + re.escape(mv.group(1)) + r"\b", ahead))
                     if adapted:
@@ -663,6 +700,20 @@ pub async fn pv(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(),
     db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await
 }
 ''',
+    # 违规 7（b242）：跨函数的同名变量适配口不得洗绿本函数未适配的 `$1`。
+    #   `insert_bad` 里的 sql 直接 execute_unprepared（未适配，必须报）；
+    #   后面 `insert_ok` 里的同名 sql 虽过了 adapt_placeholders，但那属另一个函数，
+    #   旧判据的固定 1500 字符向后窗会把它当成本函数的适配口 ⇒ 洗绿（假绿，findings=0）。
+    "placeholder_crossfn.rs": '''
+pub async fn insert_bad(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let sql = format!("UPDATE sys_menu SET a = $1 WHERE b = 2");
+    db.execute_unprepared(&sql).await
+}
+pub async fn insert_ok(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(), DbErr> {
+    let sql = format!("UPDATE sys_role SET a = $1 WHERE b = 2");
+    db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await
+}
+''',
     # 违规 6：同一函数里两条语句，**只有第一条**过了适配器 ⇒ 第二条必须仍然报
     #        （对照组：只按"附近有没有 adapt_placeholders"判就会把两条一起放过，那是漏报）
     "placeholder_partial.rs": '''
@@ -758,6 +809,7 @@ EXPECT = {
     "bare_placeholder.rs": 1,
     "placeholder_adapted.rs": 0,
     "placeholder_via_var.rs": 0,
+    "placeholder_crossfn.rs": 1,
     "placeholder_partial.rs": 1,
     "dbbackend_alias.rs": 0,
     "dbbackend_bare.rs": 1,
