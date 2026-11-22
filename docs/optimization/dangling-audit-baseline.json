@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T07:12:42Z",
+  "generatedAt": "2026-11-22T07:38:41Z",
   "repos": {
     "": [
       {
@@ -516,6 +516,7 @@
     "2667dc87e4535e0a2f471314398144d1f622956b": "b252 提交 stepby-vue（d2ee31b）时 lint-staged 的 prettier --write 在钩子内生成 1 枚 WIP 2667dc8（subject 'WIP on main: ea36d95'，父 ea36d95）。WIP^{tree}=e3e49d86450901b29b0ced4274701e4f55ab48f0 与正式提交 d2ee31b^{tree} 逐字符相同，git diff 2667dc8 d2ee31b 零输出 ⇒ 钩子未改一字、备份无独有内容（同 b217 95e66a4 / b228 6acadb5 树哈希纪律）；归档包装 5bb8c17（父=a79a561+2667dc8，树=HEAD e3e49d8）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "074ac153f95eef64ea344b6a8de5159d2e9f44bd": "b253 提交 stepby-vue（2815e81）时 lint-staged 的 eslint --fix + prettier --write 在钩子内生成 1 枚 WIP 074ac15（subject 'WIP on main: d2ee31b'，父 d2ee31b）。WIP^{tree}=bfc5a42c3580f4e976da32149e07b32a94bef393 与正式提交 2815e81^{tree} 逐字符相同，git diff 074ac15 2815e81 零输出 ⇒ 钩子未改一字、备份无独有内容（树哈希纪律）；归档包装 3975fb2（父=5bb8c17+074ac15，树=HEAD bfc5a42）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "61e64fa40387caaca26fa0f6417d45bbcb000951": "b255 vue 提交 daf81b8 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 2815e81 + index d1f0df8，git stash create 同形）。git rev-parse 61e64fa^{tree}=d56f5324a188411b6ec7c32032d02762a22c4417，与提交后 HEAD daf81b8^{tree} 逐字符相同，git diff --stat 61e64fa HEAD 零输出 ⇒ 钩子未改一字、无独有内容。按 b86 §12 树哈希尺定性为已落地，双父包装 51de1df36e6748e544ae797e9a69c46b7757f4ac（父=旧 ref 3975fb2 + 61e64fa，树=HEAD d56f532）挂 refs/archive/lint-staged-backups。",
-    "8750f2fb17b2d4775ee254a7ea0d077351bfe54e": "b258 vue 提交 398d859 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 577bec0 + index）。git rev-parse 8750f2f^{tree}=b5ec77e0e2d792bbc3d0f4607227a50f845daefd，与提交后 HEAD 398d859^{tree} 逐字符相同，git diff --stat 8750f2f HEAD 零输出、git diff --stat 8750f2f^ 8750f2f 就是本轮 4 文件的全部改动 ⇒ 钩子未改一字、备份无独有内容（树哈希纪律）。按 b86 §12 双父包装归档 e9d417c（父=914fabb+8750f2f，tree 同 WIP），更新 refs/archive/lint-staged-backups；本条 disposition 供 --update-baseline 逐枚登记，archived 计数不变（历史归档 ref 段已覆盖登记，本包装为追加）。"
+    "8750f2fb17b2d4775ee254a7ea0d077351bfe54e": "b258 vue 提交 398d859 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 577bec0 + index）。git rev-parse 8750f2f^{tree}=b5ec77e0e2d792bbc3d0f4607227a50f845daefd，与提交后 HEAD 398d859^{tree} 逐字符相同，git diff --stat 8750f2f HEAD 零输出、git diff --stat 8750f2f^ 8750f2f 就是本轮 4 文件的全部改动 ⇒ 钩子未改一字、备份无独有内容（树哈希纪律）。按 b86 §12 双父包装归档 e9d417c（父=914fabb+8750f2f，tree 同 WIP），更新 refs/archive/lint-staged-backups；本条 disposition 供 --update-baseline 逐枚登记，archived 计数不变（历史归档 ref 段已覆盖登记，本包装为追加）。",
+    "5fb613266d07806e29297efea05d46aea4823340": "b259 vue 提交 6f233e5 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 398d859 + index）。git rev-parse 5fb6132^{tree}=9b290963b5c6804a0368ab20c5d051f59977c368，与提交后 HEAD 6f233e5^{tree} 逐字符相同，git diff --stat 5fb6132 HEAD 零输出、git diff 5fb6132^ 5fb6132 正是本轮 13 文件全部改动 ⇒ 钩子未改一字、无独有内容（树哈希纪律）。按 b86 §12 双父包装归档 e4277b0（父=前一归档+5fb6132，tree 同 WIP），更新 refs/archive/lint-staged-backups；本条 disposition 供 --update-baseline 逐枚登记。"
   }
 }
