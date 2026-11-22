@@ -7,6 +7,34 @@
 
 ### 修复
 
+- **OAuth 回调上游错误串直出公开页**（b274）：`oauth_callback` 把上游**攻击者可控**的
+  `error` 查询参数拼进错误消息并 302 到前端登录页展示（公开端点不可信字符串直出，
+  可被用于在登录页渲染任意文案做钓鱼）。改 RFC 6749 §5.2 白名单映射——仅
+  `access_denied`/`invalid_scope` 给用户可自救文案，其余折叠通用文案；原始串只进
+  tracing 不进响应体。
+- **SSO 同意票据 GET→DEL 非原子**（b274）：并发同票双请求可在对方 DEL 前双双通过校验，
+  同一票据签发两张授权码，破坏"一次性消费"不变式（自愈失败仅 WARN）。改 `store.consume`
+  原子取删（对齐 RT 轮换范式）；校验不匹配也烧票，顺带封堵"拿票无限试参数"探测旁路。
+- **WebAuthn finish 断言窗口期重放**（b274）：passkey-server 的 state 是 GET→DEL 非原子，
+  同一断言包并发重投可双双通过校验（登录 ⇒ 双会话；注册有唯一索引兜底）。校验通过后
+  本仓对断言包指纹做 `SETNX+EX` 原子占用（同包重投必同键，正常重试新 challenge 不受
+  影响），存储故障 fail-closed。
+- **`/metrics` 匿名开放无警示**（b274）：`metrics_token` 缺省空 ⇒ 鉴权分支整段跳过，
+  版本/DB 连通性/连接池/HTTP 指标/资源闸余量可被未认证拉取，且与
+  `DOCS_ENABLED`/`PERMISSION_DENY_BY_DEFAULT` 的 fail-closed 缺省不一致、唯一信号是
+  文档。release 构建下 token 为空启动即 WARN。
+- **AI 面板重放分支绕过字段归一**（b274，前端）：`replay()` 原样赋值 `resp.data`（同页
+  `ask()` 有逐字段归一），历史记录/契约漂移缺 `rows/columns` 时模板 `.length` TypeError
+  卸整页、导出 CSV 同炸。两条赋值路径形状归一。
+- **响应形状假设四处**（b274，前端）：`getInfo` 的 `res.user`/`permissions` 未判空
+  （TypeError → 守卫落通用 /500）；`getRouters` 的 `res.data` 未验数组；ip-location
+  更新回调 `elapsedSeconds.toFixed` 可选字段直调且被 catch 吞（对话框不关、零提示、
+  假降级注释）；FileUpload/ImageUpload `res.fileName` 缺省时静默丢附件。全部按契约
+  fail-fast / 归一。
+- **身份/租户哨兵常量单一事实源**（b274，前端）：`tenantId === 0` 平台判断 6 处两种
+  写法、`'admin'`/`'*:*:*'` 超管哨兵 8 处重复定义（横向检索揪出后合计 12 处）散落——
+  新建 `constants/identity.ts`（`PLATFORM_TENANT_ID`/`SUPER_ADMIN_ROLE`/`ALL_PERMISSION`
+  + `isPlatformTenant()` 归一函数）全量替换，后端哨兵调整时不再有漂移面。
 - **verify-chain 全链校验无界读**（b273）：`GET /monitor/operlog/verify-chain` 一次性
   载入保留期全部链行（含 detail 大字段，几十万行 ≈ 数百 MB 内存放大）。改 keyset 分批
   流式校验（1000 行/批，批间只携带前驱哈希与 oper_id 两个标量），`checked` 口径经一次
