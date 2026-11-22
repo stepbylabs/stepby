@@ -233,7 +233,13 @@ def qualified_reason(rel: str, ln: int, snippet: str, lines: list[str],
     ⚠ 窗口只有 10 行，**被豁免的代码一旦长过窗口，豁免就静默失效**（b89 实测
     `health_probes.rs` 正是这一族）——所以锚点应优先写在被豁免的那一行文本上。
     """
-    window = "\n".join(lines[max(0, ln - 11):ln + 10])
+    # b264：window 必须用**代码视图**（剥注释/保留字符串），不能用原始行。
+    # 原实现 `lines[...]` 含注释 ⇒ 在真违规行的 ±10 行内写一行注释
+    # `// std::fs::write(&path, b"probe")` 就能把任意真违规洗绿（端到端复现坐实）。
+    # code_view 与 scan_text 全文共用同一份行级刀口（本文件顶部导入），注释行掩码成空，
+    # 真实代码行（含 b"probe" 这类字符串字面量）原样保留 ⇒ 真豁免不失效、假锚点不生效。
+    code_lines = code_view(lines)
+    window = "\n".join(code_lines[max(0, ln - 11):ln + 10])
     first: str | None = None
     for (f, needle), reason in QUALIFIED.items():
         if f == rel and (needle in snippet or needle in window):
@@ -461,6 +467,23 @@ def _selftest() -> int:
     checks.append(("锚点命中时该行必须被定性（豁免通道有生效路径）", bool(reason)))
     bogus = qualified_reason("src/service/no_such_service.rs", 1, "std::fs::read(p)", [])
     checks.append(("表外文件不得被误定性", bogus is None))
+    # b264 反例：豁免锚点只出现在【注释】里时不得洗绿真违规（原实现用原始行 window，
+    # 注释里的锚点串能给任意真违规背书，端到端复现坐实）。真违规行本身不含锚点。
+    comment_anchored = (
+        "fn writable_probe(base: &Path) {\n"
+        f"    // 这里举例说明：{hp_needle} 是合法形态\n"
+        "    // 注释里的锚点串不应给下面这条真违规背书\n"
+        "    let p = base.join(\"x\");\n"
+        "    std::fs::write(&p, b\"real-violation\").map_err(|e| e)?;\n"
+        "}\n"
+    )
+    rows_ca, lines_ca = scan_text(hp_file, comment_anchored)
+    hit_ca = [r for r in rows_ca if r[0] == "fs_outside_blocking"]
+    checks.append(("注释锚点夹具必须真产出违规命中（否则下一条空跑）", bool(hit_ca)))
+    checks.append((
+        "注释里的豁免锚点不得洗绿真违规（window 必须走代码视图，b264）",
+        bool(hit_ca) and qualified_reason(hp_file, hit_ca[0][2], hit_ca[0][3], lines_ca) is None,
+    ))
     # **窗口失效**那一族（b89 真事故）：原先的锚点是 `fn writable_probe`（函数签名行），
     # 而被豁免的代码在 20 行之后 ⇒ 匹配不上 ⇒ 豁免**静默死亡**，掉出来的两条看起来像新缺陷。
     # 这里临时挂一条同款"窗口型"锚点，用两个距离把"窗口内豁免 / 窗口外必须报红"钉住；
