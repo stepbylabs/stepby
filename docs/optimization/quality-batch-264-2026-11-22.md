@@ -2,7 +2,7 @@
 
 ## 1 起点与基线
 
-- 起点：根仓 `ae95e0f`（b263 终态）/ stepby-axum `befb104` / stepby-vue `eada57e`，三仓 tracked 干净、悬挂 18 枚无新增、无残留 stepby 进程（检出的 cargo/rustc 属 `tongzi_secure_manager` 另一项目，不干预）。
+- 起点：根仓 `ae95e0f`（b263 终态）/ stepby-axum `befb104` / stepby-vue `eada57e`，三仓 tracked 干净、悬挂 18 枚无新增、无残留 stepby 进程（检出的 cargo/rustc 属另一项目，不干预）。
 - 本轮性质：**三路限时深审（15 tool turns）+ 主审独立回码 + 端到端合成复现 + 2 项落地**。
 - 全量断面 b257（第20轮），本轮增量第 7 轮，只测变化面。
 - 与 b233–b263 刻意不重叠：不碰步骤上限闸/全局搜索净化/SSO缓存/TC3/邮件三态/dataRule/围栏单源/门禁数同步/CI checkout/useExport重入闸/提交同步闸/焦点族/方言门禁/i18n冻结/悬挂归档/备份失败清理。
