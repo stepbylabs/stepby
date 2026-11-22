@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **PG 类型转换 `::` 被误当数据集命名参数**（b268）：`dataset_sql::validate_select_template` 扫描 `:name` 时缺 `::` 豁免，`SELECT amount::numeric …` 把 `numeric` 提取成必填参数——保存期要求为它声明 `params_schema`、试跑/大屏要求客户端传它，PG 用户写不起 `::int`/`::numeric`/`::date` 类型转换。而同文件 `mask_params_as_null` 与 `bind_named_params` 早已豁免 `::`，三处判据不一致。按同源口径补 `prev_is_colon` 判据（一处覆盖保存/试跑/大屏），新增双向测试：豁免 `::numeric` 但真参数 `:x` 仍提取、多个 `::` 不吞掉紧随的参数、字面量 `'a::int'` 不参与。26 测试全绿。
 - **b264 台账身份区外项目名触发 cfgstruct 假污点**（b267，预先存在问题/全量轮暴露）：`quality-batch-264` 开头身份区括号里写了外项目名，被路径↔内容同源审计（只扫前 5 行身份区）判为"正文装错文件"FAIL；删去外项目名保留语义（"属另一项目，不干预"），不削弱判据。
 - **Excel 导入部分成功结果被 on-change 清空**（b267）：`ExcelImportDialog` 的 `handleFileChange` 无条件清空导入结果，而 Element Plus 上传成功后会先触发 `on-success` 写入结果、再于 nextTick 触发 `on-change` 把同一 success 文件回调一次，导致用户看到对话框结果区整块消失——数据已入库、列表已刷新，失败明细与「勾选覆盖更新」引导却没了，无法修正失败行。改为仅在 `status === 'ready'`（用户新选文件）时清空；补真实回调链回归测试（EP 源码顺序），变异实证通过。
 - **SCIM 形状守卫自指缺陷与文档断链**（b266，预先存在问题）：`scim_service` 的对外错误原文形状守卫用单参数 `concat!` 拼 needle，既触发 `clippy -D warnings` 的 `useless_concat` 错误（编译失败），又让"字面量 split 以避免自指恒红"的注释承诺落空；拆成双参数后 clippy 与判据同时成立（变异实证仍精确转红）。同文件 doc 注释对模块私有 `scim_error_response` 写了无法解析的 intra-doc 链接，rustdoc `-D warnings` 下报断链；改为与普通反引号引用口径一致的名字引用，不扩大函数可见面。两处均为 b264 引入、其变化面验证漏跑 clippy/docgate 而潜伏。
