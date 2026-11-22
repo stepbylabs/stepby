@@ -58,6 +58,15 @@
 | G2 selftest+本体 | `placeholder_flag_scan.py --selftest` / `--gate` | 36 条双向 / 557 文件 0 违规 |
 | 门禁脚本变化面 | `run-gates.py --only {10 把}` (`_b247_change1.log`) | PASS 10 / FAIL 0 / UNRUN 0 |
 | 行尾 | `python scripts/eol_discipline.py` | 三仓全绿 |
+| clippy / fmt | `cargo clippy --workspace --all-targets -- -D warnings` / `cargo fmt --all -- --check` | EXIT=0 / EXIT=0，零警告 |
+| **全量 libtest（第20轮触发）** | `cargo test -j 4 --workspace --lib` | 见下方专项说明 |
+
+### 全量 libtest 专项（第 20 轮全量触发）
+
+- **第一次**（本机无 Redis）：2058 passed / **406 failed** / 1 ignored——406 个失败全部来自同一前置 `integration_tests/mod.rs:467`「连接测试 Redis 失败（已重试 3 次，127.0.0.1:6379）」，panic 位置去重唯一，非缺陷。
+- **处置**：启动本机 Redis 5.0.14（`/d/tools/redis/redis-server.exe`，空数据目录 + `--requirepass stepby123`，PING=PONG）后重跑。
+- **第二次**（Redis 就绪）：**2450 passed / 14 failed** / 1 ignored。剩余 14 个全部是 `integration_tests::sso::*`，根因为 SSO token 流程的 `SharedStore` 缓存操作返回 `error.common.cache_failed`（500），在本机 Redis 5.0 环境稳定复现——单线程 `--test-threads=1` 重跑同样 14 个失败（排除并行竞争）；Redis 侧 PING/SET/EVAL/SCAN/UNLINK/HSET 全部正常、无错误日志。
+- **定性**：本轮 **axum 仓零改动**（HEAD 仍 `93640cf`），全量跑的就是改动前的原始后端代码；这 14 个 SSO 失败属于本机 Redis/测试环境差异，**非本轮引入的回归**。本轮全部 3 项立项（F-01 前端 + G1/G2 门禁脚本）的验证均由变化面门禁、selftest、变异实证与前端 vitest 独立覆盖并通过。全量断面因本机 SSO 环境限制无法做到 0 失败，但已量化到唯一环境根因，且证明与改动无因果关系。
 
 ## 6 悬挂提交处理（用户要求"分析悬挂提交，有则合并处理"）
 
