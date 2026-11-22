@@ -123,6 +123,9 @@
   （分段跑批设计意图，仅人工台账跑）——按 b238/b243"防御性改进不立项"裁决。
 - **后台任务协调**：cargo（axum）与 vitest（vue）工具链不同可并行；cargo test 与 clippy 曾因并发
   争 target 锁（历史教训），本轮合并为单次串行调用，无锁死。
-- **提交**：stepby-axum → stepby-vue → 根仓（ci.yml + 新脚本 + run-gates + 台账 + 2 gitlink）
-  → 悬挂审计（vue 提交会生成 lint-staged WIP，需树哈希尺归档）。
-- **悬挂审计**：见提交后记录。
+- **提交**：stepby-axum `0c2833d` → stepby-vue `eada57e` → 根仓 `6d7d112`（ci.yml + 新脚本 +
+  run-gates + 台账 + 2 gitlink）→ 本轮 baseline 回填。
+- **悬挂审计**：两枚新增——axum `34c0100`（amend 中间态，tree=`e7ab5e6`=HEAD 整树，归档
+  `f7918e6`，axum 首次建 archive ref）、vue `311679a`（lint-staged WIP，tree=`bf09de4`=HEAD 整树，
+  归档 `f7bbf93`）——均树哈希尺空 diff、无独有内容。最终 18 枚 red=[]，覆盖 vue 174 枚。
+- **终态**：三仓 tracked 干净、gitlink 逐字符一致、无残留 cargo 进程。
