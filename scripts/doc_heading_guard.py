@@ -52,12 +52,19 @@ HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)+)\s")
 # 两个消费方现共用 fenced_lines，结构上不再能产生第三份漂移副本。
 from md_fence import fenced_lines
 # R2 寻址用的**宽**口径：`## 7.`、`### 7.29`、`#### 3.60.4` 都是可被引用的编号
-ANY_HEADING_RE = re.compile(r"^#{1,4}\s+(\d+(?:\.\d+)*)[.\s]")
+# b255 C-2：标题写成 `## §3.7` 时也应可寻址。历史台账里这类写法有 129 处
+# （虽按 LIVING_DOCS 口径不参与引用核对），但现行文档将来采用该写法不该变成悬空引用。
+ANY_HEADING_RE = re.compile(r"^#{1,4}\s+§?(\d+(?:\.\d+)*)[.\s]")
 REF_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")
 # 紧邻 `§` 之前的"最后一个 ASCII 词"（可带路径/扩展名，可后跟 的/里/中/内 一个助词）。
 # 不在正则里硬列文档名清单——那是一份会漂移的第二事实源；能不能解析交给 md 索引，
 # 解析不到就是"归属不明"，一律不判（N-31 的窄口径正是为此）。
-TRAILING_TOKEN_RE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_./\-]{1,})(?:\s+(?:的|里|中|内))?\s*$")
+# b255 C-1：`` `RUN-RECIPE.md` 的 §3.7 `` 这类"文件名在行内码里、与 § 隔一个助词"
+# 的引用此前 token 后带闭合反引号 ⇒ TRAILING_TOKEN_RE 匹配不到 ⇒ 归属不明不判
+# （真树 2 处合法引用沉在未判桶，其中 RUN-RECIPE §3.121 实际存在）。允许 token 后
+# 跟一个闭合反引号再接助词，把这类引用纳入判据；文件名解析仍走 md 索引，解析不到
+# 依旧不判（窄口径不变，不制造假红）。
+TRAILING_TOKEN_RE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_./\-]{1,})`?(?:\s+(?:的|里|中|内))?\s*$")
 #: 同文档线索词：只有引用自己写明"指本文"时才按本文件寻址
 SAME_DOC_CUES = ("本台账", "本文档", "本文", "本节", "本小节", "本配方", "本手册", "本文件",
                  "上文", "下文", "如上", "如下", "前述")
@@ -339,6 +346,16 @@ def selftest() -> int:
         expect("R2", resolve_target("A.md", idx2) != "A.md",
                f"⑰ 根目录文档裸文件名解析失败：实得 {resolve_target('A.md', idx2)!r}"
                f" 索引={idx2.get('A.md')!r}")
+        # ㉑ b255 C-1：行内码包住文件名、与 § 隔一个助词（`RUN-RECIPE.md` 的 §3.7）必须
+        # 纳入判据——旧 TRAILING_TOKEN_RE 被闭合反引号挡住 ⇒ 61 条真树合法引用沉在未判桶。
+        # 合法编号要放行、悬空编号要点名，双向钉死（不能靠"一律判红"凑覆盖）。
+        expect("R2", bool(hits("见 `sub/B.md` 的 §3.7\n")),
+               "㉑ 反引号+助词形状的合法引用被误报（C-1 回归）")
+        expect("R2", not hits("见 `sub/B.md` 的 §9.9\n"),
+               "㉑ 反引号+助词形状的悬空引用没点名（C-1 回归）")
+        # ㉒ b255 C-2：`## §3.7` 标题必须可被寻址（ANY_HEADING_RE 接受可选 § 前缀）。
+        expect("R2", "3.7" not in any_headings("## §3.7 标题\n"),
+               "㉒ `## §N` 标题未被识别为可寻址编号（C-2 回归）")
     # ⑱–⑳ R3 读取口径（b185）：GBK 宽容解码必须保住 ASCII 标题；真 OSError 必须 FATAL
     # （旧版 UnicodeDecodeError: continue 让 rel 留在索引却漏出 headings ⇒ 合法引用误报悬空）。
     with tempfile.TemporaryDirectory(prefix="read-") as tmp:
