@@ -34,6 +34,7 @@ import io
 import os
 import re
 import sys
+from pathlib import Path
 
 # Windows 默认 GBK：忘切 UTF-8 会在第一条中文 print 上抛（"门禁发现问题"退化成"门禁自己崩了"）
 for _stream in (sys.stdout, sys.stderr):
@@ -42,6 +43,15 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.join(ROOT, "stepby-axum", "src")
+# b247 G1：代码侧采集面原本只扫根 crate 的 `stepby-axum/src`，漏掉 workspace 成员 crate
+# （governance/migration）——而 Cargo.toml `[workspace] members` 明确含两者，且 dialect_audit /
+# rust_hygiene_scan / iflet_ok_scan 早已按 workspace 全量取面。今天成员 crate 里没有 `# HELP`，
+# 但"目录不在视野里"会在下一次把指标注册放进成员 crate 时静默漏判（同 b191/b246 判例）。
+# 复用 prod_face 的 workspace 采集单源（带成员 crate 独立 fail-closed），根 crate rel 形状不变。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prod_face import workspace_prod_rust_files  # noqa: E402
+
+AXUM_ROOT = os.path.join(ROOT, "stepby-axum")
 DOC_REL = "deploy/README.md"
 
 # HELP 注册点：`# HELP stepby_x …`。渲染代码里它在字符串里（`"# HELP stepby_x …"`），
@@ -75,6 +85,25 @@ def help_series(src_dir: str, root: str) -> list[tuple[str, int, str]]:
                 for i, line in enumerate(fh, 1):
                     for m in RE_HELP.finditer(line):
                         rows.append((m.group(1), rel, i))
+    return rows
+
+
+def help_series_workspace(axum_root: str) -> list[tuple[str, int, str]]:
+    """本体代码侧采集面：全 workspace（根 + 成员 crate）生产 `.rs` 的 `# HELP` 行。
+
+    与 `help_series` 共用 `RE_HELP` 与 rel 形状口径（`prod_face` 保证根 crate rel 以 `src/`
+    开头、成员 crate 加目录前缀），只是文件来源从"单目录 os.walk"换成 workspace 单源。
+    唯一判据仍是 RE_HELP——合成夹具继续走 `help_series`，不改其形状。
+    """
+    rows: list[tuple[str, int, str]] = []
+    # 前缀由调用方给的 axum_root 派生，不硬编码 'stepby-axum'——合成夹具的 workspace
+    # 根是临时目录名，写死会让真树对、夹具错（与 ②b『根由调用方给』同一条纪律）。
+    prefix = os.path.basename(os.path.normpath(axum_root))
+    for rel, path in workspace_prod_rust_files(Path(axum_root)):
+        with io.open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh, 1):
+                for m in RE_HELP.finditer(line):
+                    rows.append((m.group(1), f"{prefix}/{rel}", i))
     return rows
 
 
@@ -114,14 +143,14 @@ def face_gaps(series: list[tuple[str, int, str]], documented: set[str]) -> list[
 
 
 def run_real() -> int:
-    if not os.path.isdir(SRC_DIR):
-        print(f"[FATAL] 代码侧采集根不存在：{SRC_DIR} ⇒ 本次不作数")
+    if not os.path.isdir(AXUM_ROOT):
+        print(f"[FATAL] workspace 根不存在：{AXUM_ROOT} ⇒ 本次不作数")
         return 2
     doc_path = os.path.join(ROOT, DOC_REL.replace("/", os.sep))
     if not os.path.isfile(doc_path):
         print(f"[FATAL] 说明书不存在：{DOC_REL} ⇒ 没有比对对象，本次不作数")
         return 2
-    series = help_series(SRC_DIR, ROOT)
+    series = help_series_workspace(AXUM_ROOT)
     documented = doc_series(doc_path)
     names = sorted({name for name, _rel, _line in series})
     gaps = face_gaps(series, documented)
@@ -260,6 +289,31 @@ def synth_cases() -> tuple[int, list[str]]:
         "注释里的 HELP 也进面（方向必须取『宁可多要求一条文档』，而不是按注释剔掉）",
     )
 
+    # ⑦ b247 G1：workspace 成员 crate 里的 HELP 必须进面，而旧的单目录口径看不见。
+    #    造一棵最小 workspace（根 crate src + 一个成员 crate），成员里放一个独有 HELP：
+    #    - 单目录 help_series(root_src) 必须抓不到（旧判据=假绿）；
+    #    - help_series_workspace 必须抓到（新判据生效），且 rel 带成员目录前缀。
+    ws = os.path.join(tmp, "ws")
+    ws_src = os.path.join(ws, "src")
+    member_src = os.path.join(ws, "member", "src")
+    os.makedirs(ws_src, exist_ok=True)
+    os.makedirs(member_src, exist_ok=True)
+    _write(os.path.join(ws, "Cargo.toml"), '[workspace]\nmembers = ["member"]\n')
+    _write(os.path.join(ws_src, "lib.rs"), "// root\n")
+    _write(os.path.join(member_src, "metrics.rs"), '// "# HELP stepby_from_member 说明"\n')
+    old_names = {s for s, _r, _l in help_series(ws_src, ws)}
+    new_rows = help_series_workspace(ws)
+    new_names = {s for s, _r, _l in new_rows}
+    check(
+        "stepby_from_member" not in old_names,
+        "反证：旧单目录口径看不见成员 crate 的 HELP（这正是 b247 G1 的假绿形态）",
+    )
+    check(
+        "stepby_from_member" in new_names
+        and any("/member/src/" in rel for _n, rel, _l in new_rows),
+        f"workspace 口径必须抓到成员 crate 的 HELP 且 rel 带成员前缀，实得 {new_rows}",
+    )
+
     import shutil
 
     shutil.rmtree(tmp, ignore_errors=True)
@@ -269,7 +323,7 @@ def synth_cases() -> tuple[int, list[str]]:
 def run_selftest() -> int:
     # 先跑合成，再跑真树正控：少了后者，"当前文档齐全"这句话没有任何东西作证（⑥）
     n, failed = synth_cases()
-    real_series = help_series(SRC_DIR, ROOT)
+    real_series = help_series_workspace(AXUM_ROOT)
     real_doc = doc_series(os.path.join(ROOT, DOC_REL.replace("/", os.sep)))
     n += 1
     real_missing = coverage_missing(real_series, real_doc)

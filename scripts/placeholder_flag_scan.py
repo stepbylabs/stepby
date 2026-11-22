@@ -36,6 +36,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Optional, Tuple
 
 for _stream in (sys.stdout, sys.stderr):
@@ -53,6 +54,10 @@ ALLOW_PATH = os.path.join(HERE, "placeholder-flags.allow.json")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from prod_face import prod_spans, in_prod  # noqa: E402  生产码行区间的唯一来源
+# b247 G2：采集面原本只扫 AXUM=`stepby-axum/src`（根 crate），漏掉 workspace 成员 crate
+# （governance/migration）。prod_face 的 workspace 单源带成员独立 fail-closed、根 rel 形状不变，
+# 与 metrics 门禁同批改接。今天成员 crate 无假能力位，但"目录不在视野里"会在下次静默漏判。
+from prod_face import workspace_prod_rust_files  # noqa: E402
 
 # 采集面下限：axum 的 src 下生产码文件数远低于此 = 扫错树（AGENTS 门禁全景②）
 MIN_FILES = 300
@@ -362,38 +367,49 @@ def load_allow() -> list[dict]:
     return data.get("entries", [])
 
 
-def scan_tree(root_dir: str, allow: list[dict]) -> dict:
+def scan_tree(root_dir: str, allow: list[dict], files_iter=None) -> dict:
+    """扫描生产 Rust 文件的假能力位。
+
+    `files_iter` 可选：给 `(rel, Path)` 序列时按它扫描（本体走 workspace 单源）；
+    不给时维持原 `os.walk(root_dir)` 目录遍历形状（合成夹具 selftest 用）。两条路径共用
+    同一段违规判定，避免"采集面换源、判据却分叉"。
+    """
     files = 0
     violations: list[dict] = []
     matched_allow: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(root_dir):
-        dirnames[:] = [d for d in dirnames if d != "integration_tests"]
-        for fn in filenames:
-            if not fn.endswith(".rs"):
-                continue
-            files += 1
-            path = os.path.join(dirpath, fn)
-            rel = os.path.relpath(path, ROOT).replace("\\", "/")
-            for line_no, rule, text in scan_text(production_lines(path)):
-                key = f"{rel}:{line_no}"
-                hit = None
-                for e in allow:
-                    if e["file"] != rel:
-                        continue
-                    if e.get("line") not in (None, line_no):
-                        continue
-                    if e["rule"] != rule:
-                        continue
-                    if text and not re.search(e["pattern"], text):
-                        continue
-                    hit = e
-                    break
-                if hit:
-                    matched_allow.add(hit["file"] + "|" + hit["rule"] + "|" + hit["pattern"])
+    if files_iter is not None:
+        entries = [(rel, str(path)) for rel, path in files_iter]
+    else:
+        entries = []
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = [d for d in dirnames if d != "integration_tests"]
+            for fn in filenames:
+                if not fn.endswith(".rs"):
                     continue
-                violations.append(
-                    {"file": rel, "line": line_no, "rule": rule, "text": text[:120]}
-                )
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, ROOT).replace("\\", "/")
+                entries.append((rel, path))
+    for rel, path in entries:
+        files += 1
+        for line_no, rule, text in scan_text(production_lines(path)):
+            hit = None
+            for e in allow:
+                if e["file"] != rel:
+                    continue
+                if e.get("line") not in (None, line_no):
+                    continue
+                if e["rule"] != rule:
+                    continue
+                if text and not re.search(e["pattern"], text):
+                    continue
+                hit = e
+                break
+            if hit:
+                matched_allow.add(hit["file"] + "|" + hit["rule"] + "|" + hit["pattern"])
+                continue
+            violations.append(
+                {"file": rel, "line": line_no, "rule": rule, "text": text[:120]}
+            )
     unused = [
         e
         for e in allow
@@ -735,8 +751,41 @@ def selftest() -> int:
         if not ok:
             bad += 1
         print(f"  {'✅ [OK]' if ok else '❌ [BAD]'} {c['name']} —— 命中 {sorted(got) or '∅'}，期望 {sorted(c['expect']) or '∅'}")
+    # b247 G2 夹具：成员 crate（不在 root_dir 目录树下）的假能力位，只有 files_iter
+    # 口径能扫到；旧 os.walk(root_dir) 看不见——这是"目录不在视野里"的假绿形态。
+    import tempfile
+    import shutil
+
+    ws_tmp = tempfile.mkdtemp(prefix="placeholder_ws_")
+    try:
+        root_scan = os.path.join(ws_tmp, "root")  # 旧口径只扫这里（空）
+        member_dir = os.path.join(ws_tmp, "member", "src")
+        os.makedirs(root_scan, exist_ok=True)
+        os.makedirs(member_dir, exist_ok=True)
+        fake_rs = os.path.join(member_dir, "fake.rs")
+        with io.open(fake_rs, "w", encoding="utf-8") as fh:
+            fh.write("pub struct Vo {\n    totp_enabled: false,\n}\n")
+        member_rel = "member/src/fake.rs"
+        old_r = scan_tree(root_scan, [])
+        new_r = scan_tree(root_scan, [], [(member_rel, Path(fake_rs))])
+        old_has = any("totp_enabled" in v["text"] for v in old_r["violations"])
+        new_has = any("totp_enabled" in v["text"] for v in new_r["violations"])
+        if old_has or not new_has:
+            bad += 1
+            print("  ❌ [BAD] G2 成员 crate 采集面：旧口径应看不见、files_iter 应抓到")
+        else:
+            print("  ✅ [OK] G2 成员 crate 假能力位只有 workspace 口径能抓到（旧口径假绿）")
+    finally:
+        shutil.rmtree(ws_tmp, ignore_errors=True)
     # 真实树正控：扫描器必须真能读到本仓生产码（读不到 = 上面全绿也没有意义）
-    r = scan_tree(AXUM, load_allow())
+    # b247 G2：走 workspace 单源（根 + 成员 crate），与本体同一采集面（rel 补仓根前缀）。
+    _axum_root = Path(AXUM).parent
+    _prefix = os.path.basename(os.path.normpath(str(_axum_root)))
+    r = scan_tree(
+        AXUM,
+        load_allow(),
+        [(f"{_prefix}/{rel}", path) for rel, path in workspace_prod_rust_files(_axum_root)],
+    )
     real_ok = r["files"] >= MIN_FILES
     print(
         f"  {'✅ [OK]' if real_ok else '❌ [BAD]'} ⑩ 采集面自证：扫到 {r['files']} 个生产文件（下限 {MIN_FILES}）"
@@ -751,11 +800,20 @@ def selftest() -> int:
 
 
 def gate() -> int:
+    axum_root = Path(AXUM).parent
     if not os.path.isdir(AXUM):
         print(f"[FATAL] 判据源缺失：{AXUM} 不存在（不得把「没扫到」读成「没问题」）")
         return 2
     allow = load_allow()
-    r = scan_tree(AXUM, allow)
+    # b247 G2：全 workspace 采集（根 + governance/migration 成员），成员 src 缺失/面空由
+    # prod_face 逐个 fail-closed。prod_face 返回相对 crate 根的 rel（根 `src/x.rs`、
+    # 成员 `member/src/x.rs`），而本脚本 allow 表与旧 os.walk 口径是相对仓根的
+    # `stepby-axum/src/x.rs`——这里补上仓根前缀，保持豁免表逐字符不变（不制造假漂移）。
+    axum_prefix = os.path.basename(os.path.normpath(str(axum_root)))
+    ws_files = [
+        (f"{axum_prefix}/{rel}", path) for rel, path in workspace_prod_rust_files(axum_root)
+    ]
+    r = scan_tree(AXUM, allow, ws_files)
     if r["files"] < MIN_FILES:
         print(f"[FATAL] 采集面只有 {r['files']} 个文件（下限 {MIN_FILES}）——扫错树，结论不作数")
         return 2
