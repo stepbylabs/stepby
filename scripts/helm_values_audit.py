@@ -244,6 +244,51 @@ def value_domain_audit(root: str, settings_root: str | None = None):
     return findings, {"judged": judged, "undecidable": undecidable}
 
 
+def storage_semantics_audit(values: dict) -> set[str]:
+    """RWO PVC × 多副本的结构矛盾（b258）。
+
+    deployment.yaml 所有后端副本挂同一 `claimName: <fullname>-{uploads,backups,data}`，
+    不是 per-pod PVC 也不是 StatefulSet。RWO 卷在多节点集群只能被一个节点 attach，
+    第 2 副本若被调度到别的节点即永久 Pending —— 开箱即用的 chart 必须默认自洽。
+
+    判据按"生效副本数"与"启用的卷的访问模式"两项内容事实派生，不认 values 文件名/注释：
+      · 生效副本数 = autoscaling.enabled ? max(autoscaling.minReplicas, replicaCount) : replicaCount；
+      · 任一启用的持久化卷 accessModes 只有 ReadWriteOnce（且非 RWX/MRW）⇒ 矛盾；
+      · 若 uploadBackend=s3 且只留 data 卷（SQLite 档才用），须看 data 卷本身是否仍 RWO 多副本。
+    任一读不到/类型不对即返回空集（不可判定不冒充矛盾——由默认值收敛与 README 兜底），
+    这与本脚本其余判据"读不到即响亮失败"的分工不同：此处是**推理**而非同源核对，
+    不可判定时打绿比假红安全（不会拦住合法部署）。
+    """
+    if not isinstance(values, dict):
+        return set()
+    try:
+        replicas = int(values.get("replicaCount", 1))
+        auto = values.get("autoscaling") or {}
+        if bool(auto.get("enabled", False)):
+            replicas = max(replicas, int(auto.get("minReplicas", 1)))
+    except (TypeError, ValueError):
+        return set()
+    if replicas <= 1:
+        return set()
+    persistence = values.get("persistence") or {}
+    if not isinstance(persistence, dict):
+        return set()
+    out: set[str] = set()
+    for name, cfg in persistence.items():
+        if not isinstance(cfg, dict) or not bool(cfg.get("enabled", False)):
+            continue
+        modes = cfg.get("accessModes") or []
+        if isinstance(modes, str):
+            modes = [modes]
+        modes = {str(m).strip() for m in modes}
+        if modes and modes <= {"ReadWriteOnce"}:
+            out.add(
+                "persistence.%s 是 RWO 且生效副本数=%d（replicaCount/HPA）：多节点第 2 副本 "
+                "PVC attach 失败永久 Pending；需切 RWX 或关该卷用 S3 档" % (name, replicas)
+            )
+    return out
+
+
 def audit(root: str, settings_root: str | None = None):
     """返回 (未消费, 悬空引用, 假 env 名, 值域外, V 侧凭证)。"""
     chart_dir = os.path.join(root, CHART_REL)
@@ -440,6 +485,36 @@ def selftest(root: str) -> int:
                 misses.append("值域⑤：另一条登记仍应照常核对（judged=%s）" % ev5["judged"])
             v_scen += 1
 
+        # b258 RWO × 多副本结构判据：正控（RWO + 多副本必须报）+ 三个负控
+        # （单副本 / RWX / 关卷各自不得报——判据不能把合法部署一并拦下）。
+        rwo_multi = {
+            "replicaCount": 2,
+            "autoscaling": {"enabled": False, "minReplicas": 1},
+            "persistence": {"uploads": {"enabled": True, "accessModes": ["ReadWriteOnce"]}},
+        }
+        if not storage_semantics_audit(rwo_multi):
+            misses.append("RWO 判据正控：RWO + 2 副本没有报结构矛盾（虚锁）")
+        if storage_semantics_audit({**rwo_multi, "replicaCount": 1}):
+            misses.append("RWO 判据负控①：单副本挂 RWO 合法，不得报")
+        if storage_semantics_audit({
+            "replicaCount": 2, "autoscaling": {"enabled": False},
+            "persistence": {"uploads": {"enabled": True, "accessModes": ["ReadWriteMany"]}},
+        }):
+            misses.append("RWO 判据负控②：RWX 卷多副本合法，不得报")
+        if storage_semantics_audit({
+            "replicaCount": 3, "autoscaling": {"enabled": True, "minReplicas": 3},
+            "persistence": {"uploads": {"enabled": False, "accessModes": ["ReadWriteOnce"]}},
+        }):
+            misses.append("RWO 判据负控③：卷已关闭，不得报")
+        # 生效副本数取 HPA 与 replicaCount 的较大者（绕过 replicaCount=1 的假单副本）
+        hpa_multi = {
+            "replicaCount": 1,
+            "autoscaling": {"enabled": True, "minReplicas": 2},
+            "persistence": {"backups": {"enabled": True, "accessModes": ["ReadWriteOnce"]}},
+        }
+        if not storage_semantics_audit(hpa_multi):
+            misses.append("RWO 判据：HPA minReplicas=2 绕过 replicaCount=1 的多副本未抓到")
+
         if misses:
             for m in misses:
                 print("✘ SELFTEST：" + m)
@@ -447,7 +522,8 @@ def selftest(root: str) -> int:
         print(
             "SELFTEST OK：未消费键 / 悬空引用 / 假 env 名 / 档位值域 四类注入全部按预期；"
             "值域独立场景 %d 条（非法值被抓、归一化不误报、常量缺失响亮失败、"
-            "登记条目腐化点名、非标的量记不可判定）；干净基线值域核对 %d/%d 项"
+            "登记条目腐化点名、非标的量记不可判定）；干净基线值域核对 %d/%d 项；"
+            "RWO×多副本结构判据 5 组（正控 + 单副本/RWX/关卷/HPA 绕过四路）"
             % (v_scen, len(base_ev["judged"]), len(VALUE_DOMAIN_ENVS))
         )
         return 0
@@ -465,11 +541,19 @@ def main() -> int:
     if args.selftest:
         return selftest(args.root)
     unused, dangling, bogus, values_bad, ev = audit(args.root)
+    # b258：RWO × 多副本结构判据（独立于 U/D/E/V 同源核对，只读 values.yaml）
+    values_path = os.path.join(args.root, CHART_REL, "values.yaml")
+    try:
+        parsed = _yaml.safe_load(io.open(values_path, encoding="utf-8")) if _yaml else None
+    except Exception:
+        parsed = None
+    storage_bad = storage_semantics_audit(parsed or {}) if parsed is not None else set()
     print("=" * 70)
     print("HELM values 同源核对：" + os.path.join(args.root, CHART_REL))
     for label, rows in (("未被模板消费的键", unused), ("模板引用但 values.yaml 没有的键", dangling),
                        ("后端 settings.rs 不读的 env 名", bogus),
-                       ("chart 档位取值不在后端注册值域内", values_bad)):
+                       ("chart 档位取值不在后端注册值域内", values_bad),
+                       ("RWO 卷 × 多副本结构矛盾", storage_bad)):
         if rows:
             print(f"  ✘ {label}：{len(rows)} 条")
             for x in sorted(rows):
@@ -480,7 +564,7 @@ def main() -> int:
     print("  ℹ 值域已核对 %d 项：%s" % (len(ev["judged"]), "；".join(ev["judged"]) or "无"))
     if ev["undecidable"]:
         print("  ℹ 值域不可判定 %d 项：%s" % (len(ev["undecidable"]), "；".join(ev["undecidable"])))
-    bad = bool(unused or dangling or bogus or values_bad)
+    bad = bool(unused or dangling or bogus or values_bad or storage_bad)
     print("-" * 70)
     print("HELM_VALUES_AUDIT " + ("FAIL" if bad else "OK"))
     return 1 if (bad and args.gate) else 0

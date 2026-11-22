@@ -82,6 +82,53 @@ QUOTED_RES = [re.compile(r"[%s]\s*%s" % (QUOTE_OPEN, m)) for m in OPEN_MARKERS] 
 ]
 BACKTICK_RES = [re.compile(r"`[^`]*%s[^`]*`" % m) for m in OPEN_MARKERS]
 
+
+def _quoted_spans(line: str) -> list[tuple[int, int]]:
+    """返回本行所有"引用区间"的 [start, end) —— 标记落在其中即视作引用，不算声明。
+
+    b258：旧判据用两个固定窗做邻近匹配（QUOTED_RES 认标记紧邻引号 ±2 字符、
+    BACKTICK_RES 认标记距反引号 ±20 字符），根本不是"标记是否被引号包住"的结构判定。
+    后果是**假红**：订正表原文抄一句长引用 `“其中某项未开工，已收口”，此处仅引用 N-1`
+    ——标记离引号 >2 字符、且用的是中文引号（不是反引号）⇒ 两个窗都判不出引用，
+    把一句"引用别处错话"当成"本批新声明 N-1 未开工"，逼人去改台账洗绿。
+    正解是结构定位：逐对扫出引号/反引号覆盖的区间，判标记起点落在哪一段里。
+
+    配对口径（与 QUOTE_OPEN/QUOTE_CLOSE 同源）：
+    - 反引号 ` 与 ` 同字符，按出现次序两两配对（奇数个末尾孤引号不闭合，不产生区间）；
+    - 英文双引/单引 " / ' 开闭同字符，同样按次序两两配对；
+    - 中文引号 “ ” 与 ‘ ’ 开闭不同字符，按"最近的同类闭引号"配对（无闭则不产生区间）。
+    同层不嵌套（Markdown 正文里引号嵌套极罕见），逐类独立扫描即可。
+    """
+    spans: list[tuple[int, int]] = []
+
+    def pair_same(ch: str) -> None:
+        positions = [i for i, c in enumerate(line) if c == ch]
+        for a, b in zip(positions[0::2], positions[1::2]):
+            spans.append((a, b + 1))
+
+    pair_same("`")
+    pair_same('"')
+    pair_same("'")
+    for op, cl in (("“", "”"), ("‘", "’")):
+        start: int | None = None
+        for i, c in enumerate(line):
+            if c == op and start is None:
+                start = i
+            elif c == cl and start is not None:
+                spans.append((start, i + 1))
+                start = None
+    return spans
+
+
+def _in_quoted_span(line: str, idx: int, mk_len: int) -> bool:
+    """标记 [idx, idx+mk_len) 的**起点**是否落在任一引用区间内部。
+
+    取起点而非整段包含：标记横跨引号边界是畸形排版，按起点归属即可；
+    与旧 QUOTED_RES 的"紧邻引号"语义兼容（紧邻时起点也在区间内），
+    但不再受 ±2 / ±20 固定窗限制。
+    """
+    return any(a < idx < b for a, b in _quoted_spans(line))
+
 # 落地证据 ①：章节标题里点名 N-x（`## 2. N-9：通知已读半连接…`）
 LANDING_HEADING_RE = re.compile(r"^#{2,4}\s.*(?<![0-9A-Za-z])N-(\d{1,3})(?![0-9])\s*[：:]")
 # 落地证据 ②：表格状态行 `| N-14 | **收口（本批第三轮，见 §7.24）** …`
@@ -106,10 +153,11 @@ def find_open_claims(text: str):
         for mk in OPEN_MARKERS:
             idx = line.find(mk)
             while idx >= 0:
-                # 引用式出现不算声明：订正表会把那句错话原样抄一遍（S5/S6 钉的就是这一条）
-                quoted = any(r.search(line[max(0, idx - 2) : idx + len(mk) + 2]) for r in QUOTED_RES)
-                backticked = any(r.search(line[max(0, idx - 20) : idx + len(mk) + 20]) for r in BACKTICK_RES)
-                if not quoted and not backticked:
+                # 引用式出现不算声明：订正表会把那句错话原样抄一遍（S5/S6 钉的就是这一条）。
+                # b258：改用配对引号的**结构区间**判定，替掉 ±2 / ±20 固定窗——长引用里
+                # 标记离引号远、或用了中文引号（非反引号）时，旧窗判不出引用造成假红。
+                # QUOTED_RES/BACKTICK_RES 保留为定义来源（OPEN_MARKERS 派生），判据本体不再用窗。
+                if not _in_quoted_span(line, idx, len(mk)):
                     hit = mk
                     break
                 idx = line.find(mk, idx + 1)
@@ -323,6 +371,25 @@ SELF_CASES = [
             "quality-batch-81-2026-10-20.md": "## 5. N-11未开工：说明\n",
         },
         "expect": ["N-11"],
+    },
+    {
+        # b258 假红回归：标记在中文引号内、但离引号 >2 字符（旧 QUOTED_RES 的 ±2 窗漏判），
+        # 且不是反引号（旧 BACKTICK_RES 不适用）⇒ 旧实现把"引用别处错话"当成新声明。
+        "name": "S12d b258：长中文引号内的『未开工』是引用，不得报（固定窗假红回归）",
+        "files": {
+            "quality-batch-80-2026-10-19.md": "## 1. N-9：落地章节\n",
+            "quality-batch-81-2026-10-20.md": "订正表原文：“其中某项未开工，已收口”，此处仅引用 N-9\n",
+        },
+        "expect_none": ["N-9"],
+    },
+    {
+        # 负控：结构判定不能把引号**外**的真声明也当成引用（配对扫描的另一端牙齿）。
+        "name": "S12e b258：引号闭合后的真声明『未开工』仍须报（负控）",
+        "files": {
+            "quality-batch-80-2026-10-19.md": "## 1. N-9：落地章节\n",
+            "quality-batch-81-2026-10-20.md": "引用原文“未开工”之后：N-9 仍未收口\n",
+        },
+        "expect": ["N-9"],
     },
 ]
 

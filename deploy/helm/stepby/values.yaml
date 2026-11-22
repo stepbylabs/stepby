@@ -16,7 +16,15 @@ frontendName: frontend
 # helm 惯例的两个覆盖点：留空 ⇒ 分别回落 Chart.Name 与 <release>-<chart>
 nameOverride: ""
 fullnameOverride: ""
-replicaCount: 2
+# b258：默认单副本——后端有状态（WS 长连接 + 内置定时任务），uploads/backups 是 RWO PVC，
+# 所有副本挂同一 claimName（见 templates/deployment.yaml）。默认 2 副本在多节点集群上
+# 第 2 个 Pod 会被调度到别的节点、PVC attach 失败 ⇒ 永久 Pending，开箱即坏。
+# 默认安全 = 单副本可用；要多副本必须**同时**做三件事（能力不砍，只是不再默认自相矛盾）：
+#   ① 显式改 replicaCount / autoscaling.minReplicas；
+#   ② 把 uploads/backups 切 RWX（NFS/CephFS）或关闭 PVC 改 S3 档（config.uploadBackend=s3）；
+#   ③ 后端 [scheduler].cluster_mode=leader + [rate_limit].mode=redis（见 deploy/README.md）。
+# helm_values_audit.py 的 RWO×多副本结构判据会拦住只做 ① 不做 ② 的自相矛盾配置。
+replicaCount: 1
 # 滚动升级时就绪后再稳定观察的秒数（防"起来就崩"的 Pod 被计为成功）
 minReadySeconds: 5
 revisionHistoryLimit: 5
@@ -59,10 +67,11 @@ config:
   # 共享态存储档位：auto | local | redis（CACHE_MODE）
   sharedStore: auto
   # 限流存储档位：auto | local | redis（RATE_LIMIT_MODE）
-  # auto = 跟随 CACHE_MODE 的裁决（b146 起为后端正式档位）。本 chart `replicaCount` 默认 2，
-  # 而进程内令牌桶在多副本下会把配额放大 N 倍；此前 auto 不在后端值域里，被静默折成 local，
-  # 只剩一句启动 WARN —— 现在它是真档：Redis 配了就用共享桶（命令失败 fail-closed 503），
-  # 没配则回进程内桶。刻意不想依赖 Redis 的多副本部署请显式写 local。
+  # auto = 跟随 CACHE_MODE 的裁决（b146 起为后端正式档位）。进程内令牌桶在多副本下会把
+  # 配额放大 N 倍；此前 auto 不在后端值域里，被静默折成 local，只剩一句启动 WARN ——
+  # 现在它是真档：Redis 配了就用共享桶（命令失败 fail-closed 503），没配则回进程内桶。
+  # b258：本 chart 默认单副本（RWO PVC 所限），local 桶在默认档精确；多副本部署必须
+  # 配 Redis（auto 会跟随）或显式 redis，否则配额被放大 N 倍。
   rateLimitMode: auto
   # 系统日志保留天数（LOG_RETENTION_DAYS）
   logRetentionDays: 90
@@ -215,9 +224,12 @@ persistence:
     mountPath: /app/data
 
 # ---------- 自动扩缩（HPA） ----------
+# b258：与 replicaCount 同理，默认关闭——HPA minReplicas=2 会绕过 replicaCount=1 的收敛，
+# 在多节点上照样触发 RWO PVC attach 失败。开 HPA 前必须先把持久化切换到 RWX/S3（见上文），
+# 否则 helm_values_audit 的 RWO×多副本结构判据会拒绝该配置。
 autoscaling:
-  enabled: true
-  minReplicas: 2
+  enabled: false
+  minReplicas: 1
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
   targetMemoryUtilizationPercentage: 80

@@ -45,6 +45,13 @@ try:
 except Exception:  # pyyaml 不是硬依赖：没有它时退化为"只做结构粗判"
     _yaml = None
 
+# b258：Rust 顶层项判定委托 lib.rust_lex 单一事实源（与 prod_face / doc_num_guard / pgscan
+# 同口径）——按 Rust 实在词法抹掉注释/字符串后判全文，替掉 `text[:4000]` 固定窗假红。
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from lib.rust_lex import rust_mask_noise  # noqa: E402
+
 SEP = os.sep
 SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uploads", "data",
                 "__pycache__", ".pw-browsers", "screenshots", ".cargo", "_cargo_target",
@@ -226,7 +233,14 @@ def audit_file(path: str, rel: str, text: str) -> list[tuple[str, str]]:
     elif ext == ".rs":
         if head.startswith("# ") or head.startswith("["):
             out.append(("type-mismatch", f".rs 首行是 markdown/JSON：{head[:60]!r}"))
-        elif not re.search(r"\b(fn|impl|struct|enum|trait|mod|use|pub|const|static)\b", text[:4000]):
+        # b258：原判据取 `text[:4000]` 固定窗——带长 `//!` 模块文档 / SPDX 许可头 / 生成代码
+        # 大注释的合法 .rs（实测 21KB 文档注释后才出现 pub fn）被稳定假红"找不到顶层项"，
+        # 而注释里写了 `fn` 的文件又会假绿。委托 rust_mask_noise 抹掉全部注释与字符串后对
+        # **全文**判断：位置无关、且注释不再能冒充顶层项（与 b241/b242/b245/b250 固定窗族
+        # 同一收敛方向，本处是最后一个未接单源的脚本）。
+        elif not re.search(
+            r"\b(fn|impl|struct|enum|trait|mod|use|pub|const|static)\b", rust_mask_noise(text)
+        ):
             out.append(("type-mismatch", ".rs 里找不到任何 Rust 顶层项"))
     elif ext == ".vue":
         if "<template" not in text and "<script" not in text:
@@ -243,10 +257,22 @@ def audit_file(path: str, rel: str, text: str) -> list[tuple[str, str]]:
         mb = re.search(r"batch-(\d{2,3})-(\d{4}-\d{2}-\d{2})", os.path.basename(rel))
         if mb:
             bn, bd = mb.group(1), mb.group(2)
-            top = "\n".join([ln for ln in text.split("\n")[:12] if ln.strip()])
+            # b258：原判据取前 12 个非空行固定窗——正文标题因前言/长头落到第 13 行之后时
+            # 错配假绿（合成实证：正文第 14 行写 `# 批次 71 台账 2026-10-17` ⇒ findings=[]）。
+            # 改结构边界：**文档头区**（第一个 `## ` 二级标题之前）内的**标题形态行**
+            # （`#{1,4} ` 开头）。批次台账的主标题恒在头区，而正文里的 `### 4.3 …一批 12 把`
+            # 在第一个 `##` 之后、且非"批次N"形态，不会被误采。真树 192 份复验零误报。
+            head_lines = []
+            for ln in text.split("\n"):
+                if re.match(r"^##\s", ln):
+                    break
+                head_lines.append(ln)
+            head_titles = [ln for ln in head_lines if re.match(r"^#{1,4}\s", ln)]
+            top = "\n".join(head_titles)
             # b217 G3：Python `\w` 含 CJK，`\b` 在 `批次71台账` 的 `1`|`台` 间不成立⇒批次号
             # 采不到、错配漏报（与 n_claim_check 的 N-K 边界同族）。尾部只拒数字连写。
-            other_batch = re.findall(r"批[次]?\s*(\d{2,3})(?![0-9])", top)
+            # b258：批次号前加行首/空白锚定——避免 `一批 12 把` 这类非标题批次表述被采成 12。
+            other_batch = re.findall(r"(?:^|\s)批[次]?\s*(\d{2,3})(?![0-9])", top)
             other_date = re.findall(r"20\d{2}-\d{2}-\d{2}", top)
             if other_batch and bn.lstrip("0") not in {b.lstrip("0") for b in other_batch}:
                 out.append(("md-title", f"文件名是批次 {bn}，正文标题却是批次 {other_batch[:3]}"))
@@ -293,6 +319,12 @@ SELFTEST_CASES = [
     # b217 G3：批次号紧邻 CJK（`批次71台账`）必须采到，与带空格排版结论一致
     ("docs/optimization/quality-batch-73-2026-10-18.md",
      "# 批次71台账\n\n此处正文批次号与文件名（73）不符。\n", "md-title"),
+    # b258 固定窗假绿：正文主标题落在第 14 行（旧前 12 非空行窗够不到）⇒ 错配必须抓到
+    ("docs/optimization/quality-batch-99-2026-10-27.md",
+     "# 质量台账 b99\n" + "正文占位行\n" * 12 + "# 批次 71 台账 2026-10-17\n", "md-title"),
+    # b258 固定窗假红：长 `//!` 模块文档（21KB）后才出现 pub fn——合法 .rs 不得报
+    # 放在 CLEAN 对照；这里放的是"整份文件只有注释、没有任何顶层项"的真损坏正控。
+    ("stepby-axum/src/only_comments.rs", "// no item\n" + "//! doc line\n" * 500, "type-mismatch"),
     # b257 负控：确属坏 JSON（首行既非 `{[` 也非门禁日志标记）仍必须报——防止豁免把
     # "所有非 JSON 开头的 .json" 一并放过（那样真损坏配置会假绿）。
     ("config/bad.json", "# just a comment\nnot json at all\n", "json-shape"),
@@ -309,6 +341,12 @@ SELFTEST_CLEAN = [
     # 不得被当坏 JSON 误报——这是起点全量门禁 cfgstruct 唯一 FAIL 的根因。
     ("_b257_baseline.json",
      "# interpreter=C:\\python.exe node=C:\\node.exe\n\n=== gatesynth ===\nSYNTH_OK\n"),
+    # b258 固定窗假红回归：>4000 字符的合法 //! 模块文档后才出现顶层项，不得报
+    ("stepby-axum/src/long_doc.rs",
+     "\n".join("//! 模块文档说明 " + str(i) for i in range(300)) + "\npub fn real_item() {}\n"),
+    # b258 md-title 固定窗回归：正文主标题在头区第 14 行、批次号与文件名一致 ⇒ 不得报
+    ("docs/optimization/quality-batch-100-2026-11-01.md",
+     "# 质量台账 b100\n" + "正文占位行\n" * 12 + "# 批次 100 台账 2026-11-01\n"),
 ]
 
 

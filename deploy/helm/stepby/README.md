@@ -63,8 +63,13 @@ helm upgrade --install stepby deploy/helm/stepby --set database.existingSecret=s
    （历史上 `STEPBY_METRICS_TOKEN` 就是这种假旋钮，真实名是 `MONITOR_METRICS_TOKEN`）。
 4. **`values.yaml` 里每个键都必须被消费**，模板里每个 `.Values.x.y` 都必须存在——两个方向都由
    `scripts/helm_values_audit.py` 检查，`--selftest` 负责证明这三条判据真的会红。
-5. 上传目录持久卷在 `replicas > 1` 时需要 RWX 存储（NFS/CephFS）；否则请直接使用 S3 档
-   （`config.uploadBackend=s3` + `storageMode.s3.*`，凭据只走 `credentialsExistingSecret`）。
+5. **默认单副本**（`replicaCount: 1` + `autoscaling.enabled: false`）：后端有状态（WS 长连接 +
+   内置定时任务），uploads/backups 是 RWO PVC、所有副本挂同一 claimName，多节点集群下第 2
+   副本会永久 Pending。要多副本必须**同时**做三件事：① 显式调 `replicaCount` / HPA
+   `minReplicas`；② 上传/备份卷切 RWX（NFS/CephFS）或关 PVC 改 S3 档（`config.uploadBackend=s3`
+   + `storageMode.s3.*`，凭据只走 `credentialsExistingSecret`）；③ 后端置
+   `[scheduler].cluster_mode=leader` + `[rate_limit].mode=redis`（见 `deploy/README.md`）。
+   `scripts/helm_values_audit.py` 的 **RWO × 多副本结构判据**会拦住只做 ① 不做 ② 的自相矛盾配置。
 6. 应用内备份（`/system/backup`）写 `<工作目录>/backups/` 并按 `RETAIN_SUCCESS_BACKUPS` 轮转，
    容器形态必须挂 `persistence.backups`，否则 Pod 重建即丢备份。
 

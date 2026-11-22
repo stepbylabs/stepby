@@ -454,9 +454,11 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         Redis 配了就用共享桶，没配则回进程内桶。**判档与共享态同源**，所以不会出现
         "共享态在 Redis、限流在进程内"这种两处配置各说各话的组合。
         ⚠ 这一档是 **2026-11-01 才补上的**：Helm chart 的 `values.yaml` 此前就写着
-        `rateLimitMode: auto`，而后端只认两档 ⇒ 被静默折成 `local`，默认 2 副本的 chart
+        `rateLimitMode: auto`，而后端只认两档 ⇒ 被静默折成 `local`，当时的 2 副本 chart
         正好把 M-8 的放大问题重新打开（发布面判据 `scripts/helm_values_audit.py` 的 V 判据
         现在会把"chart 写的档位不在后端注册常量里"直接判红，见 §7）。
+        **b258 起 chart 默认单副本**（RWO PVC 所限，见 `deploy/helm/stepby/README.md` 第 5 条）；
+        显式开多副本时 `auto` 会跟随 Redis 裁决成共享桶，不再放大配额。
       - `key_ttl_secs`（默认 300，夹在 60..=86400）为桶键 TTL；实际生效值还会与
         「桶自然补满秒数 × 2」取大，避免提前过期把限流悄悄放宽。
       - 合法取值外的配置会**回落 `local` 并打 WARN**（fail-safe，不拒绝启动）。
