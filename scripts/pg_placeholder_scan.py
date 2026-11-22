@@ -54,6 +54,7 @@ from pathlib import Path
 # b214：Rust 块注释词法单一事实源（块注释内属性不得当刀口）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
+from prod_face import prod_mask  # noqa: E402  （b253：item-level cfg 测试区掩码单一事实源）
 # b250：S3 方言声明的判据改为「调用点落在方言分支 arm 内」（结构化区间），
 # 复用 dialect_audit 的成熟实现 backend_match_ranges（纯函数、顶层无副作用），
 # 不再用「本函数前缀出现 dialect token」的宽窗——后者让同函数内一条无关的
@@ -199,21 +200,21 @@ def classify(text: str, m: re.Match) -> str | None:
 
 
 def prod_view(text: str) -> str:
-    """生产视图：在**代码行**上的 `#[cfg(test)]` 处截断（注释里的字面量不得当刀）。
+    """生产视图：把测试专用区间整行抹空格，其余生产码原样**等长保留**。
 
-    b214：判据改走 rust_lex 单一事实源——字符串/字符/raw string/行注释/块注释（含嵌套）
-    全部在掩码视图里置空格，只有真代码行上的属性才截断。此前逐行 `line.strip()` 匹配，
-    块注释内独立成行的 `#[cfg(test)]`（无 `*` 前缀）被当真刀，其后裸 `?` SQL 整段漏报。
-    掩码等长保偏移，截断下标直接可在原文 text 上定位。
+    b214 原实现在**第一个**真代码行 `#[cfg(test)]` 处截断到文末——但 Rust 允许 item-level
+    `#[cfg(test)] fn helper()`（仅测试用的方法/构造器），其后仍有大量生产代码。真树
+    `common/breaker.rs:292`、`common/dataset_scope.rs:61/70` 都命中，导致这些行之后的
+    裸 `?` SQL 整段**从未被扫**（假绿，b253 F-A）。
+
+    b253：改用 `prod_face.prod_mask` 单一事实源——它消费 `prod_spans`（能分辨 block/decl、
+    只剔确定为测试专用的区间），等长保行地把测试区抹空格。这样：
+    - item-level cfg 之后的生产码继续进扫描面（假绿修复）；
+    - 真 `#[cfg(test)] mod tests {}` 块内测试码仍被抹（防一律放行）；
+    - 等长 ⇒ 下游 `prod[:m.start()].count("\n")` 行号与原文对齐。
+    classify 内部对 call_text 再叠 `mask_code_noise` 处理字符串/注释，二者正交。
     """
-    mask = rust_mask_noise(text)
-    start = 0
-    for line in text.splitlines(keepends=True):
-        masked_line = mask[start : start + len(line)]
-        if "#[cfg(test)]" in masked_line:
-            return text[: start + masked_line.find("#[cfg(test)]")]
-        start += len(line)
-    return text
+    return prod_mask(text)
 
 
 def scan(base: Path = AXUM, roots: list[str] | None = None) -> list[dict]:

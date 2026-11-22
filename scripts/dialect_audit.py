@@ -44,6 +44,7 @@ import shutil
 # 假 `#[cfg(test)]` 曾被 rfind 当成真属性，把后面整段生产 SQL 判成测试面豁免（假绿）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_mask_noise  # noqa: E402
+from prod_face import prod_spans, in_prod  # noqa: E402  （b253：测试区判定单一事实源）
 
 
 def enclosing_string_literal(code: str, pos: int) -> tuple[int, int] | None:
@@ -491,17 +492,13 @@ def in_cfg_test(code: str, pos: int) -> bool:
     的其它判据同一单一事实源，抹掉 raw/字符串内容但保持长度与真代码花括号结构，
     真 `#[cfg(test)] mod tests { … }` 判定不变（selftest 双向夹具锁死）。
     """
-    view = rust_mask_noise(code)
-    head = view[:pos]
-    last = head.rfind("#[cfg(test)]")
-    if last == -1:
-        return False
-    # cfg(test) 属性之后必须还开着它的 mod 体才算"在里面"
-    brace = head.find("{", last)
-    if brace == -1:
-        return False
-    close = _match_brace(view, brace)
-    return close is not None and close > pos
+    # b253 F-A：改消费 prod_face.prod_spans 单一事实源。旧实现 `head.rfind("#[cfg(test)]")`
+    # 取**最后一个**属性，遇到 item-level `#[cfg(test)] fn helper()` 会把它后面的真生产模块
+    # 误判"在测试内" ⇒ 整段方言 SQL 假绿（真树 common/breaker.rs:292 等命中）。
+    # prod_spans 能分辨 block/decl、只剔确定为测试专用的区间，按行判即可。
+    # 调用方 code = strip_comments(原文)，已验证与原文等长保行 ⇒ 行号可直接对 pos。
+    line = code.count("\n", 0, pos)
+    return not in_prod(prod_spans(code), line)
 
 
 def _cond_dialect(code: str, pos: int) -> tuple[int, str] | None:

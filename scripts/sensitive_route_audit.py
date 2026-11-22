@@ -42,6 +42,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.sensitive_tiers import sensitive_tier_patterns  # noqa: E402
 from lib.rust_lex import rust_mask_noise  # noqa: E402
+from prod_face import prod_mask  # noqa: E402  （b253：item-level cfg 测试区掩码单一事实源）
 
 # Windows 控制台缺省 GBK：本报告用 ✗/⇒ 标记缺口，GBK 不可编码 ⇒ print 直接抛
 # UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
@@ -187,12 +188,13 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     method_filter = re.compile(r"MethodFilter\s*::\s*(get|post|put|delete|patch)\b", re.I)
     for path, name in files:
         full_text = read(path)
-        # 生产视图：在真代码行的 `#[cfg(test)]` 处截断。掩码视图上定位截断刀——
-        # 注释/字符串里写着的 `#[cfg(test)]` 不得当刀（同 pg_placeholder.prod_view b214）。
-        view_all = rust_mask_noise(full_text)
-        cut = view_all.find("#[cfg(test)]")
-        text = full_text[:cut] if cut != -1 else full_text
-        masked = view_all[:cut] if cut != -1 else view_all
+        # b253 F-A：生产视图走 prod_face.prod_mask 单一事实源——item-level
+        # `#[cfg(test)] fn helper()` 之后的真路由注册必须继续进面；旧实现 `find` 第一个 cfg
+        # 就截断到文末，把该行之后的所有 `.route()` 漏掉（假绿）。
+        # prod_mask 等长保行：text 保留原文（读路径字面量），masked 只抹测试区/注释/字符串。
+        prod_view = prod_mask(full_text)
+        text = full_text  # 路径字面量从原文读（掩码视图里字符串被抹成空格）
+        masked = rust_mask_noise(prod_view)  # 再抹注释/字符串；与测试区掩码正交
         pos = 0
         while True:
             # 在掩码视图找 `.route(` 左括号（等长，偏移可直接切原文）；路径字面量从原文读

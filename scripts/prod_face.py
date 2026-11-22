@@ -66,8 +66,9 @@ from typing import NoReturn
 
 # b214：Rust 块注释词法单一事实源——保证作为脚本直跑与被 import 两种情况下 lib 都可见。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib.rust_lex import (  # noqa: E402  （b220：prod_spans 已统一用 code_view）
+from lib.rust_lex import (  # noqa: E402
     _is_one_char_literal,  # b228 同类横查 F1：字符字面量判据单一事实源
+    rust_mask_noise,  # b253 F-C：全文词法掩码（能处理跨行字符串里的花括号）
     selftest as rust_lex_selftest,
 )
 
@@ -402,7 +403,16 @@ def prod_spans(text: str) -> list[tuple[int, int]]:
     """
     lines = text.splitlines()
     # b220：唯一代码视图——属性判定 + 形状 + 块配对全部消费这一份，杜绝跨视图口径漂移。
-    view = code_view(lines)
+    # b253 F-C：视图由逐行 `code_view` 升级为**全文词法** `rust_mask_noise` 的逐行切片。
+    # 逐行 code_view 无法处理跨行字符串字面量（如 local_store.rs:1206-1208 的
+    # `"...\n }\n ...\n"`），把串内的 `}` 当真花括号 ⇒ `#[cfg(test)] mod tests` 块在
+    # 串中途提前闭合，其后数百行测试夹具被当生产码（b253 F-A 修复后才暴露的假红）。
+    # rust_mask_noise 做完整 Rust 词法、跨行字符串整段置空格，等长保偏移，可逐行切片。
+    full_mask = rust_mask_noise(text)
+    mask_lines = full_mask.splitlines()
+    if len(mask_lines) != len(lines):
+        fatal(f"rust_mask_noise 不等长保行（{len(mask_lines)} vs {len(lines)}）——视图错位不得静默退回")
+    view = mask_lines
     excl: list[tuple[int, int]] = []
     i = 0
     while i < len(lines):
@@ -429,6 +439,36 @@ def prod_spans(text: str) -> list[tuple[int, int]]:
 
 def in_prod(spans: list[tuple[int, int]], n: int) -> bool:
     return any(a <= n <= b for a, b in spans)
+
+
+def prod_mask(text: str) -> str:
+    """等长生产视图：非生产行（测试专用属性块/声明）整行抹成空格，其余原样保留换行。
+
+    b253 F-A：三把门禁（pg_placeholder_scan / sensitive_route_audit / dialect_audit）
+    此前各自用 `text.find("#[cfg(test)]")` 截断或 `rfind` 判测试区，把**第一个 cfg 属性**
+    当测试区起点。但 Rust 允许 item-level `#[cfg(test)] fn ...`（测试专用方法/构造器），
+    其后仍有大量生产代码——真树 `common/breaker.rs:292`（`has_state` 后 `host_of` 等）、
+    `common/dataset_scope.rs:61/70`（两个测试 helper 后 `enforce` 等安全关键路径）都命中，
+    三把门禁对这些行之后的全部生产码**完全没扫**（假绿）。
+
+    本函数消费 `prod_spans` 这一唯一事实源（它已能分辨 block/decl、只剔确定为测试专用的
+    区间），把非生产行抹空格、等长保留换行 ⇒ 三把门禁可在掩码上继续用字符偏移定位模式、
+    并从原文取字面量值，行号与偏移天然对齐。替代"截断到文末"的错误语义。
+
+    与 `rust_mask_noise`（字符串/注释置空格）正交：先 prod_mask 抹测试区、再 rust_mask_noise
+    抹注释互不干扰（都是等长空格替换），调用方可叠加。
+    """
+    spans = prod_spans(text)
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        if in_prod(spans, i):
+            out.append(line)
+        else:
+            # 抹掉行内容但保留换行符，等长空格补齐 ⇒ 字符总数与换行数都不变
+            nl = "\n" if line.endswith("\n") else ""
+            out.append(" " * (len(line) - len(nl)) + nl)
+    return "".join(out)
 
 
 def code_of(line: str, state: list | None = None) -> str:
@@ -991,6 +1031,44 @@ def _selftest() -> int:
     real_test_spans = prod_spans(real_test_block)
     checks.append(("b220 对照：真 `#[cfg(test)] mod tests{}` 块内的测试码须被剔除、块外生产码保留（防一律放行）",
                    not in_prod(real_test_spans, 3) and in_prod(real_test_spans, 5)))
+
+    # b253 F-A：prod_mask 等长掩码——item-level cfg 只抹该测试项，其后生产码必须保留。
+    item_src = (
+        "pub fn before() {}\n"
+        "    #[cfg(test)]\n"
+        "    fn helper() {}\n"
+        "pub fn after() {}\n"
+    )
+    item_mask = prod_mask(item_src)
+    checks.append(("b253：prod_mask 等长保行",
+                   len(item_mask) == len(item_src)
+                   and item_mask.count("\n") == item_src.count("\n")))
+    checks.append(("b253：item-level cfg 测试项被抹空格",
+                   item_mask.splitlines()[1].strip() == ""
+                   and item_mask.splitlines()[2].strip() == ""))
+    checks.append(("b253：item-level cfg 之后的生产函数不得被截断（假绿根因）",
+                   "pub fn before()" in item_mask and "pub fn after()" in item_mask))
+    block_mask = prod_mask(real_test_block)
+    checks.append(("b253 对照：真 mod tests 块内的测试码必须被抹（防一律放行）",
+                   "fn t()" not in block_mask and "fn kept()" in block_mask))
+
+    # b253 F-C：跨行字符串里的花括号不得提前闭合测试块（prod_spans 视图升级的取证夹具）。
+    # 旧逐行 code_view 把串内 `}` 当真括号 ⇒ 测试块在串中途闭合、其后测试夹具被当生产码。
+    xline_test = (
+        "pub fn prod() {}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    let s = \"line\\n }\n more\";\n"
+        "    fn t() {}\n"
+        "}\n"
+    )
+    xline_spans = prod_spans(xline_test)
+    checks.append(("b253：跨行字符串里的 `}` 不得提前闭合 mod tests 测试块",
+                   not in_prod(xline_spans, 3)
+                   and not in_prod(xline_spans, 4)
+                   and not in_prod(xline_spans, 5)))
+    checks.append(("b253 对照：测试块之前的真生产函数仍在采集面（防一律剔除）",
+                   in_prod(xline_spans, 0)))
 
     bad = [d for d, ok in checks if not ok]
     if bad:
