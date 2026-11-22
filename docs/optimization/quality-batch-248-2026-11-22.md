@@ -66,9 +66,13 @@
 
 ## 6 悬挂提交处理
 
-- 起点悬挂审计：18 枚已登记、无新增。
-- 提交后复验：若 vue husky lint-staged 生成新 WIP，按 b86 §12 树哈希尺回查（tree=HEAD、diff 空 ⇒ 归档包装 + 基线登记）。
+- 起点审计：18 枚已登记、无新增。
+- **提交后复验发现新增 1 枚**：vue husky lint-staged 生成 WIP `f9c1d52`（subject `WIP on main: 19cefb5`，双父 = HEAD + index，git stash create 同形）。
+- **内容回查（b86 §12 树哈希尺）**：`f9c1d52^{tree}` = 提交后 HEAD `938bfc3^{tree}` = `29785eed…`（逐字符相同），`git diff --name-only` 空输出 ⇒ 未携带未提交内容，T1 八处真断言已全部落地 HEAD。
+- **归档处理**：以旧归档 tip `f14fa44` + WIP `f9c1d52` 为双父、tree = HEAD 生成包装 `6e55b16`，前移 `refs/archive/lint-staged-backups`（WIP 从归档可达）；基线 dispositions 写树哈希证据，`--update-baseline` 并入 archived 段（168→169 枚）。
+- 终点悬挂门禁 PASS——169 枚归档 + 根仓 1 枚已登记 amend，无新增。
 
 ## 7 提交
 
-- 提交序：stepby-axum 先行（E1 dataset_scope + 集成测试），stepby-vue 随后（T1 mlevel 8 处真断言），根仓最后（T1 扫描器 + 台账 + CHANGELOG + gitlink）。提交后复验关键门禁与悬挂审计。
+- 提交序：stepby-axum `b2c5916`（E1 dataset_scope + 集成测试 11d），stepby-vue `938bfc3`（T1 mlevel 8 处真断言，husky hook 内 eslint/prettier 全绿），根仓 `fc01c7c`（T1 扫描器 + 台账 + CHANGELOG + gitlink），悬挂基线尾随提交。
+- 提交后复验：assertscan strict 0 处、变化面门禁 11/11、文档守卫 22/22、悬挂 PASS、key 单测/集成/clippy 全绿。
