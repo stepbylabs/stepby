@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T22:04:42Z",
+  "generatedAt": "2026-11-22T22:21:18Z",
   "repos": {
     "": [
       {
@@ -7,6 +7,13 @@
         "short": "4682cf9",
         "date": "2026-11-22T00:49:39+08:00",
         "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "6bfdca85a8e931c10effdff3ca39db58901986bb",
+        "short": "6bfdca8",
+        "date": "2026-11-23T06:05:28+08:00",
+        "subject": "docs(b272): 台账+CHANGELOG+vitest门禁maxWorkers+tenant白名单+悬挂基线",
         "ancestorOfHead": false
       }
     ],
@@ -538,6 +545,7 @@
     "311679a37358d384eb203900c8f5d2b773eb5245": "b261 提交 stepby-vue（eada57e）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=bf09de4df4c91d6f3f3449a10dd32fccbeb17ba5 与正式提交 eada57e^{tree} 逐字符相同，git diff 311679a eada57e 零输出 ⇒ 无独有内容；归档包装 f7bbf93e800dcdac4852651f75c8f684e620a3b8（父=e4277b0+311679a，树=bf09de4）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "ec45ca36c8787e3424041b9266516e69d09d0ebe": "b272 提交 stepby-vue（c3f0e4a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=5b3598f779e65924ceeb947a804cd55023485865 与正式提交 c3f0e4a^{tree} 逐字符相同，git diff ec45ca3 c3f0e4a 零输出 ⇒ 无独有内容（本轮提交前文件已过 prettier，钩子修复面为零改动）；归档包装 88da2d92fb99ef0a59119c21aefc29a3171e0973（父=f7bbf93e+ec45ca3，树=5b3598f）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "ba0dd2bc0ab540f7c308304aefce268f9ed23f98": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
-    "b86655c94ca693d28c5527d1fc5b074571f9bffb": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号"
+    "b86655c94ca693d28c5527d1fc5b074571f9bffb": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
+    "6bfdca85a8e931c10effdff3ca39db58901986bb": "b272 根仓台账提交的**孤儿重影**：落地核查时为给 docdelta 门禁提供\"提交前时态\"判材，执行 git reset --soft HEAD~1 后按同一消息重提交（06fd6b4），原提交 6bfdca8 成为不可达。重影^{tree}=2dafac48b25aa2a08c76cd00ea8b454cc1cc62c2 与 06fd6b4^{tree} 逐字符相同（git diff 零输出）⇒ 无独有内容；本轮 EOL 归一修复提交后内容全部可达，无清理动作。"
   }
 }
