@@ -82,4 +82,4 @@
 - **悬挂分析**：起点唯一裸悬挂 `4682cf9` 是 b242 的 amend 旧提交——`4682cf9^{tree}=89924745` 与已落地的 `a05b343^{tree}` 逐字符相同、`git diff` 零输出，无独有内容，早已登记在 `dangling-audit-baseline.json` 的已知悬挂（根仓无 archive ref 机制）。按 b86 §12 树哈希尺，合并只会制造内容为空的 merge commit，故**维持登记不合并**。
 - **提交序列**：axum `f0cea2d`（B1 + fmt）→ 根仓（脚本 + 台账 + CHANGELOG + axum gitlink）。vue 无改动、不提交、gitlink 不变。
 - **悬挂审计**：提交前/后均 `合计 18 枚；基线=有，无新增不可达提交`。三仓 tracked 干净、gitlink 逐字符一致。
-- **终态三仓哈希**：stepby-axum `f0cea2d` / stepby-vue `2815e81`（无改动）/ 根仓见随后的哈希回填 docs 提交（按惯例本台账无法记录自己的提交哈希）。
+- **终态三仓哈希**：stepby-axum `f0cea2d` / stepby-vue `2815e81`（无改动）/ 根仓 `1ed9e9b`（主提交，台账自引用哈希由随后的 docs 回填提交记录，按惯例本台账无法记录自己所在的提交哈希）。
