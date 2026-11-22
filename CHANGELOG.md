@@ -7,6 +7,39 @@
 
 ### 修复
 
+- **离岗自动转办与升级提醒的候选解析不带租户校验**（b272）：`handle_user_disabled` 的
+  部门主管候选与 W-7 升级提醒的申请人部门主管候选只判"可用/非本人/非提交人"——b270 的
+  `grant_ends_match` 收口漏掉的同族编排。脏部门数据（平台代管可造）会把 A 租待办改派给
+  B 租用户（对方按操作者租户过滤看不到 ⇒ 审批链静默卡死），或把任务标题跨租推给提醒目标。
+  候选解析补同租校验（跨租跳过 + WARN，落 admin 回退；admin 为 W-4 §7.6 明文设计豁免），
+  同租主管可用时永远优先；升级提醒链同步收口。
+- **OAuth Provider 租户管理面与登录页生效视图不一致**（b272）：平台下发的 provider 在
+  租户登录页真实出现并有功能效果，租户管理端却查无此行（b271 `search_config` 同族）。
+  列表/详情对齐生效视图（本租行 + 平台行只读），判据拆分为读侧
+  `ensure_provider_readable` / 写侧 `ensure_provider_writable`（编辑/启停/删除对平台行 403），
+  VO 增加 `platformManaged` 来源标注，杜绝"列表可见即写 403"的假入口。
+- **ip_location 配置读写绕过单一事实源**（b272，潜伏）：`read/upsert_config_value` 按
+  `config_key` 裸查，而 `uk_sys_config_tenant_key` 是复合唯一键——租户同键行出现时
+  取层不确定且 upsert 会改错行。读/写改走 `find_platform_by_key` 平台层等值谓词，
+  insert 显式 `tenant_id=0`。
+- **WebHook 投递日志永久卡"进行中"**（b272）：出站请求发出后 `finish_log` 回填失败
+  （DB 抖动/进程中断）直接上抛，行卡 `status='0'`——重试队列只认 `'1'`，管理端永远
+  显示"投递中"且不可重试。回填失败先重试一次；新增每日内置任务 `webhookStaleConverge`
+  （04:40）把"进行中且超 1 小时"（出站上限 30s ⇒ 必为回填丢失）的行收敛为失败终态 +
+  明确 error_msg（不冒充确认失败），收敛后可经重试队列重发。
+- **ExcelImportDialog 提交无重入闸**（b272）：上传在途连点"确定"会并发两次导入请求
+  （b259 守卫盲区：无 validate 形状、写闸在另一函数）。入口补同步读闸。
+- **notice store 登出僵尸 pending 跨会话写回**（b272）：`clearAll` 不 bump 代次，登出
+  瞬间在途的 `listNoticeTop` 响应把旧账号公告/未读数写回新会话，且污染后 HeaderNotice
+  的"空列表才重取"判据失效——新账号铃铛永远停在上一个账号的公告。加 `sessionEpoch`
+  判活票（b253/b257 同族缺失副本），写回/失败归因/finally 收尾三处对表。
+- **dict `removeDict` 显式失效不清在途**（b272）：只删缓存条目不动 pendingMap、不 bump
+  epoch——编辑字典后旧数据回写缓存且 watch 无重取信号（null→null），下拉永久停在旧值。
+  无条件 bump epoch + `ensureDictLoaded` 丢弃分支补发一轮（幂等收敛）。
+- **前端导出/提交闸散页漏网与 ARIA 同族**（b272）：`ExcelImportDialog`、recording 导出、
+  job/log、system/user、aiHistory 五处补同步重入闸（b259/b261 统一收口外的散页直调）；
+  HeaderNotice 补 `aria-expanded/aria-controls`、IconSelect 补 listbox 语义与方向键
+  导航（虚拟滚动感知）、Navbar 主题切换补 `aria-pressed`（b201/b202 同族收尾）。
 - **同 `flow_code` 的平台图与租户图并存时绑定不确定**（b271）：`submit_graph` 用
   `tenant_id IN (0, tid)` + `.one()`（`LIMIT 1`、无 `ORDER BY`）取已发布版本，而 code 查重
   只在租户内——两行并存时取哪条由数据库扫描顺序决定，租户可能被静默绑到平台种子图

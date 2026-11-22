@@ -1324,7 +1324,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 补 --workspace 与 CI 对齐，三 crate 的 lib 测试一次全覆盖。
     ("libtest",     AXUM, ["cargo", "test", "-j", "4", "--workspace", "--lib"], "cargo"),
     ("migtest",     AXUM, ["cargo", "test", "-j", "4", "-p", "migration"], "cargo"),
-    ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot"], "node"),
+    # b272：vitest 补 `--maxWorkers=4`。实测（本轮）：默认并发（=CPU 数）下 321 文件的
+    # jsdom 环境构建把内存推到阈值，worker 会被 OOM 打死表现为"reading 'config'"；
+    # 收敛到 4 个 worker 后全量稳定 2m30s 内跑完（3003 例）。
+    ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot", "--maxWorkers=4"], "node"),
     # b151：`vuetsc` 从"裸跑 vue-tsc"换成**活性 + 棘轮**双判的包装器。
     # 立项是本批实测的结构性失明：`src/types/global.d.ts`（脚本，非模块）里那句
     # `declare module 'vue' { … }` 是**环境模块声明**，整块顶替真实 vue 类型 ⇒
