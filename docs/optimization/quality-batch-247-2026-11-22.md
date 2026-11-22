@@ -61,9 +61,13 @@
 
 ## 6 悬挂提交处理（用户要求"分析悬挂提交，有则合并处理"）
 
-- 起点与终点均以 `dangling_audit.py` 审计：18 枚已登记（vue 17 枚归档 + 根仓 1 枚 amend）、无新增不可达提交。
-- 本轮提交后复验，若 husky lint-staged 生成新 WIP，按 b86 §12 树哈希尺回查内容是否落地（tree=HEAD、diff 空 ⇒ 归档包装 + 基线登记）。
+- 起点审计：18 枚已登记（vue 17 枚归档 + 根仓 1 枚 amend）、无新增。
+- **提交后复验发现新增 1 枚**：vue 仓 husky lint-staged 在提交钩子内生成 WIP `0195e15`（subject `WIP on main: b44e439`，双父 = HEAD + index，git stash create 同形）。
+- **内容回查（b86 §12 树哈希尺）**：`0195e15^{tree}` = 提交后 HEAD `19cefb5^{tree}` = `bfd8baa9…`（逐字符相同），`git diff --name-only 0195e15 HEAD` 空输出 ⇒ WIP 未携带任何未提交内容，F-01 三文件已全部落地 HEAD。
+- **归档处理**：以旧归档 tip `446c951` + WIP `0195e15` 为双父、tree = HEAD 生成包装 `f14fa44`，前移 `refs/archive/lint-staged-backups`（WIP 从归档可达）；基线 dispositions 写树哈希证据，`--update-baseline` 并入 archived 段（167→168 枚）。
+- 终点悬挂门禁 PASS——168 枚归档 + 根仓 1 枚已登记 amend，无新增。
 
 ## 7 提交
 
-- 提交序：stepby-vue 先行（F-01 三文件），根仓随后（两把门禁脚本 + 台账 + CHANGELOG + 悬挂基线 + gitlink）。提交后复验关键门禁与悬挂审计。
+- 提交序：stepby-vue 先行 `19cefb5`（F-01 三文件，husky hook 内 eslint/prettier 全绿），根仓 `9b51358`（两把门禁脚本 + 台账 + CHANGELOG + gitlink），悬挂基线尾随提交（本文件 + dangling-audit-baseline.json）。
+- 提交后复验：悬挂 PASS、文档守卫 20/20、关键门禁全绿、F-01 vitest 19/19。
