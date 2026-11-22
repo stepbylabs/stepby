@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T23:01:44Z",
+  "generatedAt": "2026-11-22T23:36:32Z",
   "repos": {
     "": [
       {
@@ -179,6 +179,7 @@
         "1e15bdce37a8d6d53b189ca048a31f0834f0c77c",
         "1e73ce3cdb1400f5dbf10988efb0c2b209d627b1",
         "2356b0576144b24a6f5290920ab30b723c03e4f9",
+        "235805b3f3dd21756697ec28c70934a3eef8d5c4",
         "24941b1bb43a608c1486d02be41310b4ec380dfe",
         "249fd9d57a66a7947e18ae4a98392880e366d823",
         "2667dc87e4535e0a2f471314398144d1f622956b",
@@ -548,6 +549,7 @@
     "ba0dd2bc0ab540f7c308304aefce268f9ed23f98": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "b86655c94ca693d28c5527d1fc5b074571f9bffb": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "6bfdca85a8e931c10effdff3ca39db58901986bb": "b272 根仓台账提交的**孤儿重影**：落地核查时为给 docdelta 门禁提供\"提交前时态\"判材，执行 git reset --soft HEAD~1 后按同一消息重提交（06fd6b4），原提交 6bfdca8 成为不可达。重影^{tree}=2dafac48b25aa2a08c76cd00ea8b454cc1cc62c2 与 06fd6b4^{tree} 逐字符相同（git diff 零输出）⇒ 无独有内容；本轮 EOL 归一修复提交后内容全部可达，无清理动作。",
-    "78807fd1d62773af278fe7eb5debbf654aa3ab50": "b273 提交 stepby-vue（454ef30）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 454ef30^{tree} 逐字符相同，git diff 78807fd 454ef30 零输出 ⇒ 无独有内容（b273 仅改一处模板 key 与三处创建点，提交前已过 prettier）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。"
+    "78807fd1d62773af278fe7eb5debbf654aa3ab50": "b273 提交 stepby-vue（454ef30）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 454ef30^{tree} 逐字符相同，git diff 78807fd 454ef30 零输出 ⇒ 无独有内容（b273 仅改一处模板 key 与三处创建点，提交前已过 prettier）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。",
+    "235805b3f3dd21756697ec28c70934a3eef8d5c4": "b274 提交 stepby-vue（b46a33d）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 b46a33d^{tree} 逐字符相同（diff 零输出）⇒ 无独有内容（本轮 20 文件提交前已过 prettier --write，钩子修复面为零改动）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。"
   }
 }
