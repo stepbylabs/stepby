@@ -412,6 +412,13 @@ jobs:
       - name: Checkout root (docs + scripts)
         uses: actions/checkout@v4
 
+      - name: Checkout stepby-axum (gate targets)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+
       - name: Checkout stepby-vue (e2e targets)
         uses: actions/checkout@v4
         with:
@@ -423,6 +430,10 @@ jobs:
         run: |
           set -e
           test -f stepby-vue/tests/e2e/main.mjs || { echo "::error::stepby-vue 子仓缺失，断言棘轮与 capture-kit 自检无从扫描"; exit 1; }
+          # b261：本 job 的 placeholder/config_parity/pg_placeholder/seed_diff 四把门禁都硬依赖
+          # stepby-axum/src（或 stepby-axum/scripts）；此前只 checkout 根仓+vue，推到远端后
+          # 这几步会恒 FATAL/EXIT=2。与其余 job 的显式子仓 checkout 同形，缺树时在此 fail-fast。
+          test -d stepby-axum/src || { echo "::error::stepby-axum 子仓缺失，本 job 四把门禁无从扫描"; exit 1; }
 
       - name: Setup Python
         uses: actions/setup-python@v5
