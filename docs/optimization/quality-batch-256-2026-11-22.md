@@ -81,4 +81,4 @@
 
 - **悬挂分析**：起点 18 枚全在基线（根仓 `4682cf9` 为 b242 amend 旧提交 tree=a05b343 全等；vue 17 枚 WIP/archive 均在归档 ref），无新增、不需要内容回查。
 - **提交序列**：axum（B0，含接手的 b255 回归修补）→ 根仓（G1+G2+台账+CHANGELOG+gitlink）。vue 无改动。
-- **终态三仓哈希**：stepby-axum `8a97b7b` / stepby-vue `daf81b8`（无改动）/ 根仓 `<ROOT_HASH>`（主提交；台账自引用哈希由随后的 docs 回填提交记录，按惯例本台账无法记录自己所在的提交哈希）。
+- **终态三仓哈希**：stepby-axum `8a97b7b` / stepby-vue `daf81b8`（无改动）/ 根仓 `6781e28`（主提交 fix(gates,b256)）。台账自引用哈希由本回填提交记录——本台账无法记录自己所在的回填提交哈希（按惯例）。
