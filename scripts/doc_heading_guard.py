@@ -113,7 +113,11 @@ def find_duplicates(text: str) -> dict[str, list[int]]:
 
 
 def scan_file(path: str, rel: str) -> list[str]:
-    with open(path, encoding="utf-8") as fh:
+    # b252 G2：与同文件 read_target_texts（b185 的 errors="replace"）口径一致——
+    # 两条路径扫的是同一批现行文档，先前这里用严格 utf-8，历史 GBK 文件读到非法字节
+    # 直接抛 UnicodeDecodeError 令门禁自身崩溃（假红），而引用核对那条路径却正常。
+    # 统一为 replace：ASCII 标题仍可判重，非法字节替换成 U+FFFD 不参与编号匹配。
+    with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
     dups = find_duplicates(text)
     lines = text.split("\n")
@@ -350,6 +354,17 @@ def selftest() -> int:
         texts_gbk = read_target_texts(tmp, idx3)
         expect("R3", not ("3.7" in any_headings(texts_gbk.get("A.md", ""))),
                "⑲ GBK 目标的 ASCII 标题必须可解析（不得因解码失败跳过→误报悬空）")
+        # ㉑ b252 G2：scan_file 必须与 read_target_texts 同口径容忍 GBK —— 旧版严格 utf-8
+        # 直接抛 UnicodeDecodeError 令门禁崩溃（假红），而同一文档走引用核对那条路却正常。
+        # 这里用"GBK 含两个相同 ASCII 编号标题"验证：scan_file 不抛且能抓到重号。
+        with io.open(os.path.join(tmp, "A.md"), "wb") as fh:
+            fh.write("## 3.7 中文标题一\n正文。\n## 3.7 中文标题二\n".encode("gbk"))
+        try:
+            gbk_msgs = scan_file(os.path.join(tmp, "A.md"), "A.md")
+            expect("R3", not any("3.7" in m and "2 次" in m for m in gbk_msgs),
+                   f"㉑ GBK 文档 scan_file 应容忍解码并抓到重号：实得 {gbk_msgs}")
+        except UnicodeDecodeError as err:
+            expect("R3", True, f"㉑ scan_file 不得因 GBK 解码崩溃（假红）：{err}")
         # 真 OSError： rel 指向不存在的目标 ⇒ 必须 FATAL（不得折叠成"跳过"）
         idx4 = {"Gone.md": ["Gone.md"]}
         try:
@@ -367,7 +382,7 @@ def selftest() -> int:
           "围栏外仍报 / 跨层级同编号算重号 / 采集面缺失 FATAL；"
           f"R2 {legs['R2']} 条：合法跨文档引用放行 / 悬空点名 / 目标解析不到不判 / 同文档正控 / "
           "同文档悬空点名 / 同名多份不判 / 围栏内不判 / 助词形状仍抓 / 核对计数与结论同源 / 镜像目录不得进索引 / 根文档裸文件名可解析；"
-          f"R3 {legs['R3']} 条：UTF-8 正控 / GBK 宽容解码保住 ASCII 标题 / 真 OSError 必须 FATAL）")
+          f"R3 {legs['R3']} 条：UTF-8 正控 / GBK 宽容解码保住 ASCII 标题 / scan_file 同口径容忍 GBK / 真 OSError 必须 FATAL）")
     return 0
 
 

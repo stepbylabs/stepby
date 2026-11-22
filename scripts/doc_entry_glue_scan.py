@@ -46,6 +46,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # "会被提交的 .md"取到 158 份，那 3 份差额是 gitignored 的取证残渣与生成报告）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import md_surface  # noqa: E402  （同目录兄弟模块；门禁电池按文件路径直接调用本脚本，无包结构）
+from md_fence import fenced_lines  # noqa: E402  （b252：围栏判据单一事实源，与另两家共用）
 
 # 条目头的真实形状。标题段用 `(?:(?!\d{1,3}\. \*\*).)` —— 允许 `**`、反引号、`*`，
 # 但不得跨过"下一个条目标题"（否则两个条目写在一行时会被吞成一个长标题而漏判粘连）。
@@ -78,20 +79,16 @@ def scan_text(text: str):
     """返回 (行首条目头数, [(行号, 命中的条目头片段)])。围栏代码块内的伪条目不参与。"""
     heads = 0
     glued = []
-    # b231：CommonMark 两种围栏（```/~~~）都要认，并按字符配对（~~~ 不能用 ``` 闭合）。
-    # 原判据只认 ``` 且用裸布尔切换，~~~ 围栏里的伪条目会被当成真条目 ⇒ 假红。
-    # 与 doc_heading_guard.fenced_lines / md_table_guard.fenced 同源。
-    fence_opener: str | None = None
+    # b252 G1：围栏判据收敛到 md_fence.fenced_lines 单一事实源。此前本文件自带一份
+    # `^\s*(`{3,}|~{3,})` 私有副本（b231 加的），与单源有两处分歧：
+    #   ① 少了 b236 的 BOM 前缀 `\ufeff?` ⇒ 首行 BOM + 首行围栏时状态错位（假绿/假红）；
+    #   ② opener 强制截成 3 字符 ⇒ 四反引号开启后三反引号被误判闭合（假绿）。
+    # 注释虽写"同源"实为复制粘贴——这正是全局铁律"共享工具全部调用方"要抓的第三份副本。
+    # 现在直接消费掩码，结构上不再能漂移。
+    fenced = fenced_lines(text)
     for idx, raw in enumerate(text.split("\n"), start=1):
-        fm = re.match(r"^\s*(`{3,}|~{3,})", raw)
-        if fence_opener is None:
-            if fm:
-                fence_opener = fm.group(1)[0] * 3
-            # 围栏外的行继续往下做条目检测（不能 continue——否则整份文档都不进面）
-        else:
-            # 围栏内：仅当同字符且长度足够的闭合符出现时退出围栏；围栏行本身不检测条目
-            if fm and fm.group(1)[0] == fence_opener[0] and len(fm.group(1)) >= len(fence_opener):
-                fence_opener = None
+        if fenced[idx - 1]:
+            # 围栏行本身与其内文都不检测条目
             continue
         line = strip_quote(raw)
         matches = list(ENTRY_HEAD.finditer(line))
@@ -190,6 +187,23 @@ def selftest() -> int:
     expect(
         "⑥ 围栏内不参与",
         "```md\n收尾句。71. **示例标题**（2026-11-02 批一百五十一固化，台账 `x.md` §1）：\n```\n" + head,
+        1,
+        0,
+    )
+    # ⑥b b252 G1：文件首字符 BOM + 首行就是围栏开启 —— 旧私有正则 `^\s*` 不匹配 BOM，
+    # 围栏开启行被当普通行、其后"围栏内伪条目"被当真条目 ⇒ 假红；修复后复用单源掩码
+    # （FENCE_RE 带 `\ufeff?`）应在围栏内忽略该伪条目，只认围栏外的真条目头。
+    expect(
+        "⑥b 首行 BOM + 首行围栏内伪条目不参与",
+        "\ufeff```md\n收尾句。72. **围栏内伪条目**（2026-11-22 批二百五十二固化，台账 `x.md` §1）：\n```\n" + head,
+        1,
+        0,
+    )
+    # ⑥c b252 G1：四反引号开启后三反引号不得闭合（旧副本把 opener 截成 3，误判闭合后
+    # 把围栏外伪条目当真条目 ⇒ 假红）。单源记完整开启符长度，要求闭合符 >= 4。
+    expect(
+        "⑥c 长围栏的三反引号行不闭合",
+        "````md\n收尾句。73. **长围栏内伪条目**（2026-11-22 批二百五十二固化，台账 `x.md` §1）：\n```\nstill code\n````\n" + head,
         1,
         0,
     )
