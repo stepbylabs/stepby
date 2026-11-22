@@ -149,10 +149,18 @@ def has_placeholder_literal(sql_arg: str) -> bool:
 
 def classify(text: str, m: re.Match) -> str | None:
     """返回声明形态（S0/S1/S2/S3）；None = 这条裸 SQL 没有任何方言安全声明。"""
-    open_paren = text.index("(", m.start())
-    close = call_close(text, open_paren)
+    # b251：调用边界与方言臂区间都必须在**掩码视图**上定位——原文视图里注释里的
+    # `)` 会提前截断 call_close（`f(backend /* ) */, "…?", …)` ⇒ call_text 不含 `?`
+    # ⇒ 走 S0 假绿）、注释里的 `if backend == DatabaseBackend::Postgres {` 会被
+    # backend_match_ranges 当成真方言臂产生伪区间洗绿下游裸 SQL（端到端复现两者
+    # 均 findings=0，应 1）。mask_code_noise 把注释/字符串置空、保留代码括号与
+    # 方言 token，且与原串等长（下标通用）。
+    masked = mask_code_noise(text)
+    open_paren = masked.index("(", m.start())
+    close = call_close(masked, open_paren)
     if close < 0:
         return None
+    # 字符串字面量判定用原文（掩码把字符串置空，看不到 `?`）
     call_text = text[m.start() : close + 1]
     if not has_placeholder_literal(call_text):
         return "S0-无占位符"
@@ -183,7 +191,9 @@ def classify(text: str, m: re.Match) -> str | None:
     #    这与 dialect_audit 本体的 S3 口径单一事实源一致，两把门禁不再各算一套。
     if PH_CALL_RE.search(code_call):
         return "S2-本地方言助手"
-    if any(s <= m.start() < e for s, e, _ in backend_match_ranges(text)):
+    # b251：用掩码而非原文喂 backend_match_ranges —— 原文里的注释方言臂
+    # （`/* if backend == DatabaseBackend::Postgres { */`）会产出伪区间洗绿裸 SQL。
+    if any(s <= m.start() < e for s, e, _ in backend_match_ranges(masked)):
         return "S3-方言分支"
     return None
 
@@ -347,6 +357,18 @@ SYNTH: list[tuple[str, str, int]] = [
         'fn a() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n    let s2 = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
         1,
     ),
+    # b251：注释里的方言臂/右括号不得当刀——原文视图下二者分别产出伪 S3 区间、
+    # 截断 call_text 洗绿裸 ? SQL（均 findings=0 假绿）；掩码视图下正确报违规。
+    (
+        "s3_comment_dialect_arm_cannot_wash_green",
+        'fn a(backend: DatabaseBackend) {\n    /* if backend == DatabaseBackend::Postgres { */\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n    /* } */\n    let _ = s;\n}\n',
+        1,
+    ),
+    (
+        "s0_comment_paren_cannot_truncate_call",
+        'fn a(backend: DatabaseBackend) {\n    let s = Statement::from_sql_and_values(backend /* ) */, "DELETE FROM u WHERE id = ?", [id.into()]);\n    let _ = s;\n}\n',
+        1,
+    ),
 ]
 
 
@@ -382,7 +404,7 @@ def run_selftest() -> int:
         f"SYNTH_OK：{len(SYNTH)} 组双向通过（S1/S2/S3 各一条、无占位符与 Rust `?` 控制组、"
         f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例、"
         f"b214 三条嵌套块注释反例、b245 两条泛型/生命周期函数洗绿反例、"
-        f"b250 两条同函数兄弟语句 ph/match 洗绿反例）；真实仓当前违规 {len(live)} 处"
+        f"b250 两条同函数兄弟语句 ph/match 洗绿反例、b251 两条注释方言臂/右括号洗绿反例）；真实仓当前违规 {len(live)} 处"
     )
     return 0
 
