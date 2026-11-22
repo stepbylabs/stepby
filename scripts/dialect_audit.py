@@ -410,6 +410,21 @@ def enclosing_call(code: str, idx: int) -> str | None:
     return None
 
 
+def function_scope_start(code: str, at_pos: int, fallback_chars: int) -> int:
+    """`at_pos` 所在函数的 `fn ` 关键字起点（掩码视图），找不到才退回固定窗。
+
+    b250：`let sql = format!("…长 SQL… $1 … $2");` 的 `let` 到尾部 `$2` 的距离可远超
+    旧的 300 字符固定向前窗，按 `pos - 300` 取窗会找不到本函数的 let ⇒ 整条被适配的
+    SQL 尾部 `$n` 假红（端到端复现 findings=1）。与 `function_scope_end` 同一口径：
+    在 `rust_mask_noise` 等长视图上 `rfind("fn ")` 定位函数起点，让窗覆盖整个函数前缀；
+    找不到（宏体/自由语句）才退回固定窗，保持覆盖面。函数起点而非固定窗同时保证
+    不会把上一个函数的同名 let 拉进来（b242 同类约束）。
+    """
+    view = rust_mask_noise(code)
+    at = view.rfind("fn ", 0, at_pos)
+    return at if at != -1 else max(0, at_pos - fallback_chars)
+
+
 def function_scope_end(code: str, at_pos: int, fallback_chars: int) -> int:
     """`at_pos` 所在函数体的结束下标（含右花括号），供 `adapt_placeholders` 豁免窗使用。
 
@@ -606,7 +621,10 @@ def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
                         # 语句一起放过，那是漏报。
                         # b242：豁免窗从固定 1500 字符改为**止于 let 所在函数体结束**——
                         # 跨函数的同名 &sql 适配口不得洗绿本函数未适配的 $1。
-                        let_from = max(0, pos - 300)
+                        # b250：向前窗从固定 300 字符改为**本函数起点**（function_scope_start），
+                        # 长 format! 里距 let 超过 300 字符的 $n 仍能找到本函数的 let，
+                        # 消除"整条被适配的 SQL 尾部假红"；函数起点同时排除上一个函数的同名 let。
+                        let_from = function_scope_start(stripped, pos, 300)
                         # 取离 pos 最近（窗口内最后一个）的 `let … = format!`：跨函数时
                         # 窗口里可能有上一个函数的同名 let，取第一个会把本函数的 $n
                         # 关联到错误函数体（b242 实测假红）。
@@ -817,6 +835,16 @@ pub async fn pv(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(),
     db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await
 }
 ''',
+    # 合规（b250）：长 `format!` 里的 `$n` 距 `let` 超过旧固定 300 字符窗时，
+    #   整条串仍被同一个 `adapt_placeholders(backend, &sql)` 消费，必须全豁免。
+    #   旧口径 `let_from = pos - 300` 找不到本函数的 let ⇒ 尾部 `$n` 假红（端到端复现
+    #   findings=1）；改按"本函数起点"取窗后整条 let 可见 ⇒ findings=0。
+    "placeholder_long_via_var.rs": '''
+pub async fn plv(db: &DatabaseConnection, backend: DatabaseBackend) -> Result<(), DbErr> {
+    let sql = format!("UPDATE bigtable SET c0 = 0, c1 = 1, c2 = 2, c3 = 3, c4 = 4, c5 = 5, c6 = 6, c7 = 7, c8 = 8, c9 = 9, c10 = 10, c11 = 11, c12 = 12, c13 = 13, c14 = 14, c15 = 15, c16 = 16, c17 = 17, c18 = 18, c19 = 19, c20 = 20, c21 = 21, c22 = 22, c23 = 23, c24 = 24, c25 = 25, c26 = 26, c27 = 27, c28 = 28, c29 = 29, note = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', tail = $1 WHERE id = $2");
+    db.execute_raw(Statement::from_sql_and_values(backend, adapt_placeholders(backend, &sql), vec![])).await
+}
+''',
     # 违规 7（b242）：跨函数的同名变量适配口不得洗绿本函数未适配的 `$1`。
     #   `insert_bad` 里的 sql 直接 execute_unprepared（未适配，必须报）；
     #   后面 `insert_ok` 里的同名 sql 虽过了 adapt_placeholders，但那属另一个函数，
@@ -947,6 +975,7 @@ EXPECT = {
     "placeholder_inline_format_adapted.rs": 0,
     "placeholder_adapted.rs": 0,
     "placeholder_via_var.rs": 0,
+    "placeholder_long_via_var.rs": 0,
     "placeholder_crossfn.rs": 1,
     "placeholder_partial.rs": 1,
     "placeholder_long_sql.rs": 1,

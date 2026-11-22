@@ -54,6 +54,11 @@ from pathlib import Path
 # b214：Rust 块注释词法单一事实源（块注释内属性不得当刀口）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
+# b250：S3 方言声明的判据改为「调用点落在方言分支 arm 内」（结构化区间），
+# 复用 dialect_audit 的成熟实现 backend_match_ranges（纯函数、顶层无副作用），
+# 不再用「本函数前缀出现 dialect token」的宽窗——后者让同函数内一条无关的
+# 上游 match/ph 洗绿下游独立裸 ? SQL（端到端合成复现 findings=0，应为 1）。
+from dialect_audit import backend_match_ranges  # noqa: E402
 
 # 仓库根 = 本脚本位置反推（不得写死任何副本树）
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,23 +76,10 @@ DIALECT_BRANCH = re.compile(r"DatabaseBackend::Postgres|DbBackend::Postgres")
 # 无关标识符的尾部当成方言助手，洗绿后接的裸 `?` SQL（真树 flow_graph.rs 里
 # `graph(` 有 30+ 处，已具备触发条件）。负向先行断言要求左侧不是标识符字符。
 PH_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])ph\s*\(")
-# b241：S3 的方言声明必须在**同一个函数体**内。此前取调用点前固定 1500 字符的
-# 宽窗，前一个无关函数里的 `DatabaseBackend::Postgres =>` 就能洗绿后一个函数的
-# 裸 `?` SQL（两调用相距 90 字符即可复现）。函数起点在掩码视图上找，避免字符串
-# 里的 `fn foo(` 干扰；找不到函数起点时才退回固定窗。
-# b245：函数起点判据**不认 `fn name(` 的正则**——它匹配不上泛型/生命周期函数
-# `fn foo<T: Clone>(` / `fn bar<'a>(`，于是这类函数里的裸 `?` SQL 找不到本函数起点，
-# 回退固定窗后把上一个函数的方言分支当成本函数的声明而洗绿（端到端合成复现：
-# 泛型函数的裸 `?` findings=0、改成非泛型同名函数 findings=1）。改为在掩码视图上
-# `rfind("fn ")` 直接定位最近的 `fn ` 关键字——与 `dialect_audit.function_scope_end`
-# 同一口径：泛型/lifetime/const/async/pub 一视同仁，且字符串/注释已被掩码置空不会干扰。
-def fn_scope_start(masked: str, pos: int, fallback_chars: int) -> int:
-    """`pos` 所在函数的 `fn ` 关键字起点（掩码视图），找不到才退回固定窗。"""
-    at = masked.rfind("fn ", 0, pos)
-    return at if at != -1 else max(0, pos - fallback_chars)
-
-
-WIDE_FALLBACK_CHARS = 1500
+# b241/b245 的 S3 判据（函数体宽窗 → rfind("fn ")）在 b250 被"调用落在方言 arm 区间内"
+# 的结构化判据取代（见 classify）：宽窗无法区分"上游无关 match"与"包裹调用的 match"，
+# 兄弟语句间仍会串味洗绿，同族三次洗绿缺陷在这里收口。区间判据复用 dialect_audit 的
+# backend_match_ranges，与方言审计本体单一事实源一致。
 
 
 def string_spans(text: str) -> list[tuple[int, int]]:
@@ -172,18 +164,26 @@ def classify(text: str, m: re.Match) -> str | None:
     #  - S3 在剥掉字符串/注释的掩码视图上搜方言 match arm（此前裸文本里
     #    `/* DatabaseBackend::Postgres */` 块注释即可洗绿）。
     code_call = mask_code_noise(call_text)
-    # 掩码等长 ⇒ 同一份视图上定位函数起点，下标直接切原文掩码。
-    masked = mask_code_noise(text)
-    # S3/S2 的"上游视野"必须止于本函数起点：跨函数的方言分支/助手与这条 SQL 无关。
-    # b245：起点用掩码视图的 rfind("fn ")（见 fn_scope_start），不用"fn name(" 正则——
-    # 后者匹配不上泛型函数，会把上一个函数的方言分支误当本函数声明而洗绿。
-    scope_start = fn_scope_start(masked, m.start(), WIDE_FALLBACK_CHARS)
-    wide = masked[scope_start : close + 1]
     if "sql_dialect::stmt" in code_call:
         return "S1-共享事实源"
-    if PH_CALL_RE.search(code_call) or PH_CALL_RE.search(wide):
+    # b250：S2/S3 的方言声明必须与**这条调用**直接关联，不得靠"本函数前缀宽窗"背书。
+    # 旧口径 `wide = masked[fn起点 : close]` 里只要出现过 ph( 或 dialect token，
+    # 同函数内一条**无关的**上游 match/ph 就把下游独立裸 ? SQL 洗绿——端到端合成复现：
+    # 合法 S2 构造 sql1 后紧接一条 "DELETE … ?" 独立 SQL，违规数 0（应为 1）。
+    # 这同时是 b241/b242/b245 三次固定窗/跨函数洗绿的同族残留（宽窗从 1500 缩到
+    # 函数体，但仍覆盖整个函数前缀，兄弟语句之间仍会串味）。
+    #
+    # 新口径按声明形态分别收口：
+    #  - S2：ph() 必须在调用实参内（`format!("…{}", ph(n))` 直接喂入）。上游构造
+    #    SQL 变量的形态（`let sql = format!(…ph(n)); f(backend, sql, …)`）实参是变量、
+    #    has_placeholder_literal 为假 ⇒ 早已走 S0 放过，不需要宽窗背书（19 组
+    #    selftest + 真树 0 违规证实无形态依赖宽窗）。
+    #  - S3：调用起点必须**落在方言分支 arm 的执行区间内**（`DbBackend::MySql => {…}`
+    #    包裹住调用），复用 dialect_audit.backend_match_ranges 的成熟区间判据；
+    #    这与 dialect_audit 本体的 S3 口径单一事实源一致，两把门禁不再各算一套。
+    if PH_CALL_RE.search(code_call):
         return "S2-本地方言助手"
-    if DIALECT_BRANCH.search(wide):
+    if any(s <= m.start() < e for s, e, _ in backend_match_ranges(text)):
         return "S3-方言分支"
     return None
 
@@ -335,6 +335,18 @@ SYNTH: list[tuple[str, str, int]] = [
         'fn safe() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n}\nfn vulnerable<\'a>(x: &\'a str) {\n    let s = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
         1,
     ),
+    # b250：同函数内"上游无关声明洗绿下游独立裸 ? SQL"——宽窗口径下这两条都是假绿
+    # （findings=0），新口径按"声明必须与本调用直接关联"判定，两条都应报违规。
+    (
+        "s2_sibling_ph_cannot_wash_green",
+        'fn a() {\n    let ph = |i: usize| -> String { format!("${i}") };\n    let sql1 = format!("SELECT a FROM t WHERE id = {}", ph(1));\n    let _ = Statement::from_sql_and_values(backend, sql1, [v.into()]);\n    let s2 = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
+        1,
+    ),
+    (
+        "s3_sibling_match_cannot_wash_green",
+        'fn a() {\n    let sql = match backend { DatabaseBackend::Postgres => "UPDATE t SET a = $1", _ => "UPDATE t SET a = ?" };\n    let _ = Statement::from_sql_and_values(backend, sql, [v.into()]);\n    let s2 = Statement::from_sql_and_values(backend, "DELETE FROM u WHERE id = ?", [id.into()]);\n}\n',
+        1,
+    ),
 ]
 
 
@@ -369,7 +381,8 @@ def run_selftest() -> int:
     print(
         f"SYNTH_OK：{len(SYNTH)} 组双向通过（S1/S2/S3 各一条、无占位符与 Rust `?` 控制组、"
         f"cfg(test) 截断与注释字面量两条刀口控制组、b213 四条注释/无关调用洗绿反例、"
-        f"b214 三条嵌套块注释反例、b245 两条泛型/生命周期函数洗绿反例）；真实仓当前违规 {len(live)} 处"
+        f"b214 三条嵌套块注释反例、b245 两条泛型/生命周期函数洗绿反例、"
+        f"b250 两条同函数兄弟语句 ph/match 洗绿反例）；真实仓当前违规 {len(live)} 处"
     )
     return 0
 
