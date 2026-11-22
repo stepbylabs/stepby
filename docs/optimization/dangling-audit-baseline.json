@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T01:50:17Z",
+  "generatedAt": "2026-11-22T02:18:17Z",
   "repos": {
     "": [
       {
@@ -159,6 +159,7 @@
         "2356b0576144b24a6f5290920ab30b723c03e4f9",
         "24941b1bb43a608c1486d02be41310b4ec380dfe",
         "249fd9d57a66a7947e18ae4a98392880e366d823",
+        "2667dc87e4535e0a2f471314398144d1f622956b",
         "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
         "2a9dc05adb45a6ce3810d3a77ea54ad8d9278a49",
         "2ae7a2036181cdc07bafb7715f21627101c69fe0",
@@ -509,6 +510,7 @@
     "34c00f71afe724dd3c572172774ac25898853250": "b246 lint-staged 在 vue 仓提交钩子内生成的两枚 WIP 备份（732281b/34c00f7，subject 均为 'WIP on main: 9374f0a'，两父=HEAD+index，即 git stash create 同形）。git rev-parse 732281b^{tree} = HEAD(b44e439)^{tree} = 7037ff1f95e75bd05d007ef339bfa21ab745909c（逐字符相同），34c00f7^{tree} 同值；git diff --name-only 各 0 文件 ⇒ 两枚 WIP 未携带任何未提交内容，本轮 index.scss 盖帽 + drawerViewportCap.guard.test.ts 已全部落在 HEAD b44e439。按树哈希尺（b86 §12）定性为已落地，双父包装归档 d068e1b/446c951 前移 refs/archive/lint-staged-backups（两枚 WIP 从归档可达）。",
     "0195e15c44f44c370a12fbf8f3302afb353e1cad": "b247 lint-staged 在 vue 仓提交钩子内生成 1 枚 WIP 0195e15（subject 'WIP on main: b44e439'，双父=HEAD+index，git stash create 同形）。git rev-parse 0195e15^{tree} = HEAD(19cefb5)^{tree} = bfd8baa9af4e0b1407d8fa427de49708f79284f9（逐字符相同），git diff --name-only 0 文件 ⇒ WIP 未携带任何未提交内容，本轮 F-01 三文件已全部落在 HEAD 19cefb5。按树哈希尺（b86 §12）定性为已落地，以旧归档 tip 446c951 + 0195e15 双父、tree=HEAD 生成包装 f14fa44，前移 refs/archive/lint-staged-backups（WIP 从归档可达）。",
     "f9c1d52af01a2b7e5c8ece62f9097bb930c0411d": "b248 lint-staged 在 vue 仓提交钩子内生成 1 枚 WIP f9c1d52（subject 'WIP on main: 19cefb5'，双父=HEAD+index，git stash create 同形）。git rev-parse f9c1d52^{tree} = HEAD(938bfc3)^{tree} = 29785eed496d8d7a5d69e7717ad4cd288f1aba36（逐字符相同），git diff --name-only 0 文件 ⇒ WIP 未携带未提交内容，本轮 mlevel-verify 8 处真断言已全部落在 HEAD 938bfc3。按树哈希尺（b86 §12）定性为已落地，以旧归档 tip f14fa44 + f9c1d52 双父、tree=HEAD 生成包装 6e55b16，前移 refs/archive/lint-staged-backups（WIP 从归档可达）。",
-    "2a9dc05adb45a6ce3810d3a77ea54ad8d9278a49": "b251 lint-staged 在 vue 仓提交 ea36d95 的钩子内生成 1 枚 WIP 2a9dc05（subject 'WIP on main: 938bfc3'，双父=HEAD+index）。与 b247/b248 树哈希相同的情形不同：本枚 ^{tree}=b3efdca，与提交后 HEAD(ea36d95)^{tree}=35810bc 不同，git diff 2a9dc05 HEAD 仅 1 文件 reloginLogoutDeadlock.test.ts 的 27+/7-，逐行核对全部为 prettier 花括号展开/换行（3 个测试、断言、X-Relogin-Internal 标记逐字一致），功能内容 100% 落在 HEAD，无未提交内容缺失。按 b171『作废/格式差异包装』先例：以旧归档 tip 6e55b16 + 2a9dc05 双父、tree=HEAD 生成包装 a79a561，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor 2a9dc05 新ref 通过。未执行任何不可逆清理（git gc --prune 禁止，b86 N-5）。"
+    "2a9dc05adb45a6ce3810d3a77ea54ad8d9278a49": "b251 lint-staged 在 vue 仓提交 ea36d95 的钩子内生成 1 枚 WIP 2a9dc05（subject 'WIP on main: 938bfc3'，双父=HEAD+index）。与 b247/b248 树哈希相同的情形不同：本枚 ^{tree}=b3efdca，与提交后 HEAD(ea36d95)^{tree}=35810bc 不同，git diff 2a9dc05 HEAD 仅 1 文件 reloginLogoutDeadlock.test.ts 的 27+/7-，逐行核对全部为 prettier 花括号展开/换行（3 个测试、断言、X-Relogin-Internal 标记逐字一致），功能内容 100% 落在 HEAD，无未提交内容缺失。按 b171『作废/格式差异包装』先例：以旧归档 tip 6e55b16 + 2a9dc05 双父、tree=HEAD 生成包装 a79a561，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor 2a9dc05 新ref 通过。未执行任何不可逆清理（git gc --prune 禁止，b86 N-5）。",
+    "2667dc87e4535e0a2f471314398144d1f622956b": "b252 提交 stepby-vue（d2ee31b）时 lint-staged 的 prettier --write 在钩子内生成 1 枚 WIP 2667dc8（subject 'WIP on main: ea36d95'，父 ea36d95）。WIP^{tree}=e3e49d86450901b29b0ced4274701e4f55ab48f0 与正式提交 d2ee31b^{tree} 逐字符相同，git diff 2667dc8 d2ee31b 零输出 ⇒ 钩子未改一字、备份无独有内容（同 b217 95e66a4 / b228 6acadb5 树哈希纪律）；归档包装 5bb8c17（父=a79a561+2667dc8，树=HEAD e3e49d8）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

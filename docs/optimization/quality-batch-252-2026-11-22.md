@@ -88,12 +88,12 @@
 
 ## 6 终态回填
 
-- **三仓终态哈希**：stepby-vue `d2ee31b` / stepby-axum `07794aa` / 根仓见随后哈希回填提交
-  （本台账无法记录自己的提交哈希，按项目惯例由后续 docs 提交回填真值）。
+- **三仓终态哈希**：stepby-vue `d2ee31b` / stepby-axum `07794aa` / 根仓 `4baaa26`
+  （台账哈希回填为随后的 docs 提交，按惯例本台账无法记录自己的提交哈希）。
 - **门禁终态**：起点 69 PASS + 变化面 70 PASS + prettier 复验 1 PASS = 全绿，FAIL 0 / UNRUN 0。
 - **错误警告终态**：vue-tsc 0 / eslint 0 / prettier 全合规 / clippy 0 warning / py_compile OK / eol OK / doc_baseline 一致。
 
 ## 7 悬挂提交处理与提交
 
-- 提交序列：vue `d2ee31b` → axum `07794aa` → 根仓（脚本 + CHANGELOG + 本台账 + 2 gitlink）→ 台账哈希回填 docs 提交。
-- 悬挂：vue 提交触发 lint-staged（prettier --write），提交后审计确认是否产生 WIP；若有，按 b86 §12 树哈希尺回查 + 归档 refs/archive/lint-staged-backups + baseline 登记（详见随后回填）。
+- 提交序列：vue `d2ee31b` → axum `07794aa` → 根仓 `4baaa26`（脚本 + CHANGELOG + 本台账 + 2 gitlink）→ 台账哈希回填 docs 提交。
+- **悬挂**：vue 提交 d2ee31b 的 lint-staged 生成 1 枚 WIP `2667dc8`（父 ea36d95）。树哈希尺回查：`2667dc8^{tree}=e3e49d8` 与 `d2ee31b^{tree}` 逐字符相同、`git diff` 零输出 ⇒ 钩子未改一字、无独有内容。按 b86 §12 / b91 通道以 `commit-tree` 生成双父包装 `5bb8c17`（父=旧 ref a79a561+2667dc8，树=HEAD e3e49d8）挂 `refs/archive/lint-staged-backups`；disposition 登记入 dangling baseline，`--update-baseline` 重算后归档覆盖 170→171 枚。终点悬挂审计 ✅：18 枚全在基线、无新增不可达提交。三仓 tracked 干净、gitlink 逐字符一致。
