@@ -379,12 +379,38 @@ def _call_args(text: str, open_paren: int) -> tuple[list[str], bool]:
     return args, False
 
 
-def _literal_true_arg(text: str, open_paren: int) -> bool:
-    """record/recordSoft 的**第三个顶层实参**是否为字面 `true`（判据位置）。"""
+# b248 P2：record 族存在两种真实签名——
+#   `record(module, name, passed, detail)`（main/deep-e2e/a11y 等，判据位 index 2）
+#   `record(name, ok/passed, detail)`（fieldperm-smoke/mlevel-verify，判据位 index 1）
+# 旧实现硬编码 index 2 ⇒ 后者的 `record('M7-x', true)` 恒真断言整族逃逸（mlevel-verify
+# 真树 6 处）。按 b194「判据位由函数定义事实派生，不按文件名单点补丁」的哲学，这里从
+# `function record(形参…)` 的形参名派生判据位：第二参是判定名（passed/ok/cond/…）⇒ 1，
+# 否则维持 2。新签名/改名自动适配，无需再补名单。
+_JUDGE_PARAM_NAMES = {"passed", "ok", "cond", "result", "success"}
+_RE_RECORD_DEF = re.compile(r"\bfunction\s+(record(?:Soft|Skip)?)\s*\(")
+
+
+def _judge_arg_indices(code_text: str) -> dict[str, int]:
+    """按函数定义派生各 record 族函数的判据实参位（0-based）。"""
+    out: dict[str, int] = {}
+    for m in _RE_RECORD_DEF.finditer(code_text):
+        op = code_text.index("(", m.start(1))
+        params, ok = _call_args(code_text, op)
+        if not ok or len(params) < 2:
+            continue
+        # 第二参名去掉默认值（如 `passed = false` → `passed`）
+        second = params[1].strip().split("=", 1)[0].strip()
+        if second.lower() in _JUDGE_PARAM_NAMES:
+            out[m.group(1)] = 1
+    return out
+
+
+def _literal_true_arg(text: str, open_paren: int, judge_index: int = 2) -> bool:
+    """record/recordSoft 的**判据位实参**是否为字面 `true`（判据位置按定义派生）。"""
     args, ok = _call_args(text, open_paren)
-    if not ok or len(args) < 3:
+    if not ok or len(args) <= judge_index:
         return False
-    return args[2].strip() == "true"
+    return args[judge_index].strip() == "true"
 
 
 def _skip_fake_200(text: str, open_paren: int) -> bool:
@@ -519,6 +545,8 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
     # `if(x) record(1,...,true); else record(2,...,true)`）。旧实现每行只 re.search 一次且
     # recordSkip 优先，行内第一处之后的调用全逃逸（b188）。改为 finditer 逐处按各自偏移解析。
     CALL_RE = re.compile(r"\brecord(?:Soft|Skip)?\s*\(")
+    # b248：判据位按本文件的 record 函数定义派生（两参签名 index 1 / 四参签名 index 2）
+    judge_idx = _judge_arg_indices(code_text)
     for i in range(1, len(lines) + 1):
         stripped = code_lines[i - 1].strip()
         # 纯注释行一律跳过（双保险）：code 视图里未闭合的跨行模板串可能让文档注释行
@@ -548,13 +576,20 @@ def scan_text(text: str, path: str = "<synthetic>") -> dict:
                     findings.append({"kind": "skip-fake-200", "file": path.replace(os.sep, "/"),
                                      "line": i, "text": _snippet(lines, i), "note": ""})
                 continue  # recordSkip 第三参是 reason，不走 record 判据
-            if _literal_true_arg(code_text, open_paren):
+            # b248：record 族判据位由本文件函数定义派生（两参签名 1 / 四参签名 2）
+            fname = re.match(r"\b(record(?:Soft|Skip)?)", hit.group(0)).group(1)
+            ji = judge_idx.get(fname, 2)
+            if _literal_true_arg(code_text, open_paren, ji):
                 findings.append({"kind": "literal-true", "file": path.replace(os.sep, "/"),
-                                 "line": i, "text": _snippet(lines, i), "note": ""})
+                                 "line": i, "text": _snippet(lines, i), "note": f"{fname} 第{ji+1}参"})
             # 恒真比较只按**判定实参**判（b79 订正）：detail 参数里 `rowCount >= 0 ? ', rows=' : ''`
             # 是显示三元（rowCount 用 -1 表示"读取失败"，本身可假），报成恒真会逼人改用例消警。
             args_ge, ok_ge = _call_args(code_text, open_paren)
-            judge_ge = args_ge[2] if ok_ge and len(args_ge) >= 3 else stripped
+            judge_ge = (
+                args_ge[ji]
+                if ok_ge and len(args_ge) > ji
+                else stripped
+            )
             for m2 in RE_GE_ZERO.finditer(judge_ge):
                 name = m2.group(1)
                 leaf = name.rsplit(".", 1)[-1]
@@ -952,6 +987,23 @@ def selftest() -> int:
         problems.append("记账式 check 文件未被识别为断言面（采集面漏 check 族）")
     if has_record_site("function check(x) { return x }"):
         problems.append("普通 check helper 被误当断言面（采集面过宽）")
+
+    # —— b248：record 两参签名（name, passed, detail）判据位在第二参，由定义派生 ——
+    # mlevel-verify.mjs 真树 6 处 record('M7-x', true) 因旧实现硬编码第三参而整族逃逸。
+    two_arg_text = "\n".join([
+        "function record(name, passed, detail = '') { results.push({ name, passed }) }",  # 定义：不报
+        "record('a', ok, 'detail')",  # 变量判据：不报
+        "record('b', true)",  # 字面 true 在第二参：必报（第 2 行）
+        "record('c', rows.length >= 0)",  # 恒真比较在第二参：必报 ge-zero（第 3 行）
+        "record('d', passed, 'detail >= 0')",  # detail 里比较不算判据：不报
+    ])
+    two_arg = scan_text(two_arg_text, "<two-arg-record-synth>")
+    ta_true = sorted(f["line"] for f in two_arg["findings"] if f["kind"] == "literal-true")
+    ta_ge = sorted(f["line"] for f in two_arg["findings"] if f["kind"] == "ge-zero")
+    if ta_true != [3]:
+        problems.append(f"两参 record 字面 true 命中行应为 [3]，实得 {ta_true}（判据位派生失效）")
+    if ta_ge != [4]:
+        problems.append(f"两参 record 恒真比较命中行应为 [4]，实得 {ta_ge}")
 
     # —— b215：跨行模板里的示例 record/check 是文档，不是判据现场（假红）——
     # 逐行重起 quote 状态时，模板第二行行首必判"不在串内" ⇒ 文档里的 record(...,true)
