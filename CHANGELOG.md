@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **SCIM 形状守卫自指缺陷与文档断链**（b266，预先存在问题）：`scim_service` 的对外错误原文形状守卫用单参数 `concat!` 拼 needle，既触发 `clippy -D warnings` 的 `useless_concat` 错误（编译失败），又让"字面量 split 以避免自指恒红"的注释承诺落空；拆成双参数后 clippy 与判据同时成立（变异实证仍精确转红）。同文件 doc 注释对模块私有 `scim_error_response` 写了无法解析的 intra-doc 链接，rustdoc `-D warnings` 下报断链；改为与普通反引号引用口径一致的名字引用，不扩大函数可见面。两处均为 b264 引入、其变化面验证漏跑 clippy/docgate 而潜伏。
+- **CI checkout 守卫脚本编码守卫缺失**（b266，预先存在问题）：b261 新增的 `ci_checkout_guard.py` 打印中文判据却未设 stdio UTF-8，GBK 控制台上第一条中文 print 即崩（判据没跑先挂）。按仓库标准口径补 `reconfigure(encoding="utf-8", errors="replace")`，pcdisc 门禁由 FAIL 转绿。
 - **SCIM 对外错误体内部错误原文外泄收口**（b264）：`scim_service` 的会话撤权失败与口令哈希失败
   两处把 `StoreError`（带 Redis 命令 / SQL 原文）与 argon2 错误原文拼进 `ScimError.detail`，被原样
   序列化给外部 IdP——b259 只收口了 `DbErr`，这两类是同族漏网。新增 `scim_internal_error` 单源
