@@ -195,7 +195,14 @@ def audit_file(path: str, rel: str, text: str) -> list[tuple[str, str]]:
                     if "groups" not in keys:
                         out.append(("yaml-shape", f"Prometheus 规则缺 groups（实际键：{sorted(keys)[:6]}）"))
     elif ext == ".json":
-        if not head.startswith(("{", "[")):
+        # b257：run-gates.py --log 写出的日志用 .json 扩展名但内容是**文本日志**（首行
+        # `# interpreter=...` 是其固定自打前缀，见 run-gates.py:1941），且被 .gitignore
+        # 的 `/_b[0-9]*` 排除——它们是验证留证，不是 JSON 配置。按**内容事实**识别并跳过
+        # （合法 JSON 配置不可能以 `# interpreter=` 开头，零误伤；不按文件名列表补丁）。
+        # 若不排除，每轮全量门禁都会因上一轮日志 selftest 假红（b252/b253 日志早已在报）。
+        if head.startswith("# interpreter="):
+            pass
+        elif not head.startswith(("{", "[")):
             out.append(("json-shape", f"JSON 文件首行不是对象/数组：{head[:60]!r}"))
         else:
             try:
@@ -286,6 +293,9 @@ SELFTEST_CASES = [
     # b217 G3：批次号紧邻 CJK（`批次71台账`）必须采到，与带空格排版结论一致
     ("docs/optimization/quality-batch-73-2026-10-18.md",
      "# 批次71台账\n\n此处正文批次号与文件名（73）不符。\n", "md-title"),
+    # b257 负控：确属坏 JSON（首行既非 `{[` 也非门禁日志标记）仍必须报——防止豁免把
+    # "所有非 JSON 开头的 .json" 一并放过（那样真损坏配置会假绿）。
+    ("config/bad.json", "# just a comment\nnot json at all\n", "json-shape"),
 ]
 
 
@@ -295,6 +305,10 @@ SELFTEST_CLEAN = [
      '{\n  "compilerOptions": {\n    // 严格性\n    "strict": true,\n    "paths": { "@/*": ["src/*"] },\n  }\n}\n'),
     ("deploy/helm/stepby/templates/ok.yaml",
      'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ include "stepby.fullname" . }}\ndata:\n  a: "1"\n'),
+    # b257：run-gates --log 产物（文本日志用 .json 扩展名、被 gitignore 的 /_b[0-9]* 排除）
+    # 不得被当坏 JSON 误报——这是起点全量门禁 cfgstruct 唯一 FAIL 的根因。
+    ("_b257_baseline.json",
+     "# interpreter=C:\\python.exe node=C:\\node.exe\n\n=== gatesynth ===\nSYNTH_OK\n"),
 ]
 
 

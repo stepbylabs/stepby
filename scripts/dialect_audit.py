@@ -39,12 +39,16 @@ import re
 import sys
 import tempfile
 import shutil
+from pathlib import Path  # noqa: E402  （b257：workspace 成员派生需要 Path）
 
 # b221：cfg(test) 属性判定必须在"剥掉字符串/raw/字符/注释"的视图上做——raw 串里的
 # 假 `#[cfg(test)]` 曾被 rfind 当成真属性，把后面整段生产 SQL 判成测试面豁免（假绿）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_mask_noise  # noqa: E402
 from prod_face import prod_spans, in_prod  # noqa: E402  （b253：测试区判定单一事实源）
+# b257：采集目录从 Cargo.toml workspace 成员派生（与 pgscan 及 rust_hygiene / iflet_ok /
+# placeholder_flag / metrics_doc 共用单源），不硬编码三目录——新增成员 crate 静默漏扫。
+from prod_face import workspace_crate_roots  # noqa: E402
 
 
 def enclosing_string_literal(code: str, pos: int) -> tuple[int, int] | None:
@@ -1095,8 +1099,11 @@ def main() -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     root = args.root or os.path.dirname(here)
     targets = []
-    for sub in ("stepby-axum/src", "stepby-axum/migration/src", "stepby-axum/governance/src"):
-        d = os.path.join(root, sub)
+    # b257：workspace 成员从 Cargo.toml 派生（根目录不存在时 workspace_crate_roots 自行
+    # fail-closed）。派生的 src 目录当前恰为原硬编码三目录，逐字符兼容；新增成员自动进面。
+    axum_dir = os.path.join(root, "stepby-axum")
+    for crate_root in workspace_crate_roots(Path(axum_dir)):
+        d = os.path.join(str(crate_root), "src")
         if os.path.isdir(d):
             targets.extend(walk(d))
 

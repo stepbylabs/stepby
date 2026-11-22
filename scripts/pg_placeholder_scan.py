@@ -55,6 +55,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
 from prod_face import prod_mask  # noqa: E402  （b253：item-level cfg 测试区掩码单一事实源）
+# b257：采集根从 Cargo.toml 的 workspace 成员派生（与 rust_hygiene / iflet_ok / placeholder_flag
+# / metrics_doc 四把零容忍门禁共用单源），不再硬编码三目录——新增成员 crate 会静默漏扫裸 `?`。
+from prod_face import workspace_crate_roots  # noqa: E402
 # b250：S3 方言声明的判据改为「调用点落在方言分支 arm 内」（结构化区间），
 # 复用 dialect_audit 的成熟实现 backend_match_ranges（纯函数、顶层无副作用），
 # 不再用「本函数前缀出现 dialect token」的宽窗——后者让同函数内一条无关的
@@ -65,10 +68,14 @@ from dialect_audit import backend_match_ranges  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 AXUM = ROOT / "stepby-axum"
 # 采集根：后端生产码。相对 `AXUM`，这样合成夹具能复用同一个 scan()。
-# b239：补 `governance/src` —— 同工作区的第二个 crate 里同样会写裸 SQL。
-# `dialect_audit.py` 的采集面早已含它（`stepby-axum/governance/src`），两把尺口径不一致时
-# 新文件落进哪一边全凭运气：本锁漏扫却报"零违规"，是最难发现的那种假绿。
-ROOTS = ["src", "migration/src", "governance/src"]
+# b239 起补 `governance/src`；b257 改为从 Cargo.toml workspace 成员派生——硬编码清单在
+# 新增成员 crate 时会静默漏扫裸 `?`（"没扫到"被读成"零违规"）。派生结果当前为
+# `["src", "governance/src", "migration/src"]`，与原清单逐字符一致（零误伤）；成员 crate
+# 的 src 缺失/面空由 workspace_crate_roots 的上游 prod_rust_files 各自 fail-closed。
+ROOTS = [
+    ("" if c == AXUM else c.relative_to(AXUM).as_posix() + "/") + "src"
+    for c in workspace_crate_roots(AXUM)
+]
 # 判据自己的家必然含被禁形态的示例串（同 prod_scan 的 SCANNER_SELF 纪律）
 SELF_EXEMPT = {"src/common/sql_dialect.rs"}
 CALL_RE = re.compile(r"from_sql_and_values\s*\(")
