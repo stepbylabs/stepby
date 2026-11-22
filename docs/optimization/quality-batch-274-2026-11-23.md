@@ -42,13 +42,35 @@
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| OAuth 集成（含 V-1 新用例） | `cargo test --lib integration_tests::sys_oauth` | **6 passed** |
-| SSO 集成（W-1 消费点全链） | `cargo test --lib integration_tests::sso` | 后台验证 |
-| WebAuthn 集成（W-2） | `cargo test --lib integration_tests::webauthn` | 后台验证 |
-| fmt/clippy/vue-tsc | 全量静态 | 后台验证 |
-| 前端 prettier | 20 个修改文件 | 后台验证 |
+| OAuth 集成（含 V-1 新用例三分支断言） | `cargo test --lib integration_tests::sys_oauth` | **6 passed** |
+| SSO 集成（W-1 消费点全链，4b/4c 钉新语义） | `cargo test --lib integration_tests::sso` | **24 passed** |
+| WebAuthn 集成（W-2） | `cargo test --lib integration_tests::webauthn` | **9 passed** |
+| fmt/clippy 全量静态 | `cargo fmt --check` / `cargo clippy -- -D warnings` | **PASS / PASS** |
+| 前端类型/eslint/prettier | `vue-tsc --noEmit` / `eslint` / `prettier --check` | **全 PASS**（20 文件） |
+| 前端相关测试 | `vitest run store/permission+user, utils/permission, FileUpload/ImageUpload, views/ai` | **7 文件 69 passed** |
+| 门禁子集 | `run-gates.py`（eolcheck/dangaudit/tenant/docnum/heading/mdtable/dupdoc/prettier/fmt/clippy 等） | **15/15 PASS** |
+| 悬挂审计 | `dangling_audit.py` | **零新增**（21 枚全在基线；lint-staged 备份 `235805b` 树=HEAD 整树 `7c0541b` 已归档 `5dbf406` + 基线登记） |
 
-## 4. 豁免记录（侦查判定非缺陷，留痕备查）
+**语义变更记录（W-1）**：consent 票据"校验不匹配"从**不烧票**改为**烧票**（consume 原子取删的固有语义）——这是修复的组成部分而非副作用：旧语义允许拿到票的攻击者无限穷举绑定参数（state/nonce/PKCE），新语义只给一次试参机会；正常用户表单由服务端回填不会传错，真传错重走 authorize 拿新票（测试 4c 证明）。既有测试 4b 钉旧语义，已更新为钉新语义。
+
+## 4. 提交
+
+- **终态**：stepby-axum `12e53a4`（8 文件 +189/-17）· stepby-vue `b46a33d`（20 文件 +132/-32，
+  新增 `constants/identity.ts`）· 根仓 `28a4273`（本文件 + CHANGELOG + 悬挂基线）。
+- **axum**：`service/sys_oauth_service.rs`（V-1）、`service/sso_service.rs`（W-1）、
+  `service/webauthn_service.rs`（W-2）、`main.rs`（Y'-1）、`locales/{zh-CN,en-US}.yml`
+  （i18n 键 ×2×2）、`integration_tests/sys_oauth.rs`（+1 用例）、`integration_tests/sso.rs`（语义更新）。
+- **vue**：`constants/identity.ts`（新建）、`store/modules/{permission,user}.ts`、
+  `utils/permission.ts`、`directive/permission/{hasRole,hasPermi}.ts`、
+  `components/{FileUpload,ImageUpload,TenantColumn}/index.vue`、
+  `views/ai/panel/index.vue`、`views/dashboard/QuickEntryPanel.vue`、
+  `views/monitor/{ip-location,pat,online}/index.vue`、
+  `views/system/config/index.vue`、`views/system/tenant/index.vue`、
+  `views/system/tenant/{nav,domain}/index.vue`、`views/system/user/profile/patToken.vue`、
+  `views/system/oauth/provider/index.vue`。
+- **三仓工作区终态清洁**（`git status --porcelain` 全 0）。
+
+## 5. 豁免记录（侦查判定非缺陷，留痕备查）
 
 - V-2 族：管理端 internal 错误透传（oper_log 24 处/dict/upload/gen 等）——RBAC 内管理员可见，豁免；未来权限映射漏配时是泄漏面，已记观察项。
 - Y'-2~7：0.0.0.0 缺省（文档化反代部署）、127.0.0.1 回放基址（设计意图 fail-closed）、get_local_ip 兜底、SMS/GeoLite2 固定端点、弱口令黑名单字典、feature 双分支——均非缺陷。
