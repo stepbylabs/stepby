@@ -84,4 +84,4 @@
 - **悬挂分析**：起点唯一裸悬挂 `4682cf9` 仍是 b242 amend 旧提交（tree 与 a05b343 全等、无独有内容），早已登记为已知悬挂；按树哈希尺维持登记不合并。
 - **提交序列**：axum（B1）→ vue（F1）→ 根仓（G1 + 台账 + CHANGELOG + gitlink）。
 - **悬挂处理**：vue 提交 daf81b8 时 husky 生成 WIP `61e64fa`，树哈希 `d56f532` 与 HEAD daf81b8 逐字符相同、diff 零输出 ⇒ 钩子未改一字。双父包装 `51de1df`（父=旧 ref 3975fb2 + 61e64fa，树=HEAD）挂 `refs/archive/lint-staged-backups`；disposition 写证据、`--update-baseline` 后 archived 172→173 枚。终点悬挂审计：18 枚全在基线、无新增。
-- **终态三仓哈希**：stepby-axum `10b384b` / stepby-vue `daf81b8` / 根仓（主提交哈希由随后的 docs 回填提交记录，按惯例本台账无法记录自己所在的提交哈希）。
+- **终态三仓哈希**：stepby-axum `10b384b` / stepby-vue `daf81b8` / 根仓 `4e82fa0`（主提交；台账自引用哈希由随后的 docs 回填提交记录，按惯例本台账无法记录自己所在的提交哈希）。
