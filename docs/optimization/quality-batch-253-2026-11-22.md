@@ -77,10 +77,11 @@
 
 ## 6 终态回填
 
-- **三仓终态哈希**：stepby-vue `2815e81` / stepby-axum `07794aa`（本轮无 axum 源代码改动，HEAD 不变）/ 根仓 `见随后哈希回填提交`（本台账无法记录自己的提交哈希，按惯例由后续 docs 提交回填真值）。
+- **三仓终态哈希**：stepby-vue `2815e81` / stepby-axum `07794aa`（本轮无 axum 源代码改动，HEAD 不变）/ 根仓 `b280bc2`（台账哈希回填为随后的 docs 提交，按惯例本台账无法记录自己的提交哈希）。
 - **门禁终态**：起点 71 PASS + 变化面 74 PASS = 全绿，FAIL 0 / UNRUN 0。
 - **错误警告终态**：vue-tsc 0 / eslint 0 警告 / prettier 全合规 / 三门禁 selftest 全绿 / prod_face 69 条 / eol 一致。
 
 ## 7 悬挂提交处理与提交
 
-（提交后回填：钩子 WIP 树哈希尺回查、归档、悬挂审计；vue→根仓提交序列。本轮无 axum 源代码改动。）
+- 提交序列：vue `2815e81` → 根仓 `b280bc2`（脚本 + CHANGELOG + 本台账 + vue gitlink）→ 哈希回填 docs 提交。本轮无 axum 源代码改动（HEAD 仍 `07794aa`，gitlink 不变）。
+- **悬挂**：vue 提交 2815e81 的 lint-staged（eslint --fix + prettier --write）生成 1 枚 WIP `074ac15`（父 d2ee31b）。树哈希尺回查：`074ac15^{tree}=bfc5a42` 与 `2815e81^{tree}` 逐字符相同、`git diff` 零输出 ⇒ 钩子未改一字、无独有内容。按 b86 §12 / b91 通道 `commit-tree` 双父包装 `3975fb2`（父=旧 ref 5bb8c17+074ac15，树=HEAD bfc5a42）挂 `refs/archive/lint-staged-backups`；disposition 登记入 baseline，`--update-baseline` 后归档覆盖 171→172 枚。终点悬挂审计 ✅：18 枚全在基线、无新增。三仓 tracked 干净、gitlink 逐字符一致。
