@@ -319,12 +319,19 @@ def backend_match_ranges(code: str) -> list[tuple[int, int, str]]:
                         if d not in named:
                             ranges.append((cand, end, d))
     # `== / != / matches!(x, …)` 与谓词 is_sqlite(…) 之后的那块
-    pat = re.compile(r"(?:==|!=|matches!\([^,]+,\s*)\s*(?:DatabaseBackend|DbBackend|Dialect)::(\w+)|\bis_(sqlite|postgres|mysql)\s*\(")
+    # b254：`!= X` 的历史 bug——它把 `if backend != Postgres { … }` 整块登记成
+    # Postgres 区间，于是"非 PG 分支里的 $n"（本应报错，PG 占位符只能出现在 PG 分支）
+    # 拿到了 Postgres 背书被洗绿（假绿）。修法：`==`/`matches!` 仍登记为该方言；
+    # `!= X` 登记为**除 X 外所有方言**（与 `_ =>` 兜底臂同语义）——这样 $n 在
+    # `!= Postgres` 块里拿不到 Postgres 背书⇒报出；? 仍能拿到 Sqlite/MySql 背书。
+    pat = re.compile(r"(==|!=|matches!\([^,]+,\s*)\s*(?:DatabaseBackend|DbBackend|Dialect)::(\w+)|\bis_(sqlite|postgres|mysql)\s*\(")
     for m in pat.finditer(code):
-        if m.group(1):
-            dialect = {"Sqlite": "Sqlite", "MySql": "MySql", "Postgres": "Postgres"}.get(m.group(1))
+        if m.group(2):
+            dialect = {"Sqlite": "Sqlite", "MySql": "MySql", "Postgres": "Postgres"}.get(m.group(2))
+            operator = m.group(1)
         else:
-            dialect = {"sqlite": "Sqlite", "postgres": "Postgres", "mysql": "MySql"}[m.group(2)]
+            dialect = {"sqlite": "Sqlite", "postgres": "Postgres", "mysql": "MySql"}[m.group(3)]
+            operator = "=="
         if dialect is None:
             continue
         brace = code.find("{", m.end())
@@ -333,7 +340,12 @@ def backend_match_ranges(code: str) -> list[tuple[int, int, str]]:
         close = _match_brace(code, brace)
         if close is None:
             continue
-        ranges.append((brace, close + 1, dialect))
+        if operator == "!=":
+            for d in all_d:
+                if d != dialect:
+                    ranges.append((brace, close + 1, d))
+        else:
+            ranges.append((brace, close + 1, dialect))
     ranges.extend(_chain_ranges(code))
     return ranges
 
@@ -514,6 +526,12 @@ def _cond_dialect(code: str, pos: int) -> tuple[int, str] | None:
     if m:
         d = {"sqlite": "Sqlite", "postgres": "Postgres", "mysql": "MySql"}[m.group(1)]
         return pos + m.end(), d
+    # b254：`!= DatabaseBackend::X` 不是"单一方言条件"——它的块覆盖除 X 外所有方言，
+    # 塞进单方言的 if/else-if 链模型会把 `!= Postgres` 误认成 Postgres 臂并给块内 $n
+    # 错误背书（假绿，与主 pat 的同类 bug 同源）。主 pat 已按"除 X 外所有方言"登记，
+    # 这里返回 None 让链逻辑跳过，两者不再冲突（少背书只可能假红，真树 != 计数为 0）。
+    if re.match(r"[^\{\n]{0,80}?!=", code[pos:]):
+        return None
     m = re.match(r"[^\{\n]{0,80}?DatabaseBackend::(Sqlite|MySql|Postgres)", code[pos:])
     if m:
         return pos + m.end(), m.group(1)
@@ -953,6 +971,26 @@ mod tests {
     fn t() { let s = "INSERT OR IGNORE INTO t VALUES (3)"; let _ = s; }
 }
 ''',
+    # b254：`!= X` 不得把整块登记为 X 方言。非 PG 分支里用 PG 专属 `::jsonb`（allowed
+    # 仅 Postgres）本应报出；旧 bug 把整块当 Postgres 区间 ⇒ 洗绿（假绿）。
+    "ne_postgres_uses_pg_only.rs": '''
+pub fn q(backend: DatabaseBackend) {
+    if backend != DatabaseBackend::Postgres {
+        let sql = "SELECT data::jsonb FROM t";
+        let _ = sql;
+    }
+}
+''',
+    # 对照组：`!= Postgres` 块里用 `$1` 是合规的（SQLite 驱动也接受 $n，allowed 含 Sqlite），
+    # 修法把块登记为 Sqlite/MySql 后仍须放行，不得因修 `!=` 制造假红。
+    "ne_postgres_uses_dollar.rs": '''
+pub fn q(backend: DatabaseBackend) {
+    if backend != DatabaseBackend::Postgres {
+        let sql = "UPDATE t SET a = $1";
+        let _ = sql;
+    }
+}
+''',
 }
 
 EXPECT = {
@@ -982,6 +1020,8 @@ EXPECT = {
     "raw_json_url.rs": 1,
     "raw_fake_cfg_test.rs": 1,
     "real_cfg_test_still_exempt.rs": 1,
+    "ne_postgres_uses_pg_only.rs": 1,
+    "ne_postgres_uses_dollar.rs": 0,
 }
 
 

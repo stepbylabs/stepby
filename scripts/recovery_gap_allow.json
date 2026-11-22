@@ -183,5 +183,15 @@
     "verdict": "判据反例路径（注释里按设计不存在）",
     "reason": "b231 在 scripts/run-gates.py 的 `_norm_repo_path` 注释与 selftest 夹具里写入 `stepby-vue/scripts/run-gates.py` 作为「跨仓同名假覆盖」的反例路径——它**必须不存在**：门禁判据靠它验证『根仓 scripts/run-gates.py 的登记不得误覆盖 vue 仓同名脚本』，真在 vue 仓建一个同名文件会让那条反脆弱自检退化（参同族 `scripts/definitely_not_a_real_gate.py` 的登记理由）。这不是恢复缺失，也不是文档抄错路径，而是判据自己的合成输入。b231–b236 只跑变化面子集未覆盖 recover，b237 第十轮全量首次暴露；登记为定性而不是补空文件（补文件等于把反例变成恒绿）。",
     "refs": "scripts/run-gates.py:714、scripts/run-gates.py:1045、docs/optimization/quality-batch-231-2026-11-21.md:35"
+  },
+  "scripts/lib/nested.py": {
+    "verdict": "判据夹具（按设计不存在）",
+    "reason": "b246 G2 修 py_console_discipline 的 os.listdir 单层漏扫时，用 scripts/lib/nested.py 作变异测试的合成夹具——「临时树里放一个含中文 print 的 scripts/lib/nested.py，旧单层扫描 [] 假绿、新递归扫描抓到」。该路径由 mkdtemp 临时目录承载、随自检结束删除，按设计不存在。补空文件会让这条反脆弱用例退化（旧扫描也能扫到 ⇒ 假绿被坐实的能力消失），与 scripts/definitely_not_a_real_gate.py、stepby-vue/scripts/run-gates.py 的登记理由同族。登记为定性而不是建文件。",
+    "refs": "docs/optimization/quality-batch-246-2026-11-22.md:36、scripts/py_console_discipline.py"
+  },
+  "stepby-axum/src/x.rs": {
+    "verdict": "判据夹具（路径形状样例，按设计不存在）",
+    "reason": "scripts/placeholder_flag_scan.py:811 与 scripts/config_structure_audit.py:18/144/145 的注释里，stepby-axum/src/x.rs 用作「相对路径表示法」的形状样例（说明 prod_face 返回相对 crate 根的 src/x.rs、而 allow 表用相对仓根的 stepby-axum/src/x.rs），不是对该文件的真实引用。x.rs 是占位文件名（x 表示任意示例），按设计不存在；补空文件反而会让「全 workspace 采集面」这类判据的形状说明失去意义。与 scripts/definitely_not_a_real_gate.py 同族，登记定性不建文件。",
+    "refs": "scripts/placeholder_flag_scan.py:809-811、scripts/config_structure_audit.py:18/144-145"
   }
 }
