@@ -203,8 +203,9 @@ count, ttl)`（闭包循环改为调用）；`Err` 臂 best-effort `store.del`�
   dangaudit / prettier / vue-tsc 全绿（本轮改动不触共享扫描刀口）。
 - **悬挂**：vue lint-staged 备份按 b91 归档机制并入 `refs/archive/lint-staged-backups`
   + 基线登记（复审零新增）；根仓无孤儿（本轮无 reset 操作）。
-- **终态**：stepby-axum `<axum>` · stepby-vue `<vue>` · 根仓 `<root>`（本文件 +
-  CHANGELOG + gitlink）。
+- **终态**：stepby-axum `dd01117` · stepby-vue `454ef30` · 根仓 `d2d3a80`（本文件 +
+  CHANGELOG + gitlink）→ `fc83304`（悬挂基线登记）→ `211e1ce`（tenant 白名单随
+  find_chained 改名更新）。
 - **stepby-axum**：`repository/sys_oper_log.rs`、`service/sys_oper_log_service.rs`、
   `common/datetime.rs`、`common/resource_gate.rs`（注释）、
   `migration/…/m20261008_000001_log_archive_anchor.rs`（注释）、
