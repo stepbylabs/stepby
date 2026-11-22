@@ -186,7 +186,7 @@ FlowDefinition::find()
 
 ### 7.2 提交
 
-- **终态**：stepby-axum `dabe315` · 根仓（下一次提交） · stepby-vue `4bbef25`（无改动）。
+- **终态**：stepby-axum `dabe315` · 根仓 `6a3066e` · stepby-vue `4bbef25`（无改动）。
 - **stepby-axum**：`service/sys_flow_service.rs`、`service/global_search_service.rs`、
   `service/sys_frontend_error_service.rs`、`repository/sys_frontend_error.rs`、
   `integration_tests/{flow_def_precedence.rs(新),common_search.rs,sys_frontend_error.rs,mod.rs}`。
