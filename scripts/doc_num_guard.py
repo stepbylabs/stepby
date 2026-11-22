@@ -46,6 +46,11 @@ for _stream in (sys.stdout, sys.stderr):
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+# b256：注释剥离统一走 lib.rust_lex 单一事实源（与 prod_face / pg_placeholder / dialect_audit
+# 同源），不再自维护一份简化版。原版 `text.find("*/")` 遇 Rust 嵌套块注释 `/* /* */ 尾注 */`
+# 在第一个 `*/` 就停，尾注里的 `"HeavyEntry::X",` 残留进 registry 段被多数 ⇒ 门禁误报。
+sys.path.insert(0, HERE)
+from lib.rust_lex import rust_code_lines  # noqa: E402
 GATE_RS = os.path.join(REPO, "stepby-axum", "src", "common", "resource_gate.rs")
 AGENTS_MD = os.path.join(REPO, "AGENTS.md")
 
@@ -70,47 +75,14 @@ LABEL_ARM_RE = re.compile(r'HeavyEntry::\w+\s*=>\s*"[\w:.-]+",')
 
 
 def strip_rust_comments(text: str) -> str:
-    """去掉 `//` 与 `/* */` 注释，保留字符串字面量（registry 的条目本身在字符串里）。
+    """去掉 `//` 与 `/* */` 注释（含 Rust 嵌套块注释），保留字符串字面量（条目本身在串里）。
 
-    逐字符扫描而不是正则：`"http://x"` 里的 `//` 不是注释，`r#"..."#` 里的 `/*` 也不是。
-    这里只需要"别把注释数进去"，所以规则从简：进字符串就照抄到闭合引号（处理 `\\` 转义），
-    出字符串才认注释起始。解析不确定时**宁可多留**（多留会多数出条目 ⇒ 更容易红，
-    属于 fail-closed 方向；漏剥则会把注释算成事实，那是假绿）。
+    b256：委托 `lib.rust_lex.rust_code_lines` 单一事实源——它按 Rust 实在词法处理嵌套块注释、
+    raw string、字符字面量与生命周期，`"\\n".join()` 后与原文等长等行。原自维护简化版在
+    /* /* */ 尾注 */ 形态下于首个 `*/` 停，尾注条目残留 ⇒ 假红；单源已由 prod_face / pgscan /
+    dialect_audit 共同验证，此处纳入同一口径（"共享工具全部调用方"铁律）。
     """
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    in_str = False
-    while i < n:
-        c = text[i]
-        if in_str:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if c == '"':
-                in_str = False
-            i += 1
-            continue
-        if c == '"':
-            in_str = True
-            out.append(c)
-            i += 1
-            continue
-        if c == "/" and i + 1 < n and text[i + 1] == "/":
-            while i < n and text[i] != "\n":
-                i += 1
-            continue
-        if c == "/" and i + 1 < n and text[i + 1] == "*":
-            j = text.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            # 块注释可能跨行，保留一个换行以免把两行粘成一行
-            out.append("\n")
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
+    return "\n".join(rust_code_lines(text))
 
 
 def code_facts(rs_text: str) -> dict:
@@ -275,6 +247,25 @@ def selftest() -> int:
             code_facts(no_strip),
             doc,
             "条接线点",
+        )
+    )
+    # 负控 5（b256）：Rust 嵌套块注释 `/* /* */ 尾注 */`，且必须插在 registry 段【内部】。
+    # 旧 strip_rust_comments 在首个 `*/` 停，尾注里的 Fake 条目残留被数进 registry ⇒
+    # 接线点 3→4（假红，变异实证 3 条 problems）；单源 rust_code_lines 剥掉整个嵌套
+    # 注释 ⇒ 正控仍全绿。插在段外测不到牙齿（code_facts 只截 `let registry` 之后）。
+    nested_injected = FIXTURE_RS_OK.replace(
+        '            "a:one",',
+        '            /* 外层 /* 嵌套说明 */\n'
+        '            "HeavyEntry::Fake", "src/handler/fake.rs", "work_fake(", 尾注 */\n'
+        '            "a:one",',
+    )
+    assert "HeavyEntry::Fake" in nested_injected
+    cases.append(
+        (
+            "负控：嵌套块注释剥离（Fake 条目不得数入）",
+            code_facts(nested_injected),
+            doc,
+            "",  # 期望全绿：嵌套注释里的 Fake 必须被剥掉
         )
     )
     # 负控 2：手册写错文件数

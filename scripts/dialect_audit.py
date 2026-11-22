@@ -588,7 +588,15 @@ def audit_file(path: str, rel: str, code: str) -> tuple[list[str], int, int]:
     否则一条语句会把报告刷成 5 行，看的人分不清是一个还是五个缺陷。
     """
     stripped = strip_comments(code)
-    ranges = backend_match_ranges(stripped)
+    # b256：方言臂区间必须在**掩码视图**上定位，而不是 `strip_comments` 的"剥注释但保留
+    # 字符串内容"视图。后者会把字符串字面量里的文本当代码：`let s = "if backend ==
+    # DatabaseBackend::Postgres { SELECT … $1 }"` 中的伪臂被 backend_match_ranges 当成真
+    # Postgres 臂，区间盖住串内裸 `$1` ⇒ 假绿（合成夹具实测 findings=0，应 1）。
+    # 同源函数 pg_placeholder_scan.py:197 早在 b251 就改用 mask_code_noise 视图，本脚本自身
+    # 的调用点漏改（"共享工具全部调用方"铁律）；rust_mask_noise 与 mask_code_noise 同为
+    # lib.rust_lex 单源的等长视图，ranges 下标可直接用于 stripped 上的 token 位置。
+    # token 检出仍用 stripped（SQL 在字符串里，掩码后不可见），只把"臂结构"判定换视图。
+    ranges = backend_match_ranges(rust_mask_noise(code))
     exempt = 0
     ok = 0
     hits: dict[tuple[int, str], int] = {}
@@ -991,6 +999,16 @@ pub fn q(backend: DatabaseBackend) {
     }
 }
 ''',
+    # b256 回归（假绿）：字符串字面量里的 `if backend == DatabaseBackend::Postgres { … }`
+    # 是**文本内容**不是真代码分支。旧口径在 strip_comments（保留字符串）视图上定位臂，
+    # 把串内这段伪臂当成真 Postgres 区间，盖住串内裸 `$1` ⇒ findings=0（应 1）。
+    # 修后在 rust_mask_noise 视图定位臂、串内伪臂被抹 ⇒ 报出。
+    "string_fake_arm.rs": '''
+pub fn q() {
+    let sql = "if backend == DatabaseBackend::Postgres { SELECT a FROM t WHERE id = $1 }";
+    let _ = sql;
+}
+''',
 }
 
 EXPECT = {
@@ -1022,6 +1040,7 @@ EXPECT = {
     "real_cfg_test_still_exempt.rs": 1,
     "ne_postgres_uses_pg_only.rs": 1,
     "ne_postgres_uses_dollar.rs": 0,
+    "string_fake_arm.rs": 1,
 }
 
 
