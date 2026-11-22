@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T22:21:18Z",
+  "generatedAt": "2026-11-22T23:01:44Z",
   "repos": {
     "": [
       {
@@ -237,6 +237,7 @@
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "76b6419a2b1270527c73bb58176a91011c5a14d2",
+        "78807fd1d62773af278fe7eb5debbf654aa3ab50",
         "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
         "7bb792bdcb4091fc53471335d716c84d4131890b",
@@ -546,6 +547,7 @@
     "ec45ca36c8787e3424041b9266516e69d09d0ebe": "b272 提交 stepby-vue（c3f0e4a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=5b3598f779e65924ceeb947a804cd55023485865 与正式提交 c3f0e4a^{tree} 逐字符相同，git diff ec45ca3 c3f0e4a 零输出 ⇒ 无独有内容（本轮提交前文件已过 prettier，钩子修复面为零改动）；归档包装 88da2d92fb99ef0a59119c21aefc29a3171e0973（父=f7bbf93e+ec45ca3，树=5b3598f）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "ba0dd2bc0ab540f7c308304aefce268f9ed23f98": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
     "b86655c94ca693d28c5527d1fc5b074571f9bffb": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
-    "6bfdca85a8e931c10effdff3ca39db58901986bb": "b272 根仓台账提交的**孤儿重影**：落地核查时为给 docdelta 门禁提供\"提交前时态\"判材，执行 git reset --soft HEAD~1 后按同一消息重提交（06fd6b4），原提交 6bfdca8 成为不可达。重影^{tree}=2dafac48b25aa2a08c76cd00ea8b454cc1cc62c2 与 06fd6b4^{tree} 逐字符相同（git diff 零输出）⇒ 无独有内容；本轮 EOL 归一修复提交后内容全部可达，无清理动作。"
+    "6bfdca85a8e931c10effdff3ca39db58901986bb": "b272 根仓台账提交的**孤儿重影**：落地核查时为给 docdelta 门禁提供\"提交前时态\"判材，执行 git reset --soft HEAD~1 后按同一消息重提交（06fd6b4），原提交 6bfdca8 成为不可达。重影^{tree}=2dafac48b25aa2a08c76cd00ea8b454cc1cc62c2 与 06fd6b4^{tree} 逐字符相同（git diff 零输出）⇒ 无独有内容；本轮 EOL 归一修复提交后内容全部可达，无清理动作。",
+    "78807fd1d62773af278fe7eb5debbf654aa3ab50": "b273 提交 stepby-vue（454ef30）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 454ef30^{tree} 逐字符相同，git diff 78807fd 454ef30 零输出 ⇒ 无独有内容（b273 仅改一处模板 key 与三处创建点，提交前已过 prettier）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。"
   }
 }
