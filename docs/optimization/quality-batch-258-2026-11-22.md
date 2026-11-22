@@ -85,4 +85,7 @@
 
 ## 6 终态
 
-（提交后回填：根仓 / axum / vue 哈希、悬挂审计、gitlink 一致性）
+- 终态哈希：stepby-vue `398d859`（F1+F2 两项前端修复）、stepby-axum `8a97b7b`（本轮无改动）、根仓 `31424ec`（G1/G2/D1 + 台账/CHANGELOG/gitlink → vue 398d859）。
+- 悬挂审计：vue husky 生成 1 枚 WIP `8750f2f`（tree=`b5ec77e0` 与 HEAD 398d859 逐字符相同、diff 空 ⇒ 钩子未改一字），双父包装归档 `e9d417c`（父=914fabb+8750f2f）、写 disposition 证据、`--update-baseline` 登记；复验 18 枚全在基线、无新增。
+- 三仓 tracked 干净、gitlink 逐字符一致（根仓 stepby-vue 指向 398d859）。
+- 验证终态：变化面门禁 6/6、文档守卫（含提交后复验）13/13、前端全量 vitest 2991/2991、针对性 114/114、vue-tsc/eslint/prettier/cargo-fmt/clippy 全 0；5 项修复各有退化即红的变异实证。
