@@ -100,4 +100,4 @@
 - **悬挂分析**：起点 18 枚全在基线（根仓 `4682cf9` 为 b242 amend 旧提交 tree=a05b343 全等；vue 17 枚 WIP/archive 均在归档 ref），无新增。
 - **提交序列**：vue（F1+F2）→ 根仓（G1+G2+台账+CHANGELOG+gitlink）。axum 无改动。
 - **悬挂处理**：vue 提交 577bec0 时 husky 生成 WIP `8eb35f6`，树哈希 `7213540` 与 HEAD 577bec0 逐字符相同、diff 零输出 ⇒ 钩子未改一字。双父包装 `914fabb`（父=旧 ref 51de1df + 8eb35f6，树=HEAD）挂 `refs/archive/lint-staged-backups`；`--update-baseline` 后 archived 段登记更新、generatedAt 刷新。终点悬挂审计：18 枚全在基线、无新增。
-- **终态三仓哈希**：stepby-axum `8a97b7b`（无改动）/ stepby-vue `577bec0` / 根仓 `<ROOT_HASH>`（主提交；台账自引用哈希由随后的 docs 回填提交记录，按惯例本台账无法记录自己所在的提交哈希）。
+- **终态三仓哈希**：stepby-axum `8a97b7b`（无改动）/ stepby-vue `577bec0` / 根仓 `d4c01c6`（主提交 fix(gates,b257)）。台账自引用哈希由本回填提交记录——本台账无法记录自己所在的回填提交哈希（按惯例）。
