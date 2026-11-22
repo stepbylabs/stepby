@@ -350,13 +350,30 @@ python→node→worker 三层树的句柄传递有关；同通道手动直启 no
 
 ### 11.4 提交
 
-- **终态**：stepby-axum `7aac77b` · stepby-vue `c3f0e4a` · 根仓：本批台账提交（本文件 +
-  CHANGELOG + run-gates.py maxWorkers + tenant 白名单 + 悬挂基线 + 双 gitlink）。
-- **悬挂处置**：vue 提交时 lint-staged 钩子留 1 枚 WIP 备份 `ec45ca3`——树与正式提交
-  `c3f0e4a` 逐字符相同（diff 零输出 ⇒ 无独有内容，提交前文件已过 prettier），按 b91
-  机制并入归档包装 `88da2d9`（父=f7bbf93+ec45ca3，树=HEAD 整树）→
-  `refs/archive/lint-staged-backups`，逐枚证据写入基线 `dispositions` 并
-  `--update-baseline` 登记；复审 **无新增不可达提交**（合计 20 枚全在基线）。
+- **终态**：stepby-axum `7aac77b` · stepby-vue `c3f0e4a` · 根仓 `06fd6b4`（台账+CHANGELOG+
+  run-gates maxWorkers+tenant 白名单+悬挂基线+gitlink）→ `b469548`（落地核查连带修复：
+  EOL 归一 + 孤儿重影处置）。
+- **全量门禁电池（终验，pwsh 通道 10 分钟窗口 + bash 通道选择性补跑）**：
+  - 前 28 把（含 libtest 219.8s、vitest 140.2s、docgate 55.4s、vuetsc、eslint、prettier、
+    mdtable/heading/entryglue/dupdoc/mdsurfface/metricsdoc 全族）**EXIT=0**；
+  - docdelta 按"提交前时态"补判（reset --soft 窗口）：本批 3 份 .md / 新增 404 行，
+    **R1 缺失标题 0 处、R2 无出处抄本 0 处**；
+  - 选择性补跑 38 把：tenant / docnum / dialect / pgscan / nclaim / pcdisc / rusthyg /
+    iflet / cfgstruct / linkaudit / helmmatrix / nginx / cicheckout 等全绿；
+    actgate/perfthrottle/backendlog/operlog/endpcov/clickfail 六把 UNRUN=环境缺位（设计内，
+    需在线服务窗口）。
+  - **补跑揪出两把红并当场修复**：
+    1. `eolcheck`：run-gates.py / tenant-audit-allow.json 声明 eol=lf 但工作树被编辑工具
+       写成 CRLF（blob 仍 LF ⇒ git status 不显）——按声明归一 2376 处字节；
+    2. `dangaudit`：落地核查自身的 `reset --soft` 重做提交把原 `6bfdca8` 变孤儿重影——
+       tree 与 `06fd6b4` 逐字符相同（diff 零输出 ⇒ 零独有内容），逐枚证据登记
+       `dispositions` + `--update-baseline`，复审**无新增不可达**（合计 21 枚全在基线）。
+    两把复跑绿（`PASS 2 / FAIL 0`）。
+- **悬挂处置**：
+  1. vue 提交时 lint-staged 钩子留 1 枚 WIP 备份 `ec45ca3`——树与正式提交 `c3f0e4a`
+     逐字符相同（diff 零输出 ⇒ 无独有内容），按 b91 机制并入归档包装 `88da2d9`
+     → `refs/archive/lint-staged-backups`，逐枚证据入基线后复审零新增；
+  2. 根仓孤儿重影 `6bfdca8`（docdelta 判材窗口的 reset --soft 副产物，见上）同法登记。
 - **stepby-axum**（`7aac77b`）：`service/sys_flow_service.rs`、`service/sys_oauth_service.rs`、
   `repository/sys_oauth_provider.rs`、`service/ip_location_service.rs`、
   `service/sys_web_hook_service.rs`、`repository/sys_web_hook_log.rs`、
