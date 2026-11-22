@@ -7,6 +7,24 @@
 
 ### 修复
 
+- **审批任务的跨租户改派 / 读取 / 推进**（b270）：`transfer` / `delegate` / `countersign_add`
+  只校验目标用户"存在+启用+未删"，不判租户——A 租审批人可把待办塞给 B 租任意用户；而
+  `find_todo_page` / `count_pending` / `find_done_page` 只按用户过滤、`task_detail` 只判
+  `system:flow:list` 权限、`load_task_for_act` 只判 assignee，使跨租任务可被看见、被读取正文与
+  时间线、被推进。现三处写入口统一 `grant_ends_match`（严格同租），读侧与动作前置校验统一
+  `tenant_allowed`（平台保留代管），节点级批量写（取消/升级会签/加签防重）与已办查询补
+  `tenant_scope`；审批人解析的**最后出口**按单据租户剔除外租用户，清空即 400
+  `assignee_tenant_mismatch`，把"提交成功但永远等不到审批"的静默卡死提前成可行动报错。
+  新增 5 条集成测试覆盖三个写入口 + 待办/已办/详情/解析出口，变异逐条转红后还原。
+- **删除角色后 `sys_role_dept` 残留导致部门永久不可删**（b270）：单条与批量删除角色的级联
+  清单漏了 `sys_role_dept`，而 `delete_dept` 只看该表有没有行——角色已从列表消失、部门却
+  一直报"已分配角色"，用户无自助解除路径。两条删除路径在同一事务内补 `role_dept` 清理
+  （仓储方法 `delete_by_role_id_conn` 早已存在，属"方法有、调用没接"）。
+- **操作日志集成测试的轮询入口未接增量判据**（b270，预先存在问题）：
+  `wait_operlog_by_url_n(expected_count)` 的注释早已记录"同 URL 两次 create 会重复取到第一条"，
+  但唯一入口 `create_oper_log` 仍固定等 ≥1 条，全量并行下偶发 `oper_id` 不递增。改为先读当前
+  条数、POST 后等第 N+1 条；删除无人调用的包装函数。
+
 - **超管提交时 admin 补位重新制造自审**（b269）：审批引擎 `dedupe_and_guard` 剔除提交人后，若仍有他人但无 admin 会补位 `admin(uid=1)`；提交人本人就是超管时，补位把它重新加回审批人，违反「提交人不得自审」铁律（审批期只校验持有者身份、无二次拦截）。这与同族离岗转办/升级提醒的 `c == applicant_id → continue` 判据漂移。补位分支加"提交人非超管"前提并订正过时注释；四场景测试（含防过度修复对照）全绿。
 - **PG 类型转换 `::` 被误当数据集命名参数**（b268）：`dataset_sql::validate_select_template` 扫描 `:name` 时缺 `::` 豁免，`SELECT amount::numeric …` 把 `numeric` 提取成必填参数——保存期要求为它声明 `params_schema`、试跑/大屏要求客户端传它，PG 用户写不起 `::int`/`::numeric`/`::date` 类型转换。而同文件 `mask_params_as_null` 与 `bind_named_params` 早已豁免 `::`，三处判据不一致。按同源口径补 `prev_is_colon` 判据（一处覆盖保存/试跑/大屏），新增双向测试：豁免 `::numeric` 但真参数 `:x` 仍提取、多个 `::` 不吞掉紧随的参数、字面量 `'a::int'` 不参与。26 测试全绿。
 - **b264 台账身份区外项目名触发 cfgstruct 假污点**（b267，预先存在问题/全量轮暴露）：`quality-batch-264` 开头身份区括号里写了外项目名，被路径↔内容同源审计（只扫前 5 行身份区）判为"正文装错文件"FAIL；删去外项目名保留语义（"属另一项目，不干预"），不削弱判据。
