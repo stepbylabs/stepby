@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T09:08:38Z",
+  "generatedAt": "2026-11-23T09:33:29Z",
   "repos": {
     "": [
       {
@@ -276,6 +276,7 @@
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
+        "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8",
         "a1d195727ca2ae00621d9ab9226aab08314df069",
         "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357",
         "a2dc51c7c3e2c351962b15397f2299a95c5da641",
@@ -350,7 +351,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "633090d411d6698367455fd007ccc235b2c284b7"
+      "tip": "b82fc8671a8e4167a0c999eeb93ed8801ba471bc"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -570,6 +571,7 @@
     "3b9fe36c874446d71effeb907c4139dbf7faea27": "b279 vue 提交 07847ab 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 203089f + index ca602e1，git stash create 同形）。git rev-parse 3b9fe36^{tree}=d647bc3d0121abc1240f7f2fd70441379f25f748，与提交后 HEAD 07847ab^{tree} 逐字符相同，git diff --stat 3b9fe36 HEAD 零输出 ⇒ 钩子未改一字、无独有内容。按 b86 §12 树哈希尺定性为已落地，双父包装归档挂 refs/archive/lint-staged-backups。",
     "ca91c5d60639ab61a0aa954e51bb0e4111f83a0a": "b280 lint-staged 在 vue 仓提交 33cf8ab 的钩子内生成 1 枚 WIP ca91c5d（subject 'WIP on main: 07847ab'，双父=HEAD+index）。git rev-parse ca91c5d^{tree} = HEAD(33cf8ab)^{tree} = 6d5bcd2d33fde0c00cee6afac7c106c12437249d（逐字符相同），git diff --name-only 0 文件 ⇒ WIP 未携带未提交内容，本轮 8 个文件已全部落在 HEAD。按树哈希尺（b86 §12）定性为已落地，以旧归档 tip 6e55b16... + ca91c5d 双父、tree=HEAD 生成包装 72503fb，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor ca91c5d 新ref 通过。未执行任何不可逆清理（b86 N-5）。",
     "7c28437b15d3844b00b081c0d74ef369d63ede60": "b281 vue 提交 7b00b39 时 husky lint-staged（eslint --fix + prettier --write）生成的两枚 WIP 备份之一（subject WIP on main: 33cf8ab，来自被 commitlint 拦截的首次提交尝试）。git rev-parse 7c28437^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7c28437 HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
-    "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290": "b281 vue 提交 7b00b39 时 husky lint-staged 生成的第二枚 WIP（subject WIP on main: 33cf8ab，成功提交那次）。git rev-parse 7bf1dab^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7bf1dab HEAD 零输出 ⇒ 内容已完整落地。已双父包装并入 refs/archive/lint-staged-backups。"
+    "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290": "b281 vue 提交 7b00b39 时 husky lint-staged 生成的第二枚 WIP（subject WIP on main: 33cf8ab，成功提交那次）。git rev-parse 7bf1dab^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7bf1dab HEAD 零输出 ⇒ 内容已完整落地。已双父包装并入 refs/archive/lint-staged-backups。",
+    "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8": "b282 vue 提交 06b6165 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 7b00b39，双父=HEAD+index）。git rev-parse 9e4327f^{tree} = HEAD(06b6165)^{tree} = ad200d471faf137326c2ad078ce164ec4dc744b4；git diff 9e4327f HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。"
   }
 }

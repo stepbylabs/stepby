@@ -47,7 +47,9 @@
 
 ## 4. 终态
 
-（收口时回填提交链与哈希。）
+- 提交链：axum `88e2a00` → vue `06b6165` → 根仓 `2cbd92d`（主提交）→ 本批基线/哈希回填提交。
+- 悬挂：vue husky lint-staged 生成 1 枚 WIP `9e4327f`（tree 与提交后 HEAD 整树相同、`git diff` 零输出 ⇒ 内容已完整落地），已双父包装并入 `refs/archive/lint-staged-backups`（tip `b82fc86`）+ dispositions 完整 40 位 sha 登记；复审合计 22 枚全在基线、零新增。
+- 三仓工作树干净、gitlink 与子仓 HEAD 一致；门禁电池仍 120 把（本批未新增/删除门禁）。
 
 ## 5. 未落地观察项
 
