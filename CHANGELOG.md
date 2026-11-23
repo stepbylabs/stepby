@@ -7,6 +7,10 @@
 
 ### 修复
 
+- **换号后在途"标记已读"失败回滚污染新账号**（b279，前端 P1）：`notice` store 的 `markRead`/`markBatchRead` 乐观更新后 await，失败回滚直接写 `readIds/unreadCount/topNotices`，无会话判活；登出/换号（`clearAll` 递增 sessionEpoch）若落在在途窗口内，旧账号的失败回滚会写回新会话。改为闭包开头记录 epoch、回滚前判活（与 `refreshTopNotices` 同口径），补两条双向夹具 + 变异实证。
+- **带库回滚在恢复前重启 backend**（b279，部署 P1）：`rollback.sh --db-restore` 分支 `compose_stop_backend` 后紧跟 `compose_up_backend || true`，backend 在数据库恢复前就起来连旧库（启动迁移/接受写入），第 5 步再 DROP/建表 ⇒ 混合态，与紧邻注释矛盾。删掉提前拉起，保持停止直到恢复完成、末尾唯一一次拉起。
+- **批量授权并发撞复合主键假 500**（b279，后端 P1）：`select_all_auth_users` 先读 existing 再裸 `insert_many`，两管理员并发勾选同一用户即撞 `(user_id, role_id)` ⇒ 后提交者假 500（先提交者已写好）。唯一调用方的大批量插入改为 `on_conflict_do_nothing_on([UserId, RoleId])` 幂等（与 `sys_notice_read` 同口径），补真实 SQLite 复合主键重复插入测试 + 变异实证。
+- **口令进 argv / 门禁 workspace 盲区 / 文档分母口径**（b279）：preflight 的 Redis `-a`/MySQL `-p` 改走 `REDISCLI_AUTH`/`MYSQL_PWD` 环境变量（与 backup.sh 同纪律）+ 精确形状锁；sensitive_route/ts_export 采集面从硬编码 src 改接 `workspace_prod_rust_files` 单源；view_reachability 断链分母补齐 `menu_type/visible/status` 三过滤与 getRouters 同源、selftest 从只覆盖软删扩到四类不下发形态；md_fence 闭合围栏排除尾随 info string（共享单源影响 mdtable/heading）；recover 补 b276 省略号路径定性、linkaudit 基线刷新（443→444，b278 新增 /ready）。
 - **K8s DB 故障时坏实例不被摘流**（b278）：helm 三探针全指 `/health`（DB DOWN 仍返回 200，httpGet 读不到 body 里的 DEGRADED）⇒ 请求持续打到无法服务的实例。新增 `/ready`（实时探测、DB/共享态任一 DOWN ⇒ 503、免鉴权），readinessProbe 改指它，liveness/startup 保持 `/health` 防 DB 抖动雪崩；新增探针接线门禁（117→119 把）防"写了没接线"。
 - **权限 fail-closed 开关被大写 env 值静默降级**（b278）：`PERMISSION_DENY_BY_DEFAULT` 用 `v == "true"` 解析，K8s Secret / CI 里写大写 `TRUE` 会判 false，把 fail-closed 静默降级为 fail-open，且启动告警只在 true 分支打印 ⇒ 降级后无任何信号；`SSO_ENABLED`/`SCIM_ENABLED` 同形态。新增 `env_bool` 单一事实源（trim + 大小写不敏感），四处开关统一接入 + 真值表回归。
 - **双 script 块 SFC 的第二块脚本被守卫集体无视**（b277）：`maskVueScript` 只取第一个 `<script>` 块，而真实载体 `ChartCard.vue` 有 setup + 常规两块——7 个消费守卫（失败态/取数竞态/排序接线等）对第二块的取数与标志一无所知，两个守卫甚至各自注释绕开。改为全局派生所有块区间（与 `blankOutsideVueScripts` 同源、保持行号），每块独立掩码。

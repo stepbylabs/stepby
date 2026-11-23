@@ -193,5 +193,10 @@
     "verdict": "判据夹具（路径形状样例，按设计不存在）",
     "reason": "scripts/placeholder_flag_scan.py:811 与 scripts/config_structure_audit.py:18/144/145 的注释里，stepby-axum/src/x.rs 用作「相对路径表示法」的形状样例（说明 prod_face 返回相对 crate 根的 src/x.rs、而 allow 表用相对仓根的 stepby-axum/src/x.rs），不是对该文件的真实引用。x.rs 是占位文件名（x 表示任意示例），按设计不存在；补空文件反而会让「全 workspace 采集面」这类判据的形状说明失去意义。与 scripts/definitely_not_a_real_gate.py 同族，登记定性不建文件。",
     "refs": "scripts/placeholder_flag_scan.py:809-811、scripts/config_structure_audit.py:18/144-145"
+  },
+  "deploy/helm/.../configmap-nginx.yaml": {
+    "verdict": "判据夹具（省略号缩写路径，按设计不存在）",
+    "reason": "docs/optimization/quality-batch-276-2026-11-23.md:26 在 AD-1 族同类横向检索里用 deploy/helm/.../configmap-nginx.yaml 作省略号缩写，指的真实文件是 deploy/helm/stepby/templates/configmap-nginx.yaml（该台账同段紧接着就写了前者的完整形态语义）。省略号是行文中段省略的惯例写法，不是对该字面路径的真实引用；按字面建同名目录/文件反而会污染部署树。与 stepby-axum/src/x.rs（路径形状样例）、scripts/lib/nested.py（变异夹具）的登记理由同族，登记定性不建文件。",
+    "refs": "docs/optimization/quality-batch-276-2026-11-23.md:26"
   }
 }

@@ -247,9 +247,13 @@ log "把 $TARGET_IMAGE 重打为 $BACKEND_IMAGE_REF"
 run docker tag "$TARGET_IMAGE" "$BACKEND_IMAGE_REF"
 if [[ -n "$DB_RESTORE" ]]; then
     # 结构回退必须在**没有写入者**时做：边有请求写库边 DROP/建表 ⇒ 恢复出混合态。
-    log "需要回退数据库 ⇒ 先停 backend（第 5 步恢复完再一起起）"
+    # b279 P1：原实现停在：compose_stop_backend 之后紧跟 `compose_up_backend || true`
+    # ⇒ backend 在数据库恢复（第 5 步）**之前**就被重新拉起，连的仍是旧库：启动迁移/
+    # 接受请求写入随时发生，第 5 步再 DROP/建表 ⇒ 恢复出"新写入 + 旧结构"的混合态，
+    # 与紧邻注释"第 5 步恢复完再一起起"直接矛盾。删掉这次提前拉起：backend 保持停止
+    # 直到第 5 步 pg_restore/mysql 恢复完成，末尾唯一的 compose_up_backend 才拉起应用。
+    log "需要回退数据库 ⇒ 停 backend 直到第 5 步库恢复完成再起（全程无写入者）"
     compose_stop_backend
-    compose_up_backend || true
 elif ! compose_up_backend; then
     # 实测坑（drill：把 redis:7-alpine 当回滚目标）：compose 的 backend 依赖 migrate 服务
     # 同镜像跑 `/app/migration`，目标镜像不是本应用时 `up` 会**直接失败**（exit 127），

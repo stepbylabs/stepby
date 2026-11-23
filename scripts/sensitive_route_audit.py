@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.sensitive_tiers import sensitive_tier_patterns  # noqa: E402
 from lib.rust_lex import rust_mask_noise  # noqa: E402
 from prod_face import prod_mask  # noqa: E402  （b253：item-level cfg 测试区掩码单一事实源）
+from prod_face import workspace_prod_rust_files  # noqa: E402  （b279：全 workspace 采集单源）
 
 # Windows 控制台缺省 GBK：本报告用 ✗/⇒ 标记缺口，GBK 不可编码 ⇒ print 直接抛
 # UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
@@ -156,13 +157,16 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
                 f"[sensitive_route_audit] 必需采集点不存在：{required} —— 路由表结构变化，"
                 "先修本脚本再跑判据（不得静默缩面）"
             )
-    files: list[tuple[str, str]] = []
-    for dp, dirs, names in os.walk(src_root):
-        dirs[:] = sorted(d for d in dirs if d not in {"__pycache__", "integration_tests", "tests"})
-        for name in sorted(names):
-            if name.endswith(".rs"):
-                full = os.path.join(dp, name)
-                files.append((full, os.path.relpath(full, AXUM_ROOT).replace(os.sep, "/")))
+    # b279：采集面改用 prod_face.workspace_prod_rust_files 单一事实源（与
+    # iflet_ok_scan / metrics_doc_coverage / placeholder_flag_scan 同口径）。旧实现
+    # `os.walk(src_root)` 只扫根 crate src，workspace 成员 crate（governance/migration）
+    # 里注册的敏感写路由永久逃过这把安全门禁——"今天成员里恰好没有 .route(" 与
+    # "这个文件不在视野里"是两件事，下一次有人往成员里加写端点即静默漏判。
+    # 单源内对每个成员另有 fail-closed（src 缺失/生产面空 ⇒ FATAL），整体面够大掩盖不了
+    # 某个成员整棵消失；上面的 router/ 与 audit/router.rs 存在性检查继续保留。
+    files: list[tuple[str, str]] = [
+        (str(path), rel) for rel, path in workspace_prod_rust_files(Path(AXUM_ROOT))
+    ]
     files.sort(key=lambda x: x[1])
     # b200：原判据 `\.route("p", (get|post|put|delete|patch)\s*\(` 只认"紧跟在第二个参数
     # 首位的裸方法名"，漏掉两种**完全合法**的 axum 写法：

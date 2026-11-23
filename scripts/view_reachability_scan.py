@@ -137,9 +137,16 @@ def menu_components(db_path: str) -> tuple[set[str], list[str]]:
     uri = "file:" + os.path.abspath(db_path).replace("\\", "/") + "?mode=ro"
     con = sqlite3.connect(uri, uri=True)
     try:
+        # b279：分母口径与 getRouters 的 retain 严格同源——除 del_flag='0' 外，还须排除
+        # F 类按钮（menu_type='F'）、隐藏（visible<>'0'）、停用（status<>'0'）三类永不下发的
+        # 菜单。旧 SQL 只过滤 del_flag，把三类"系统根本不注册路由"的 component 算进断链
+        # 分母与视图入口集：隐藏/停用/按钮指针向不存在文件 → 假红，指向存在文件 → 让传递
+        # 引用的孤儿视图逃过判定 → 假绿。`= '0'` 同时排除 NULL，与 Rust 侧 `as_deref()
+        # == Some("0")` 口径一致（sys_menu_service.rs:743-748）。
         rows = con.execute(
             "select component from sys_menu "
-            "where component is not null and component <> '' and del_flag = '0'"
+            "where component is not null and component <> '' and del_flag = '0' "
+            "and menu_type <> 'F' and visible = '0' and status = '0'"
         ).fetchall()
     except sqlite3.Error as e:
         raise SystemExit(f"读取 sys_menu 失败（{db_path}）：{e}")

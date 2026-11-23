@@ -299,10 +299,15 @@ run_selftest() {
   v5="$(section_lines 5)"
   shape_has  "E1 Redis 目标必须认 REDIS_URL" 3 'REDIS_URL'
   shape_has  "E2 requirepass 必须取**值行**而不是键名行" 3 'sed -n 2p'
-  # E3 的 needle 原先只写 `CONFIG GET requirepass`——变异把 `"${RAUTH[@]}"` 摘掉之后
-  # 这句话**一字未动地还在**，于是"CONFIG GET 带不带认证"这条判据恒真（盘上变异 B
-  # 首跑照常绿抓出来的）。认证参数必须写进 needle，缺认证才判红。
-  shape_has  "E3 CONFIG GET 必须带认证参数" 3 '"${RAUTH[@]}" CONFIG GET requirepass'
+  # E3 的 needle 原先只写 `CONFIG GET requirepass`——变异把认证摘掉之后这句话
+  # **一字未动地还在**，于是"CONFIG GET 带不带认证"这条判据恒真（盘上变异 B 首跑照常绿
+  # 抓出来的）。b279：口令纪律改为 REDISCLI_AUTH 环境变量（不进 argv，防 ps/proc 泄露），
+  # 认证由节首 export 统一承载、对所有 redis-cli 调用生效，故 needle 改为
+  # "节内必须建立 REDISCLI_AUTH 认证通道" + "CONFIG GET 仍在"，任一被摘即判红。
+  # needle 必须精确到 `export REDISCLI_AUTH=`（建立认证通道的那一行）：若只写裸
+  # `REDISCLI_AUTH`，节末的 `unset REDISCLI_AUTH` 也会命中 ⇒ 摘掉认证仍能绿（b279 变异实证）。
+  shape_has  "E3 Redis 必须经 REDISCLI_AUTH 认证通道" 3 'export REDISCLI_AUTH='
+  shape_has  "E3b CONFIG GET requirepass 仍在" 3 'CONFIG GET requirepass'
   shape_absent "E4 只看键名行的恒真判据" 3 "grep -q '^requirepass\$'"
   shape_has  "E5 数据库方言必须由 DATABASE_URL 派生" 4 'DATABASE_URL'
   shape_has  "E6 SQLite 部署必须留 SKIP 而不是静默" 4 'skip '
@@ -451,9 +456,12 @@ elif ! have redis-cli; then
   fi
 else
   echo "== Redis 前置（$REDIS_TARGET_HOST:$REDIS_TARGET_PORT）=="
-  RAUTH=()
-  [ -n "$REDIS_TARGET_PASS" ] && RAUTH=(-a "$REDIS_TARGET_PASS" --no-auth-warning)
-  if redis-cli -h "$REDIS_TARGET_HOST" -p "$REDIS_TARGET_PORT" "${RAUTH[@]}" PING 2>/dev/null | grep -q PONG; then
+  # b279：口令纪律与 backup.sh 对齐——经 REDISCLI_AUTH 环境变量传递，不进 argv
+  # （argv 可被同机任意进程用 ps / /proc/<pid>/cmdline 读到）。--no-auth-warning 仅
+  # 抑制 "Using a password with '-a'" 告警，改用环境变量后该告警不再出现，保留无害。
+  # 节末 unset 避免口令泄漏给后续子进程。
+  if [ -n "$REDIS_TARGET_PASS" ]; then export REDISCLI_AUTH="$REDIS_TARGET_PASS"; fi
+  if redis-cli --no-auth-warning -h "$REDIS_TARGET_HOST" -p "$REDIS_TARGET_PORT" PING 2>/dev/null | grep -q PONG; then
     ok "Redis 可达（$REDIS_TARGET_HOST:$REDIS_TARGET_PORT）"
     # requirepass 判据（b146 重写两处假绿）：
     #   ① 原写法 `CONFIG GET requirepass | grep -q '^requirepass$'` 只看**键名行**，
@@ -461,7 +469,7 @@ else
     #      "未设 requirepass"这条 warn 在生产上永远不会出现。现在取值非空才算启用。
     #   ② 原写法这条 CONFIG GET **没带认证参数** ⇒ 设了密码的 Redis 回 `NOAUTH`，
     #      于是所有已加固的部署都被报成"未设 requirepass"（提示反过来把人往错方向支使）。
-    cfg="$(redis-cli -h "$REDIS_TARGET_HOST" -p "$REDIS_TARGET_PORT" "${RAUTH[@]}" CONFIG GET requirepass 2>/dev/null | tr -d '\r')"
+    cfg="$(redis-cli --no-auth-warning -h "$REDIS_TARGET_HOST" -p "$REDIS_TARGET_PORT" CONFIG GET requirepass 2>/dev/null | tr -d '\r')"
     if printf '%s\n' "$cfg" | head -1 | grep -qx requirepass; then
       if [ -n "$(printf '%s\n' "$cfg" | sed -n 2p)" ]; then
         ok "Redis 已启用 requirepass"
@@ -474,6 +482,8 @@ else
   else
     fail "Redis 不可达（$REDIS_TARGET_HOST:$REDIS_TARGET_PORT）——若这是 compose 内部服务名（如 redis），请在容器内跑本脚本或改指宿主端口"
   fi
+  # b279：口令只在本节存活，节末即清，避免泄漏给后续数据库探测等子进程。
+  unset REDISCLI_AUTH
 fi
 
 # ---------- 4. 数据库前置（MT-6）----------
@@ -523,7 +533,9 @@ elif [ "$DB_KIND" = mysql ]; then
       warn "MySQL 本项未执行：缺 mysql 客户端"
     fi
   else
-    ver="$(mysql -h "$MY_TARGET_HOST" -P "$MY_TARGET_PORT" -u "$MY_TARGET_USER" -p"$MY_TARGET_PASS" \
+    # b279：口令经 MYSQL_PWD 环境变量传递（与 backup-db.sh/rollback.sh 同口径），
+    # 不用 -p<pass>，避免明文口令进 argv 被同机 ps/proc 读到。
+    ver="$(MYSQL_PWD="$MY_TARGET_PASS" mysql -h "$MY_TARGET_HOST" -P "$MY_TARGET_PORT" -u "$MY_TARGET_USER" \
       -Nse 'SELECT VERSION();' 2>/dev/null || true)"
     if [ -n "$ver" ]; then
       major="${ver%%.*}"

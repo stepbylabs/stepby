@@ -69,13 +69,33 @@ def main() -> int:
             " VALUES (999998, '自测软删断链', 0, 1, 'scan-selftest-del', 'tool/ScanSelftestSoftDeleted', 'C',"
             " '0', '0', '1', '0', 'admin', '2')"
         )
+        # b279：②b 原先只构造"软删"一种不下发变体——把 SQL 的三个新过滤全删掉也能让
+        # 自检全绿（夹具构造的是无关变体）。补 F 按钮 / 隐藏 / 停用三种同样"永不下发"
+        # 的形态，任一被算进断链分母即判红。与 getRouters 的 retain 四条件一一对应。
+        for mid, comp, mtype, visible, status in (
+            (999997, 'tool/ScanSelftestButton', 'F', '0', '0'),
+            (999996, 'tool/ScanSelftestHidden', 'C', '1', '0'),
+            (999995, 'tool/ScanSelftestDisabled', 'C', '0', '1'),
+        ):
+            con.execute(
+                "INSERT OR REPLACE INTO sys_menu (menu_id, menu_name, parent_id, order_num, path, component,"
+                " menu_type, visible, status, is_frame, is_cache, create_by, del_flag)"
+                " VALUES (%d, '自测不下发', 0, 1, 'scan-selftest-x', '%s', '%s', '%s', '%s', '1', '0', 'admin', '0')"
+                % (mid, comp, mtype, visible, status)
+            )
         con.commit()
         con.close()
         code, out = run(["--db", tmp_db, "--strict"])
         if "tool/ScanSelftestMissing" not in out or code == 0:
             problems.append(f"菜单 component 指向不存在的视图却未报断链（判据②失效，exit={code}）")
-        if "tool/ScanSelftestSoftDeleted" in out:
-            problems.append("软删菜单（del_flag='2'，不再下发路由）被算进断链分母（判据②b 失效）")
+        for comp, label in (
+            ("tool/ScanSelftestSoftDeleted", "软删"),
+            ("tool/ScanSelftestButton", "F 按钮"),
+            ("tool/ScanSelftestHidden", "隐藏"),
+            ("tool/ScanSelftestDisabled", "停用"),
+        ):
+            if comp in out:
+                problems.append(f"{label}菜单（不再下发路由）被算进断链分母（判据②b 失效）")
 
         # ④ b196 采集面下限 fail-closed：把 --views-root 指到一个几乎空的目录，
         #    面体量 < MIN_VIEWS 时必须 FATAL（exit=2），不得输出"刚净仓库"的绿。

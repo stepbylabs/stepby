@@ -30,14 +30,20 @@ import re
 #: 围栏内的表格被当真表格校验（假红）或围栏状态整段错位（假绿）。b203 已在 Vue SFC
 #: 扫描侧修过同一 BOM 维，这里 b234 建单源时漏收，本轮按"修一类"补上。BOM 只在文本
 #: 最前出现一次（BOM 定义即文件首字符），故用 `\ufeff?` 而非逐行 strip。
-FENCE_RE = re.compile(r"^\ufeff?\s*(`{3,}|~{3,})")
+# b279：第二捕获组收下围栏符之后的整段剩余。CommonMark 对**闭合**围栏要求"其后只能跟
+# 空白"，而开启行允许 info string（```rust、~~~ text）。旧正则只取围栏前缀、不约束尾随，
+# 把代码块内部的 ```rust / ~~~ text 等内容行误判成闭合符：其后的围栏内文本被当真表格校验
+# （假红），而真正闭合后的表格被跳过（假绿）。本模块是 mdtable/heading 两把门禁的共享单源，
+# 一处错判污染两把。`\s*` 负责行首缩进，`rest` 用 `[^\n]*` 收到底（split("\n") 后单行无换行）。
+FENCE_RE = re.compile(r"^\ufeff?\s*(`{3,}|~{3,})([^\n]*)$")
 
 
 def fenced_lines(text: str) -> list[bool]:
     """逐行是否处于围栏代码块内（**含围栏行本身**）。
 
-    按开启字符配对：``` 只由 ``` 闭合、~~~ 只由 ~~~ 闭合，闭合符长度须 >= 开启符。
-    未闭合的围栏延续到文末（与 CommonMark 一致）。
+    按开启字符配对：``` 只由 ``` 闭合、~~~ 只由 ~~~ 闭合，闭合符长度须 >= 开启符，
+    且闭合符之后只能有空白（CommonMark）；开启行则允许 info string。未闭合的围栏
+    延续到文末（与 CommonMark 一致）。
     """
     out: list[bool] = []
     opener: str | None = None
@@ -50,7 +56,14 @@ def fenced_lines(text: str) -> list[bool]:
                 continue
             out.append(False)
         else:
-            if m and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener):
+            # b279：`m.group(2).strip() == ""` 排除带 info string 的伪闭合（```rust 等）——
+            # 它只是代码块里的一行内容，不是真正的闭合符。
+            if (
+                m
+                and m.group(1)[0] == opener[0]
+                and len(m.group(1)) >= len(opener)
+                and not m.group(2).strip()
+            ):
                 opener = None
             out.append(True)
     return out
@@ -76,6 +89,14 @@ def _selftest() -> int:
         ("\ufeff```\n| a | b |\n```\nafter", [True, True, True, False]),
         # 对照：BOM 后是普通文本行，不得被误判为围栏。
         ("\ufeff# Title\n```\ncode\n```", [False, True, True, True]),
+        # b279：闭合围栏之后只能有空白。代码块内的 ```rust / ~~~ text 是**内容行**，
+        # 不是闭合符——旧判据只比围栏符字符+长度，会把它们当闭合，导致其后的围栏内文本
+        # 被当真表格校验（假红）、真正闭合后的表格被跳过（假绿）。
+        ("```rust\n| x | y |\n```rust\n| z | w |\n```\nafter",
+         [True, True, True, True, True, False]),
+        # 开启行带 info string 是合法的（上一条已覆盖 ```rust 开启），闭合行带不可见
+        # 尾随空白仍应闭合（CommonMark 允许 trailing spaces）。
+        ("~~~\ncode\n~~~   \nafter", [True, True, True, False]),
     ]
     for i, (doc, expect) in enumerate(cases):
         got = fenced_lines(doc)

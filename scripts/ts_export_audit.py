@@ -48,6 +48,13 @@ import tempfile
 
 sys.stdout.reconfigure(encoding="utf-8")
 
+# b279：全 workspace 生产 Rust 采集面单源（与 sensitive_route_audit / iflet_ok_scan /
+# placeholder_flag_scan 同口径）。成员 crate 的 #[ts(export)] 类型此前逃过声明集 ⇒
+# 漏导/误判孤儿无人看见。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prod_face import workspace_prod_rust_files  # noqa: E402
+from pathlib import Path  # noqa: E402
+
 AXUM = "stepby-axum"
 VUE = "stepby-vue"
 GEN_DIR = os.path.join(VUE, "src", "types", "api", "generated")
@@ -91,14 +98,17 @@ def declared_targets(root: str) -> dict:
     锚点必须限定行首（`^[ \\t]*#\\[ts\\(`）：`src/bin/export_ts.rs` 的文件头注释里写着
     "新增带 `#[ts(export)]` 的类型"，按裸子串匹配会把这句散文当成一个导出类型。
     """
+    # b279：改用全 workspace 生产 Rust 单源。旧实现 `glob(base/"**/*.rs")` 只扫根 crate
+    # src，成员 crate（governance/migration）里 `#[ts(export)]` 类型的声明永久不可见——它
+    # 漏导不会被 A 腿报，其产物还会被 B 腿误判成"陈旧孤儿"。单源返回的 rel 已带成员前缀，
+    # 与既有报告的"相对仓根"口径一致；每个成员的 fail-closed 由单源内部保证。
     out = {}
-    base = os.path.join(root, AXUM, "src")
-    for path in glob.glob(os.path.join(base, "**", "*.rs"), recursive=True):
+    axum_root = Path(root) / AXUM
+    for rel, path in workspace_prod_rust_files(axum_root):
         try:
-            src = open(path, encoding="utf-8").read()
+            src = path.read_text(encoding="utf-8")
         except OSError as e:  # 读不到输入不得当成通过
             raise SystemExit(f"[ts_export_audit] 读取 {path} 失败: {e}")
-        rel = os.path.relpath(path, root).replace("\\", "/")
         out.update(scan_declarations(src, rel))
     return out
 
