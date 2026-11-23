@@ -7,6 +7,12 @@
 
 ### 修复
 
+- **密码长度前后端漂移（5 位合法密码被前端误拦）**（b275）：`passwordRule` 四处规则写死 `min:6`，与后端 garde `5..20` / `FIELD_LIMITS.password {min:5}` 漂移；两语言 i18n 文案同样写死 6/20。四处改从 FIELD_LIMITS 派生，文案参数化 `{min}/{max}`，补双守卫锁死。
+- **resetRoutes 误删具名首页/个人中心路由**（b275）：`constantRouteNames` 只取顶层 name，而真实 router 的 `Index`/`Profile` 挂在 children 上、顶层无 name ⇒ 集合为空，getRouters 抖动时这两个路由被删且不重注册，页面塌成空 Layout。改递归收集全树 name，并新增直接引真实 router 定义的守卫。
+- **service 分页入口可绕过封顶退化近全表读**（b275）：`data_rule`/`scim_group` 两个 service 入口用未封顶 size 同时算 offset 与 limit，绕过 handler clamp 时 `size=u64::MAX` 退化近全表读。改走 `page_args` 单一事实源 + 形状锁。
+- **CI 门禁子仓引用两种真实形态逃逸**（b275）：`ci_checkout_guard` 只认 `stepby-xxx/` 带斜杠且只扫 run 块，`working-directory: stepby-axum`（无斜杠）、run 内 `cd stepby-vue` 两种形态漏判。放宽判据并扩采集面到整个 job body，排除 checkout 声明/矩阵/注释避免自证假红。
+- **i18n 键守卫漏单词键与 `$t/$te`**（b275）：`KEY_RE` 强制点分且只认 `t/tc`，单词键与 `$` 前缀形态漏定义不报。放宽正则并改用注释掩码，补可证伪夹具。
+- **四处守卫假红/假绿（模板反引号让掩码器脱轨）**（b275，既存回归）：`muteNonCode` 直扫完整 `.vue` 时，模板属性的 `${}` 反引号插值让状态机吞掉整个 script，使真实违规与合成违规同时不可见；差异法活性把探针插到 `</script>` 后恒不成立；`flow/designer` 合法本地 uiKey 被形状锁误报。新增 `maskVueForScan` 剥模板后掩码、活性探针改插进 script 块、合法发号器入豁免表。
 - **OAuth 回调上游错误串直出公开页**（b274）：`oauth_callback` 把上游**攻击者可控**的
   `error` 查询参数拼进错误消息并 302 到前端登录页展示（公开端点不可信字符串直出，
   可被用于在登录页渲染任意文案做钓鱼）。改 RFC 6749 §5.2 白名单映射——仅

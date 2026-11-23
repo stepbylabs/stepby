@@ -44,8 +44,16 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 # 只认 checkout step 的 with.path；run 块里出现 `${{ }}` 表达式的行跳过（非静态路径）
 CHECKOUT_RE = re.compile(r"uses:\s*actions/checkout@")
 PATH_RE = re.compile(r"^\s*path:\s*([A-Za-z0-9_./-]+)\s*$", re.M)
-# 引用子仓文件/目录：stepby-axum/src、stepby-vue/tests/... 等
-SUBREPO_REF_RE = re.compile(r"\b(stepby-[a-z0-9_-]+)/")
+# 引用子仓：stepby-axum/src、working-directory: stepby-axum、cd stepby-vue、"../stepby-vue" 等。
+# b275 AI-2：旧判据强制尾随 `/` 且只扫 run: 块 ⇒ `working-directory: stepby-axum`
+# （无斜杠、defaults/step 级）、run 内 `cd stepby-axum` 三种真实形态全部逃逸。
+# 放宽为"词边界 + 可选尾斜杠"，采集面扩到整个 job body（声明/注释另行排除）。
+SUBREPO_REF_RE = re.compile(r"(?<![A-Za-z0-9_-])(stepby-[a-z0-9_-]+)(?![A-Za-z0-9_-])")
+# checkout step 的 repository/path 声明行（含 `${{ }}` 表达式）不算"引用"——它们正是
+# checkout 本身，若也算引用会自证成"引用了却没 checkout"的假红。
+CHECKOUT_DECL_RE = re.compile(
+    r"^\s*(?:repository|path|ref|uses|with):|^\s*-\s*(?:name|uses):|^\s*#|^\s*workspaces:|^\s*cache-dependency-path:"
+)
 
 
 def _block_lines(text: str, indent: int) -> list[str]:
@@ -83,27 +91,56 @@ def scan_workflow(text: str) -> list[str]:
             if m:
                 checkout_paths.add(m.group(1).strip("/"))
 
-        # run 块内引用的子仓：只取 `run: |` 之后缩进更大的行，避免误把 checkout with.path 算进来
+        # b275 AI-2：采集面从"run: | 块"扩到整个 job body。
+        # 需纳入的三种真实形态：
+        #   - `working-directory: stepby-axum`（defaults/step 级，无尾斜杠）
+        #   - run 内 `cd stepby-axum` / `git -C ../stepby-vue`（无尾斜杠）
+        #   - run 内 `stepby-axum/src/...`（原已覆盖）
+        # 排除 checkout step 自身的声明行（repository/path/uses/with/- name 等）、
+        # 注释行、workspaces/cache-dependency-path（它们是路径提示，不是源码引用）。
+        # 逐个 checkout step 的 with 块要整体排除——否则 `repository: stepbylabs/stepby-axum`
+        # 会被当作"引用了 axum"而该 checkout 的 path 可能是 ${{ }} 动态值，造成假红。
         refs: set[str] = set()
-        run_mode = False
-        run_indent = 0
+        in_checkout_with = False
+        checkout_with_indent = 0
+        in_strategy = False
+        strategy_indent = 0
         for line in body.splitlines():
             stripped = line.strip()
-            if re.match(r"run:\s*[|>]", stripped):
-                run_mode = True
-                run_indent = len(line) - len(line.lstrip(" "))
+            indent = len(line) - len(line.lstrip(" "))
+            # strategy.matrix.include 里的 `working-directory: stepby-axum` 是**矩阵取值**，
+            # 与同条目的 `path: stepby-axum` 配对，真正 checkout 走 `path: ${{ matrix.path }}`
+            # 动态值。整段 strategy 块是声明而非源码引用，跳过以免假红（security job 实证）。
+            if re.match(r"strategy:\s*$", stripped) and indent <= 4:
+                in_strategy = True
+                strategy_indent = indent
                 continue
-            if run_mode:
-                indent = len(line) - len(line.lstrip(" "))
-                if stripped and indent <= run_indent:
-                    run_mode = False
+            if in_strategy:
+                if stripped and indent <= strategy_indent:
+                    in_strategy = False
+                else:
                     continue
-                if stripped and not stripped.startswith("#"):
-                    refs.update(SUBREPO_REF_RE.findall(stripped))
+            # 进入/退出 checkout step 的 with 块：从 `uses: actions/checkout@` 起到下一个
+            # 同层（或更浅）step 的 `- ` 之前，整段声明都不计入"源码引用"。
+            if CHECKOUT_RE.search(stripped):
+                in_checkout_with = True
+                checkout_with_indent = indent
+                continue
+            if in_checkout_with:
+                if stripped.startswith("- ") and indent <= checkout_with_indent + 2:
+                    in_checkout_with = False
+                else:
+                    continue
+            if not stripped or stripped.startswith("#"):
+                continue
+            # 跳过纯声明行（含 checkout repository/path 与缓存路径提示）
+            if CHECKOUT_DECL_RE.match(line):
+                continue
+            refs.update(SUBREPO_REF_RE.findall(stripped))
 
         for repo in sorted(refs):
             if repo not in checkout_paths:
-                problems.append(f"job '{job}' 的 run 引用了 `{repo}/`，但没有 `path: {repo}` 的 checkout step")
+                problems.append(f"job '{job}' 引用了 `{repo}`（working-directory/run/cd），但无 `path: {repo}` 的 checkout step")
     return problems
 
 
@@ -129,11 +166,50 @@ def selftest() -> int:
       - name: docs
         run: echo hello
 """
+    # b275 AI-2：两种真实逃逸形态必须被抓——旧判据对这两者均放行。
+    bad_working_dir = """jobs:
+  wd:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stepby-axum
+    steps:
+      - uses: actions/checkout@v4
+      - name: test
+        run: cargo test
+"""
+    bad_cd = """jobs:
+  cd:
+    steps:
+      - name: test
+        run: |
+          cd stepby-vue
+          pnpm test
+"""
+    # 好夹具：checkout step 的 repository 声明含 `stepby-axum` 字样但 path 正确，
+    # 不得因"声明里出现子仓名"而自证成假红。
+    checkout_decl_ok = """jobs:
+  decl:
+    steps:
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+      - name: test
+        run: cargo test
+"""
     errs: list[str] = []
     if scan_workflow(good):
         errs.append("合法 job（有 checkout）被误报")
     if not scan_workflow(bad):
-        errs.append("坏 job（引用 axum 但无 checkout）没被抓")
+        errs.append("坏 job（run 引用 axum 但无 checkout）没被抓")
+    if not scan_workflow(bad_working_dir):
+        errs.append("b275 AI-2：working-directory: stepby-axum（无斜杠、defaults 级）逃逸未被抓")
+    if not scan_workflow(bad_cd):
+        errs.append("b275 AI-2：run 内 cd stepby-vue（无斜杠）逃逸未被抓")
+    if scan_workflow(checkout_decl_ok):
+        errs.append("checkout 自身 repository 声明里的子仓名被误报为源码引用")
     if scan_workflow(neither):
         errs.append("不引用子仓的 job 被误报")
     # 采集面自证：真树至少要解析出 8 个 job；doc-gates 至少要 2 个 checkout
