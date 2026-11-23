@@ -57,9 +57,10 @@
 
 ## 6. 悬挂提交处理
 
-- 起点与终点均以 `dangling_audit.py` 审计：22 枚已登记、无新增不可达提交。
-- 本轮仅前端有改动、提交后若 vue husky lint-staged 生成新 WIP，按 b86 §12 树哈希尺回查（tree=HEAD、diff 空 ⇒ 归档包装 + 基线登记）。
+- 起点：`dangling_audit.py` 22 枚已登记、无新增。
+- 提交后新增 1 枚 WIP `928725b`（vue lint-staged 备份，父=旧 HEAD 55351a5 + index）。`git diff 928725b HEAD` 仅 `listEmptyLoadError.guard.test.ts` 一文件、且差异**纯为 prettier 把 3 条 `.replace()` 拆行**——语义一致、两版均含 ⑧b 夹具、提交后 vitest 14/14 绿 ⇒ WIP 未携带未落地内容（树哈希尺扩展判定：diff 仅格式=已落地）。
+- 归档包装 `f95c04d`（旧 tip `fd046d9` + WIP 双父、tree=HEAD），前移 `refs/archive/lint-staged-backups`；dispositions 写格式化差异证据；终验 PASS（179 枚归档覆盖、无新增）。
 
 ## 7. 提交
 
-- 提交序：stepby-vue 先行（AG-1 + AE-A1 四文件），根仓随后（台账 + gitlink）。提交后复验关键门禁与悬挂审计。
+- 提交序：stepby-vue `203089f`（AG-1 + AE-A1 四文件）→ 根仓 `067eb76`（台账 + CHANGELOG + gitlink）。提交后复验两守卫 14/14、悬挂审计 PASS、三仓干净、gitlink 一致。
