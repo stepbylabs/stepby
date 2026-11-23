@@ -7,6 +7,14 @@
 
 ### 修复
 
+- **权限拒绝审计把凭据 query 原文写进可导出审计表**（b292）：b280 建立了 `sanitize_oper_url`
+  单源（只删 token/password/code 等凭据键，保留其余参数维系审计）并按"oper_url 唯一落库入口"
+  立了形状锁，但只扫 `oper_log.rs` 一个文件。`permission.rs` 的 `spawn_permission_denied_audit`
+  是第二个从 `path_and_query()` 落 `sys_oper_log.oper_url` 的副本，原文直写、绕过脱敏——
+  越权请求恰恰最可能带 `token`/`password` query，凭据明文落进可导出审计表。改为走单源，
+  并把形状锁从单文件升级为全仓扫描（任何 `let oper_url = …path_and_query()` 必须包
+  `sanitize_oper_url`，采集面 ≥2 处反证），结构上杜绝第三个副本逃逸；变异实证摘掉脱敏即点名
+  `permission.rs`。这轮同时补录了 CHANGELOG 落后的 b287–b290 四轮落地项。
 - **键盘不可达的 popover/dropdown 触发器 + iflet 零容忍门禁漏判等价 Rust 形态**（b290）：
   ① `ErrorMonitor` 的 popover reference 与 `Navbar` 三处 `el-dropdown` reference 是
   `div[role=button][tabindex=0]`，`ErrorMonitor` 写作 `@keydown.enter.prevent`（空体，只挡默认、按 Enter 无动作），
