@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **K8s DB 故障时坏实例不被摘流**（b278）：helm 三探针全指 `/health`（DB DOWN 仍返回 200，httpGet 读不到 body 里的 DEGRADED）⇒ 请求持续打到无法服务的实例。新增 `/ready`（实时探测、DB/共享态任一 DOWN ⇒ 503、免鉴权），readinessProbe 改指它，liveness/startup 保持 `/health` 防 DB 抖动雪崩；新增探针接线门禁（117→119 把）防"写了没接线"。
 - **权限 fail-closed 开关被大写 env 值静默降级**（b278）：`PERMISSION_DENY_BY_DEFAULT` 用 `v == "true"` 解析，K8s Secret / CI 里写大写 `TRUE` 会判 false，把 fail-closed 静默降级为 fail-open，且启动告警只在 true 分支打印 ⇒ 降级后无任何信号；`SSO_ENABLED`/`SCIM_ENABLED` 同形态。新增 `env_bool` 单一事实源（trim + 大小写不敏感），四处开关统一接入 + 真值表回归。
 - **双 script 块 SFC 的第二块脚本被守卫集体无视**（b277）：`maskVueScript` 只取第一个 `<script>` 块，而真实载体 `ChartCard.vue` 有 setup + 常规两块——7 个消费守卫（失败态/取数竞态/排序接线等）对第二块的取数与标志一无所知，两个守卫甚至各自注释绕开。改为全局派生所有块区间（与 `blankOutsideVueScripts` 同源、保持行号），每块独立掩码。
 - **导出 PDF 处理器缺同步重入闸**（b277）：审计看板 `handleExportPdf` 只置 `exporting=true` 无前置早退，与全仓导出同步闸纪律（`:loading` 只改样式不拦点击）不一致，连点/程序化二次触发会并发跑两份报表。补同步闸并把该处理器加入 `outboundSyncGate` 静态守卫清单（原清单硬编码 4 个出站处理器漏了此类）。

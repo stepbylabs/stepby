@@ -64,7 +64,9 @@ spec:
             failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
           readinessProbe:
             httpGet:
-              path: /health
+              # b278 AI-2：就绪探针用 /ready（DB/共享态 DOWN ⇒ 503 ⇒ 从 Endpoint 摘流）。
+              # liveness/startup 继续用 /health（恒 200，避免 DB 抖动触发全副本重启雪崩）。
+              path: /ready
               port: http
             periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
             timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}

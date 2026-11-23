@@ -1793,6 +1793,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 但 selftest 只用仓内文本做正/反/对照，不启容器。没有载体时「判据自己坏了」无人执行。
     ("nginxsynth",  REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py", "--selftest"], "py"),
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
+    # b278 AI-2：readiness/liveness 探针接线判据（readiness 必须 /ready，liveness/startup 保持
+    # /health）——本体纯文本、不依赖 docker；selftest 合成 7 正反用例作常驻载体。
+    ("probesynth",  REPO, ["{py}", "scripts/probe_path_audit.py", "--selftest"], "py"),
+    ("probe",       REPO, ["{py}", "scripts/probe_path_audit.py"], "py"),
     # b192：两把本体自带的 --selftest 此前都无电池载体（CI carrier 因根仓无 remote 不生效，
     # 规则④又按路径把本体条目算作"已覆盖"⇒假绿）。与下方 tenantsynth 同族，补常驻载体。
     ("tsexportsynth", REPO, ["{py}", "scripts/ts_export_audit.py", "--selftest"], "py"),
