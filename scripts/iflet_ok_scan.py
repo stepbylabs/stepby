@@ -92,14 +92,21 @@ DEFAULT_ROOT = _HERE.parent / "stepby-axum"
 #: 真实树实测面 = 393 个文件（b89）。低于此说明采集通道坏了，"扫不到文件"不得读成"没有缺陷"。
 MIN_FACE = 250
 
+#: `Ok` 的可选限定形态（b290）：Rust 允许 `Ok::<_, E>(v)`（turbofish）与 `Result::Ok(v)`
+#: （路径限定），两者与裸 `Ok(v)` 语义完全相同——吞掉 Err 的缺陷也完全相同。旧判据只认
+#: 裸 `Ok(` ⇒ 合法 Rust 写法整族逃逸。当前真实树 0 处，但与 b152 补链式分支同理：
+#: 零容忍门禁不因"今天没有"留洞，留洞的结局是下次有人这么写时照常绿。
+#: 限定段只跨单个 `<...>`（turbofish 泛型）或 `Result::`（路径），不含嵌套括号。
+OK_HEAD = r"(?:Result::)?Ok(?:::<[^>]*>)?"
 #: 行首的 `if let Ok(..)`，**以及** `} else if let Ok(..)`（b152 补：后者此前也在刀口之外——
-#: 它的 Err 分支同样结构上不存在，而 `\s*if` 的锚定看不见行首那个 `}`。当前真实树 0 处，
-#: 但刀口不因为"今天没有"就留洞：留洞的结局是下一次有人写出这个形状时它照常绿）。
-IF_LET = re.compile(r"^\s*(?:\}\s*)?else\s+if\s+let\s+Ok\(|^\s*if\s+let\s+Ok\(")
-LET_OK = re.compile(r"^\s*(?:let|else\s+let)\s+(?:mut\s+)?Ok\(")
+#: 它的 Err 分支同样结构上不存在，而 `\s*if` 的锚定看不见行首那个 `}`）。
+IF_LET = re.compile(
+    rf"^\s*(?:\}}\s*)?else\s+if\s+let\s+{OK_HEAD}\(|^\s*if\s+let\s+{OK_HEAD}\("
+)
+LET_OK = re.compile(rf"^\s*(?:let|else\s+let)\s+(?:mut\s+)?{OK_HEAD}\(")
 #: 链式支（b152）：`&& let Ok(..)` 写在**单独一行**上 ⇒ 上面两支（行首锚定）一行都匹配不到。
 #: 必须用 `search` 而不是 `match`：链的语法位置本来就不在行首。
-CHAIN = re.compile(r"&&\s+let\s+(?:mut\s+)?Ok\(")
+CHAIN = re.compile(rf"&&\s+let\s+(?:mut\s+)?{OK_HEAD}\(")
 #: Err 分支里的**可观测出口**：日志、上抛的错误值、出站指标。
 LOUD = re.compile(r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::")
 
@@ -399,6 +406,26 @@ def _selftest() -> int:
     checks.append(("同行链式（if 守卫 && let Ok + await）必须被抓", judge(
         "async fn f(&self) {\n"
         "    if self.enabled && let Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    # b290：`Ok::<_, E>(..)` turbofish 与 `Result::Ok(..)` 路径限定与裸 Ok 同义，
+    # Err 静默折叠的缺陷也完全相同——旧判据漏这两族合法 Rust 写法，必须各自有正控。
+    checks.append(("b290：turbofish if let Ok::<_, E> + await 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if let Ok::<_, AppError>(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    checks.append(("b290：路径限定 if let Result::Ok + await 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if let Result::Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    checks.append(("b290：链式 turbofish && let Ok::<_, E> 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if self.enabled && let Ok::<_, AppError>(rows) = q.all(&self.db).await {\n"
         "        use(rows);\n"
         "    }\n"
         "}\n") == 1))
