@@ -82,7 +82,7 @@ jobs:
           workspaces: stepby-axum
 
       - name: Fetch dependencies
-        run: cargo fetch
+        run: cargo fetch --locked
 
       # b190：根 manifest 同时是 [package] + [workspace]（members=governance/migration）。
       # 不带 --all/--workspace 时 fmt/clippy 只检查根 crate，两个成员 crate 从未被门禁覆盖——
@@ -91,10 +91,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (deny warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Test (SQLite in-memory)
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
         env:
           DATABASE_URL: "sqlite::memory:"
 
@@ -300,7 +300,7 @@ jobs:
         run: echo "SQLite 不需要外部 DB 服务"
 
       - name: Run migration
-        run: cargo run -p migration
+        run: cargo run --locked -p migration
         env:
           DATABASE_URL: ${{ matrix.database_url }}
 
@@ -310,7 +310,7 @@ jobs:
       # m20260924_000006 与 m20260926_000003 用了 MySQL 不认的 `DROP INDEX IF EXISTS`、
       # m20260925_000001 的 down() 对 24 张没有组合索引的表越界删索引。
       - name: Rollback drill (Migrator down, all dialects)
-        run: cargo run -p migration -- --down
+        run: cargo run --locked -p migration -- --down
         env:
           DATABASE_URL: ${{ matrix.database_url }}
 
@@ -320,7 +320,7 @@ jobs:
       # 的 `uk_sys_tenant_migration_map_old`。现执行器改为「按方言探测存在性 → 必要时
       # SAVEPOINT 隔离」，三库 up→down→up 已实测全绿，故第三趟正式进 CI。
       - name: Replay drill (Migrator up again after rollback)
-        run: cargo run -p migration
+        run: cargo run --locked -p migration
         env:
           DATABASE_URL: ${{ matrix.database_url }}
 
@@ -332,7 +332,7 @@ jobs:
       # MySQL 1305（隐式提交抹掉 SAVEPOINT）与 PG「SAVEPOINT can only be used in
       # transaction blocks」两处真缺陷。
       - name: Live-dialect startup fallback smoke (all dialects)
-        run: cargo test -j 4 --lib live_db_smoke -- --ignored
+        run: cargo test --locked -j 4 --lib live_db_smoke -- --ignored
         env:
           DATABASE_URL: ${{ matrix.database_url }}
           STEPBY_SMOKE_DATABASE_URL: ${{ matrix.database_url }}
@@ -832,7 +832,7 @@ jobs:
 
       - name: Build (debug)
         working-directory: stepby-axum
-        run: cargo build
+        run: cargo build --locked
 
       - name: Zero-config cold start smoke
         run: |

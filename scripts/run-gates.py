@@ -1829,6 +1829,11 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 采集面自证（≥8 job）保证判据非虚锁，本体对真树逐 job 对账。
     ("cicheckoutsynth", REPO, ["{py}", "scripts/ci_checkout_guard.py", "--selftest"], "py"),
     ("cicheckout",      REPO, ["{py}", "scripts/ci_checkout_guard.py"], "py"),
+    # b289：CI 的 cargo 命令裸跑（前端已 --frozen-lockfile）——Cargo.toml 改了漏提
+    # Cargo.lock 时 CI 静默重解析、测的版本与交付分叉。守卫扫全部 workflow 的受管
+    # cargo 命令（fetch/clippy/test/build/run）必须带 --locked，合成双向 + 真树采集面。
+    ("cilocksynth", REPO, ["{py}", "scripts/ci_lockfile_guard.py", "--selftest"], "py"),
+    ("cilock",          REPO, ["{py}", "scripts/ci_lockfile_guard.py"], "py"),
     # b281：清理脚本的 `--apply` 无时间窗时会无备份删光 uploads/<tenant>/ 真实附件。
     # 自检常驻钉住"无窗必红 / 带窗正控绿"这条 fail-closed 判据没被回退；脚本内新增
     # `--selftest` 却不在这里登记载体 ⇒ carrier_gaps 判 FATAL「自检永远不被执行」。
