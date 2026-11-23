@@ -86,4 +86,5 @@
 
 ## 7. 提交
 
-- 提交序：stepby-axum（B1）→ stepby-vue（F1/F2）→ 根仓（D1/D2/G1/G2/G3/O1/O2 + CHANGELOG + 台账 + 悬挂基线 + 两个 gitlink）。提交后复验关键门禁与悬挂审计。
+- 提交序：stepby-axum（B1 `e97dd58`）→ stepby-vue（F1/F2 `07847ab`，husky WIP `3b9fe36` 树哈希尺确认无独有内容、双父包装归档）→ 根仓（`e300da9`：D1/D2/G1/G2/G3/O1/O2 + CHANGELOG + 台账 + 悬挂基线 + 两个 gitlink）。提交后复验关键门禁与悬挂审计。
+- **终态三仓哈希**：stepby-axum `e97dd58` / stepby-vue `07847ab` / 根仓主提交 `e300da9`（本台账在随后的 docs 回填提交中记录自身哈希）。
