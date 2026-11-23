@@ -53,9 +53,11 @@
 ## 4. 悬挂提交
 
 - 起点审计 21 枚（b274 已登记，无新增）。
-- 验证过程自造 1 枚临时 stash 悬挂 `3faf36d`，内容已完整恢复（blob 逐字符核对），登记 disposition 并按 `--update-baseline` 并入基线；终点审计无新增不可达提交。
+- 验证过程自造 1 枚临时 stash 悬挂 `3faf36d`，内容已完整恢复（`git hash-object` 逐字符核对 blob 一致），登记 disposition 并按 `--update-baseline` 并入基线。
+- vue 仓提交时 husky lint-staged 生成 1 枚 WIP 悬挂 `01ffcce`。树哈希尺核对：WIP tree ≠ HEAD tree，差异仅 3 文件的 **prettier 纯格式改动**（引号统一/折行合并/对象展开，无逻辑变化），格式化后的 HEAD 已过 102 例测试 ⇒ 内容完整落地。双父包装 `fd046d9f` 前移 `refs/archive/lint-staged-backups`，写 disposition 证据并更新基线。
+- 终点审计：合计 22 枚（含 2 枚本轮新登记），无新增不可达提交。
 
 ## 5. 提交
 
-- 提交序：各仓改动先行，根仓台账/CHANGELOG/悬挂基线随后（详见 git log）。
-- 三仓 tracked 干净、无残留临时探针文件。
+- 提交序：axum `418b9ef`（AB-1）+ `00b8475`（fmt 归一）→ vue `81e934a`（AJ-1/AG-1/AK-1/VUE-1）→ 根仓 `35df2e1`（AI-2 + gitlink + CHANGELOG + 台账 + 悬挂基线）。悬挂基线尾随提交。
+- 三仓 tracked 干净、gitlink 一致、无残留临时探针文件。

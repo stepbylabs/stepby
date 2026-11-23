@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T02:46:29Z",
+  "generatedAt": "2026-11-23T02:49:48Z",
   "repos": {
     "": [
       {
@@ -167,6 +167,7 @@
       "commits": [
         "0126df6401ccc561773e8a3528060e05662bea31",
         "0195e15c44f44c370a12fbf8f3302afb353e1cad",
+        "01ffcce0827e69492b1b6a1379f36639b992dbea",
         "039da4b93ec1ff4709ac4c3d29ca8b5dbe72388c",
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
         "070be813a646f295c9389429e7c8f8b76641c28d",
@@ -558,6 +559,7 @@
     "6bfdca85a8e931c10effdff3ca39db58901986bb": "b272 根仓台账提交的**孤儿重影**：落地核查时为给 docdelta 门禁提供\"提交前时态\"判材，执行 git reset --soft HEAD~1 后按同一消息重提交（06fd6b4），原提交 6bfdca8 成为不可达。重影^{tree}=2dafac48b25aa2a08c76cd00ea8b454cc1cc62c2 与 06fd6b4^{tree} 逐字符相同（git diff 零输出）⇒ 无独有内容；本轮 EOL 归一修复提交后内容全部可达，无清理动作。",
     "78807fd1d62773af278fe7eb5debbf654aa3ab50": "b273 提交 stepby-vue（454ef30）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 454ef30^{tree} 逐字符相同，git diff 78807fd 454ef30 零输出 ⇒ 无独有内容（b273 仅改一处模板 key 与三处创建点，提交前已过 prettier）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。",
     "235805b3f3dd21756697ec28c70934a3eef8d5c4": "b274 提交 stepby-vue（b46a33d）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree} 与正式提交 b46a33d^{tree} 逐字符相同（diff 零输出）⇒ 无独有内容（本轮 20 文件提交前已过 prettier --write，钩子修复面为零改动）；归档包装并入 refs/archive/lint-staged-backups（树=HEAD 整树），无不可逆清理。",
-    "3faf36da189a1de3d803f7cacaad35d7332a3eab": "b275 主审为验证'4 个 vitest 守卫失败是否与本轮改动有关'而临时 git stash push（marker b275-verify-temp，commit 3faf36d）后在干净 HEAD 复跑确认失败既存，随即 git stash pop 完整恢复。git stash list 为空；git show 3faf36d:scripts/ci_checkout_guard.py | git hash-object --stdin = git hash-object scripts/ci_checkout_guard.py = 5548269cde65b92b340d566d3968f6e5f06da97e（逐字符相同），证明 stash 携带的全部工作树改动已恢复到工作树并在本轮提交中落地。该 stash 纯属验证过程的临时对象，无任何独立未落地内容，按 b86 §12 树哈希尺定性为已落地。"
+    "3faf36da189a1de3d803f7cacaad35d7332a3eab": "b275 主审为验证'4 个 vitest 守卫失败是否与本轮改动有关'而临时 git stash push（marker b275-verify-temp，commit 3faf36d）后在干净 HEAD 复跑确认失败既存，随即 git stash pop 完整恢复。git stash list 为空；git show 3faf36d:scripts/ci_checkout_guard.py | git hash-object --stdin = git hash-object scripts/ci_checkout_guard.py = 5548269cde65b92b340d566d3968f6e5f06da97e（逐字符相同），证明 stash 携带的全部工作树改动已恢复到工作树并在本轮提交中落地。该 stash 纯属验证过程的临时对象，无任何独立未落地内容，按 b86 §12 树哈希尺定性为已落地。",
+    "01ffcce0827e69492b1b6a1379f36639b992dbea": "b275 vue 仓 husky lint-staged 在提交钩子内生成的 WIP 备份（01ffcce，subject 'WIP on main: b46a33d'，两父=HEAD+index，git stash create 同形）。该 WIP 的 tree=5e6e1429 与 HEAD(81e934a)^{tree}=6e2ffc02 不同，git diff 01ffcce HEAD 仅 3 文件（i18n-keys.test.ts / routeNames.guard.test.ts / pageSizeLimit.guard.test.ts），逐条核对差异全部是 lint-staged 内 prettier --write 的纯格式改动（引号统一 \"t(getKey())\"、expect(...).not.toContain('Index') 折行合并、SOURCES 对象字面量展开），无逻辑变化。格式化后的 HEAD 已通过 10 测试文件 102 例全绿，内容完整落地。双父包装 fd046d9f 前移 refs/archive/lint-staged-backups（WIP 从归档可达），按 b86 §12 树哈希尺定性为已落地。"
   }
 }
