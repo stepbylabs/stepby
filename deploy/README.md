@@ -89,6 +89,12 @@ POSTGRES_USER=stepby
 POSTGRES_DB=stepby
 JWT_EXPIRE_HOURS=6
 WEB_PORT=8088                     # 对外 HTTP 端口（nginx 内部 80）
+# 多租户 / SSO 相关（详见 3.4 与 7.1）
+# ⚠ Compose 形态必须在此设置：容器 .dockerignore 排除了 config.toml，容器内只有环境变量可用。
+TRUSTED_PROXIES=                  # 反代/网关 IP 段（逗号分隔）；留空 ⇒ 域名链路静默回落平台租户
+SSO_ISSUER=                       # SSO_ENABLED=true 时必填（https 绝对地址），否则后端拒绝启动
+CONFIG_ENC_KEY_PREVIOUS=          # 密钥轮换过渡期旧密钥（可选）
+SSO_ACCESS_TOKEN_TTL_SECS=        # SSO 访问令牌有效期（秒，可选）
 # CLI 中也可直接用 export，但 .env 更便于版本外管理
 EOF
 ```

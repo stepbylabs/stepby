@@ -119,13 +119,52 @@ def backend_envs(root: str):
     return set(re.findall(r'(?:std::env::var|env_bool)\("([A-Z0-9_]+)"\)', text))
 
 
-def chart_envs(chart_dir: str) -> set[str]:
-    """chart 注入给容器的 env 名（_helpers.tpl + deployment/frontend-deployment）。"""
+# 模板采集面下限：原实现把 _helpers.tpl / deployment.yaml / frontend-deployment.yaml 三个文件名
+# 写死，新增模板文件里的 env 站点会被 E 判据整片漏掉（假绿），把站点迁走又会被 V 判据误报
+# "已无 env 站点"（假红）。改成全目录遍历后仍须守住"采集面不得比原来更窄"：目录被挪空/改名到
+# 只剩 0~2 个文件时宁可报"无法核对"，也不得静默全通过（判据断电比报错危险，同 backend_envs）。
+MIN_TEMPLATE_FILES = 3
+_TEMPLATE_UNAVAILABLE = object()
+
+
+class _TemplateUnavailable(Exception):
+    """templates/ 采集面不足：调用方必须转成响亮的"无法核对"，不得当成空集合。"""
+
+    def __init__(self, tdir: str, names: list[str]):
+        self.tdir = tdir
+        self.names = names
+        super().__init__(f"模板文件数 {len(names)} < {MIN_TEMPLATE_FILES}: {tdir}")
+
+
+def template_texts(chart_dir: str):
+    """templates/ 全目录文本遍历生成器：sorted(os.listdir(tdir))，读所有文件。
+
+    chart_envs / chart_scalar_values 共用同一条采集面：任何新增模板文件都自动纳入核对，
+    不再因为没写进硬编码文件名清单而被漏掉；采集面不足则抛 _TemplateUnavailable，
+    由调用方转成"无法核对"哨兵（与 _MISSING 同款风格）。
+    """
+    tdir = os.path.join(chart_dir, "templates")
+    try:
+        names = sorted(os.listdir(tdir))
+    except OSError as exc:
+        raise _TemplateUnavailable(tdir, []) from exc
+    if len(names) < MIN_TEMPLATE_FILES:
+        raise _TemplateUnavailable(tdir, names)
+    for name in names:
+        p = os.path.join(tdir, name)
+        if not os.path.isfile(p):
+            continue
+        yield name, io.open(p, encoding="utf-8", errors="replace").read()
+
+
+def chart_envs(chart_dir: str):
+    """chart 注入给容器的 env 名（templates/ 全目录；采集面不足返回哨兵）。"""
     out = set()
-    for name in ("_helpers.tpl", "deployment.yaml", "frontend-deployment.yaml"):
-        p = os.path.join(chart_dir, "templates", name)
-        if os.path.exists(p):
-            out |= set(RE_ENV_SET.findall(io.open(p, encoding="utf-8", errors="replace").read()))
+    try:
+        for _name, text in template_texts(chart_dir):
+            out |= set(RE_ENV_SET.findall(text))
+    except _TemplateUnavailable:
+        return _TEMPLATE_UNAVAILABLE
     return out
 
 
@@ -147,17 +186,15 @@ def parse_str_const(text: str, name: str):
     return items or None
 
 
-def chart_scalar_values(chart_dir: str) -> dict[str, str]:
-    """env 名 → 它取的 values.yaml 路径（只收"单个标量 + | quote"这一种形状）。"""
+def chart_scalar_values(chart_dir: str):
+    """env 名 → 它取的 values.yaml 路径（templates/ 全目录；采集面不足返回哨兵）。"""
     out: dict[str, str] = {}
-    for name in ("_helpers.tpl", "deployment.yaml", "frontend-deployment.yaml"):
-        p = os.path.join(chart_dir, "templates", name)
-        if not os.path.exists(p):
-            continue
-        for env, path in RE_SCALAR_ENV_VALUE.findall(
-            io.open(p, encoding="utf-8", errors="replace").read()
-        ):
-            out.setdefault(env, path)
+    try:
+        for _name, text in template_texts(chart_dir):
+            for env, path in RE_SCALAR_ENV_VALUE.findall(text):
+                out.setdefault(env, path)
+    except _TemplateUnavailable:
+        return _TEMPLATE_UNAVAILABLE
     return out
 
 
@@ -202,6 +239,12 @@ def value_domain_audit(root: str, settings_root: str | None = None):
     values = _yaml.safe_load(io.open(vp, encoding="utf-8")) or {}
     scalars = chart_scalar_values(chart_dir)
     injected = chart_envs(chart_dir)
+    if scalars is _TEMPLATE_UNAVAILABLE or injected is _TEMPLATE_UNAVAILABLE:
+        findings.add(
+            "<无法核对：chart templates/ 模板文件数不足 %d（或目录不可读）⇒ E/V 判据采集面断电，"
+            "不得据此判 chart 档位合法>" % MIN_TEMPLATE_FILES
+        )
+        return findings, empty
     for env, const_name in sorted(VALUE_DOMAIN_ENVS.items()):
         domain = parse_str_const(text, const_name)
         if domain is None:
@@ -313,6 +356,12 @@ def audit(root: str, settings_root: str | None = None):
     if known is None:
         # 核对源缺失 ⇒ 明确报一条，绝不静默通过
         bogus_env = {"<无法核对：找不到 stepby-axum/src/config/settings.rs（E 判据断电）>"}
+    elif injected is _TEMPLATE_UNAVAILABLE:
+        # 模板采集面不足 ⇒ 同样响亮失败；不能因为"读到的 env 为空"就判全通过
+        bogus_env = {
+            "<无法核对：chart templates/ 模板文件数不足 %d（或目录不可读）⇒ E 判据断电>"
+            % MIN_TEMPLATE_FILES
+        }
     else:
         ignore = {"TZ", "RUST_LOG", "SERVER_HOST", "SERVER_PORT", "PATH", "HOME"}
         bogus_env = {e for e in injected - known if e not in ignore and "_" in e}
@@ -401,6 +450,53 @@ def selftest(root: str) -> int:
             misses.append("悬空引用没被抓到")
         if not any("LOG_RETENTION" in x for x in b):
             misses.append("后端不认的 env 名没被抓到")
+
+        # ---- b281 G-1：模板遍历必须覆盖新增文件，且采集面不足要响亮失败 ----
+        # (a) 反例：新建模板文件（不在原硬编码三文件名清单里）写入未知 env ⇒ E 判据必命中。
+        #     旧实现用文件名白名单会一条不报（假绿），这正是本轮立项的缺陷形状。
+        s6 = _fresh_chart(tmp, "new_template", root)
+        tdir6 = os.path.join(s6, *CHART_REL.split(SEP), "templates")
+        io.open(os.path.join(tdir6, "zz_worker_deployment.yaml"), "w", encoding="utf-8").write(
+            "containers:\n  - name: worker\n    env:\n"
+            "- name: ZZ_WORKER_BOGUS_ENV\n  value: 'x'\n"
+        )
+        _u6, _d6, b6, _vb6, _ev6 = audit(s6, settings_root=root)
+        if not any("ZZ_WORKER_BOGUS_ENV" in x for x in b6):
+            misses.append("G-1(a)：新增模板文件里的 bogus env 没被 E 判据抓到（硬编码文件名清单假绿）")
+
+        # (b) 正例：把 RATE_LIMIT_MODE 的 env 站点整段搬到新模板文件 ⇒ V 判据不得误报"已无 env 站点"。
+        #     旧实现只读三文件名会误判站点消失（假红），连带 judged 采集面也塌掉。
+        s7 = _fresh_chart(tmp, "moved_site", root)
+        tdir7 = os.path.join(s7, *CHART_REL.split(SEP), "templates")
+        hp7 = os.path.join(tdir7, "_helpers.tpl")
+        h7 = io.open(hp7, encoding="utf-8").read()
+        site7 = "- name: RATE_LIMIT_MODE\n  value: {{ .Values.config.rateLimitMode | quote }}\n"
+        if site7 not in h7:
+            misses.append("G-1(b)夹具失效：_helpers.tpl 里找不到完整的 RATE_LIMIT_MODE 站点")
+        else:
+            io.open(hp7, "w", encoding="utf-8").write(h7.replace(site7, ""))
+            io.open(os.path.join(tdir7, "zz_rate_limit.yaml"), "w", encoding="utf-8").write(
+                "# 从 _helpers.tpl 迁来的 env 站点\n" + site7
+            )
+            v7, ev7 = value_domain_audit(s7, settings_root=root)
+            if any("RATE_LIMIT_MODE" in x and "已无 env 站点" in x for x in v7):
+                misses.append("G-1(b)：env 站点迁到新模板文件后被误报'已无 env 站点'（假红，Red=%s）" % sorted(v7)[:2])
+            if not any("RATE_LIMIT_MODE" in x for x in ev7["judged"]):
+                misses.append("G-1(b)：站点迁移后 RATE_LIMIT_MODE 仍应照常核对并落进 judged")
+
+        # (c) fail-closed：模板文件数低于下限（0~2 个）⇒ E/V 两条都必须报"无法核对"，
+        #     不得把"读到的 env 为空"当成"全通过"（判据静默断电比报错危险）。
+        s8 = _fresh_chart(tmp, "too_few_templates", root)
+        tdir8 = os.path.join(s8, *CHART_REL.split(SEP), "templates")
+        for f in sorted(os.listdir(tdir8)):
+            os.remove(os.path.join(tdir8, f))
+        for f in ("_helpers.tpl", "deployment.yaml"):
+            io.open(os.path.join(tdir8, f), "w", encoding="utf-8").write("# stub\n")
+        _u8, _d8, b8, v8, _ev8 = audit(s8, settings_root=root)
+        if not any("无法核对" in x and "模板" in x for x in b8):
+            misses.append("G-1(c)：模板文件数不足下限，E 判据未报'无法核对'（静默全通过）")
+        if not any("无法核对" in x and "模板" in x for x in v8):
+            misses.append("G-1(c)：模板文件数不足下限，V 判据未报'无法核对'（静默全通过）")
 
         # ---- V 判据五条独立场景（分开建树：一处损坏会顶掉另一处的输入）----
         # ① 非法档位必须被抓（这正是 b146 立项形状：chart 写 auto、后端只认 local|redis）
@@ -543,7 +639,8 @@ def selftest(root: str) -> int:
             "SELFTEST OK：未消费键 / 悬空引用 / 假 env 名 / 档位值域 四类注入全部按预期；"
             "值域独立场景 %d 条（非法值被抓、归一化不误报、常量缺失响亮失败、"
             "登记条目腐化点名、非标的量记不可判定）；干净基线值域核对 %d/%d 项；"
-            "RWO×多副本结构判据 5 组（正控 + 单副本/RWX/关卷/HPA 绕过四路）"
+            "RWO×多副本结构判据 5 组（正控 + 单副本/RWX/关卷/HPA 绕过四路）；"
+            "G-1 模板遍历夹具 3 组（新文件 bogus env 命中 / 站点迁移不误报 / 采集面不足响亮失败）"
             % (v_scen, len(base_ev["judged"]), len(VALUE_DOMAIN_ENVS))
         )
         return 0

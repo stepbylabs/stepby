@@ -474,6 +474,10 @@ SELFTEST_ONLY: dict[str, str] = {
         "立项是同一件逐功能对账在 b130 ／ b140 ／ b150 各临时手写过一次（前言 ㉙），"
         "而「手抄的条数」正是前言 72(a) 立案的那一类没有锁的抄本。与 `deep-verdict-diff.mjs` 刻意不并轨："
         "那一把判「同一判据两轮结论是否相同」（环境耦合），这一把判「判据面漂移」，输入与结论都不同。",
+    "scripts/cleanup-orphan-uploads.mjs":
+        "本体是运维删除 CLI：默认 dry-run 只打印命中清单、不出判定结论，`--apply` 会真实删除文件，"
+        "两者都不能进每批门禁（把删除动作常态化本身就是风险）。b281 的 fail-closed 判据"
+        "（无时间窗 apply 必红 / 带窗正控绿）由 cleanupsynth 常驻自检作证；真正清理由运维按文档手动执行。",
 }
 
 # **载体在电池之外**的脚本 ⇒ 必须带「自足理由 + 载体在哪一份文件的哪句话」。
@@ -1825,6 +1829,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 采集面自证（≥8 job）保证判据非虚锁，本体对真树逐 job 对账。
     ("cicheckoutsynth", REPO, ["{py}", "scripts/ci_checkout_guard.py", "--selftest"], "py"),
     ("cicheckout",      REPO, ["{py}", "scripts/ci_checkout_guard.py"], "py"),
+    # b281：清理脚本的 `--apply` 无时间窗时会无备份删光 uploads/<tenant>/ 真实附件。
+    # 自检常驻钉住"无窗必红 / 带窗正控绿"这条 fail-closed 判据没被回退；脚本内新增
+    # `--selftest` 却不在这里登记载体 ⇒ carrier_gaps 判 FATAL「自检永远不被执行」。
+    ("cleanupsynth", REPO, ["{node}", "scripts/cleanup-orphan-uploads.mjs", "--selftest"], "node"),
 ]
 
 # 个别门禁需要自己的环境变量（不写进全局，免得把别的门禁带跑）。

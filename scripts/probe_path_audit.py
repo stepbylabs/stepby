@@ -11,11 +11,14 @@ httpGet 探针只看 HTTP code，无法消费 body 里的 `status: DEGRADED`，�
 helm 的 readinessProbe 指向 `/ready`；livenessProbe/startupProbe 保持 `/health`
 （恒 200，避免 DB 抖动触发全副本重启雪崩）。
 
-本判据钉住三件事（缺一即红，fail-closed）：
+本判据钉住四件事（缺一即红，fail-closed）：
   ① 后端路由注册 `.route("/ready", get(...))` 且 handler 存在 `pub async fn ready`；
   ② helm deployment.yaml 的 readinessProbe.path = `/ready`；
   ③ livenessProbe.path 与 startupProbe.path 仍为 `/health`（防止有人"顺手"把它们也改成
-     `/ready`，那会让 DB 抖动触发全副本重启雪崩）。
+     `/ready`，那会让 DB 抖动触发全副本重启雪崩）；
+  ④ rollback.sh 的 HEALTH_URL **默认值设置行**必须命中 `/ready`、不得是 `/prod-api/health`
+     （b281：/health 恒 200，回滚链路用它判恢复 ⇒ DB DOWN 也误报"回滚完成"退出 0）。
+     定位精确到"赋值动作那一行"（b280 G1 教训：不用固定字符窗滑进别的函数/注释）。
 
 用法：python scripts/probe_path_audit.py [--selftest]
 """
@@ -33,6 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPLOYMENT_REL = "deploy/helm/stepby/templates/deployment.yaml"
 PUBLIC_ROUTER_REL = "stepby-axum/src/router/public.rs"
 HEALTH_RS_REL = "stepby-axum/src/handler/health.rs"
+ROLLBACK_SH_REL = "scripts/rollback.sh"
 
 
 def _read(rel):
@@ -140,6 +144,46 @@ def audit(deployment: str, public_router: str, health_rs: str):
     return out
 
 
+def health_url_default_lines(text: str):
+    """定位 rollback.sh 里 HEALTH_URL **默认值设置动作那一行**（逐行匹配，不用固定字符窗）。
+
+    只认「行首（允许缩进）是 `HEALTH_URL=` 且带 http(s) 字面量」的赋值：
+      - 顶格默认：`HEALTH_URL="${HEALTH_URL:-http://.../prod-api/ready}"`
+      - env 文件重算：`    HEALTH_URL="http://.../prod-api/ready"`
+    显式覆盖 `HEALTH_URL="$2"`（--health-url）没有 URL 字面量，刻意不算默认值；
+    注释行以 # 开头也不会命中。返回 [(行号, 行文本), ...]，空列表 = 定位失败（判据要 fail-closed）。
+    """
+    if not text:
+        return []
+    out = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not re.match(r"^\s*HEALTH_URL\s*=", line):
+            continue
+        if not re.search(r"https?://", line):
+            continue
+        out.append((lineno, line.strip()))
+    return out
+
+
+def audit_rollback_health_url(rollback_sh: str):
+    """回滚链路就绪端点判据：默认值必须命中 /ready，且不得是 /prod-api/health。"""
+    if not rollback_sh:
+        return ["<判据源缺失：scripts/rollback.sh 读不到 ⇒ 回滚就绪端点判据没跑成>"]
+    lines = health_url_default_lines(rollback_sh)
+    if not lines:
+        return ["rollback.sh 找不到 HEALTH_URL 默认值设置行（带 URL 字面量的赋值动作）⇒ 判据没跑成"]
+    out = []
+    for lineno, line in lines:
+        if re.search(r"/prod-api/health\b", line):
+            out.append(
+                "rollback.sh:%d HEALTH_URL 默认值仍是 /prod-api/health（DB DOWN 恒 200 ⇒ 回滚失败被误报成功）"
+                % lineno
+            )
+        if not re.search(r"/(?:prod-api/)?ready\b", line):
+            out.append("rollback.sh:%d HEALTH_URL 默认值未命中 /ready（当前行: %s）" % (lineno, line))
+    return out
+
+
 def selftest():
     """合成正反用例：正常、三种探针错位、路由漏接、handler 恒 200 都必须被抓。"""
     good_dep = """          startupProbe:
@@ -197,6 +241,39 @@ fn ready_status_code(db: &str, shared_store: &str) -> StatusCode {
     check("反控：恒200且下一函数同名（b280 固定窗假绿）", True, health=trailing_fn_health)
     check("反控：函数体花括号不配平（fail-closed）", True, health=good_health.replace("    (code, Json(status))\n}", ""))
     check("反控：判据源缺失", True, deployment=None)
+
+    # b281：回滚链路 HEALTH_URL 默认值判据（含"换回 /health 必须转红"的反例）。
+    good_rb = (
+        '# 默认: \nHEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${WEB_PORT:-8088}/prod-api/ready}"\n'
+        '# env 文件重算\n    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/ready"\n'
+        '        --health-url) HEALTH_URL="$2"; shift 2 ;;  # 显式覆盖不是默认值\n'
+    )
+
+    def check_rb(label, expected_bad, text):
+        nonlocal bad
+        violations = audit_rollback_health_url(text)
+        if expected_bad and not violations:
+            print("✘ SELFTEST：%s 应报却没报" % label)
+            bad += 1
+        elif not expected_bad and violations:
+            print("✘ SELFTEST：%s 不应报却报了：%s" % (label, violations))
+            bad += 1
+        else:
+            print("  ✓ %s" % label)
+
+    check_rb("正控：rollback 默认端点=/prod-api/ready", False, good_rb)
+    check_rb("反控：默认值换回 /prod-api/health 必须转红", True, good_rb.replace("/prod-api/ready", "/prod-api/health"))
+    check_rb("反控：默认值换回 /health（直连形态）必须转红", True, good_rb.replace("/prod-api/ready", "/health"))
+    # b280 G1 教训的形状：判据只能看"赋值动作那一行"，不能被注释里提到的旧端点带红/带绿。
+    rb_with_stale_comment = good_rb.replace(
+        "# 默认: ", "# 旧实现曾用 /prod-api/health（仅注释，不应被判红）: "
+    )
+    check_rb("正控：注释里出现旧端点不误判", False, rb_with_stale_comment)
+    check_rb("反控：只改 env 重算那行回 health 也要转红", True,
+             good_rb.replace('    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/ready"',
+                             '    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/health"'))
+    check_rb("反控：找不到默认值设置行（fail-closed）", True, "# 没有 HEALTH_URL 赋值\n")
+    check_rb("反控：判据源缺失", True, None)
     return bad
 
 
@@ -204,12 +281,14 @@ def main():
     if "--selftest" in sys.argv:
         return selftest()
     violations = audit(_read(DEPLOYMENT_REL), _read(PUBLIC_ROUTER_REL), _read(HEALTH_RS_REL))
+    # b281：同一把 probe 门禁内追加回滚链路默认值判据（不新增 GATES 条目）
+    violations += audit_rollback_health_url(_read(ROLLBACK_SH_REL))
     if violations:
         print("❌ 探针接线判据不通过：")
         for v in violations:
             print("  · " + v)
         return 1
-    print("✅ 探针接线判据通过：readiness=/ready、liveness/startup=/health、后端 /ready 已接线")
+    print("✅ 探针接线判据通过：readiness=/ready、liveness/startup=/health、后端 /ready 已接线、rollback 默认端点=/ready")
     return 0
 
 

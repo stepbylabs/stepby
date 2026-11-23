@@ -19,8 +19,11 @@
  *
  * ⚠️ 安全边界：默认排除 `audit-archive`（审计链归档锚 = 应用自有产物，见 lib 内注释）。
  *    可用 `--exclude <子串>` 追加排除项，`--exclude-none` 关闭默认排除（不推荐）。
+ * ⚠️ fail-closed（b281）：`--apply` 必须带 --since / --before / --older-than-hours 中至少一个；
+ *    无窗 apply 会删光整个上传目录且无备份 ⇒ 直接 EXIT=1（dry-run 不受此限）。
+ *    `--selftest` 跑无窗闸的最小自检（8 例；已由 run-gates 的 cleanupsynth 常驻载体执行）。
  *
- * 退出码：0 = 正常（含 dry-run）；1 = 参数/环境错误。
+ * 退出码：0 = 正常（含 dry-run / selftest）；1 = 参数/环境错误（含无窗 apply）。
  */
 import path from 'node:path'
 import process from 'node:process'
@@ -33,6 +36,40 @@ const getArg = (name) => {
   return i >= 0 ? args[i + 1] : undefined
 }
 const has = (name) => args.includes(name)
+
+// b281：无时间窗 + --apply 的 fail-closed 闸。
+// 三个窗全 null 时 planCleanup 命中目录里全部非排除文件，applyCleanup 直接 unlinkSync 且无备份
+// ⇒ 一旦误把生产 uploads/<tenant>/ 当测试残留就会删光真实附件。dry-run 不受影响。
+const hasTimeWindow = ({ sinceRaw, beforeRaw, olderThanHours }) =>
+  Boolean(sinceRaw || beforeRaw || olderThanHours !== undefined) // 0 小时也是合法窗，不能用真值判断
+
+const windowGuardError = (apply, hasWindow) =>
+  apply && !hasWindow
+    ? '[cleanup-uploads] 拒绝执行：--apply 未指定任何时间窗（--since / --before / --older-than-hours）。' +
+      '无窗会命中 uploads 目录下全部非排除文件并直接删除（无备份），为避免误删生产真实附件已 fail-closed；' +
+      '请先不带 --apply 做 dry-run 核对，或显式给出任一时间窗后重试。'
+    : null
+
+// 最小自检（不新增门禁条目）：node scripts/cleanup-orphan-uploads.mjs --selftest
+if (has('--selftest')) {
+  const cases = [
+    ['无窗 + apply 必须拦下', windowGuardError(true, false) !== null],
+    ['无窗 + dry-run 不拦', windowGuardError(false, false) === null],
+    ['有窗 + apply 不拦', windowGuardError(true, true) === null],
+    ['有窗 + dry-run 不拦', windowGuardError(false, true) === null],
+    ['--since 识别为窗', hasTimeWindow({ sinceRaw: '2026-01-01', beforeRaw: undefined, olderThanHours: undefined })],
+    ['--before 识别为窗', hasTimeWindow({ sinceRaw: undefined, beforeRaw: '2026-01-01', olderThanHours: undefined })],
+    ['--older-than-hours=0 识别为窗（边界）', hasTimeWindow({ sinceRaw: undefined, beforeRaw: undefined, olderThanHours: 0 })],
+    ['三者全无 ⇒ 无窗', !hasTimeWindow({ sinceRaw: undefined, beforeRaw: undefined, olderThanHours: undefined })]
+  ]
+  let bad = 0
+  for (const [label, ok] of cases) {
+    console.log(`${ok ? '  ✓' : '✘ SELFTEST'} ${label}`)
+    if (!ok) bad++
+  }
+  console.log(bad === 0 ? 'SELFTEST OK（8/8）' : `SELFTEST FAIL（${bad}/${cases.length}）`)
+  process.exit(bad === 0 ? 0 : 1)
+}
 
 const collectExcludes = () => {
   const out = []
@@ -77,6 +114,14 @@ if (olderThanHours !== undefined) {
     process.exit(1)
   }
   olderThanMs = Date.now() - h * 3600 * 1000
+}
+
+// b281 fail-closed：无时间窗的 --apply 直接拒绝，必须先看到窗口才允许删除。
+// 放在目录检查之前，确保无窗 apply 的失败原因始终是这条闸，而不是"目录不存在"。
+const guardError = windowGuardError(apply, hasTimeWindow({ sinceRaw, beforeRaw, olderThanHours }))
+if (guardError) {
+  console.error(guardError)
+  process.exit(1)
 }
 
 if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {

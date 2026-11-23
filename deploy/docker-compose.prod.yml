@@ -96,6 +96,17 @@ services:
       MONITOR_METRICS_TOKEN: ${MONITOR_METRICS_TOKEN:-}
       # SSO（OIDC Provider）开关与密钥口径见 deploy/README.md 第 3.4 节
       SSO_ENABLED: ${SSO_ENABLED:-false}
+      # 反代/网关 IP 段（逗号分隔）：多租户域名链路（X-Tenant-Code / Host→租户）仅在直连
+      # peer 命中白名单时才采信 header；留空会静默回落平台租户。与 helm _helpers.tpl 对齐。
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # SSO issuer：仅当 SSO_ENABLED=true 时需要（fail-closed，缺 issuer 直接拒绝启动）；
+      # helm 用 if ssoIssuer 条件注入，compose 形态统一走 env，留空即未配置。
+      SSO_ISSUER: ${SSO_ISSUER:-}
+      # 配置加密旧主密钥（轮换过渡期，可选）：仅用于解密 enc3:k0 存量信封。
+      # helm chart 暂未转发该项，compose 形态统一走 env（容器内无 config.toml）。
+      CONFIG_ENC_KEY_PREVIOUS: ${CONFIG_ENC_KEY_PREVIOUS:-}
+      # SSO 不透明访问令牌有效期（秒，可选）；helm chart 暂未转发该项，compose 形态统一走 env。
+      SSO_ACCESS_TOKEN_TTL_SECS: ${SSO_ACCESS_TOKEN_TTL_SECS:-}
       TZ: Asia/Shanghai
       RUST_LOG: ${RUST_LOG:-info}
     volumes:

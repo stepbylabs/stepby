@@ -29,13 +29,16 @@
 #   id 不会）进 backups/rollback-state/，使"回滚的回滚"有据可查。
 #
 # 就绪判定：
-#   换完镜像后轮询 /health（不是"起了进程就宣布成功"）；超时未健康 ⇒ 自动把 tag 打回
+#   换完镜像后轮询 /prod-api/ready（不是"起了进程就宣布成功"，也不是 /health）——
+#   /health 是 liveness/诊断语义，DB/共享态 DOWN 时仍恒 200（便于观察细节），拿它做回滚
+#   判定会把"库已 DOWN、应用其实起不来"误报成"回滚完成"并退出 0；/ready 在 DB/共享态 DOWN
+#   时返回 503（b278 分野），才是真正的可用性信号。超时未就绪 ⇒ 自动把 tag 打回
 #   回滚前那个 image id 并重建（回滚过程本身再失败会留下两个坏状态，必须自己收尾）。
 #   带 --db-restore 时不做这个自动退回：那时不健康的含义是"退回去的应用与退回的库仍不
 #   匹配"，靠换镜像解决不了，继续自动化只会把现场搅得更乱 ⇒ 直接失败并要求人工介入。
 #   判定端口取自 compose 用的同一个 .env（WEB_PORT），并在换镜像**之前**先探一次可达性：
-#   端口对不上或前端没起时，健康判定会把环境问题误判成新镜像坏，触发假自动退回。
-#   要绕开前端反代直连后端，用 --health-url http://127.0.0.1:8080/health。
+#   端口对不上或前端没起时，就绪判定会把环境问题误判成新镜像坏，触发假自动退回。
+#   要绕开前端反代直连后端，用 --health-url http://127.0.0.1:8080/ready。
 #
 # 依赖：docker（必需）、curl；pg_restore / mysql（仅 --db-restore 需要）。
 # 退出码：0 回滚成功且应用健康；1 失败（目标镜像不存在 / 回滚后仍不健康 / 参数不完整）。
@@ -52,7 +55,7 @@ DRY_RUN=0
 CONFIRM=0
 ALLOW_UNKNOWN_IMAGE=0
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${WEB_PORT:-8088}/prod-api/health}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${WEB_PORT:-8088}/prod-api/ready}"
 HEALTH_URL_EXPLICIT=0
 BACKEND_IMAGE_REF="${BACKEND_IMAGE_REF:-stepby-backend:prod}"
 BACKEND_CONTAINER="${BACKEND_CONTAINER:-stepby-backend}"
@@ -99,7 +102,7 @@ if (( ! HEALTH_URL_EXPLICIT )); then
     if [[ -z "${WEB_PORT:-}" && -n "$COMPOSE_ENV_FILE" ]]; then
         WEB_PORT="$(grep -E '^[[:space:]]*(export[[:space:]]+)?WEB_PORT=' "$COMPOSE_ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"[:space:]')"
     fi
-    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/health"
+    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/ready"
 fi
 
 # ---------- 0.5 退库参数前置校验 ----------
@@ -150,13 +153,13 @@ if (( ! ALLOW_UNKNOWN_IMAGE )); then
 fi
 
 # ---------- 0.7 判定端点先可达，再动手 ----------
-# /prod-api/health 走前端 nginx 反代：前端没起时这个 URL 本来就不通。若在换完镜像之后
-# 才发现，健康判定会把"没起前端"当成"新镜像坏"⇒ 触发一次假自动退回，把正确操作洗成失败操作。
+# /prod-api/ready 走前端 nginx 反代：前端没起时这个 URL 本来就不通。若在换完镜像之后
+# 才发现，就绪判定会把"没起前端"当成"新镜像坏"⇒ 触发一次假自动退回，把正确操作洗成失败操作。
 if (( ! DRY_RUN )) && [[ -z "$DB_RESTORE" ]]; then
     if ! curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; then
         die "就绪判定端点当前不可达：$HEALTH_URL
-  回滚的健康判定完全依赖它。请先确认前端容器在跑、WEB_PORT 与 ${COMPOSE_ENV_FILE:-当前 shell 环境} 一致，
-  或改用 --health-url 直接打后端（如 http://127.0.0.1:8080/health）。"
+  回滚的就绪判定完全依赖它。请先确认前端容器在跑、WEB_PORT 与 ${COMPOSE_ENV_FILE:-当前 shell 环境} 一致，
+  或改用 --health-url 直接打后端（如 http://127.0.0.1:8080/ready）。"
     fi
     log "就绪判定端点预检通过：$HEALTH_URL"
 fi
@@ -214,7 +217,7 @@ wait_healthy() {
     local waited=0
     while (( waited < HEALTH_TIMEOUT )); do
         if curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; then
-            log "/health 就绪（等待 ${waited}s）：$HEALTH_URL"
+            log "/ready 就绪（等待 ${waited}s）：$HEALTH_URL"
             return 0
         fi
         sleep 3; waited=$((waited + 3))
