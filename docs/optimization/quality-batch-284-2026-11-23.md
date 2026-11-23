@@ -225,6 +225,11 @@ S3 解析 `LastModified`（RFC3339 + 无时区兼容兜底，解析不到才是 
 
 ## 7 终态
 
-- 提交顺序：axum（W1-W5 已在上一段提交；本段 W6+B0+W6-b/c+M1+S1）→ vue（F1）→ 根仓（台账 + CHANGELOG + gitlink）→ 回填。
-- 悬挂提交：起点 22 枚历史归档，本批新增见 §7 实测（`dangling_audit` 复验）。
+- 提交顺序：axum（W1-W5 上一段：`c2c6636` / `f61e0e8` / `6ad8e7d` / `962b3e3` / `6eb7799`；
+  本段 W6+B0+W6-b/c+M1+S1：`9d7c03e`）→ vue（F1）`758c4d6` → 根仓 `47ded0`（台账 + CHANGELOG + gitlink）
+  → 回填提交。
+- 终态哈希：axum **`9d7c03e`** / vue **`758c4d6`** / 根仓 **`47ded0`**。
+- 悬挂提交：起点 22 枚历史归档；本批 vue 提交时 lint-staged 生成 WIP `134d6cf`（tree=554817 = HEAD
+  `758c4d6` 整树、`git diff --name-only` 空输出）⇒ 归档包装 `1b8b547`（覆盖 184→185 枚），
+  dispositions 登记完整 40 位 sha 与树哈希证据，复验 **22 枚 red=[]**。
 - 三仓 tracked 干净、gitlink 逐字符一致；无残留 cargo 进程。
