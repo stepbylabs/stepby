@@ -1789,6 +1789,9 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("helmvaluessynth", REPO, ["{py}", "scripts/helm_values_audit.py", "--selftest"], "py"),
     ("helmvalues",     REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
+    # b276：nginx body-limit 判据的 selftest 常驻载体——本体依赖 docker(helm render + nginx -t)，
+    # 但 selftest 只用仓内文本做正/反/对照，不启容器。没有载体时「判据自己坏了」无人执行。
+    ("nginxsynth",  REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py", "--selftest"], "py"),
     ("nginx",       REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py"], "py"),
     # b192：两把本体自带的 --selftest 此前都无电池载体（CI carrier 因根仓无 remote 不生效，
     # 规则④又按路径把本体条目算作"已覆盖"⇒假绿）。与下方 tenantsynth 同族，补常驻载体。

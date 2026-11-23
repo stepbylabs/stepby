@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **反代部署上传必 413（nginx 缺 body size）**（b276）：两份反代配置（`nginx.conf` / Helm configmap）的 `/prod-api/` 块都没有 `client_max_body_size`（nginx 默认 1m），而后端允许 10m、分片也按 10m 设计。两处补 `10m`；nginx 门禁新增判据——从后端源码解析 body limit 作单一事实源，要求两份配置必须有且值相等（原判据只比"源 vs 渲染"一致，两份都缺也判绿）。
+- **出站响应体"读完再截断"假防**（b276）：HTTP 调试端点用 `bytes()` 整段读响应、`webhook` 用 `text()` 整段读后截到 8KiB——展示/存库上限都挡不住大响应体打爆进程。新增共享工具 `outbound_error_body::read_capped_bytes` 流式读取（前 cap 字节进内存、超出只计数），两个消费点复用，并加形状锁防回退裸读。
 - **密码长度前后端漂移（5 位合法密码被前端误拦）**（b275）：`passwordRule` 四处规则写死 `min:6`，与后端 garde `5..20` / `FIELD_LIMITS.password {min:5}` 漂移；两语言 i18n 文案同样写死 6/20。四处改从 FIELD_LIMITS 派生，文案参数化 `{min}/{max}`，补双守卫锁死。
 - **resetRoutes 误删具名首页/个人中心路由**（b275）：`constantRouteNames` 只取顶层 name，而真实 router 的 `Index`/`Profile` 挂在 children 上、顶层无 name ⇒ 集合为空，getRouters 抖动时这两个路由被删且不重注册，页面塌成空 Layout。改递归收集全树 name，并新增直接引真实 router 定义的守卫。
 - **service 分页入口可绕过封顶退化近全表读**（b275）：`data_rule`/`scim_group` 两个 service 入口用未封顶 size 同时算 offset 与 limit，绕过 handler clamp 时 `size=u64::MAX` 退化近全表读。改走 `page_args` 单一事实源 + 形状锁。

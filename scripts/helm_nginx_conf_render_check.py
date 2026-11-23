@@ -26,8 +26,79 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART = os.path.join(REPO, 'deploy', 'helm', 'stepby').replace('\\', '/')
 NGINX_CONF = os.path.join(REPO, 'stepby-vue', 'nginx.conf')
+AXUM_ROUTER = os.path.join(REPO, 'stepby-axum', 'src', 'router', 'mod.rs')
 OUT = os.path.join(tempfile.gettempdir(), 'stepby-rendered-default.conf')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
+
+
+def expected_body_limit_mb() -> int:
+    """从后端 DEFAULT_BODY_LIMIT_BYTES 解析 nginx 应有的人体上值（MiB）。
+
+    单一事实源：nginx 的 client_max_body_size 必须等于后端 body limit，否则
+    "后端允许 10m / 反代默认 1m"的错配会把上传挡在 nginx（413）。硬编码 10 会
+    在后端调整时漂移，故从源码解析表达式 `N * 1024 * 1024`。
+    """
+    text = io.open(AXUM_ROUTER, encoding='utf-8').read()
+    m = re.search(r'DEFAULT_BODY_LIMIT_BYTES\s*:\s*usize\s*=\s*(\d+)\s*\*\s*1024\s*\*\s*1024', text)
+    if not m:
+        raise SystemExit('无法从 router/mod.rs 解析 DEFAULT_BODY_LIMIT_BYTES —— 判据拒绝在看不到事实源时放行')
+    return int(m.group(1))
+
+
+def check_body_limit(conf: str, label: str, expected_mb: int) -> str | None:
+    """检查配置里 /prod-api/ 块的 client_max_body_size 是否等于期望值。
+
+    返回 None 表示通过，否则返回错误说明。只在该 location 块内找指令——
+    server 级全局设一个更大的值虽能放行上传，但会放宽所有静态/健康检查路径，
+    与后端"只有 API 路由吃 10m"的口径不一致，故必须落在反代 API 块内。
+    """
+    block = re.search(r'location\s+/prod-api/\s*\{([^}]*)\}', conf, re.S)
+    if not block:
+        return f'{label}: 找不到 location /prod-api/ 块'
+    hit = re.search(r'client_max_body_size\s+(\d+)\s*([mk])?', block.group(1), re.I)
+    if not hit:
+        return f'{label}: /prod-api/ 块缺 client_max_body_size（nginx 默认 1m 会挡掉上传，413）'
+    value = int(hit.group(1))
+    unit = (hit.group(2) or '').lower()
+    actual_mb = value if unit == 'm' else (value / 1024 if unit == 'k' else value / (1024 * 1024))
+    if actual_mb != expected_mb:
+        return (
+            f'{label}: /prod-api/ 的 client_max_body_size={hit.group(0).strip()} '
+            f'≠ 后端 body limit {expected_mb}m'
+        )
+    return None
+
+
+# ── selftest：只用仓内文本做正/反/对照三向，不依赖 docker（无 helm/nginx 镜像也能验刀口）──
+if '--selftest' in sys.argv:
+    expected = expected_body_limit_mb()
+    good = 'location /prod-api/ {\n  proxy_pass http://backend;\n  client_max_body_size %dm;\n}\n' % expected
+    missing = 'location /prod-api/ {\n  proxy_pass http://backend;\n}\n'
+    wrong = 'location /prod-api/ {\n  client_max_body_size 1m;\n}\n'
+    # 等价单位写法：10240k == 10m，不得误报
+    wrong_unit = 'location /prod-api/ {\n  client_max_body_size %dk;\n}\n' % (expected * 1024)
+    check = lambda conf: check_body_limit(conf, 'selftest', expected)
+    errs = []
+    if check(good) is not None:
+        errs.append('合法配置（值与后端同）被误报')
+    if check(missing) is None:
+        errs.append('缺 client_max_body_size 没被抓（nginx 默认 1m 挡上传）')
+    if check(wrong) is None:
+        errs.append('值与后端不符（1m）没被抓')
+    if check(wrong_unit) is not None:
+        errs.append('等价的 k 单位写法被误报')
+    # 真树两份配置必须都过（这才是本门禁要守的实体）
+    for label, path in [('nginx.conf', NGINX_CONF), ('helm configmap', os.path.join(
+            REPO, 'deploy', 'helm', 'stepby', 'templates', 'configmap-nginx.yaml'))]:
+        err = check_body_limit(io.open(path, encoding='utf-8').read(), label, expected)
+        if err:
+            errs.append(err)
+    if errs:
+        print('✘ SELFTEST 失败：\n  ' + '\n  '.join(errs))
+        sys.exit(1)
+    print('SELFTEST_OK：client_max_body_size 判据正/反/对照三向 + 真树两份配置（后端 body limit=%dm）' % expected)
+    sys.exit(0)
+
 
 r = subprocess.run(['docker', 'run', '--rm', '-v', CHART + ':/chart', 'alpine/helm:3.14.4',
                     'template', 'stepby', '/chart', '--set', 'database.existingSecret=x'],
@@ -56,6 +127,23 @@ rendered = cm['data']['default.conf'].replace('\r\n', '\n').rstrip() + '\n'
 if 'try_files $uri $uri/ /index.html' not in rendered or 'Service-Worker-Allowed' not in rendered:
     print('✘ 渲染出的 default.conf 不完整（SPA fallback 或 SW 禁缓存块丢失）')
     sys.exit(1)
+
+# b276：body limit 正向断言。原判据只比"源 vs 渲染"一致性——两份都缺
+# client_max_body_size 时也判一致（假绿：nginx 默认 1m 挡掉后端允许的 10m 上传）。
+# 这里要求 /prod-api/ 块必须有、且值等于后端 DEFAULT_BODY_LIMIT_BYTES。
+expected_mb = expected_body_limit_mb()
+src_for_limit = io.open(NGINX_CONF, encoding='utf-8').read()
+limit_errs = [
+    check_body_limit(src_for_limit, 'stepby-vue/nginx.conf', expected_mb),
+    check_body_limit(rendered, 'Helm 渲染的 default.conf', expected_mb),
+]
+limit_errs = [e for e in limit_errs if e]
+if limit_errs:
+    print('✘ client_max_body_size 判据（上传边界）失败：')
+    for e in limit_errs:
+        print('   ' + e)
+    sys.exit(1)
+print('✔ 判据③：两份 nginx 的 /prod-api/ client_max_body_size = 后端 body limit（%dm）' % expected_mb)
 
 # 比对口径：**只比 nginx 指令行**（去掉注释与空行、去空白）。
 # 整文件逐字节比对是错的：模板里那句"上游域名改为 {{ include ... }}"的注释渲染后必然变成
