@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T13:14:06Z",
+  "generatedAt": "2026-11-23T15:35:22Z",
   "repos": {
     "": [
       {
@@ -226,6 +226,7 @@
         "5668a55a05df02143afac925c2c22a09696fb21c",
         "570a8e6767f107ccd302aabeef63b2b1837e03a7",
         "59beea1fa2cb836a035d6c69d914aecc91bff74f",
+        "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "5ff3450c344894a8634e39232d08ad272c5a11e2",
@@ -574,6 +575,7 @@
     "7c28437b15d3844b00b081c0d74ef369d63ede60": "b281 vue 提交 7b00b39 时 husky lint-staged（eslint --fix + prettier --write）生成的两枚 WIP 备份之一（subject WIP on main: 33cf8ab，来自被 commitlint 拦截的首次提交尝试）。git rev-parse 7c28437^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7c28437 HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
     "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290": "b281 vue 提交 7b00b39 时 husky lint-staged 生成的第二枚 WIP（subject WIP on main: 33cf8ab，成功提交那次）。git rev-parse 7bf1dab^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7bf1dab HEAD 零输出 ⇒ 内容已完整落地。已双父包装并入 refs/archive/lint-staged-backups。",
     "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8": "b282 vue 提交 06b6165 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 7b00b39，双父=HEAD+index）。git rev-parse 9e4327f^{tree} = HEAD(06b6165)^{tree} = ad200d471faf137326c2ad078ce164ec4dc744b4；git diff 9e4327f HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
-    "134d6cf224a834714c8e0a2cc1ea1a8664b0f072": "b284 悬挂审计：stepby-vue 这枚 WIP 是提交 758c4d6（配置表单长度封顶）时 lint-staged 留下的备份。git rev-parse 134d6cf^{tree} 与 HEAD(758c4d6)^{tree} 逐字符相同（均为 554817265b235d7a6884900b3749d9419bda6ec0），git diff --name-only 134d6cf HEAD 空输出 ⇒ 备份未携带任何未提交内容（maxlength 改动已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip b82fc86 与本枚为父生成 1b8b547（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移。"
+    "134d6cf224a834714c8e0a2cc1ea1a8664b0f072": "b284 悬挂审计：stepby-vue 这枚 WIP 是提交 758c4d6（配置表单长度封顶）时 lint-staged 留下的备份。git rev-parse 134d6cf^{tree} 与 HEAD(758c4d6)^{tree} 逐字符相同（均为 554817265b235d7a6884900b3749d9419bda6ec0），git diff --name-only 134d6cf HEAD 空输出 ⇒ 备份未携带任何未提交内容（maxlength 改动已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip b82fc86 与本枚为父生成 1b8b547（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
+    "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d": "b287 提交 stepby-vue（931e99a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=4bfa7a6bf26cfe1b0922a84b6c885ff30f0be597 与正式提交 931e99a^{tree} 逐字符相同，git diff 5c940c1 931e99a 零输出 ⇒ 无独有内容，钩子未改一字（同 b261/b233 树哈希纪律）；归档包装 fea8ab9f5a83d8eb18356f0de56ea4c0f15ae6d8（父=前一归档+5c940c1，树=HEAD 4bfa7a6）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }

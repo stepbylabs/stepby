@@ -81,4 +81,7 @@
 
 ## 6 终态回填
 
-（待提交哈希落定后回填）
+- **提交哈希**：stepby-vue `931e99a` → 根仓 `4064144`（ci.yml + ci_checkout_guard.py + 台账 + gitlink）→ 悬挂归档回填。axum 本轮零改动（`efedb8f`）。
+- **lint-staged WIP**：vue 提交生成 `5c940c1`，树哈希尺比对 HEAD `931e99a` 整树（`4bfa7a6`，diff 零输出）归档 `fea8ab9`（覆盖 185→186 枚），悬挂审计最终 22 枚 red=[]、无新增。
+- **变化面验证**：vitest 18/18（含 lost update 回归）、vue-tsc/eslint/prettier 真实执行全 0、run-gates 两把 1/1 + 2/2、文档守卫 6 把（295 md）全过。
+- **未跑全量**：按约定变化面轮，全量断面仍 b286（第 59 轮），下一十轮全量另行安排。
