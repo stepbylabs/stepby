@@ -17,8 +17,11 @@
    却没有对应 `path: stepby-x` 的 checkout（且不是 checkout step 自身的 with 块），判红。
 2. L2 合成双向：构造"引用了 axum 但无 checkout"的坏 job 必须被抓；构造"有 checkout"
    或"未引用子仓"的好 job 不得误报。
-3. L3 采集面自证：真树至少 8 个 job、doc-gates 至少 4 个 checkout step（少的个数不对
-   说明 YAML 解析坏了，不能判绿）。
+3. L3 采集面自证：真树至少 8 个 job（少的个数说明 YAML 解析坏了，不能判绿）。
+4. L4（b287）working-directory 层级错位：某 checkout 被放进子目录 `path: X/...`、
+   run 的 `working-directory: X`，而 run 又以顶层裸路径 `stepby-<repo>/...` 引用
+   checkout 在根部的子仓 ⇒ 实际解析到 `X/stepby-<repo>`（空 gitlink），CI 恒红。
+   合成正控覆盖修复前（须抓）/ 修复后（须绿）两态。
 
 用法：
     python scripts/ci_checkout_guard.py             # 本体（真树 ci.yml）
@@ -141,6 +144,32 @@ def scan_workflow(text: str) -> list[str]:
         for repo in sorted(refs):
             if repo not in checkout_paths:
                 problems.append(f"job '{job}' 引用了 `{repo}`（working-directory/run/cd），但无 `path: {repo}` 的 checkout step")
+
+        # L4（b287）：working-directory 层级错位。若 job 把某个 checkout 放进子目录
+        # `path: X`（如 `root`），并把 run 的 `working-directory: X` 设成该目录，而 run
+        # 又以**顶层裸路径** `stepby-<repo>/...` 引用另一个 checkout 在根部
+        # （`path: stepby-<repo>`）的子仓，则该裸路径在 X 下解析成 `X/stepby-<repo>/...`，
+        # 那是个空 gitlink（子仓实际在 $GITHUB_WORKSPACE/stepby-<repo>）⇒ docker compose/
+        # 脚本恒 FATAL。判据只认"wd 本身是 checkout path + 另一个根部子仓 checkout 存在 +
+        # run 出现该子仓的裸 `repo/` 引用"三者同时成立，避免误伤 wd 内部的合法命令。
+        workdirs = {
+            m.group(1).strip().strip("/")
+            for m in re.finditer(r"^\s*working-directory:\s*([A-Za-z0-9_./${} -]+?)\s*$", body, re.M)
+        }
+        workdirs = {w for w in workdirs if w and "${" not in w and w != "."}
+        for wd in workdirs:
+            if wd not in checkout_paths:
+                continue  # wd 不是 checkout 目录，无法构成"在 checkout 目录里裸引用另一根部子仓"
+            for repo in refs:
+                if repo == wd or repo not in checkout_paths:
+                    continue  # wd 自身贡献的 ref / 非 checkout 子仓
+                if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(repo)}/", body):
+                    problems.append(
+                        f"job '{job}' 的 `working-directory: {wd}` 指向 checkout 目录 {wd}，"
+                        f"但 run 以顶层裸路径 `{repo}/...` 引用 checkout 在根部的 `{repo}` "
+                        f"⇒ 解析到 {wd}/{repo}（空 gitlink），CI 恒红"
+                    )
+                    break
     return problems
 
 
@@ -199,6 +228,30 @@ def selftest() -> int:
       - name: test
         run: cargo test
 """
+    # b287 L4：修复前的 compose-config 形态——root checkout 进 root/ 子目录、
+    # working-directory=root、run 里以顶层裸路径引用 checkout 在根部的 stepby-axum。
+    bad_wd_alignment = """jobs:
+  compose:
+    steps:
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+      - name: Checkout root
+        uses: actions/checkout@v4
+        with:
+          path: root
+      - name: Validate
+        working-directory: root
+        run: |
+          docker compose -f stepby-axum/docker-compose.yml config --quiet
+"""
+    # 修复后：root checkout 到根（无 path）、无 working-directory ⇒ 裸路径解析到根部 checkout，合法。
+    good_wd_alignment = bad_wd_alignment.replace("        with:\n          path: root\n", "").replace(
+        "        working-directory: root\n", ""
+    )
+
     errs: list[str] = []
     if scan_workflow(good):
         errs.append("合法 job（有 checkout）被误报")
@@ -210,6 +263,10 @@ def selftest() -> int:
         errs.append("b275 AI-2：run 内 cd stepby-vue（无斜杠）逃逸未被抓")
     if scan_workflow(checkout_decl_ok):
         errs.append("checkout 自身 repository 声明里的子仓名被误报为源码引用")
+    if not scan_workflow(bad_wd_alignment):
+        errs.append("b287 L4：working-directory 层级错位（root/ + 顶层裸路径引用 axum）逃逸未被抓")
+    if scan_workflow(good_wd_alignment):
+        errs.append("b287 L4：修复后形态（root checkout 到根、无 working-directory）被误报")
     if scan_workflow(neither):
         errs.append("不引用子仓的 job 被误报")
     # 采集面自证：真树至少要解析出 8 个 job；doc-gates 至少要 2 个 checkout

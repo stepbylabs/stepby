@@ -196,10 +196,12 @@ jobs:
           ref: main
           path: stepby-axum
 
-      - name: Checkout (root for deploy/)
+      # b287：root 仓必须 checkout 到 $GITHUB_WORKSPACE 根（与其它 job 一致），
+      # 不能放进 root/ 子目录——否则下一步 working-directory=root 时，
+      # `stepby-axum/docker-compose*.yml` 会解析到 root/ 下的空 gitlink
+      # （axum 实际 checkout 在 $GITHUB_WORKSPACE/stepby-axum），docker compose 恒红。
+      - name: Checkout (root)
         uses: actions/checkout@v4
-        with:
-          path: root
 
       - name: Validate docker-compose files
         env:
@@ -212,7 +214,6 @@ jobs:
           REDIS_PASSWORD: test
           MYSQL_ROOT_PASSWORD: test
           MYSQL_PASSWORD: test
-        working-directory: root
         run: |
           set -e
           files=(
