@@ -350,7 +350,8 @@
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
+        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
+        "617d133b2baaa69c7777ffc230126f9c7738b86b"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
       "tip": "b82fc8671a8e4167a0c999eeb93ed8801ba471bc"
@@ -576,6 +577,7 @@
     "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290": "b281 vue 提交 7b00b39 时 husky lint-staged 生成的第二枚 WIP（subject WIP on main: 33cf8ab，成功提交那次）。git rev-parse 7bf1dab^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7bf1dab HEAD 零输出 ⇒ 内容已完整落地。已双父包装并入 refs/archive/lint-staged-backups。",
     "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8": "b282 vue 提交 06b6165 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 7b00b39，双父=HEAD+index）。git rev-parse 9e4327f^{tree} = HEAD(06b6165)^{tree} = ad200d471faf137326c2ad078ce164ec4dc744b4；git diff 9e4327f HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
     "134d6cf224a834714c8e0a2cc1ea1a8664b0f072": "b284 悬挂审计：stepby-vue 这枚 WIP 是提交 758c4d6（配置表单长度封顶）时 lint-staged 留下的备份。git rev-parse 134d6cf^{tree} 与 HEAD(758c4d6)^{tree} 逐字符相同（均为 554817265b235d7a6884900b3749d9419bda6ec0），git diff --name-only 134d6cf HEAD 空输出 ⇒ 备份未携带任何未提交内容（maxlength 改动已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip b82fc86 与本枚为父生成 1b8b547（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
-    "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d": "b287 提交 stepby-vue（931e99a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=4bfa7a6bf26cfe1b0922a84b6c885ff30f0be597 与正式提交 931e99a^{tree} 逐字符相同，git diff 5c940c1 931e99a 零输出 ⇒ 无独有内容，钩子未改一字（同 b261/b233 树哈希纪律）；归档包装 fea8ab9f5a83d8eb18356f0de56ea4c0f15ae6d8（父=前一归档+5c940c1，树=HEAD 4bfa7a6）并入 refs/archive/lint-staged-backups，无不可逆清理。"
+    "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d": "b287 提交 stepby-vue（931e99a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=4bfa7a6bf26cfe1b0922a84b6c885ff30f0be597 与正式提交 931e99a^{tree} 逐字符相同，git diff 5c940c1 931e99a 零输出 ⇒ 无独有内容，钩子未改一字（同 b261/b233 树哈希纪律）；归档包装 fea8ab9f5a83d8eb18356f0de56ea4c0f15ae6d8（父=前一归档+5c940c1，树=HEAD 4bfa7a6）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "617d133b2baaa69c7777ffc230126f9c7738b86b": "b290 提交 vue d8be667 时 lint-staged 生成的 WIP 备份：git rev-parse 617d133^{tree} 与 d8be667^{tree} 逐字符相同（65390936301cd5fe3fbdf6728ac17663e3166807），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 cd6ddf49139485f94dc861009229cbe07f3b98a0。"
   }
 }
