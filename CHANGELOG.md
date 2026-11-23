@@ -7,6 +7,37 @@
 
 ### 修复
 
+- **键盘不可达的 popover/dropdown 触发器 + iflet 零容忍门禁漏判等价 Rust 形态**（b290）：
+  ① `ErrorMonitor` 的 popover reference 与 `Navbar` 三处 `el-dropdown` reference 是
+  `div[role=button][tabindex=0]`，`ErrorMonitor` 写作 `@keydown.enter.prevent`（空体，只挡默认、按 Enter 无动作），
+  键盘用户聚焦后打不开面板/菜单；新增共享 `activateDecorativeByKeyboard`（Enter/Space 派发一次 click 走 EP 原生
+  trigger，原生 button/a 不重复派发、IME 组合态跳过），4 站点统一绑定。**根因是守卫采集面**：`a11yClickTarget`
+  原只扫显式 `@click`，而 popover/dropdown 把 click 绑在 reference 上、模板看不到 ⇒ 整族逃逸，且处理器只验修饰键名
+  不验函数体（空体假绿）；采集面纳入"role=button/link + tabindex 容器"并要求处理器体非空。变异实证去一处即点名。
+  ② `iflet_ok_scan` 的三个正则只认裸 `Ok(`，而 `Ok::<_, E>(v)`（turbofish）与 `Result::Ok(v)`（路径限定）
+  同义、吞 Err 同缺陷——整族逃逸零容忍门禁；抽 `OK_HEAD` 片段三正则复用覆盖四种形态，selftest 26→29 条双向，
+  变异实证退回裸 `Ok` 精确转红。
+- **静态资源 404 被钉死一年缓存 + CI cargo 无依赖锁**（b289）：
+  ① `security_headers` 的 `is_static` 只按 URI 判带 hash 的 `/static/*`，不看响应状态 ⇒ 旧页面引用的 hash 资源
+  在重新部署后已不存在时，404 被补上 `public, max-age=31536000, immutable`，浏览器/CDN 把"资源不存在"钉死一年、
+  用户无法自行刷新；判据收紧为 `is_static && status.is_success()`（状态快照须在 `headers_mut()` 之前取，否则 E0502），
+  非成功态一律 no-store。② CI 后端 cargo 全裸跑（`cargo fetch`/`clippy`/`test`/`build`），Cargo.toml 改了漏提 lock
+  时静默重解析、测的版本与交付分叉；8 处受管命令加 `--locked`，新建 `ci_lockfile_guard.py` 扫全部 workflow 防新增 job
+  漏加（门禁 120→122），变异实证真树删一处 `--locked` 即点名。
+- **13 处 VO 时间字段早 8 小时 + SCIM 组 403 越权吞成 500 + CI compose-config 恒红**（b288）：
+  ① 5 个 service 共 13 处 VO 时间字段用 `NaiveDateTime::to_string()` 输出 UTC 裸串，前端 `parseTime` 按本地串解析
+  ⇒ +08 部署显示比实际早 8 小时（报表/SCIM 组等端点直接受影响）；统一改 `format_utc_naive_local`（UTC→真本地墙钟，
+  与 sys_oper_log 同口径，对 prop 直显与 parseTime 两种消费都正确）。② `scim_to_app` 只映射 400/404/409，其余落
+  `_ => internal` ⇒ 租户绑跨租户角色/部门的 403 越权被记成"内部错误 500"，与协议端 `scim_error_response_for_app`
+  口径漂移；改为尊重任意 `ScimError.status`，含非法 status 回落 500 的可证伪测试。③ CI `compose-config` job 把根仓
+  checkout 到 `root/` 子目录却以顶层裸路径引用 axum 的 compose 文件（实际平级 checkout）⇒ 3 个文件不存在、校验恒
+  FATAL；根仓 checkout 回工作区根并移除 `working-directory: root`，`ci_checkout_guard` 补 working-directory 层级错位判据 L4。
+- **favicon 红点数字停在旧值 + CI compose 校验假绿**（b287）：① `useFaviconBadge.refreshAggregatedBadge` 用
+  `if (refreshPromise) return refreshPromise` 串行化，而 `maxCount` 在 `await loadOriginalFavicon()` 之前的真异步窗口
+  同步算定——首次调用挂在 `Image.onload` 期间，第二次 `updateBadge(12)` 只改实例计数却被去重返回旧 promise、不重算 ⇒
+  红点永久停在旧值（5→12 通知快速变化时显示过期）；把计算挪到 promise 内并让在途调用反映最新计数。② 见 b288 ③ 同族
+  CI checkout/compose 路径问题（本轮先发现 compose-config 的 working-directory 层级错位）。
+
 - **23 处分页查询动态排序缺主键兜底，翻页重复/漏行**（b286）：b283 只修了 4 处动态排序 tie-breaker，仓库里另有 21 个 repository 文件共 23 处同构分支长期漏网——用户按非唯一列（status/job_name/title 等白名单列）排序 + 分页时，同值行在相邻页重复显示或漏显；`op_recording` 默认排序甚至只用非唯一的 CreateTime。23 处全部追加同 arm 主键兜底（op_recording 用真实主键 RecordingId），并在 `common/page.rs` 加全仓形状锁（扫 src/repository，新增分支忘带主键立刻红）+ 采集面下限断言 + 合成双向夹具 + 变异实证。全量 lib 2548/0。
 
 - **SLO 分母二次计入 + 定时任务结局指标静默丢弃 + 租户删除后域名缓存残留**（b285）：
