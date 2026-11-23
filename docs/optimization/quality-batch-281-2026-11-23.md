@@ -74,7 +74,13 @@
 | 门禁计数 | `run-gates.py --count` | 120（与 AGENTS/TESTING 同步） |
 | 脚本静态 | `bash -n scripts/rollback.sh` / `node --check cleanup-orphan-uploads.mjs` / `py_compile probe_path_audit.py` | 全绿 |
 
-## 4. 未落地发现（诚实登记，下轮首项）
+## 4. 终态
+
+- 提交链：axum `6a0a650` → vue `7b00b39` → 根仓 `1998ef5`（主提交），随后是本批的悬挂基线/哈希回填提交。
+- 悬挂：vue husky lint-staged 产生 2 枚 WIP（`7c28437` / `7bf1dab`，均 tree=HEAD 整树、`git diff` 零输出 ⇒ 内容已完整落地），已双父包装并入 `refs/archive/lint-staged-backups`（tip `633090d`）+ dispositions 逐枚登记（完整 40 位 sha）；复审合计 22 枚全在基线、零新增。
+- 三仓工作树干净、gitlink 与子仓 HEAD 一致。
+
+## 5. 未落地发现（诚实登记，下轮首项）
 
 - **T1（P1 安全，跨模块契约变更）**：`revoke_tenant_sessions`（`sys_tenant_service.rs:2344`）只扫 `online:*` 与 `sso:rt:*`，**不扫 `sso:at:*`**；`/sso/userinfo` 是公开路由（`sso_router.rs:30-49`），只验 AT 绑定 + `client.enabled`，不查 `tenant_state`。租户停用/删除（`sys_tenant_service.rs:1848/1995`）仅调该函数且不禁用 OAuth client ⇒ 该租户已签发的 SSO access_token 在 TTL 内仍可取身份声明。本轮未改的原因：需新增按 `tid` 的绑定扫描（含 `tid=0` 旧绑定归属回查）、跨模块 `AccessBinding` 可见性调整与 `revoked` 计数契约变更，影响 3 处集成测试的预期值；草率修改比明确登记更危险。下轮作为首项，按 B2 的共享 helper 模式扩展为 `binding_hashes_for_tenant` 并补全链路测试。
 - **P2 性能观察**：`upload_chunk_handler.rs:260/298` 在 async handler 中同步调用含 `read_dir` 的 `received_from_disk`，违背 `upload_chunk.rs:400` 的"调用方必须包 spawn_blocking"契约（scheduler 调用点遵守）。慢盘/多分片下占用 Tokio worker，不构成正确性缺陷，未列入本轮。

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T08:30:44Z",
+  "generatedAt": "2026-11-23T09:08:38Z",
   "repos": {
     "": [
       {
@@ -251,6 +251,8 @@
         "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc",
         "7a95fc9045ce1a7949c2ebe8326ceb07d4847de5",
         "7bb792bdcb4091fc53471335d716c84d4131890b",
+        "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290",
+        "7c28437b15d3844b00b081c0d74ef369d63ede60",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
         "7f8664c8f65bdab295c08150dc4f103316ab6459",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
@@ -348,7 +350,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "d216138445dd74d8295f25e43feb7fc2baebf650"
+      "tip": "633090d411d6698367455fd007ccc235b2c284b7"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -566,6 +568,8 @@
     "01ffcce0827e69492b1b6a1379f36639b992dbea": "b275 vue 仓 husky lint-staged 在提交钩子内生成的 WIP 备份（01ffcce，subject 'WIP on main: b46a33d'，两父=HEAD+index，git stash create 同形）。该 WIP 的 tree=5e6e1429 与 HEAD(81e934a)^{tree}=6e2ffc02 不同，git diff 01ffcce HEAD 仅 3 文件（i18n-keys.test.ts / routeNames.guard.test.ts / pageSizeLimit.guard.test.ts），逐条核对差异全部是 lint-staged 内 prettier --write 的纯格式改动（引号统一 \"t(getKey())\"、expect(...).not.toContain('Index') 折行合并、SOURCES 对象字面量展开），无逻辑变化。格式化后的 HEAD 已通过 10 测试文件 102 例全绿，内容完整落地。双父包装 fd046d9f 前移 refs/archive/lint-staged-backups（WIP 从归档可达），按 b86 §12 树哈希尺定性为已落地。",
     "928725b2adfeede34501cdff72b97ee7171576d9": "b277 lint-staged 在 vue 仓提交钩子内生成 1 枚 WIP 928725b（subject 'WIP on main: 55351a5'，双父=HEAD+index）。git diff 928725b HEAD 仅 listEmptyLoadError.guard.test.ts 一文件，差异纯为 prettier 把 3 条 .replace() 长调用拆成多行——语义完全相同；两版 git show 均含 'b277 AG-1 双块' 夹具，提交后 vitest 14/14 绿 ⇒ WIP 未携带未落地内容（格式化前后快照）。按树哈希尺扩展判定（diff 仅格式、语义一致=已落地），以旧归档 tip fd046d9 + 928725b 双父、tree=HEAD(203089f) 生成包装 f95c04d，前移 refs/archive/lint-staged-backups。",
     "3b9fe36c874446d71effeb907c4139dbf7faea27": "b279 vue 提交 07847ab 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD 203089f + index ca602e1，git stash create 同形）。git rev-parse 3b9fe36^{tree}=d647bc3d0121abc1240f7f2fd70441379f25f748，与提交后 HEAD 07847ab^{tree} 逐字符相同，git diff --stat 3b9fe36 HEAD 零输出 ⇒ 钩子未改一字、无独有内容。按 b86 §12 树哈希尺定性为已落地，双父包装归档挂 refs/archive/lint-staged-backups。",
-    "ca91c5d60639ab61a0aa954e51bb0e4111f83a0a": "b280 lint-staged 在 vue 仓提交 33cf8ab 的钩子内生成 1 枚 WIP ca91c5d（subject 'WIP on main: 07847ab'，双父=HEAD+index）。git rev-parse ca91c5d^{tree} = HEAD(33cf8ab)^{tree} = 6d5bcd2d33fde0c00cee6afac7c106c12437249d（逐字符相同），git diff --name-only 0 文件 ⇒ WIP 未携带未提交内容，本轮 8 个文件已全部落在 HEAD。按树哈希尺（b86 §12）定性为已落地，以旧归档 tip 6e55b16... + ca91c5d 双父、tree=HEAD 生成包装 72503fb，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor ca91c5d 新ref 通过。未执行任何不可逆清理（b86 N-5）。"
+    "ca91c5d60639ab61a0aa954e51bb0e4111f83a0a": "b280 lint-staged 在 vue 仓提交 33cf8ab 的钩子内生成 1 枚 WIP ca91c5d（subject 'WIP on main: 07847ab'，双父=HEAD+index）。git rev-parse ca91c5d^{tree} = HEAD(33cf8ab)^{tree} = 6d5bcd2d33fde0c00cee6afac7c106c12437249d（逐字符相同），git diff --name-only 0 文件 ⇒ WIP 未携带未提交内容，本轮 8 个文件已全部落在 HEAD。按树哈希尺（b86 §12）定性为已落地，以旧归档 tip 6e55b16... + ca91c5d 双父、tree=HEAD 生成包装 72503fb，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor ca91c5d 新ref 通过。未执行任何不可逆清理（b86 N-5）。",
+    "7c28437b15d3844b00b081c0d74ef369d63ede60": "b281 vue 提交 7b00b39 时 husky lint-staged（eslint --fix + prettier --write）生成的两枚 WIP 备份之一（subject WIP on main: 33cf8ab，来自被 commitlint 拦截的首次提交尝试）。git rev-parse 7c28437^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7c28437 HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
+    "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290": "b281 vue 提交 7b00b39 时 husky lint-staged 生成的第二枚 WIP（subject WIP on main: 33cf8ab，成功提交那次）。git rev-parse 7bf1dab^{tree} = HEAD(7b00b39)^{tree} = 4e85dfbb23c77c9820994d6dd84942b21fcdd3ca；git diff 7bf1dab HEAD 零输出 ⇒ 内容已完整落地。已双父包装并入 refs/archive/lint-staged-backups。"
   }
 }
