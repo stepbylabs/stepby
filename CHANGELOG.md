@@ -7,6 +7,11 @@
 
 ### 修复
 
+- **SLO 分母二次计入 + 定时任务结局指标静默丢弃 + 租户删除后域名缓存残留**（b285）：
+  ① `stepby_http_requests_total` 曾额外输出一条同名无标签聚合样本，Prometheus `sum(rate(...))` 连明细带聚合相加 ⇒ SLO 分母翻倍、错误率减半、可用性告警永不触发；全局总数改异名族 `stepby_http_requests_all_total`（能力保留、同名族不再被污染），加逐行守卫 + 真实 `/metrics` 冒烟复验。
+  ② `cleanup_expired_logs` 的 Ok/Err 结局传 `"success"/"failed"`，被 `record_job_execution` 白名单（只收 `"0"/"1"`）静默丢弃，形状锁只查字面量存在而恒绿；改 sys_job_log 同口径 `"0"/"1"`，锁升级为钉白名单接受值 + 禁错口径，变异实证锁住。
+  ③ 租户级联删除软删域名行后未失效 `tenant:host:{domain}` 缓存（TTL 300s），已删租户域名短时仍解析到旧 tid；`domain_host_key` 提升单源，remove() 事务前采集未删域名、提交后批量 `store.del`，与 code 缓存失效对称，形状锁 + 变异实证。挂账 like_escape/分片取消/缓存截断/孤儿文件逐项分析后维持（多数已闭环或需跨端产品裁决），全量 lib 2547/0。
+
 - **多步写收单事务（流程/转办/录制/备份/密钥配置）+ 半初始化库永久跳过迁移 + 从属 id 静默失效 + S3 时间恒 1970**（b284）：
   ① 流程审批 `act`/`settle_node` 的四步写（条件更新 → 取消同轮 pending → 流水 → 下一节点待办 → 单据投影）原各自提交，中途失败留"task 已批、单据仍 pending 且无待办"的不可自愈漂移（W-9 只告警、重试撞 0 行 400、申请人也撤回不了）；连同 `withdraw`/`countersign_del`/`delegate` 全部 `begin/commit`，聚合读走事务连接（SQLite `max=1` 下读 `self.db` 会自锁）。
   ② 离岗转办原逐条查 3~4 次 + 每条自开事务 ⇒ 第一条失败即部分成功、残留待办归属已停用用户；改候选一次预取 + 整批单事务 + **冲突行减签收敛**（目标已是同节点审批人时不再中断整批）。

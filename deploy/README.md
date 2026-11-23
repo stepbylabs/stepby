@@ -847,7 +847,11 @@ b90 扩员的三个口径值得单独说明：
   （`sys_shared_kv` 行数；`local` 档下它是"内存里到底装了多少键"的唯一外部读数）。
 - 协议层：`stepby_http_requests_total{method,status,path}` 与
   `stepby_http_request_duration_seconds{path}`（业务 HTTP 面，与上面所有"结局计数"互补：
-  前者回答"慢在哪条路径"，后者回答"这一条为什么慢"）。
+  前者回答"慢在哪条路径"，后者回答"这一条为什么慢"）。**总量查询另走异名族**
+  `stepby_http_requests_all_total`（无标签 counter）：b285 前它曾以同名 `stepby_http_requests_total {}`
+  输出，被 `rules.yml` 的 `sum(rate(stepby_http_requests_total[1h]))` 连明细带聚合一起相加，
+  SLO 分母翻倍、错误率减半、可用性告警永不触发；改名后同名族每行都带 method/status/path，
+  `sum()` 只加明细、全局总数能力保留在异名族（守卫 `test_no_unlabeled_sample_in_labeled_http_counter_family`）。
 - 凭据校验（`src/observability/metrics.rs`，批七十四 B6）：`stepby_credential_verify_total{algorithm,outcome}`
   （`algorithm ∈ argon2id|md5-legacy|unknown`；`outcome` 含 `empty_hash` / `malformed_hash` 这类
   **哈希本身坏了**的档）与 `stepby_credential_verify_duration_seconds{algorithm}`。
