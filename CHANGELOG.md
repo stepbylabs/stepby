@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **23 处分页查询动态排序缺主键兜底，翻页重复/漏行**（b286）：b283 只修了 4 处动态排序 tie-breaker，仓库里另有 21 个 repository 文件共 23 处同构分支长期漏网——用户按非唯一列（status/job_name/title 等白名单列）排序 + 分页时，同值行在相邻页重复显示或漏显；`op_recording` 默认排序甚至只用非唯一的 CreateTime。23 处全部追加同 arm 主键兜底（op_recording 用真实主键 RecordingId），并在 `common/page.rs` 加全仓形状锁（扫 src/repository，新增分支忘带主键立刻红）+ 采集面下限断言 + 合成双向夹具 + 变异实证。全量 lib 2548/0。
+
 - **SLO 分母二次计入 + 定时任务结局指标静默丢弃 + 租户删除后域名缓存残留**（b285）：
   ① `stepby_http_requests_total` 曾额外输出一条同名无标签聚合样本，Prometheus `sum(rate(...))` 连明细带聚合相加 ⇒ SLO 分母翻倍、错误率减半、可用性告警永不触发；全局总数改异名族 `stepby_http_requests_all_total`（能力保留、同名族不再被污染），加逐行守卫 + 真实 `/metrics` 冒烟复验。
   ② `cleanup_expired_logs` 的 Ok/Err 结局传 `"success"/"failed"`，被 `record_job_execution` 白名单（只收 `"0"/"1"`）静默丢弃，形状锁只查字面量存在而恒绿；改 sys_job_log 同口径 `"0"/"1"`，锁升级为钉白名单接受值 + 禁错口径，变异实证锁住。
