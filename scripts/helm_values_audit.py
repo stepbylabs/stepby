@@ -112,7 +112,11 @@ def backend_envs(root: str):
     text = settings_text(root)
     if text is None:
         return None
-    return set(re.findall(r'std::env::var\("([A-Z0-9_]+)"\)', text))
+    # b280：b278 把布尔开关收口到 env_bool(...) 单一事实源（大小写/空白不敏感），
+    # PERMISSION_DENY_BY_DEFAULT / SSO_ENABLED / SCIM_ENABLED 不再以 `std::env::var`
+    # 字面出现，旧正则只认后者 ⇒ 三条真实生效的 env 被误报"后端不认"（假红）。
+    # 两种读取形态都要认；仍只认字面量 env 名（不认变量拼接，保持 fail-closed）。
+    return set(re.findall(r'(?:std::env::var|env_bool)\("([A-Z0-9_]+)"\)', text))
 
 
 def chart_envs(chart_dir: str) -> set[str]:
@@ -514,6 +518,22 @@ def selftest(root: str) -> int:
         }
         if not storage_semantics_audit(hpa_multi):
             misses.append("RWO 判据：HPA minReplicas=2 绕过 replicaCount=1 的多副本未抓到")
+
+        # ---- b280：后端 env 读取形态必须认全（env_bool 是 b278 引入的布尔开关单源）----
+        probe_root = os.path.join(tmp, "env_shape_probe")
+        os.makedirs(os.path.join(probe_root, *os.path.dirname(SETTINGS_REL).split("/")), exist_ok=True)
+        probe_settings = os.path.join(probe_root, *SETTINGS_REL.split("/"))
+        io.open(probe_settings, "w", encoding="utf-8").write(
+            'fn apply_env_overrides() {\n'
+            '    let a = std::env::var("PLAIN_ENV").ok();\n'
+            '    let b = env_bool("BOOL_ENV");\n'
+            '    let c = env_bool("PERMISSION_DENY_BY_DEFAULT");\n'
+            '}\n'
+        )
+        probe_envs = backend_envs(probe_root)
+        if probe_envs is None or not {"PLAIN_ENV", "BOOL_ENV", "PERMISSION_DENY_BY_DEFAULT"} <= probe_envs:
+            misses.append(f"后端 env 形态漏识：std::env::var + env_bool 都应识别，实得 {probe_envs}")
+        # 退化夹具：若只认 std::env::var，env_bool 三键会被误判为"后端不认"（本锁要抓这个）
 
         if misses:
             for m in misses:

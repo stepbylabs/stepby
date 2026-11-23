@@ -71,6 +71,31 @@ def probe_path(text: str, probe_name: str):
     return "/" + m.group(1) if m else None
 
 
+def rust_fn_body(text: str, name: str):
+    """从 `fn <name>` 起花括号配平取函数体；找不到/不配平返回 None。
+
+    b280：旧判据用 `re.search(r"pub async fn ready[\\s\\S]{0,600}")` 固定向后窗，
+    窗尾会滑进紧邻的下一个函数（`ready_status_code`）的定义名——把 ready 里
+    `ready_status_code(&status.db, &status.redis)` 改成 `StatusCode::OK`（恒 200）
+    后判据仍绿（端到端复现：违规数 0），是 b279 D2 needle 精度同族的假绿。
+    """
+    m = re.search(r"\b(?:pub\s+)?(?:async\s+)?fn\s+%s\b" % re.escape(name), text)
+    if not m:
+        return None
+    open_brace = text.find("{", m.end())
+    if open_brace == -1:
+        return None
+    depth = 0
+    for i in range(open_brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace : i + 1]
+    return None
+
+
 def audit(deployment: str, public_router: str, health_rs: str):
     """返回违规列表；空列表 = 通过。任一输入为 None ⇒ fail-closed。"""
     out = []
@@ -105,8 +130,12 @@ def audit(deployment: str, public_router: str, health_rs: str):
 
     # ② ready 必须实时探测、503 语义——由纯函数 ready_status_code 的单测钉死；
     #    这里静态确认 handler 用的是它而非 AjaxResult::success（后者恒 200）
-    ready_fn = re.search(r"pub\s+async\s+fn\s+ready\b[\s\S]{0,600}", health_rs)
-    if ready_fn and "ready_status_code" not in ready_fn.group(0):
+    ready_body = rust_fn_body(health_rs, "ready")
+    # b280：函数体定位不到也必须判红（fail-closed）——旧口径 `if ready_fn and ...`
+    # 在定位失败时直接跳过，是又一处"没跑成当成干净"。
+    if ready_body is None:
+        out.append("health.rs 的 ready 函数体定位失败（花括号不配平或改名后未同步）")
+    elif "ready_status_code" not in ready_body:
         out.append("ready handler 未用 ready_status_code 判 HTTP code（可能恒 200）")
     return out
 
@@ -155,6 +184,18 @@ def selftest():
 """)
     check("反控：路由漏注册", True, router=good_router.replace('.route("/ready", get(handler::ready))', ""))
     check("反控：handler 恒 200", True, health=good_health.replace("ready_status_code(&status.db, &status.redis)", "StatusCode::OK"))
+    # b280：真树形状——ready 后紧跟 `fn ready_status_code`，旧 600 字符向后窗会滑进
+    # 下一个函数的定义名把恒 200 洗绿（端到端复现违规数 0）；函数体配平判据必须抓到。
+    trailing_fn_health = good_health.replace(
+        "ready_status_code(&status.db, &status.redis)", "StatusCode::OK"
+    ) + """
+/// 按 DB/共享态判 503/200 的纯函数（定义名含 ready_status_code，旧固定窗会误命中）
+fn ready_status_code(db: &str, shared_store: &str) -> StatusCode {
+    if db == "UP" && shared_store == "UP" { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+}
+"""
+    check("反控：恒200且下一函数同名（b280 固定窗假绿）", True, health=trailing_fn_health)
+    check("反控：函数体花括号不配平（fail-closed）", True, health=good_health.replace("    (code, Json(status))\n}", ""))
     check("反控：判据源缺失", True, deployment=None)
     return bad
 

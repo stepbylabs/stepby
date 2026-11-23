@@ -936,7 +936,10 @@ def _selftest() -> int:
     real_checks = 0
     if (axum / "src").is_dir():
         for rel_path, needle in (
-            ("src/handler/mod.rs", "pub use health::{health, metrics};"),
+            # b280：b278 给 /ready 加了 `pub use health::{health, metrics, ready};`，
+            # 写死到 `};` 的正控 needle 会假红（导出清单每加一项就要改判据）。
+            # 锚定到花括号内第一项即可容忍后续新增导出，仍证明"这条公共导入在生产视野内"。
+            ("src/handler/mod.rs", "pub use health::{health, metrics"),
             ("src/initialize/mod.rs", "pub(crate) use tenant::*;"),
         ):
             f = axum / rel_path
