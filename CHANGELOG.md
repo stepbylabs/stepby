@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **权限 fail-closed 开关被大写 env 值静默降级**（b278）：`PERMISSION_DENY_BY_DEFAULT` 用 `v == "true"` 解析，K8s Secret / CI 里写大写 `TRUE` 会判 false，把 fail-closed 静默降级为 fail-open，且启动告警只在 true 分支打印 ⇒ 降级后无任何信号；`SSO_ENABLED`/`SCIM_ENABLED` 同形态。新增 `env_bool` 单一事实源（trim + 大小写不敏感），四处开关统一接入 + 真值表回归。
 - **双 script 块 SFC 的第二块脚本被守卫集体无视**（b277）：`maskVueScript` 只取第一个 `<script>` 块，而真实载体 `ChartCard.vue` 有 setup + 常规两块——7 个消费守卫（失败态/取数竞态/排序接线等）对第二块的取数与标志一无所知，两个守卫甚至各自注释绕开。改为全局派生所有块区间（与 `blankOutsideVueScripts` 同源、保持行号），每块独立掩码。
 - **导出 PDF 处理器缺同步重入闸**（b277）：审计看板 `handleExportPdf` 只置 `exporting=true` 无前置早退，与全仓导出同步闸纪律（`:loading` 只改样式不拦点击）不一致，连点/程序化二次触发会并发跑两份报表。补同步闸并把该处理器加入 `outboundSyncGate` 静态守卫清单（原清单硬编码 4 个出站处理器漏了此类）。
 - **反代部署上传必 413（nginx 缺 body size）**（b276）：两份反代配置（`nginx.conf` / Helm configmap）的 `/prod-api/` 块都没有 `client_max_body_size`（nginx 默认 1m），而后端允许 10m、分片也按 10m 设计。两处补 `10m`；nginx 门禁新增判据——从后端源码解析 body limit 作单一事实源，要求两份配置必须有且值相等（原判据只比"源 vs 渲染"一致，两份都缺也判绿）。
