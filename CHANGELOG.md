@@ -7,6 +7,33 @@
 
 ### 修复
 
+- **缓存页"扫到 5000 就停"却不说 / 分片上传无法取消 / 归档孤儿对象**（b310，结清 b309 挂账）：
+  ① 四个只读缓存端点（getNames/hotKeys/prefixStats/getKeys）达上限即停但响应里无任何标记，
+  运维把"扫到 5000"当成"只有这么多键"（内存占用、清理影响面、热 key 排名全错）；新增
+  `CacheScanVo{scanned,limit,truncated,rows}` 契约 + 前端截断警示条（恰好 5000 不判截断）。
+  ② 分片上传是分钟级长任务而遮罩不可交互：关弹窗/切路由后请求继续跑完并把整文件落盘
+  （用户以为取消、服务端多一份无引用孤儿）；`uploadFileChunked` 支持 AbortSignal（中断在飞
+  分片、不调 complete、清理服务端会话），Esc/卸载/父容器均可取消，取消与失败分离不弹红条。
+  ③ 归档 JSONL 先落盘后开事务，事务失败回滚后对象无锚点指向（下载按 anchor_id 取 ⇒ 永不可达、
+  不被轮转清理，含全量操作日志）；事务失败补偿删除 + WARN/ERROR 留痕，`BEFORE DELETE` 触发器
+  注入失败做回归锁（变异实证点名漏出对象）。
+- **加签未纳入单据写闸 / 保留期清理无整轮互斥 / 菜单防环不互斥 / 租户导航卸载非原子**（b310）：
+  ① 加签同样改变节点票型与票数，却不在 b309 的 `flow_act_key` 单据闸内 ⇒ 与办结并发时"结算后
+  插入脏待办"（永远无人处理）；入闸 + 以 `mark_node_countersign_conn` 的 rows_affected 作新鲜度
+  判据，0 行即整体回滚。② 三条触发径共用的 `run_cleanup_expired_logs` 无互斥，多副本共库时
+  同一窗口被并发处理（重复 JSONL + 同段重复锚点 + 后到者 0 行仍报成功）；加运行锁，抢不到即
+  报告跳过，共享态故障 fail-closed。③ 菜单树防环"校验 → 落库"无互斥，并发 A→B / B→A 双双
+  通过后成环（菜单凭空消失），补 `menu_tree_key` 写闸。④ 租户导航卸载"查子节点 + 软删"两条
+  语句，并发下父被删而子已落库（子节点从根不可达），改为 UPDATE 带 `NOT EXISTS` 谓词。
+- **上传/存储落盘非原子（半截文件顶替最终文件）**（b310）：`storage/local.rs::save` 与
+  `common/upload.rs` 用 `fs::write`（O_TRUNC 再写），进程中断会在最终 key 留下半截文件
+  （读者拿到"存在但打不开"，覆盖同名文件时窗口更宽）；新增 `common::atomic_write`
+  （同目录临时文件 → fsync → rename），失败清理临时文件。
+- **模糊搜索「转义了却从不声明 ESCAPE」+ 裸 SQL 反斜杠转义**（b309）
+- **时间口径两族漏网**（b309）
+- **会签聚合无互斥导致节点永不收敛**（b309）
+- **授权选择器跨页勾选静默丢失**（b309）
+- **AI 面板历史在请求前刷新**（b309）
 - **依赖 CVE 修复 29→0**（b308）：cargo audit 实测 29 个漏洞级条目全部处置——ammonia 4.2.5（**后端消毒器变异 XSS** RUSTSEC-2026-0533，与前端 sanitizeHtml 构成通知内容净化双链）、lettre 0.11.24（SMTP STARTTLS 注入/dot-stuffing 等 6 项）、zip 9.8.2（符号链接逃逸/越界写等 **8 项**，经 rust_xlsxwriter 0.104 连带升级）、calamine 0.38（恶意 xlsx CFB/OLE2 panic/OOM）、libsqlite3-sys 0.39（C SQLite CVE-2026-119375，sqlx 0.9.1 放宽范围后连带）、rustls-webpki/webpki-roots（证书校验接受不受信中间证书）、url 2.5.9、zstd 链、crypto-bigint 0.7.11、sqlx 0.9.1（全家六件套）；唯一遗留 crypto-bigint 0.5.5（经 rsa 引入，仅 RS256 签名方向、0.5 线无补丁）入 audit 豁免表带触发条件。前端侧 pnpm audit 39 建议逐条判定：quill 无补丁 XSS 双端消毒缓解、vue-i18n escapeParameter 未启用不可利用、其余 dev-only 不动。
 - **依赖升级连带回归**（b308）：url 2.5.9（修 RUSTSEC-2026-0592 栈溢出）收紧解析——`sqlite://C:\…` 盘符+反斜杠被按 host:port 拒绝，sea-orm connect 入口先跑 `Url::parse` ⇒ 测试库 505 条连接串全红。三处测试工厂改 opaque 形态（`sqlite:{path}`，最小实验证实四形态解析行为），连带暴露 `DbType::from_url`/`ensure_sqlite_parent_dir` 的单前缀判定改双前缀（与 sys_backup_service 既有先例同形状）+ opaque 钉住测试；libtest 全量 2558+24+15 全部通过。
 - **登出后跨账号状态泄漏**（b305）：`clearLocalSession` 单一清理清单漏两项——①`search-persist:{页面}` 键不含 uid，下个账号打开同页自动恢复**上一个账号的搜索条件**（跨账号操作上下文泄漏）；②会话绑定的录制开关（recordingId 归属发起账号）残留"在录"徽标。webStorage 新增 `removeByPrefix`（快照遍历，非匹配键一个不碰）承载动态键族清理，搜索条件走模块层 `clearAllSearchPersistence`、录制态走 `resetCaptureForLogout`（与 disarm 语义区分：登出不写 lastDisarm 落点），两成员入清单后 logOut 与跨标签页 session-ended 自动同享；行为/清理链断言四层钉住。
