@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **录制快捷命令链路：跨界面右键调用 + 工作台任务配置执行**（b319）：补齐原链路缺失的三环——新建服务端 `sys_recording_command` 表（个人数据 tenant+owner 双隔离），可在录制页配置"绑定录制 + 回放选项 + 放置位置 + 右键作用域"；任意声明 `data-recording-command-zone` 的界面右键即可调用已录制任务，工作台新增「我的任务」卡片点击执行。execute 委托现有回放服务（复用资源闸/任务进度/WS 浮层），并**按当前登录用户重新校验 `tool:recording:replay` 权限与录制可见性**——配置命令不授予回放权。含 10 项后端测试（链路闭环落库取证）+ 14 项前端测试 + 11 项真实 e2e 全绿。
+
 ### 修复
 
 - **六项可靠性/安全/门禁缺口收口**（b318）：① TreePanel 拖拽把手缺 `touchcancel`/`blur` 收尾，触摸中断后全局 `user-select:none` + resize 态永久残留，补双中断收尾 + 静态守卫；② 看板 6 处 `del_flag <> '2'` 漏掉 NULL 存活用户/角色（SQL 三值逻辑，与仓内权威 NULL-safe 口径漂移），收敛为两个共享谓词 + 形状锁；③ nginx 直出的 SPA/错误页零安全头（后端中间件只覆盖代理流量），两档 nginx 同加 6 头 + 门禁正向断言；④ 口令 argv 守卫补三漏——mysqldump 整类豁免、明文口令逃逸、采集面坏误报 FAIL 而非 UNRUN。门禁候选 prod_mask 跨行 raw string 无真树受害者、证伪不立项。
