@@ -7,6 +7,18 @@
 
 ### 修复
 
+- **已读用户搜索含 `_`/`%` 关键字搜不到 / 列表翻页重复漏行 / 导入表只导最后一页**（b311）：
+  ① `sys_notice_read` 的 LIKE 只调 `like_escape` 转义却不声明 `ESCAPE`，SQLite 默认档把 `!`
+  当字面字符 ⇒ 搜 `sys_user` 命中 0 行（比不转义更糟，b309 同类）；两谓词补 `ESCAPE` 并取
+  `LIKE_ESCAPE_CHAR` 单源，新增只对"转义过输入"的裸 SQL LIKE 生效的可证伪形状锁。
+  ② 同页动态排序按非唯一列 + 分页无主键兜底 ⇒ 同值行相邻页重复/漏显（b286 症状，裸 SQL
+  逃过链式形状锁）；三个 arm 补 `r.read_id` 兜底 + 裸 SQL 排序判据。
+  ③ `tool/gen/importTable` 选择器没开 `reserve-selection`，翻页清空勾选 ⇒ 用户勾 N 张表实际
+  只导最后一页（b309 F1 漏网）；补 reserve-selection + `show()` 清表格内部选中态，行为锁 +
+  逐文件守卫钉住四个跨页选择器。
+- **iflet 零容忍门禁假绿/假红**（b311）：`OK_HEAD` 漏 `std::result::Result::Ok` 全路径与
+  `Ok::<_, Vec<E>>` 嵌套泛型（合法 Rust 静默折叠站点被判 0），`LOUD` 误报导入式
+  `warn!`/`error!`（假红）；两正则补全等价形态，selftest 34 条双向 + 九形态探针坐实。
 - **缓存页"扫到 5000 就停"却不说 / 分片上传无法取消 / 归档孤儿对象**（b310，结清 b309 挂账）：
   ① 四个只读缓存端点（getNames/hotKeys/prefixStats/getKeys）达上限即停但响应里无任何标记，
   运维把"扫到 5000"当成"只有这么多键"（内存占用、清理影响面、热 key 排名全错）；新增

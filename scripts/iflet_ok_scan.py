@@ -92,12 +92,20 @@ DEFAULT_ROOT = _HERE.parent / "stepby-axum"
 #: 真实树实测面 = 393 个文件（b89）。低于此说明采集通道坏了，"扫不到文件"不得读成"没有缺陷"。
 MIN_FACE = 250
 
-#: `Ok` 的可选限定形态（b290）：Rust 允许 `Ok::<_, E>(v)`（turbofish）与 `Result::Ok(v)`
-#: （路径限定），两者与裸 `Ok(v)` 语义完全相同——吞掉 Err 的缺陷也完全相同。旧判据只认
-#: 裸 `Ok(` ⇒ 合法 Rust 写法整族逃逸。当前真实树 0 处，但与 b152 补链式分支同理：
+#: `Ok` 的可选限定形态（b290 立、b311 补全）：Rust 允许 `Ok::<_, E>(v)`（turbofish）与
+#: `Result::Ok(v)`（路径限定），两者与裸 `Ok(v)` 语义完全相同——吞掉 Err 的缺陷也完全相同。
+#: 旧判据只认裸 `Ok(` ⇒ 合法 Rust 写法整族逃逸。当前真实树 0 处，但与 b152 补链式分支同理：
 #: 零容忍门禁不因"今天没有"留洞，留洞的结局是下次有人这么写时照常绿。
-#: 限定段只跨单个 `<...>`（turbofish 泛型）或 `Result::`（路径），不含嵌套括号。
-OK_HEAD = r"(?:Result::)?Ok(?:::<[^>]*>)?"
+#:
+#: b311（主审探针实证的漏判）：旧式 `(?:Result::)?Ok(?:::<[^>]*>)?` 只认零或一个 `Result::`
+#: 前缀、且 turbofish 只跨一个不含 `>` 的 `<...>`，于是三类合法形态静默假绿：
+#:   - `std::result::Result::Ok(v)` / `core::result::Result::Ok(v)`（全路径限定，两段以上）
+#:   - `Ok::<_, Vec<AppError>>(v)`（嵌套泛型，"错误类型"是容器时极常见）
+#: 统一改为「0+ 段 `Ident::` 前缀 + `Ok` + 0/1 个可嵌套 turbofish」。嵌套深度用两层显式
+#: 展开（覆盖 `Vec<E>` / `Result<E, F>`），不引入递归——再深的写法极罕见且需人工评估。
+_IDENT_SEG = r"(?:[A-Za-z_]\w*::)*"
+_TURBO = r"(?:::<[^<>]*(?:<[^<>]*>[^<>]*)*>)?"
+OK_HEAD = rf"(?:{_IDENT_SEG}Ok){_TURBO}"
 #: 行首的 `if let Ok(..)`，**以及** `} else if let Ok(..)`（b152 补：后者此前也在刀口之外——
 #: 它的 Err 分支同样结构上不存在，而 `\s*if` 的锚定看不见行首那个 `}`）。
 IF_LET = re.compile(
@@ -108,7 +116,15 @@ LET_OK = re.compile(rf"^\s*(?:let|else\s+let)\s+(?:mut\s+)?{OK_HEAD}\(")
 #: 必须用 `search` 而不是 `match`：链的语法位置本来就不在行首。
 CHAIN = re.compile(rf"&&\s+let\s+(?:mut\s+)?{OK_HEAD}\(")
 #: Err 分支里的**可观测出口**：日志、上抛的错误值、出站指标。
-LOUD = re.compile(r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::")
+#: b311（主审探针实证的假红）：旧式只认带路径限定的 `tracing::warn!` / `log::warn!`，
+#: 但 Rust 常规写法是 `use tracing::{info, warn};` 之后直接 `warn!(...)`（语义完全相同）。
+#: 真实树 `handler/ws_handler.rs:26` 就是这种导入式写法。补入 `\b(?:warn|error|... )!`：
+#: `rust_mask_noise` 已抹字符串字面量，不会把 `"log:: failed"` 这类文本当出口；
+#: `\bname!` 也不会误匹配 `debug_assert!`（`debug` 后跟 `_` 不是 `!`）。
+LOUD = re.compile(
+    r"tracing::|\blog::|return Err|Err\(AppError|Err\(ServiceError|\bbail!|record_outbound|metrics::"
+    r"|\b(?:warn|error|info|debug|trace|event)!"
+)
 
 
 def _header_and_body_open(lines, start_idx, codes):
@@ -429,6 +445,42 @@ def _selftest() -> int:
         "        use(rows);\n"
         "    }\n"
         "}\n") == 1))
+    # b311：全路径限定（std/core::result::Result::Ok）与嵌套 turbofish（Vec<E>）都是
+    # 合法 Rust、与裸 Ok 同义——旧 OK_HEAD 漏这两族（主审探针实测假绿），必须各有正控。
+    checks.append(("b311：全路径 std::result::Result::Ok 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if let std::result::Result::Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    checks.append(("b311：全路径 core::result::Result::Ok 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if let core::result::Result::Ok(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    checks.append(("b311：嵌套 turbofish Ok::<_, Vec<E>> 必须被抓", judge(
+        "async fn f(&self) {\n"
+        "    if let Ok::<_, Vec<AppError>>(rows) = q.all(&self.db).await {\n"
+        "        use(rows);\n"
+        "    }\n"
+        "}\n") == 1))
+    # b311：导入式日志宏（`use tracing::{warn};` 后直接 `warn!()`）是合法可观测出口，
+    # 与 `tracing::warn!()` 同义——旧 LOUD 只认带路径的，误报静默折叠（假红），不得报。
+    checks.append(("b311：导入式 warn! 仍算合法出口（不得误报）", len(scan_text("m.rs",
+        "use tracing::{warn};\n"
+        "async fn f() {\n"
+        "    if let Ok(v) = g().await { use(v); } else {\n"
+        "        warn!(x);\n"
+        "    }\n"
+        "}\n")) == 0))
+    checks.append(("b311：导入式 error! 仍算合法出口（不得误报）", len(scan_text("m.rs",
+        "use tracing::{error};\n"
+        "async fn f() {\n"
+        "    if let Ok(v) = g().await { use(v); } else {\n"
+        "        error!(x);\n"
+        "    }\n"
+        "}\n")) == 0))
 
     # b217 P2：LOUD 判据不得被字符串字面量骗过（"log:: failed" 是文本，不是可观测出口）。
     # ① 反控：else 块里只有含 `log::` / `tracing::` / `metrics::` 的字符串 ⇒ 静默折叠仍必红。
