@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T15:35:22Z",
+  "generatedAt": "2026-11-24T00:34:22Z",
   "repos": {
     "": [
       {
@@ -27,108 +27,10 @@
     "stepby-axum": [],
     "stepby-vue": [
       {
-        "sha": "5389967b87e7bddb058563e0a10b70746faa5e84",
-        "short": "5389967",
-        "date": "2026-11-19T12:36:01+08:00",
-        "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "ba0dd2bc0ab540f7c308304aefce268f9ed23f98",
-        "short": "ba0dd2b",
-        "date": "2026-11-22T22:16:26+08:00",
-        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "950ff6f2f2a2f171d7f60d8bdd494743a6e8a9ef",
-        "short": "950ff6f",
-        "date": "2026-11-19T16:05:13+08:00",
-        "subject": "WIP on main: ae5b451 fix(frontend,b204-full): restore print window content and repair stale e2e assertions",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
-        "short": "cd8fb20",
-        "date": "2026-11-19T11:40:36+08:00",
-        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
-        "short": "a1aaee6",
-        "date": "2026-11-19T11:13:42+08:00",
-        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "f92b33dfae54f4484e3db93f79356a8af869f62c",
-        "short": "f92b33d",
-        "date": "2026-11-19T17:15:24+08:00",
-        "subject": "WIP on main: 1d54237 fix(frontend,b205): close cross-component disclosure aria gap and type debt",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
-        "short": "4c3689d",
-        "date": "2026-11-08T16:04:03+08:00",
-        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "2e3b2ca7ae21877fc09ee34eabf4b405ae00348d",
-        "short": "2e3b2ca",
-        "date": "2026-11-19T23:46:18+08:00",
-        "subject": "WIP on main: 9973e50 fix(frontend,b209): unfreeze setup-time i18n message snapshots and add guard",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
-        "short": "5246658",
-        "date": "2026-11-19T13:23:55+08:00",
-        "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a",
-        "short": "5d4a407",
-        "date": "2026-11-20T13:33:31+08:00",
-        "subject": "WIP on main: 8a207bb fix(perm,b216): tenant 4处checkPermi快照收敛为computed + 响应式守卫",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb",
-        "short": "fe4a4ee",
-        "date": "2026-11-19T01:24:34+08:00",
-        "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "56ce4e405f63082b18b626aa8a8fd1277d360730",
-        "short": "56ce4e4",
-        "date": "2026-11-19T22:54:53+08:00",
-        "subject": "WIP on main: db10803 fix(frontend,b206): unfreeze i18n validation messages across all rule containers",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "86ce9b5f3761f99e9582e0855cf77dd259a1017b",
-        "short": "86ce9b5",
-        "date": "2026-11-17T20:21:21+08:00",
-        "subject": "archive(lint-staged): b185 53662cf 备份（树哈希尺：tree=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
         "short": "b4cf85f",
         "date": "2026-10-29T00:33:59+08:00",
         "subject": "archive: 7d27dcb b119 lint-staged backup",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a",
-        "short": "d2dcc24",
-        "date": "2026-11-17T20:21:45+08:00",
-        "subject": "archive(lint-staged): b185 53662cf 备份 + 作废包装 723e115（两枚 tree 均=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
         "ancestorOfHead": false
       },
       {
@@ -139,10 +41,87 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "b86655c94ca693d28c5527d1fc5b074571f9bffb",
-        "short": "b86655c",
-        "date": "2026-11-22T22:16:36+08:00",
-        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
+        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
+        "short": "4c3689d",
+        "date": "2026-11-08T16:04:03+08:00",
+        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "86ce9b5f3761f99e9582e0855cf77dd259a1017b",
+        "short": "86ce9b5",
+        "date": "2026-11-17T20:21:21+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份（树哈希尺：tree=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a",
+        "short": "d2dcc24",
+        "date": "2026-11-17T20:21:45+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份 + 作废包装 723e115（两枚 tree 均=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb",
+        "short": "fe4a4ee",
+        "date": "2026-11-19T01:24:34+08:00",
+        "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "0eef041c29038af5b893681a28fdbed5650c4a48",
+        "short": "0eef041",
+        "date": "2026-11-19T11:13:25+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
+        "short": "a1aaee6",
+        "date": "2026-11-19T11:13:42+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
+        "short": "cd8fb20",
+        "date": "2026-11-19T11:40:36+08:00",
+        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5389967b87e7bddb058563e0a10b70746faa5e84",
+        "short": "5389967",
+        "date": "2026-11-19T12:36:01+08:00",
+        "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
+        "short": "5246658",
+        "date": "2026-11-19T13:23:55+08:00",
+        "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "950ff6f2f2a2f171d7f60d8bdd494743a6e8a9ef",
+        "short": "950ff6f",
+        "date": "2026-11-19T16:05:13+08:00",
+        "subject": "WIP on main: ae5b451 fix(frontend,b204-full): restore print window content and repair stale e2e assertions",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "f92b33dfae54f4484e3db93f79356a8af869f62c",
+        "short": "f92b33d",
+        "date": "2026-11-19T17:15:24+08:00",
+        "subject": "WIP on main: 1d54237 fix(frontend,b205): close cross-component disclosure aria gap and type debt",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "56ce4e405f63082b18b626aa8a8fd1277d360730",
+        "short": "56ce4e4",
+        "date": "2026-11-19T22:54:53+08:00",
+        "subject": "WIP on main: db10803 fix(frontend,b206): unfreeze i18n validation messages across all rule containers",
         "ancestorOfHead": false
       },
       {
@@ -153,10 +132,38 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "0eef041c29038af5b893681a28fdbed5650c4a48",
-        "short": "0eef041",
-        "date": "2026-11-19T11:13:25+08:00",
-        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "sha": "2e3b2ca7ae21877fc09ee34eabf4b405ae00348d",
+        "short": "2e3b2ca",
+        "date": "2026-11-19T23:46:18+08:00",
+        "subject": "WIP on main: 9973e50 fix(frontend,b209): unfreeze setup-time i18n message snapshots and add guard",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a",
+        "short": "5d4a407",
+        "date": "2026-11-20T13:33:31+08:00",
+        "subject": "WIP on main: 8a207bb fix(perm,b216): tenant 4处checkPermi快照收敛为computed + 响应式守卫",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "ba0dd2bc0ab540f7c308304aefce268f9ed23f98",
+        "short": "ba0dd2b",
+        "date": "2026-11-22T22:16:26+08:00",
+        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "b86655c94ca693d28c5527d1fc5b074571f9bffb",
+        "short": "b86655c",
+        "date": "2026-11-22T22:16:36+08:00",
+        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "ffc41ddbe62050bffafe245d7d88ceea48365e18",
+        "short": "ffc41dd",
+        "date": "2026-11-24T08:33:38+08:00",
+        "subject": "WIP on main: d8be667 fix(frontend,b290): role=button 容器键盘可达 + 守卫采集面扩展",
         "ancestorOfHead": false
       }
     ]

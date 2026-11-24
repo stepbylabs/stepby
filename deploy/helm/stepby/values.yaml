@@ -116,6 +116,14 @@ mail:
 extraEnv: {}
 extraEnvFromSecretKeys: []
 
+# 外部 Secret 内容指纹（可选；b294）。
+# Helm 渲染时看不到集群里既有 Secret 的内容，只为 chart 自建 secret.yaml 算 checksum/secret；
+# 用 database.existingSecret / mail.existingSecret / credentialsExistingSecret /
+# extraEnvFromSecretKeys 注入凭据时，外部 Secret 里口令轮转后 helm upgrade 不会滚动 Pod，
+# 运行中的容器继续用旧 env。把外部 Secret 内容（或其内容哈希）放这里，内容变即触发滚动。
+# 留空 = 现状（不新增注解），已有部署零行为变化。
+externalSecretsChecksum: ""
+
 # ---------- 对象存储（deploy/README.md 第 6 节口径；凭据只能在 Secret 里） ----------
 storageMode:
   s3:

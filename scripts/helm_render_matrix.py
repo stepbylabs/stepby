@@ -96,8 +96,40 @@ for name, extra, should_ok in CASES:
             msg = (r.stderr or '').strip().splitlines()
             print('✔ [%s] 如期失败：%s' % (name, (msg[-1] if msg else '')[:150]))
 
+# b294：外部 Secret 凭据指纹必须真的驱动 Pod 滚动——同一 values 只改
+# externalSecretsChecksum，checksum/external-secret 注解必须随之变化；留空则不出注解
+# （已有部署零行为变化）。这条锁钉住 integration point 不是"写了没接线"的假开关。
+def _external_secret_checksum(value):
+    extra = ['--set', 'database.existingSecret=stepby-external']
+    if value:
+        extra += ['--set', 'externalSecretsChecksum=' + value]
+    r = render(extra)
+    if r.returncode != 0:
+        return None
+    docs = [d for d in yaml.safe_load_all(r.stdout or '') if d]
+    dep = next((d for d in docs if d.get('kind') == 'Deployment'
+                and d.get('metadata', {}).get('name') == 'backend'), None)
+    if dep is None:
+        return None
+    return dep['spec']['template']['metadata']['annotations'].get('checksum/external-secret')
+
+
+try:
+    c1 = _external_secret_checksum('v1-content')
+    c2 = _external_secret_checksum('v2-content')
+    c_none = _external_secret_checksum('')
+    if not c1 or not c2 or c1 == c2 or c_none is not None:
+        print('✘ [外部 Secret 指纹] 内容变化必须驱动注解变化、留空必须无注解：'
+              'v1=%r v2=%r empty=%r' % (c1, c2, c_none))
+        fail += 1
+    else:
+        print('✔ [外部 Secret 指纹] 内容变化驱动 checksum 变化、留空零行为变化')
+except Exception as exc:
+    print('✘ [外部 Secret 指纹] 渲染/解析异常：%s' % str(exc)[:150])
+    fail += 1
+
 print('-' * 70)
 if fail:
-    print('HELM_MATRIX FAIL：%d/%d 条不符' % (fail, len(CASES)))
+    print('HELM_MATRIX FAIL：%d 条不符' % fail)
     sys.exit(1)
-print('HELM_MATRIX OK：%d 条形态全部符合预期' % len(CASES))
+print('HELM_MATRIX OK：%d 条形态 + 外部 Secret 指纹活性全部符合预期' % len(CASES))

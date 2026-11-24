@@ -36,6 +36,21 @@ helm upgrade --install stepby deploy/helm/stepby --set database.existingSecret=s
 `CONFIG_ENC_KEY` 四个键（键名可用 `*.urlSecretKey` / `jwt.secretKey` 改）。刻意不做"每个凭据各指
 一个 Secret"——四处各指一处时，漏配一处会静默回落到另一个来源。
 
+**外部 Secret 轮转（b294）**：Helm 渲染时看不到集群里既有 Secret 的内容，`checksum/secret` 只覆盖
+chart 自建的 `secret.yaml`。用 `database.existingSecret` / `mail.existingSecret` /
+`storageMode.s3.credentialsExistingSecret` / `extraEnvFromSecretKeys` 注入凭据时，外部 Secret 里
+口令轮换后单跑 `helm upgrade` **不会滚动 Pod**（注解没变），运行中的容器继续用旧 env，旧凭据一旦
+被吊销就全线连库失败。轮转时把新内容（或其哈希）传给 `externalSecretsChecksum` 触发滚动：
+
+```bash
+helm upgrade --install stepby deploy/helm/stepby \
+  --set database.existingSecret=stepby-stepby-secret \
+  --set externalSecretsChecksum="$(kubectl get secret stepby-stepby-secret -o json | sha256sum | cut -d' ' -f1)"
+```
+
+留空 = 现状（不新增注解），既有部署零行为变化。`scripts/helm_render_matrix.py` 钉住"内容变化 ⇒
+注解变化、留空 ⇒ 无注解"，防止该集成点变成写了没接线的假开关。
+
 ## 装出来的东西
 
 | 对象 | 名称 | 说明 |

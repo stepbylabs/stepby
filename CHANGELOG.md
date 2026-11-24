@@ -7,6 +7,10 @@
 
 ### 修复
 
+- **锁屏密码框输入法选字回车误解锁**（b294）：`lock.vue` 密码框用 `@keydown.enter` 提交，中文用户拼音未上屏按回车选候选词时把拼音串当密码提交、失败即清空输入。改 `@keyup.enter`（全站一致、落全局 IME 守卫）；补模板文本输入控件 keydown 提交的静态守卫 + 变异实证。
+- **流程条件大整数比较精度丢失致审批错路由**（b294）：`flow_graph` 数值条件走 `as_f64()`，|v|>2^53 的相邻整数（雪花/外部订单 ID 量级）被折叠成同一值，快照冻结后错路由不可自修。整数改走 i128 精确比较、小数才回退 f64（NaN/Inf fail-closed），TDD 红→绿 + 6 比较符全覆盖。
+- **外部 Secret 轮转不滚动 Pod**（b294）：Helm `checksum/secret` 只覆盖 chart 自建 Secret，`database.existingSecret` 等外部凭据轮换后 helm upgrade 成功但 Pod 不滚、容器用旧 env。新增可选 `externalSecretsChecksum` 指纹（默认空=现状）驱动滚动 + README 轮转流程 + 渲染矩阵活性锁。
+- **导入错误表暗色模式表头不可读 / SCIM 测试冗余 cast 编译失败**（b294）：表头硬编码浅灰底改 CSS 变量随主题；`sys_scim_group_handler.rs` 的 `expect as i32` 在 `-D warnings` 下编译失败，去掉冗余转换。
 - **权限拒绝审计把凭据 query 原文写进可导出审计表**（b292）：b280 建立了 `sanitize_oper_url`
   单源（只删 token/password/code 等凭据键，保留其余参数维系审计）并按"oper_url 唯一落库入口"
   立了形状锁，但只扫 `oper_log.rs` 一个文件。`permission.rs` 的 `spawn_permission_denied_audit`
