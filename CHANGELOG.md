@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **登出后跨账号状态泄漏**（b305）：`clearLocalSession` 单一清理清单漏两项——①`search-persist:{页面}` 键不含 uid，下个账号打开同页自动恢复**上一个账号的搜索条件**（跨账号操作上下文泄漏）；②会话绑定的录制开关（recordingId 归属发起账号）残留"在录"徽标。webStorage 新增 `removeByPrefix`（快照遍历，非匹配键一个不碰）承载动态键族清理，搜索条件走模块层 `clearAllSearchPersistence`、录制态走 `resetCaptureForLogout`（与 disarm 语义区分：登出不写 lastDisarm 落点），两成员入清单后 logOut 与跨标签页 session-ended 自动同享；行为/清理链断言四层钉住。
 - **字典类型下拉 HTTP 缓存写后陈旧**（b304c/b304d）：optionselect 白名单端点的进程内缓存此前"不做写操作失效"，管理页刚增/改/删的字典类型最长 60s 在下拉里看不见（TTL 自愈），备份恢复整体替换字典类型表后同病。`ResponseCache` 实例从 route_layer 独立 default 收编进 AppState（独立实例下写路径拿不到它、失效会打在没人读的缓存上），写路径 add/edit/remove 三处成功分支与恢复收尾序列配对调用 `invalidate_all`；行为锁（失效真实清空条目）+ 跨文件结构锁（掩码后扫描三 handler 函数体，注释伪装不得骗过——变异实证裸 contains 被注释行骗绿的弱点已修）+ 恢复收尾形状锁断言 + 端到端集成测试（写类型后下拉立即反映/删除后立即移除，变异实证摘掉失效即红）四重钉住。多实例其它节点按 TTL 自愈（进程内缓存既有边界）。
 - **流程图/字段级权限双端判据守锁缺口**（b304b）：五组流程图判据（节点类型/动作白名单/条件操作符/多签模式/边上限）与 threshold 判据、字段级权限白名单此前只有注释声称"对齐后端"，测试只钉前端自身——任一侧改判据另一端静默漂移（同族的 dataRuleRules/fieldLimits 已有跨仓守卫，守锁待遇不一致）。补 `flowGraph.guard.test.ts` 与 `fieldPerm.guard.test.ts` 两把跨仓守卫逐条钉住（含后端 match 臂/枚举变体/硬编码字面量三种提取形态），变异实证 MAX_EDGES 改 127 即精确红；flowGraph.ts 判据常量加 export（双端判据非模块私有细节）。
 - **菜单 query 解析三副本形状穿透**（b304，横查 b303 同类）：侧边栏/顶部导航/全局搜索三处菜单 query 解析只挡"非法 JSON 抛错"，**合法 JSON 但非 plain object**（`"5"`/`"null"`/`"[1,2]"`）照样穿透，标量/数组被 vue-router 按下标序列化成 `?0=5` 形态垃圾参数。收敛到 `utils/menuQuery` 单源两层守卫（容器层 plain object + 值域层标量/标量数组，杜绝 `[object Object]` 嵌套垃圾参数），三渲染分支零断言收敛；值域守卫同时让 `LocationQueryRaw` 类型契约真实化（旧 `JSON.parse` 返回 any 绕过检查）。
