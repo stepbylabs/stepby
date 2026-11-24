@@ -40,20 +40,39 @@ F2 的实际后果坐实链：blob 下载走 `saveBlob(blob, filename)`（`reque
 ## 3 实验记录（如实）
 
 - 二分定位 b191 偶发红过程中，`git restore`（二分第一步）**先于备份执行**，导致 HeaderSearch 组件/测试改动一度丢失且首份"备份"实为 HEAD 版——已按对话内 Edit 记录重放全部改动；此教训：**做破坏性回退前必须先确认备份内容与工作树一致**。
+- b304b 变异实证后 `git checkout --` 整文件还原**连带回退了同文件未提交的 export 改动**（与上一条同款教训第二次发生）——变异还原必须只做目标行的反向替换，不得整文件 checkout；已重放 export 并记入本条。
 - 复跑实证：真实改动版组跑 3 轮 50/50 绿；5 文件组跑 67/67 绿。
+
+## 3b b304b 追加轮（用户追问"清单是否全部修复 + 继续深查同类"）
+
+### 命中并修复（1 项，守锁缺口）
+
+| # | 缺陷 | 修复 |
+|---|---|---|
+| F3 | **双端判据副本守锁待遇不一致**：dataRuleRules（b234）/fieldLimits（b228）/rateLimitRange 均有跨仓守卫（readFileSync 解析后端源码，任一侧改判据即红），但 flowGraph 五组判据与 fieldPerm 白名单只有注释声称"对齐后端"、测试只钉前端自身——任一侧改白名单/上限另一端静默漂移 | 回码逐条对照确认**当前两端一致**（NODE_TYPES/ACTIONS_WHITELIST/CONDITION_OPS/MULTI_MODES/MAX_EDGES/threshold 正整数+1000 上限+weighted 必填/条件值形态字符串或数字），无现存漂移；补 `flowGraph.guard.test.ts`（7 断言，含后端 match 臂/枚举变体/硬编码字面量数组三种提取形态）与 `fieldPerm.guard.test.ts`（表/字段清单逐项相等）两把跨仓守卫；flowGraph.ts 五常量加 export（双端判据不是模块私有细节）。变异实证：MAX_EDGES 127 ⇒ L1b 精确红，还原后全绿 |
+
+### 复核闭合（b304b 追加回码）
+
+| 面 | 证据 |
+|---|---|
+| dataRuleRules ↔ validate_dto | 跨仓守卫已存在（集合相等 + 数字断言），闭合 |
+| patUtils ↔ 后端 scope | 展示语义（创建走权限树勾选无自由输入，后端 is_valid_perm_key fail-closed），闭合 |
+| axum pwd_gate | fail-closed 完备（查库失败拒绝 + 快照沿用分流 + 白名单复用 is_login_only_path 单源），闭合 |
+| axum export_gate | 路由表事实派生采集面 + fail-closed 双落点，闭合 |
 
 ## 4 验证
 
 | 项 | 结果 |
 |---|---|
-| vitest 全量（pwsh 通道，b272 纪律） | 327 文件 3063 条全绿（值域守卫后终验 `b304_vitest_full2` 同口径全绿） |
-| vue-tsc --noEmit | EXIT 0（首轮抓出 2 处 `LocationQueryRaw` 不兼容 → 值域守卫 + 契约类型化修复） |
-| eslint（10 个改动文件，--max-warnings=0） | EXIT 0 |
+| vitest 全量（pwsh 通道，b272 纪律） | b304：327 文件 3063 条全绿；b304b 终验：**329 文件 3073 条全绿**（+2 守卫 +8 断言 +2 值域守卫用例） |
+| vue-tsc --noEmit | EXIT 0（b304 首轮抓出 2 处 `LocationQueryRaw` 不兼容 → 值域守卫 + 契约类型化修复；b304b 终验 EXIT 0） |
+| eslint（改动文件，--max-warnings=0） | EXIT 0（b304 10 文件 + b304b 3 文件） |
+| 守卫组跑（6 文件 50 条） | 全绿；变异实证 MAX_EDGES 127 ⇒ L1b 红精确抓到 |
 | 修复面组跑（5 文件 69 条） | 全绿；真实改动版组跑 3 轮 50/50 绿（b191 偶发零复现） |
-| axum | 无改动（F2 后端为基准不动作；其余命中面全在前端） |
+| axum | 无改动（F2 后端为基准不动作；F3 守卫全在前端测试侧；其余命中面全在前端） |
 
 ## 5 改动面
 
-- vue 10 文件：新增 `utils/menuQuery.ts` + 测试、`utils/slugFilename.ts` + 测试；改 SidebarItem/TopNav/HeaderSearch（三渲染分支收敛 + import）、TopNav 测试（+4）、HeaderSearch 测试（+3 + flushPromises 确定性）、recording/index.vue（删本地 slug 副本改单源引用）。
+- vue 13 文件：新增 `utils/menuQuery.ts` + 测试、`utils/slugFilename.ts` + 测试、`flowGraph.guard.test.ts`、`utils/fieldPerm.guard.test.ts`；改 SidebarItem/TopNav/HeaderSearch（三渲染分支收敛 + import）、TopNav 测试（+4）、HeaderSearch 测试（+3 + flushPromises 确定性）、recording/index.vue（删本地 slug 副本改单源引用）、flowGraph.ts（五常量 export）。
 - axum 0 文件；根仓台账 + CHANGELOG + gitlink。
 - 提交序：vue → 根仓（axum 无改动）。

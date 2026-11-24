@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **流程图/字段级权限双端判据守锁缺口**（b304b）：五组流程图判据（节点类型/动作白名单/条件操作符/多签模式/边上限）与 threshold 判据、字段级权限白名单此前只有注释声称"对齐后端"，测试只钉前端自身——任一侧改判据另一端静默漂移（同族的 dataRuleRules/fieldLimits 已有跨仓守卫，守锁待遇不一致）。补 `flowGraph.guard.test.ts` 与 `fieldPerm.guard.test.ts` 两把跨仓守卫逐条钉住（含后端 match 臂/枚举变体/硬编码字面量三种提取形态），变异实证 MAX_EDGES 改 127 即精确红；flowGraph.ts 判据常量加 export（双端判据非模块私有细节）。
 - **菜单 query 解析三副本形状穿透**（b304，横查 b303 同类）：侧边栏/顶部导航/全局搜索三处菜单 query 解析只挡"非法 JSON 抛错"，**合法 JSON 但非 plain object**（`"5"`/`"null"`/`"[1,2]"`）照样穿透，标量/数组被 vue-router 按下标序列化成 `?0=5` 形态垃圾参数。收敛到 `utils/menuQuery` 单源两层守卫（容器层 plain object + 值域层标量/标量数组，杜绝 `[object Object]` 嵌套垃圾参数），三渲染分支零断言收敛；值域守卫同时让 `LocationQueryRaw` 类型契约真实化（旧 `JSON.parse` 返回 any 绕过检查）。
 - **录制导出文件名双端口径漂移**（b304，横查 b303 CSV 口径同族）：前端 slug 按UTF-16 code unit 截断、后端按 UTF-8 字节——中文 21 字起两端文件名永久分叉；空名兜底后端写死 `recording`、前端省略整段；code unit 截断可切增补平面字符代理对。抽 `utils/slugFilename` 单源与后端 `sanitize_filename` 逐输入对齐（折叠→trim→兜底→60 字节整装截断），实际落盘名由前端 `saveBlob` 决定、后端 Content-Disposition 在 blob 下载链路不参与，口径必须一致。
 - **分页 pageSize 变更双请求与参数错位**（b303，坐实 b231 挂账）：el-pagination 改 pageSize 且当前页超界时连发 size-change + current-change（内部钳页补发），统一组件两 handler 各自 emit ⇒ 双请求，且 size-change 里读 props.page（父渲染未 flush）是旧页码 ⇒ 首个请求参数错位。分页出口改"同渲染周期合并"（多次调用只 emit 最后一次、参数取钳页后正确值；跨事件循环独立点击不受影响），size-change 用局部钳页值；四维度横查连带修复 flow/designer 裸 el-pagination 双事件同族（operlog/dataRule 无 sizes 选择器无双请求面）；新建组件测试 5 条（含连发合并/独立点击不合并双对照）。
