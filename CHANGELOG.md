@@ -11,6 +11,8 @@
 
 ### 修复
 
+- **e2e 脚本健康度六项**（b323）：deep-e2e（24598 行）87 处裸 fetch 无超时——后端卡死时脚本无限挂起（模块作用域 fetch 包装一处覆盖，另落 5 个小脚本）；4 脚本凭据默认值绕开 fail-fast 纪律（换单源 test-config + runner 透传预检）；URL 环境变量三重漂移归一（STEPBY_UI_URL / /prod-api 前缀显式化）；full-visual-audit 登录失败只打一个词（补 status/msg/err 诊断 + 非零退出）；main.mjs 改密回路 6 处硬编码 admin123（env 改值时回路漂移——全部引用 TEST_PASS 事实源）；截图目录硬编码旧机器绝对路径（归仓 tests/e2e/screenshots/）。
+- **性能面三项**（b323）：① SCIM 组成员同步 M×T 串行往返（IdP 全量同步 300 人组 ≈2400 次串行 INSERT，事务持锁线性放大）——成员插入/校验/grant 授权三段批量化（insert_many + ON CONFLICT 幂等语义逐字保留，五路径接线）；② 角色批量授权垂直越权校验每用户 2 次点查（operator 侧恒定重复）——repo 新增 `effective_roles_by_user_ids`（3 条语句与 M 无关，过滤口径与单条版逐字同源），cancel/selectAll 两路径接线；③ `sys_msg_send_log.send_time` 缺索引（投递窗口过滤/管理页筛选随表增长全表扫）——新迁移幂等补齐。
 - **全量测试轮：14 项存量漏网收口**（b322）：按"每十轮全量"约定对 b320/b321 横切改动做双端全量兜底，抓出变化面轮结构性看不到的存量缺陷——后端 1 项（`sys_recording_command` 建 b319 时漏登记 initialize 白名单，存量库升级将 500）+ 前端 13 文件 21 例：① 命令管理器五项交互合规缺口（对话框关语义走脏守卫/假必填星号换真 rules/pageSize 超服务端钳制上限/删除无同步占闸可双删/提交占闸晚于 validate 可双提交）；② 命令菜单三项（全局 Esc 未判输入法组合态/resize 手写监听未走失活通道/2 处孤儿 Promise 链）；③ **运行时真 bug**：`varsInvalid` 文案含 `{"deptId":"12"}` 被 vue-i18n 当命名占位符解析，提示文案必然异常；④ 两页渲染测试夹具缺 b319 新 store 的 mock（6+2 例全炸）；⑤ 两个形状锁采集面随 b321 处理器迁移同步更新。修复后后端 2599 / 前端 3116 双全绿。
 - **部署面补时区条目**（b322）：`deploy/README.md` 补 `[scheduler].timezone`（b321 新增键）的上线检查条目与容器说明（chrono-tz 内嵌 tzdata，与镜像 `TZ` 无关）；b320 台账验证断面数字回填实测值。
 - **WS 半开连接判定失效 + 连接计数双泄漏**（b321）：① 下行写全部裸 `sender.send`——半开 TCP（WiFi→蜂窝切换）下写永久 pending，**心跳超时臂自己的 Close 写也卡在同一死 socket 上**，"90s 无响应断开"退化为 OS 级 TCP 重传超时（15~30 分钟），期间连接计数/注册表滞留、用户重连被逐次 429——全部下行写收口到 10s 写超时封装（超时即终结走 RAII 清理），形状锁禁裸写；② `ws_conn` 计数 TTL 只在首次 INCR 设置——常驻大屏类长连接超 24h 后计数归零、每用户连接上限可被累积突破——SharedStore 新增连接计数专用的 `expire` 续期（限流固定窗语义不受影响），心跳顺带续期。
