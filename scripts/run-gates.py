@@ -1836,6 +1836,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 派生坏了的症状恰好还是"FAIL=0"，所以自检必须有常驻载体，不能只在发布时靠人想起来跑。
     # 本体（真跑 §1–§8：连 Redis/PG、扫端口、读运行库）仍由人按文档执行，见 SELFTEST_ONLY。
     ("preflightsynth", REPO, ["{bash}", "deploy/scripts/preflight-check.sh", "--selftest"], "bash"),
+    # b316 D1/D2：口令不进 argv 全仓守卫（preflight 的 E3 只扫它自己，
+    # rollback.sh 的 --dbname="$DATABASE_URL" 与 compose 的 redis-cli -a 都逃过）。
+    ("secretargvsynth", REPO, ["{py}", "scripts/secret_argv_guard.py", "--selftest"], "py"),
+    ("secretargv",     REPO, ["{py}", "scripts/secret_argv_guard.py"], "py"),
     # b261：CI workflow 子仓 checkout 完整性。立项实锤是 doc-gates job 的 run 块四把脚本
     # 硬依赖 stepby-axum/，却只 checkout 根仓+vue（根仓 gitlink 是空壳）⇒ 一旦推远端 CI
     # 恒 FATAL；其余 7 个 job 都有显式 path: stepby-axum，唯独它漏。合成双向自检 + 真树

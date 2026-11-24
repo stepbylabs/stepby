@@ -286,7 +286,7 @@ if [[ -z "$DB_RESTORE" ]]; then
     log "  若新版本已写入与旧版本不兼容的数据，用备份恢复："
     log "    1) 产物由 deploy/scripts/backup.sh 生成；先核对校验和："
     log "       (cd <BACKUP_DIR> && sha256sum -c <产物>.sha256)"
-    log "    2) PostgreSQL：pg_restore --clean --if-exists --no-owner --dbname=\"\$DATABASE_URL\" <产物>.dump"
+    log "    2) PostgreSQL：口令走 PGPASSWORD 环境变量，pg_restore --clean --if-exists --no-owner --dbname=<无口令 conninfo> <产物>.dump"
     log "    3) MySQL     ：gzip -dc <产物>.sql.gz | mysql -h <host> -u <user> <db>"
     log "  要本脚本代劳（自动停应用 → 备份现库 → 恢复 → 起应用 → 判健康）："
     log "    $0 --to <image> --db-restore <产物> --confirm"
@@ -319,8 +319,30 @@ fi
 case "$DB_RESTORE" in
     *_postgres.dump)
         log "pg_restore --clean --if-exists 恢复到目标库"
+        # b316 D1：口令必须走 PGPASSWORD 环境变量，不进 argv（同机 ps /
+        # /proc/<pid>/cmdline 可读）。此前整条 DATABASE_URL（含明文口令）直接塞进
+        # --dbname，既进 argv，dry-run 时又被 run() 打印进日志。与同仓 backup.sh
+        # 的 PG* 环境变量纪律、本脚本 mysql 分支的 MYSQL_PWD 纪律同源。
+        # 拆 URL：postgresql://user:pass@host:port/db?query ⇒ 无口令 conninfo + PGPASSWORD。
+        pg_rest="${DATABASE_URL#*://}"
+        pg_cred="${pg_rest%%@*}"
+        pg_hostdb="${pg_rest#*@}"
+        [[ "$pg_rest" == *@* ]] || die "DATABASE_URL 缺少凭据段（user:pass@host/db），无法安全传给 pg_restore"
+        pg_user="${pg_cred%%:*}"
+        pg_pass="${pg_cred#*:}"
+        [[ "$pg_cred" == *:* ]] || die "DATABASE_URL 缺少口令段（user:pass@host/db）"
+        pg_query=""
+        [[ "$pg_hostdb" == *\?* ]] && { pg_query="${pg_hostdb#*\?}"; pg_hostdb="${pg_hostdb%%\?*}"; }
+        pg_db="${pg_hostdb#*/}"
+        [[ "$pg_hostdb" == */* ]] || die "DATABASE_URL 缺少数据库名（…/db）"
+        # 口令/用户名做百分号解码（与 backup.sh parse_url 同口径）
+        pg_user="$(printf '%s' "$pg_user" | sed 's/%40/@/g;s/%3A/:/g;s/%2F/\//g;s/%25/%/g')"
+        pg_pass="$(printf '%s' "$pg_pass" | sed 's/%40/@/g;s/%3A/:/g;s/%2F/\//g;s/%25/%/g')"
+        # 无口令 conninfo：host:port/dbname + 原 query（ssl 等）；口令只经环境变量。
+        pg_safe_db="postgresql://${pg_user}@${pg_hostdb}"
+        [[ -n "$pg_query" ]] && pg_safe_db="${pg_safe_db}?${pg_query}"
         # --clean --if-exists：先 DROP 再建，避免"旧对象还在 ⇒ 恢复半成功"的混合结构。
-        run pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$DB_RESTORE"
+        PGPASSWORD="$pg_pass" run pg_restore --clean --if-exists --no-owner --dbname="$pg_safe_db" "$DB_RESTORE"
         ;;
     *_mysql.sql.gz)
         rest="${DATABASE_URL#mysql://}"

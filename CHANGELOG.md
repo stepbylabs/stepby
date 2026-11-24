@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **口令进 argv 全仓收口**（b316）：`rollback.sh` 的 pg_restore 把完整 `DATABASE_URL`（含明文口令）塞进 `--dbname`（dry-run 还打进日志），两处 compose 的 redis healthcheck 用 `-a "$REDIS_PASSWORD"`（容器内 ps 可读）——b279 立过这条纪律却只扫 preflight 自身。改为 PGPASSWORD / REDISCLI_AUTH 环境变量 + 无口令 conninfo，连带修掉 `backup.sh` 错误日志打印完整 URL；新增全仓门禁 `secret_argv_guard.py`（GATES/CI 双登记，电池 122→124），端到端证伪（退化回旧口径即泄露）。
 - **门禁"守卫存在但不承重"的四类假绿**（b315）：① `run-gates` 的 `overall_exit()` 只被 selftest 测、主流程却用内联式，空结果集误报 PASS——主流程改走单一事实源 + 接线锁；② `n_ref_check`/`doc_heading_guard` 整支引用面/文档目录消失静默跳过（丢 80 条引用仍过下限）——改面完整性 FATAL + 正反例；③ `doc_delta_guard` 台账路径两处字面量漂移——收敛到单一事实源；④ Helm `mail.existingSecret` 假旋钮（单独设置时 MAIL_PASSWORD 不注入）——改 if/else if 分支 + 端到端渲染断言。
 - **Editor 粘贴图片失败静默 + 坏图入库**（b315）：粘贴路径 magic bytes/大小校验失败直接 return 无提示（工具栏同款有提示），补可见反馈；`handleUploadSuccess` 缺 `res.fileName` 断言（b274 同族第三处漏网），缺字段会拼出 `base/undefined` 坏图，补契约断言 + 静态守卫。
 - **四个手写列表页刷新失败后盯着陈旧数据却看不到失败提示**（b314）：`ListEmpty` 挂在 `el-table` 的 `#empty` 槽里（无行才渲染），user / pat / aiHistory / job-log 四页的 catch 只置 `loadError=true` 不清空行集 ⇒ 旧数据让槽不渲染、"加载失败+重试"完全不可见。四处 catch 补齐清空行集 + total 归零（对齐 `useCrudTable` 基准），新增静态守卫（四页 CASES + 合成双向）防回退。

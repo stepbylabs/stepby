@@ -284,7 +284,7 @@ if [[ "$BACKUP_COMPONENTS" == "auto" ]]; then
             postgres*)  wanted+=(postgres) ;;
             mysql*|mariadb*) wanted+=(mysql) ;;
             sqlite*)    err "DATABASE_URL 是 SQLite：请用 scripts/backup-db.sh（本脚本只做 pg/mysql/redis）"; exit 1 ;;
-            *)          err "无法识别 DATABASE_URL 协议：$DATABASE_URL"; exit 1 ;;
+            *)          err "无法识别 DATABASE_URL 协议：${DATABASE_URL%%://*}（完整串含口令，不打印）"; exit 1 ;;
         esac
     fi
     [[ -n "${REDIS_URL:-}" ]] && wanted+=(redis)

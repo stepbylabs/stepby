@@ -597,6 +597,14 @@ jobs:
       - name: python console stdio discipline (打印非 ASCII 的脚本必须设 stdio 编码)
         run: python scripts/py_console_discipline.py
 
+      # 口令不进 argv 全仓守卫（b316 D1/D2）：preflight 的 E3 只扫自身，
+      # rollback.sh 的 pg --dbname="$DATABASE_URL" 与 compose 的 redis-cli -a 逃过。
+      - name: secret-argv selftest (合成夹具双向)
+        run: python scripts/secret_argv_guard.py --selftest
+
+      - name: secret-argv guard (shell/compose 口令不得进 argv)
+        run: python scripts/secret_argv_guard.py
+
       - name: capture-kit selftest (断言工具自身的形状判据)
         working-directory: stepby-vue/tests/e2e
         run: node capture-kit-selftest.mjs
