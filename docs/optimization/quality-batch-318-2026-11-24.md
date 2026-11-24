@@ -127,5 +127,12 @@ selftest 现 5 合规 + 10 违禁 + 1 注释 + G1 递归 + A5 三态；真树 58
 
 ## 6 悬挂与提交
 
-- 起点 23 枚已登记。本轮改 axum/vue 源码，lint-staged 可能产生 WIP 备份；提交后复审。
+- 提交终态：vue `c2dde85`（3 文件 +74/-1，含 nginx.conf 与 AT-1 守卫）·
+  axum `cf0c73c`（1 文件 +84/-6）· 根仓 `9df3b39`（8 文件 +210/-13）·
+  backfill（本 hash 回填）。三仓 `git status --porcelain` 全 0，gitlink 与子仓 HEAD 一致。
+- 悬挂：vue 两次提交（首次被 commitlint subject-case 拒、次次成功）产两枚 WIP——
+  `3b0be55`（首次尝试，tree≠HEAD，差异仅 prettier 把守卫测试两行断言合并为一行，
+  语义相同、格式化版已随提交落地）与 `13ff8ff`（tree=HEAD 整树、diff 空）。两枚
+  并入归档 `7b4ed25`（旧 tip `9a7d39a` 起双父链）+ dispositions 逐枚完整 40 位 sha
+  证据 + `--update-baseline`；复审合计 23 枚全在基线、零新增。
 - 提交顺序：vue → axum → root（脚本/两档 nginx/门禁/台账/CHANGELOG/gitlink）→ backfill。
