@@ -480,8 +480,15 @@ jobs:
       # ⚠ 边界必须说清：`prod_face --selftest` 的 4 条**真实树正控**在根仓克隆里跑不了
       # （`stepby-axum` 是独立仓，`git ls-files | grep -c '^stepby-axum/'` = 0），
       # 它会打印"crate 根不在场 ⇒ 真实树正控 0 条"并照常绿——结论里看得见，不是静默少跑。
-      # 两把**本体**（`iflet` / `hygqualified`）要读 crate 源码 ⇒ 只接在 `run-gates.py` 本地电池，
-      # 与 `dangaudit` 同一类"CI 里没有输入"的边界（前言 ㉙）。
+      # b295 修正：原注释称"`iflet`/`hygqualified` 本体要读 crate 源码 ⇒ 只接本地电池，
+      # 与 dangaudit 同一类'CI 里没有输入'的边界"——该理由在 b261 给本 job 加
+      # `Checkout stepby-axum`（上方第 416-421 行，且 preflight `test -d stepby-axum/src`）
+      # 后已失效：两把脚本默认 ROOT = `_HERE.parent/stepby-axum`，相对自身定位，CI 中
+      # crate 在场、零外部依赖，与同 job 的 `config_parity --gate` / `pg_placeholder`
+      # 本体同口径（同样只读已 checkout 的 axum 源码）。旧口径使这两把零容忍门禁
+      # （Err 静默折叠站点=0、豁免表活性）在 CI 全程缺席——只跑 selftest 合成夹具、
+      # 真实 crate 一个文件都不扫，评审看 CI 绿就合并 ⇒ 门禁假绿。现补三把本体。
+      # 接线由 `ci_checkout_guard.py` 的 L5 钉住（缺任一把本体即红，含双向自检）。
       - name: Rust production-face derivation selftest (采集面由声明派生 + 排除方向为'宁可多扫')
         run: python scripts/prod_face.py --selftest
 
@@ -490,6 +497,15 @@ jobs:
 
       - name: rust hygiene judge selftest (六类形状各一对 + 豁免通道窗口失效对账)
         run: python scripts/rust_hygiene_scan.py --selftest
+
+      - name: async Err-fold scan (本体：Err 静默折叠站点必须为 0)
+        run: python scripts/iflet_ok_scan.py
+
+      - name: rust hygiene scan (本体：open 形状全树零命中)
+        run: python scripts/rust_hygiene_scan.py
+
+      - name: rust hygiene qualified scan (本体：已定性豁免表仍活着)
+        run: python scripts/rust_hygiene_scan.py --gate-qualified
 
       - name: Markdown table guard selftest
         run: python scripts/md_table_guard.py --selftest

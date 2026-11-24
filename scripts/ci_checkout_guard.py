@@ -22,6 +22,13 @@
    run 的 `working-directory: X`，而 run 又以顶层裸路径 `stepby-<repo>/...` 引用
    checkout 在根部的子仓 ⇒ 实际解析到 `X/stepby-<repo>`（空 gitlink），CI 恒红。
    合成正控覆盖修复前（须抓）/ 修复后（须绿）两态。
+5. L5（b295）零容忍静态本体接线：b89 曾以"CI 里没有输入"为由把读 crate 源码的
+   `iflet`/`rusthyg`/`hygqualified` 本体只挂本地电池、CI 只跑 selftest 合成夹具。
+   b261 已给 doc-gates job 加 axum checkout，三把脚本默认 ROOT 相对自身定位
+   （`_HERE.parent/stepby-axum`），CI 中 crate 在场、零外部依赖——旧理由失效后
+   这三把零容忍门禁在 CI 全程缺席（CI 绿但真实 crate 一个文件没扫）。L5 要求
+   ci.yml 的 run 块出现这三把本体的**非 selftest**调用；合成双向自检覆盖
+   "缺任一本体须红 / 三把齐全不误报"。
 
 用法：
     python scripts/ci_checkout_guard.py             # 本体（真树 ci.yml）
@@ -173,6 +180,69 @@ def scan_workflow(text: str) -> list[str]:
     return problems
 
 
+# L5（b295）：必须在 CI run 块出现本体的零容忍静态门禁。
+# 每项 = (脚本相对仓库路径, 本体调用必须含的额外参数, 门禁名, 参数互斥说明)。
+# 用"脚本路径 + 参数"而非仅脚本名，是为了区分 `--selftest`（合成夹具）与本体；
+# 三把脚本默认 ROOT = `_HERE.parent/stepby-axum`，b261 后 doc-gates job 已 checkout
+# axum 到该路径，故本体可在 CI 直跑，无需运行库/浏览器。
+CI_REQUIRED_BODIES = (
+    ("scripts/iflet_ok_scan.py", (), "iflet", "Err 静默折叠站点必须为 0"),
+    ("scripts/rust_hygiene_scan.py", (), "rusthyg", "open 形状全树零命中"),
+    ("scripts/rust_hygiene_scan.py", ("--gate-qualified",), "hygqualified", "已定性豁免表仍活着"),
+)
+
+
+def scan_gate_bodies(text: str) -> list[str]:
+    """L5：三把零容忍静态本体必须在 ci.yml 的 run 块以非 selftest 形态出现。
+
+    只收集 `run:` 触发的命令行（含 `run: |` 多行块），跳过注释与 checkout 声明；
+    每行去掉引号后按 token 判定：脚本路径命中且不含 `--selftest`、且本体专属参数
+    （如 `--gate-qualified`）齐全才算"本体接线存在"。
+    """
+    problems: list[str] = []
+    lines = text.splitlines()
+    run_lines: list[str] = []
+    in_run_block = False
+    run_indent = 0
+    for line in lines:
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        m = re.match(r"^run:\s*(.*)$", stripped)
+        if m:
+            inline = m.group(1).strip()
+            if inline in ("|", ">", "|-", ">-"):
+                in_run_block = True
+                run_indent = indent
+                continue
+            if inline:
+                run_lines.append(inline)
+            in_run_block = False
+            continue
+        if in_run_block:
+            if not stripped:
+                continue
+            if indent <= run_indent:
+                in_run_block = False
+            else:
+                run_lines.append(stripped)
+
+    for script, extra, gate, meaning in CI_REQUIRED_BODIES:
+        found = False
+        for cmd in run_lines:
+            if script not in cmd or "--selftest" in cmd:
+                continue
+            if all(tok in cmd for tok in extra):
+                found = True
+                break
+        if not found:
+            problems.append(
+                f"L5：零容忍门禁 `{gate}`（{meaning}）的本体未在 CI run 块接线"
+                f"（需非 selftest 调用 `{script}{' ' + ' '.join(extra) if extra else ''}`）——"
+                f"CI 只跑合成夹具、真实 crate 零扫描"
+            )
+    return problems
+
+
 def selftest() -> int:
     good = """jobs:
   good:
@@ -252,6 +322,38 @@ def selftest() -> int:
         "        working-directory: root\n", ""
     )
 
+    # L5（b295）合成双向：三把本体齐全须绿；缺任一 / 只有 selftest / 参数被换掉须红。
+    bodies_ok = """jobs:
+  doc-gates:
+    steps:
+      - name: selftests
+        run: |
+          python scripts/iflet_ok_scan.py --selftest
+          python scripts/rust_hygiene_scan.py --selftest
+      - name: bodies
+        run: |
+          python scripts/iflet_ok_scan.py
+          python scripts/rust_hygiene_scan.py
+          python scripts/rust_hygiene_scan.py --gate-qualified
+"""
+    # 立案原形：CI 只跑 selftest 合成夹具，三把真实 crate 零扫描。
+    bodies_selftest_only = """jobs:
+  doc-gates:
+    steps:
+      - name: selftests
+        run: |
+          python scripts/iflet_ok_scan.py --selftest
+          python scripts/rust_hygiene_scan.py --selftest
+"""
+    bodies_missing_qualified = bodies_ok.replace(
+        "          python scripts/rust_hygiene_scan.py --gate-qualified\n", ""
+    )
+    # 参数被换掉：hygqualified 本体写成裸调用，不得被当成接线存在。
+    bodies_wrong_arg = bodies_ok.replace(
+        "python scripts/rust_hygiene_scan.py --gate-qualified",
+        "python scripts/rust_hygiene_scan.py --selftest",
+    )
+
     errs: list[str] = []
     if scan_workflow(good):
         errs.append("合法 job（有 checkout）被误报")
@@ -269,6 +371,15 @@ def selftest() -> int:
         errs.append("b287 L4：修复后形态（root checkout 到根、无 working-directory）被误报")
     if scan_workflow(neither):
         errs.append("不引用子仓的 job 被误报")
+    # L5 双向
+    if scan_gate_bodies(bodies_ok):
+        errs.append("L5：三把本体齐全的好夹具被误报")
+    if len(scan_gate_bodies(bodies_selftest_only)) != 3:
+        errs.append("L5：只跑 selftest 的坏夹具（b295 立案原形）应抓出 3 把缺失")
+    if not any("hygqualified" in p for p in scan_gate_bodies(bodies_missing_qualified)):
+        errs.append("L5：缺 hygqualified 本体的坏夹具没被抓")
+    if not any("hygqualified" in p for p in scan_gate_bodies(bodies_wrong_arg)):
+        errs.append("L5：--gate-qualified 被换成 --selftest 的坏夹具没被抓")
     # 采集面自证：真树至少要解析出 8 个 job；doc-gates 至少要 2 个 checkout
     if not CI.exists():
         errs.append("ci.yml 不存在（采集面坏，不得判绿）")
@@ -295,7 +406,8 @@ def main() -> int:
     if not CI.exists():
         print(f"FATAL: {CI} 不存在（判据没跑，不得冒充干净）")
         return 2
-    problems = scan_workflow(CI.read_text(encoding="utf-8"))
+    text = CI.read_text(encoding="utf-8")
+    problems = scan_workflow(text) + scan_gate_bodies(text)
     if problems:
         print("=" * 74)
         for p in problems:
@@ -304,6 +416,7 @@ def main() -> int:
         return 1
     print("=" * 74)
     print("✅ 所有 job 的子仓引用都有对应的显式 checkout")
+    print("✅ 三把零容忍静态门禁本体（iflet/rusthyg/hygqualified）都已在 CI 接线")
     print("CI_CHECKOUT_GUARD 通过")
     return 0
 

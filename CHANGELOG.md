@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **三把零容忍静态门禁在 CI 全程缺席**（b295，预先存在问题）：`doc-gates` job 对 `iflet`/`rusthyg`/`hygqualified` 只跑 `--selftest` 合成夹具，本体只挂本地电池——根因是 b89 注释"CI 里没有输入（axum 未 checkout）"，而 b261 已给该 job 加 axum checkout、理由早已失效（同 job 的 config_parity/pg_placeholder 本体同样只读 axum 源码却都接了 CI）。评审看 CI 绿即合并 ⇒ Err 静默折叠/豁免表失效被放行。补三把本体接线 + 修正 stale 注释；`ci_checkout_guard` 加 L5 显式清单判据（从 run 块判定三把非 selftest 调用，配 4 组双向自检 + 变异实证），把"GATES→CI"这段此前无守卫的接线纳入不变式。否决"通用静态本体必须在 CI"方案（会误伤 dangaudit/clickfail/LIVE_DB 等有意本地门禁）。
 - **锁屏密码框输入法选字回车误解锁**（b294）：`lock.vue` 密码框用 `@keydown.enter` 提交，中文用户拼音未上屏按回车选候选词时把拼音串当密码提交、失败即清空输入。改 `@keyup.enter`（全站一致、落全局 IME 守卫）；补模板文本输入控件 keydown 提交的静态守卫 + 变异实证。
 - **流程条件大整数比较精度丢失致审批错路由**（b294）：`flow_graph` 数值条件走 `as_f64()`，|v|>2^53 的相邻整数（雪花/外部订单 ID 量级）被折叠成同一值，快照冻结后错路由不可自修。整数改走 i128 精确比较、小数才回退 f64（NaN/Inf fail-closed），TDD 红→绿 + 6 比较符全覆盖。
 - **外部 Secret 轮转不滚动 Pod**（b294）：Helm `checksum/secret` 只覆盖 chart 自建 Secret，`database.existingSecret` 等外部凭据轮换后 helm upgrade 成功但 Pod 不滚、容器用旧 env。新增可选 `externalSecretsChecksum` 指纹（默认空=现状）驱动滚动 + README 轮转流程 + 渲染矩阵活性锁。
