@@ -61,14 +61,29 @@ def bad_redis_argv(line: str) -> bool:
     if "redis-cli" not in line:
         return False
     # compose 的 CMD-SHELL 里双引号写成 \\"，故引号/反斜杠都要容许（-a \"$PASS\"）。
-    return bool(re.search(r"(?<![\w])-a[\\\"']*\s*[\\\"']*\x24", line))
+    # b318 A3：补明文形态——`-a secret123` 同样是口令进 argv，且比变量形态更直接。
+    # 合规的 REDISCLI_AUTH=... redis-cli 不带 -a，不受影响；-a 后为空/仅空白不算。
+    # 关键：只看 `redis-cli` **之后**的 -a。`local -a cli=(redis-cli ...)` 里的
+    # `local -a` 是 bash 的数组声明旗标（真树 backup.sh:225 实证），不是 redis 口令；
+    # 不切口会误报（b317 G2 教训：把合规判违禁比漏报更伤门禁可信度）。
+    tail = line.split("redis-cli", 1)[1] if "redis-cli" in line else ""
+    return bool(
+        re.search(r"(?<![\w])-a[\\\"']*\s*[\\\"']*\x24", tail)
+        or re.search(r"(?<![\w])-a[\\\"']*\s+[\\\"']?[A-Za-z0-9_!@#%^&*+./=-]{2,}", tail)
+    )
 
 
 def bad_mysql_argv(line: str) -> bool:
-    if "mysql" not in line or "mysqldump" in line:
+    # b318 A2：旧判据 `or "mysqldump" in line` 把 mysqldump 整类豁免——但 mysqldump
+    # 同样吃 -p<口令>（且同样支持 MYSQL_PWD 环境变量），是同一口令纪律的另一条 CLI。
+    # mysql/mysqldump 两个入口都纳入；mysqladmin 等“mysql 前缀”工具不算（需独立判据）。
+    if not re.search(r"(?<![\w-])(?:mysql|mysqldump)(?:\s|$)", line):
         return False
-    # -p"$PASS" / -p$PASS / -p'PASS'；纯 `-p`（交互式提示）不算
-    return bool(re.search(r"(?<![\w])-p[\"']?\x24", line))
+    # -p"$PASS" / -p$PASS / -p'PASS'（变量形态）；纯 `-p`（交互式提示）不算。
+    if re.search(r"(?<![\w])-p[\"']?\x24", line):
+        return True
+    # b318 A3：明文形态 -p secret123 / -p'secret' / -p"secret"（排除纯 -p 单独占位）。
+    return bool(re.search(r"(?<![\w])-p[\\\"']?\s*[\w!@#%^&*+./=-]{2,}", line))
 
 
 def bad_pg_argv(line: str) -> bool:
@@ -119,14 +134,19 @@ def collect_files(root: str) -> list[str]:
     return out
 
 
+# b318 A5：判据"没跑"（采集面坏）与"跑了并抓到违禁"必须分属 UNRUN(2)/FAIL(1) 两态。
+# 前缀是内部哨兵，main 据此折算退出码；展示时去掉前缀。与 run-gates 的 0/1/2 三态同口径。
+UNRUN_PREFIX = "[UNRUN] "
+
+
 def scan(root: str) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     files = collect_files(root)
     if len(files) < MIN_FILES:
-        return files, [f"口令守卫采集面只数到 {len(files)} 个文件（下限 {MIN_FILES}）⇒ 目录缺失，不得读成干净"]
+        return files, [UNRUN_PREFIX + f"口令守卫采集面只数到 {len(files)} 个文件（下限 {MIN_FILES}）⇒ 目录缺失，不得读成干净"]
     missing_dirs = [d for d, _ in FACE_GLOBS if not os.path.isdir(os.path.join(root, d))]
     if missing_dirs:
-        return files, [f"口令守卫采集面整支缺失：{missing_dirs} ⇒ 判据不作数"]
+        return files, [UNRUN_PREFIX + f"口令守卫采集面整支缺失：{missing_dirs} ⇒ 判据不作数"]
     # 本脚本自身含规则说明与 selftest 合成串，不是真实调用——豁免（豁免表只此一项，
     # 且必须是本文件：豁免其它脚本会让"注释掉口令纪律"从根上失效）。
     self_abs = os.path.abspath(__file__)
@@ -154,6 +174,8 @@ def selftest() -> int:
         'export REDISCLI_AUTH="$PASS"',
         'MYSQL_PWD="$PASS" mysql -h "$HOST" -u "$USER" "$DB"',
         'PGPASSWORD="$pg_pass" pg_restore --dbname="$pg_safe_db" "$FILE"',
+        # b318 A3 反例：bash `local -a` 是数组声明旗标，不是 redis 口令（真树 backup.sh:225）
+        'local -a cli=(redis-cli --no-auth-warning -h "$host" -p "$port")',
     ]
     for line in good:
         if any(pred(strip_comment(line)) for _, pred in RULES):
@@ -167,6 +189,12 @@ def selftest() -> int:
         ('run pg_restore --clean --dbname="${DATABASE_URL}" f.dump', bad_pg_argv),
         ('run psql --dbname="$DB_URL" -c SELECT', bad_pg_argv),
         ('run pg_restore --dbname="${PG_URL}" f.dump', bad_pg_argv),
+        # b318 A2：mysqldump 的 -p<口令>（环境变量同样适用，不得整类豁免）
+        ('mysqldump -p"secret123" -h h -u u db > dump.sql', bad_mysql_argv),
+        ('mysqldump -p secret123 -h h db', bad_mysql_argv),
+        # b318 A3：明文口令（无 $ 变量形态）
+        ('redis-cli -a secret123 ping', bad_redis_argv),
+        ('mysql -p secret123 db', bad_mysql_argv),
     ]
     for line, pred in cases:
         if not pred(strip_comment(line)):
@@ -175,6 +203,12 @@ def selftest() -> int:
     # 注释行不得判违规
     if any(pred(strip_comment("# redis-cli -a \"$PASS\" ping")) for _, pred in RULES):
         print("FAIL 注释行被误报")
+        bad += 1
+    # b318 A5：三态——采集面坏必须带 UNRUN 哨兵（main 折 exit 2），违禁不带（折 exit 1）。
+    # 指向不存在的根：collect_files 空 ⇒ scan 应返回带哨兵的 problem。
+    _, face_problems = scan(os.path.join(REPO, "__no_such_dir__"))
+    if not any(p.startswith(UNRUN_PREFIX) for p in face_problems):
+        print("FAIL 采集面坏未标 UNRUN 哨兵（应折算 exit 2，而非误报成 exit 1 违规）")
         bad += 1
     # b317 G1：采集面递归性——真树被 git 跟踪的嵌套 .sh 必须在面内。
     # 取 `scripts/bench/wrk-smoke.sh`（真树既存子目录脚本）；若递归退化回 os.listdir，
@@ -203,7 +237,7 @@ def selftest() -> int:
     if bad:
         print(f"SYNTH_FAIL secret_argv {bad} 条")
         return 1
-    print("SYNTH_OK secret_argv：4 合规 + 6 违禁（含 G2 花括号/别名）+ 1 注释 + G1 嵌套采集链 双向、逐条可证伪")
+    print("SYNTH_OK secret_argv：5 合规 + 10 违禁（含 G2 花括号/别名、A2 mysqldump、A3 明文）+ 1 注释 + G1 递归/A5 三态 双向、逐条可证伪")
     return 0
 
 
@@ -213,10 +247,19 @@ def main() -> int:
     files, problems = scan(REPO)
     if problems:
         print("=" * 78)
-        for p in problems:
+        unrun = [p for p in problems if p.startswith(UNRUN_PREFIX)]
+        violations = [p for p in problems if not p.startswith(UNRUN_PREFIX)]
+        for p in unrun:
+            print("⚠ " + p[len(UNRUN_PREFIX):])
+        for p in violations:
             print("✘ " + p)
-        print(f"⇒ 口令进 argv {len(problems)} 处（采集面 {len(files)} 文件）")
         print("=" * 78)
+        # b318 A5：采集面坏 = 没跑（UNRUN=2）；抓到违禁 = 跑了且红（FAIL=1）。
+        # 两者都非零，但报告必须诚实区分"没判"与"判出违规"——后者会误导人去改业务代码。
+        if unrun:
+            print(f"⇒ 判据没跑（采集面坏 {len(unrun)} 项），本轮不作数")
+            return 2
+        print(f"⇒ 口令进 argv {len(violations)} 处（采集面 {len(files)} 文件）")
         return 1
     print(f"✅ 口令不进 argv：{len(files)} 文件 0 违规")
     return 0

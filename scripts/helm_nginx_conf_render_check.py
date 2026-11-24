@@ -143,6 +143,18 @@ if limit_errs:
     for e in limit_errs:
         print('   ' + e)
     sys.exit(1)
+
+# b318 SEC-01：安全头正向断言。源/渲染"逐行一致"在两份都缺安全头时照样判一致（假绿）——
+# 必须显式要求 nginx 接管的 SPA shell 路径带齐这些头。后端 axum 的 security_headers
+# 中间件只覆盖 /prod-api/ 代理流量，nginx 直出的 index.html / 静态资源 / 错误页此前零头。
+# 取 X-Frame-Options / HSTS / X-Content-Type-Options 三类代表（与后端 middleware 的值
+# 同口径；刻意不在此处加 CSP——SPA shell 的内联脚本/样式需逐页验证，属另案），缺任一即红。
+SECURITY_HEADERS = ('x-frame-options', 'strict-transport-security', 'x-content-type-options')
+for label, text in [('stepby-vue/nginx.conf', src_for_limit), ('Helm 渲染的 default.conf', rendered)]:
+    for header in SECURITY_HEADERS:
+        if not re.search(r'add_header\s+' + re.escape(header) + r'\s+', text, re.I):
+            print(f'✘ {label} 缺安全头 {header}（nginx 直出的 SPA/错误页无防护）')
+            sys.exit(1)
 print('✔ 判据③：两份 nginx 的 /prod-api/ client_max_body_size = 后端 body limit（%dm）' % expected_mb)
 
 # 比对口径：**只比 nginx 指令行**（去掉注释与空行、去空白）。

@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **六项可靠性/安全/门禁缺口收口**（b318）：① TreePanel 拖拽把手缺 `touchcancel`/`blur` 收尾，触摸中断后全局 `user-select:none` + resize 态永久残留，补双中断收尾 + 静态守卫；② 看板 6 处 `del_flag <> '2'` 漏掉 NULL 存活用户/角色（SQL 三值逻辑，与仓内权威 NULL-safe 口径漂移），收敛为两个共享谓词 + 形状锁；③ nginx 直出的 SPA/错误页零安全头（后端中间件只覆盖代理流量），两档 nginx 同加 6 头 + 门禁正向断言；④ 口令 argv 守卫补三漏——mysqldump 整类豁免、明文口令逃逸、采集面坏误报 FAIL 而非 UNRUN。门禁候选 prod_mask 跨行 raw string 无真树受害者、证伪不立项。
 - **四类可靠性/门禁缺口收口**（b317）：① 审计留痕 CSV 导出的公式中和漏 LF（`\n`）前缀，引号内危险字符可绕过——补齐与 CR/TAB 对称的防护；② 12 个手写列表页排序后不重置页码（第 N 页排序常落空集）——归位收敛到共享 `applySortChange`，一处覆盖全部 13 个入口；③ 口令 argv 守卫用 `os.listdir` 只扫平面目录、嵌套脚本天然逃逸——改递归采集（53→58 文件）并让 selftest 测整条采集链；④ 同守卫 pg 正则写死 `$DATABASE_URL`，`${DATABASE_URL}`/`$DB_URL` 整类逃逸——补花括号与语义别名集（刻意不放宽到任意变量以免误报合规写法）。门禁深审另报一项 L5 注释冒充候选，可执行证伪排除（全注释反而报 4 条缺失）。
 - **口令进 argv 全仓收口**（b316）：`rollback.sh` 的 pg_restore 把完整 `DATABASE_URL`（含明文口令）塞进 `--dbname`（dry-run 还打进日志），两处 compose 的 redis healthcheck 用 `-a "$REDIS_PASSWORD"`（容器内 ps 可读）——b279 立过这条纪律却只扫 preflight 自身。改为 PGPASSWORD / REDISCLI_AUTH 环境变量 + 无口令 conninfo，连带修掉 `backup.sh` 错误日志打印完整 URL；新增全仓门禁 `secret_argv_guard.py`（GATES/CI 双登记，电池 122→124），端到端证伪（退化回旧口径即泄露）。
 - **门禁"守卫存在但不承重"的四类假绿**（b315）：① `run-gates` 的 `overall_exit()` 只被 selftest 测、主流程却用内联式，空结果集误报 PASS——主流程改走单一事实源 + 接线锁；② `n_ref_check`/`doc_heading_guard` 整支引用面/文档目录消失静默跳过（丢 80 条引用仍过下限）——改面完整性 FATAL + 正反例；③ `doc_delta_guard` 台账路径两处字面量漂移——收敛到单一事实源；④ Helm `mail.existingSecret` 假旋钮（单独设置时 MAIL_PASSWORD 不注入）——改 if/else if 分支 + 端到端渲染断言。
