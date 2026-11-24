@@ -447,6 +447,14 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       另请**显式声明副本数** `[scheduler].replicas`（默认 `1`）：仅用于启动日志与
       **误配自检** —— `replicas > 1` 且 `cluster_mode = "auto"` 时启动打 **WARN**
       （提示"多副本 + auto 可能重复扫描"），不改变任何调度行为。
+- [ ] **cron 时区（b321 新增）**：`[scheduler].timezone`（IANA 名，默认 `utc`）决定
+      cron **字段**的墙钟语义——`Job::new_async` 恒按 UTC 解释字段，默认 utc 下
+      config/界面注释里写"每日凌晨 3:00"的清理任务实际在**北京时间 11:00** 触发。
+      中国部署**必须**显式置 `timezone = "Asia/Shanghai"`（本仓 config.toml 已配）。
+      作用面：内置任务注册、`sys_job` 用户任务注册/校验、下次执行时间展示、报表订阅
+      到期判定（四口径同源）。非法取值启动回落 `utc` 并打 WARN（fail-safe）。
+      **容器部署注意**：镜像不携带 `/usr/share/zoneinfo` 之外的时区库，chrono-tz
+      内嵌 tzdata 与容器 TZ 环境变量无关——直接配 IANA 名即可，无需设 `TZ`。
 - [ ] **多实例限流（M-8 收口）**：后端多副本时**必须**把 `[rate_limit].mode` 置为 `redis` 或 `auto`
       （或环境变量 `RATE_LIMIT_MODE=redis|auto`）。取值为**模式**而非裸 bool：`local | redis | auto`。
       - `local`（默认 = 现状）= 进程内令牌桶，**单实例**精确；多副本时各实例独立计数，

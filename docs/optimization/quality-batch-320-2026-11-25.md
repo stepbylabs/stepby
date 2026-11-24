@@ -72,7 +72,7 @@ PAT 修复的在途判据「仅登录路径 + handler 内查用户权限串 ⇒ 
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 后端录制/回放/命令 | `cargo test --lib recording` | **55 passed** |
+| 后端录制/回放/命令 | `cargo test --lib recording` | **55 passed**（b322 全量轮实测回填：options 限额用例补齐后为 **56 passed**） |
 | permission 中间件（含 effective_perm_allows 5 项新单测） | `cargo test --lib middleware::permission` | **55 passed** |
 | flow 集成（含 task_detail PAT 收口新用例） | `cargo test --lib integration_tests::flow` | **54 passed** |
 | flow_task_tenant（含 PAT 管理视图新用例 + JWT 正向对照） | `cargo test --lib integration_tests::flow_task_tenant` | **6 passed** |
