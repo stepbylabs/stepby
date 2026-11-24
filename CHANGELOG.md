@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **IP 库更新的手动与定时两条路径锁键漂移**（b297，预先存在）：`update_now` 写固定路径 `{mmdb}.tmp`/`.bak`，但 handler 手动触发抢 `ip_location:update:lock`、scheduler 定时触发抢 `lock:scheduler:mmdb_auto_update`——两键互不感知，并发时踩踏同一临时文件损坏 mmdb；且单实例 `single`/`all` 模式下 scheduler 的 ClusterLock 按设计不抢锁，定时与手动必然可并发。统一锁键常量，scheduler 在 cluster 锁之外**额外无条件**抢同一把 update 锁（两个不变量各留一把：cluster 防多实例重复调度、update 防任何来源并发写）；跨文件形状锁 + 变异实证。43 单测全绿。
 - **三把零容忍静态门禁在 CI 全程缺席**（b295，预先存在问题）：`doc-gates` job 对 `iflet`/`rusthyg`/`hygqualified` 只跑 `--selftest` 合成夹具，本体只挂本地电池——根因是 b89 注释"CI 里没有输入（axum 未 checkout）"，而 b261 已给该 job 加 axum checkout、理由早已失效（同 job 的 config_parity/pg_placeholder 本体同样只读 axum 源码却都接了 CI）。评审看 CI 绿即合并 ⇒ Err 静默折叠/豁免表失效被放行。补三把本体接线 + 修正 stale 注释；`ci_checkout_guard` 加 L5 显式清单判据（从 run 块判定三把非 selftest 调用，配 4 组双向自检 + 变异实证），把"GATES→CI"这段此前无守卫的接线纳入不变式。否决"通用静态本体必须在 CI"方案（会误伤 dangaudit/clickfail/LIVE_DB 等有意本地门禁）。
 - **锁屏密码框输入法选字回车误解锁**（b294）：`lock.vue` 密码框用 `@keydown.enter` 提交，中文用户拼音未上屏按回车选候选词时把拼音串当密码提交、失败即清空输入。改 `@keyup.enter`（全站一致、落全局 IME 守卫）；补模板文本输入控件 keydown 提交的静态守卫 + 变异实证。
 - **流程条件大整数比较精度丢失致审批错路由**（b294）：`flow_graph` 数值条件走 `as_f64()`，|v|>2^53 的相邻整数（雪花/外部订单 ID 量级）被折叠成同一值，快照冻结后错路由不可自修。整数改走 i128 精确比较、小数才回退 f64（NaN/Inf fail-closed），TDD 红→绿 + 6 比较符全覆盖。
