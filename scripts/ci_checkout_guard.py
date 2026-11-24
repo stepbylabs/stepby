@@ -180,15 +180,20 @@ def scan_workflow(text: str) -> list[str]:
     return problems
 
 
-# L5（b295）：必须在 CI run 块出现本体的零容忍静态门禁。
+# L5（b295 立、b312 扩到四把）：必须在 CI run 块出现本体的零容忍静态门禁。
 # 每项 = (脚本相对仓库路径, 本体调用必须含的额外参数, 门禁名, 参数互斥说明)。
 # 用"脚本路径 + 参数"而非仅脚本名，是为了区分 `--selftest`（合成夹具）与本体；
-# 三把脚本默认 ROOT = `_HERE.parent/stepby-axum`，b261 后 doc-gates job 已 checkout
-# axum 到该路径，故本体可在 CI 直跑，无需运行库/浏览器。
+# 三把 Rust 门禁默认 ROOT = `_HERE.parent/stepby-axum`，b261 后 doc-gates job 已 checkout
+# axum 到该路径，故本体可在 CI 直跑；probe 门禁读已 checkout 的 helm/rollback 文件。
+# b312：extra=() 的裸本体要求脚本后无其它 flag，防止被同脚本 --gate-qualified 冒充。
 CI_REQUIRED_BODIES = (
     ("scripts/iflet_ok_scan.py", (), "iflet", "Err 静默折叠站点必须为 0"),
     ("scripts/rust_hygiene_scan.py", (), "rusthyg", "open 形状全树零命中"),
     ("scripts/rust_hygiene_scan.py", ("--gate-qualified",), "hygqualified", "已定性豁免表仍活着"),
+    # b312：probe 零容忍门禁（b278 立）本体此前 CI 全程缺席——只跑 selftest、四个输入
+    # 文件一个不扫。输入（deployment.yaml/public.rs/health.rs/rollback.sh）在 doc-gates
+    # 的 root checkout 全部在场，与另三把同口径，补本体接线。
+    ("scripts/probe_path_audit.py", (), "probe", "readiness=/ready、rollback 默认端点=/ready"),
 )
 
 
@@ -231,9 +236,17 @@ def scan_gate_bodies(text: str) -> list[str]:
         for cmd in run_lines:
             if script not in cmd or "--selftest" in cmd:
                 continue
-            if all(tok in cmd for tok in extra):
-                found = True
-                break
+            if not all(tok in cmd for tok in extra):
+                continue
+            # b312：extra=() 的"裸本体"不能被同脚本的 `--gate-qualified` 行冒充——
+            # 旧判据 `all(() in cmd)` 恒真，删掉裸 iflet/rusthyg 行、只留 --gate-qualified
+            # 时守卫仍绿（声明的"缺任一本体须红"是假锁）。裸本体要求脚本之后无其它 flag。
+            if not extra:
+                after_script = cmd.split(script, 1)[1]
+                if re.search(r"--[\w-]+", after_script):
+                    continue
+            found = True
+            break
         if not found:
             problems.append(
                 f"L5：零容忍门禁 `{gate}`（{meaning}）的本体未在 CI run 块接线"
@@ -335,8 +348,9 @@ def selftest() -> int:
           python scripts/iflet_ok_scan.py
           python scripts/rust_hygiene_scan.py
           python scripts/rust_hygiene_scan.py --gate-qualified
+          python scripts/probe_path_audit.py
 """
-    # 立案原形：CI 只跑 selftest 合成夹具，三把真实 crate 零扫描。
+    # 立案原形：CI 只跑 selftest 合成夹具，四把真实 crate/文件零扫描。
     bodies_selftest_only = """jobs:
   doc-gates:
     steps:
@@ -353,6 +367,19 @@ def selftest() -> int:
         "python scripts/rust_hygiene_scan.py --gate-qualified",
         "python scripts/rust_hygiene_scan.py --selftest",
     )
+    # b312 G1：缺 probe 本体须红（此前 CI 的真实形态）。
+    bodies_missing_probe = bodies_ok.replace("          python scripts/probe_path_audit.py\n", "")
+    # b312 G2 变异实证：删掉裸 rusthyg 行、只留 --gate-qualified —— 旧判据的假锁。
+    # 注意只删裸行（不含 --gate-qualified 的那行），用逐行过滤避免误删。
+    bodies_rusthyg_qualified_only = "\n".join(
+        ln
+        for ln in bodies_ok.splitlines()
+        if not (
+            "scripts/rust_hygiene_scan.py" in ln
+            and "--gate-qualified" not in ln
+            and "--selftest" not in ln
+        )
+    ) + "\n"
 
     errs: list[str] = []
     if scan_workflow(good):
@@ -373,13 +400,19 @@ def selftest() -> int:
         errs.append("不引用子仓的 job 被误报")
     # L5 双向
     if scan_gate_bodies(bodies_ok):
-        errs.append("L5：三把本体齐全的好夹具被误报")
-    if len(scan_gate_bodies(bodies_selftest_only)) != 3:
-        errs.append("L5：只跑 selftest 的坏夹具（b295 立案原形）应抓出 3 把缺失")
+        errs.append("L5：四把本体齐全的好夹具被误报")
+    if len(scan_gate_bodies(bodies_selftest_only)) != 4:
+        errs.append("L5：只跑 selftest 的坏夹具（b295 立案原形）应抓出 4 把缺失")
     if not any("hygqualified" in p for p in scan_gate_bodies(bodies_missing_qualified)):
         errs.append("L5：缺 hygqualified 本体的坏夹具没被抓")
     if not any("hygqualified" in p for p in scan_gate_bodies(bodies_wrong_arg)):
         errs.append("L5：--gate-qualified 被换成 --selftest 的坏夹具没被抓")
+    # b312 G1：缺 probe 本体须红
+    if not any("probe" in p for p in scan_gate_bodies(bodies_missing_probe)):
+        errs.append("L5：缺 probe 本体（b312 立案原形：CI 全程缺席）的坏夹具没被抓")
+    # b312 G2 变异实证：裸 rusthyg 被 --gate-qualified 冒充的旧假锁，现在必须抓出 rusthyg 缺失
+    if not any("rusthyg" in p for p in scan_gate_bodies(bodies_rusthyg_qualified_only)):
+        errs.append("L5：裸 rusthyg 本体被 --gate-qualified 冒充（旧假锁）的坏夹具没被抓")
     # 采集面自证：真树至少要解析出 8 个 job；doc-gates 至少要 2 个 checkout
     if not CI.exists():
         errs.append("ci.yml 不存在（采集面坏，不得判绿）")
@@ -416,7 +449,7 @@ def main() -> int:
         return 1
     print("=" * 74)
     print("✅ 所有 job 的子仓引用都有对应的显式 checkout")
-    print("✅ 三把零容忍静态门禁本体（iflet/rusthyg/hygqualified）都已在 CI 接线")
+    print("✅ 四把零容忍静态门禁本体（iflet/rusthyg/hygqualified/probe）都已在 CI 接线")
     print("CI_CHECKOUT_GUARD 通过")
     return 0
 

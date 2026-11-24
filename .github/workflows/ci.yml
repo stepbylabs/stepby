@@ -507,6 +507,13 @@ jobs:
       - name: rust hygiene qualified scan (本体：已定性豁免表仍活着)
         run: python scripts/rust_hygiene_scan.py --gate-qualified
 
+      # b312：probe 零容忍门禁本体（readiness=/ready + rollback 默认端点=/ready）。
+      # 输入四文件（deployment.yaml / public.rs / health.rs / rollback.sh）都在本 job 的
+      # checkout 范围内；此前 CI 只跑 selftest 合成夹具、真实文件一个不扫（同 b295 三把的假绿）。
+      # 接线由 ci_checkout_guard.py 的 L5 钉住（缺本体即红，含双向自检）。
+      - name: probe path audit (本体：readiness/rollback 就绪端点接线)
+        run: python scripts/probe_path_audit.py
+
       - name: Markdown table guard selftest
         run: python scripts/md_table_guard.py --selftest
 
