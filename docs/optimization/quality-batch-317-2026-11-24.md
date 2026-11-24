@@ -122,6 +122,10 @@ b316 的合规写法 `--dbname="$pg_safe_db"` 是无口令 conninfo 变量，泛
 
 ## 6 悬挂与提交
 
-- 起点 23 枚已登记、无新增。本轮改 axum/vue 源码，lint-staged 可能产生 WIP 备份；
-  提交后复审 dangaudit。
-- 提交顺序：vue → axum → root（脚本/台账/CHANGELOG + gitlink）→ backfill。
+- 提交终态：vue `a6fd01a`（3 文件 +37/-2）· axum `58ce41c`（1 文件 +6/-1）·
+  根仓 `884f23a`（6 文件 +189/-14，含台账/CHANGELOG/悬挂基线/gitlink）。三仓
+  `git status --porcelain` 全 0，gitlink 与子仓 HEAD 一致。
+- 悬挂：vue 提交时 lint-staged 备份 `736265f`（WIP tree = 提交后 HEAD^{tree} 整树，
+  diff 零输出）已归档 `9a7d39a`（旧 tip + 本枚双父）+ dispositions 逐枚证据 +
+  `--update-baseline` 登记；复审合计 23 枚全在基线、零新增。
+- 提交顺序：vue → axum → root（脚本/台账/CHANGELOG + gitlink）→ backfill（本 hash 回填）。
