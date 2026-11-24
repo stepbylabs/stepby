@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T00:34:22Z",
+  "generatedAt": "2026-11-24T03:22:47Z",
   "repos": {
     "": [
       {
@@ -27,122 +27,10 @@
     "stepby-axum": [],
     "stepby-vue": [
       {
-        "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
-        "short": "b4cf85f",
-        "date": "2026-10-29T00:33:59+08:00",
-        "subject": "archive: 7d27dcb b119 lint-staged backup",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "84e032fe7211f80f94a2791e5565cda54a05326c",
-        "short": "84e032f",
-        "date": "2026-11-08T06:57:25+08:00",
-        "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
-        "short": "4c3689d",
-        "date": "2026-11-08T16:04:03+08:00",
-        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "86ce9b5f3761f99e9582e0855cf77dd259a1017b",
-        "short": "86ce9b5",
-        "date": "2026-11-17T20:21:21+08:00",
-        "subject": "archive(lint-staged): b185 53662cf 备份（树哈希尺：tree=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a",
-        "short": "d2dcc24",
-        "date": "2026-11-17T20:21:45+08:00",
-        "subject": "archive(lint-staged): b185 53662cf 备份 + 作废包装 723e115（两枚 tree 均=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb",
-        "short": "fe4a4ee",
-        "date": "2026-11-19T01:24:34+08:00",
-        "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "0eef041c29038af5b893681a28fdbed5650c4a48",
-        "short": "0eef041",
-        "date": "2026-11-19T11:13:25+08:00",
-        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
-        "short": "a1aaee6",
-        "date": "2026-11-19T11:13:42+08:00",
-        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
-        "short": "cd8fb20",
-        "date": "2026-11-19T11:40:36+08:00",
-        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "5389967b87e7bddb058563e0a10b70746faa5e84",
         "short": "5389967",
         "date": "2026-11-19T12:36:01+08:00",
         "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
-        "short": "5246658",
-        "date": "2026-11-19T13:23:55+08:00",
-        "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "950ff6f2f2a2f171d7f60d8bdd494743a6e8a9ef",
-        "short": "950ff6f",
-        "date": "2026-11-19T16:05:13+08:00",
-        "subject": "WIP on main: ae5b451 fix(frontend,b204-full): restore print window content and repair stale e2e assertions",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "f92b33dfae54f4484e3db93f79356a8af869f62c",
-        "short": "f92b33d",
-        "date": "2026-11-19T17:15:24+08:00",
-        "subject": "WIP on main: 1d54237 fix(frontend,b205): close cross-component disclosure aria gap and type debt",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "56ce4e405f63082b18b626aa8a8fd1277d360730",
-        "short": "56ce4e4",
-        "date": "2026-11-19T22:54:53+08:00",
-        "subject": "WIP on main: db10803 fix(frontend,b206): unfreeze i18n validation messages across all rule containers",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "866cb9f39827c9c51470b78c8bea4bf1a8923665",
-        "short": "866cb9f",
-        "date": "2026-11-19T23:29:57+08:00",
-        "subject": "WIP on main: 9bc8e88 fix(frontend,b208): unfreeze option-array i18n labels across 7 sites",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "2e3b2ca7ae21877fc09ee34eabf4b405ae00348d",
-        "short": "2e3b2ca",
-        "date": "2026-11-19T23:46:18+08:00",
-        "subject": "WIP on main: 9973e50 fix(frontend,b209): unfreeze setup-time i18n message snapshots and add guard",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a",
-        "short": "5d4a407",
-        "date": "2026-11-20T13:33:31+08:00",
-        "subject": "WIP on main: 8a207bb fix(perm,b216): tenant 4处checkPermi快照收敛为computed + 响应式守卫",
         "ancestorOfHead": false
       },
       {
@@ -153,6 +41,111 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "950ff6f2f2a2f171d7f60d8bdd494743a6e8a9ef",
+        "short": "950ff6f",
+        "date": "2026-11-19T16:05:13+08:00",
+        "subject": "WIP on main: ae5b451 fix(frontend,b204-full): restore print window content and repair stale e2e assertions",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
+        "short": "cd8fb20",
+        "date": "2026-11-19T11:40:36+08:00",
+        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
+        "short": "a1aaee6",
+        "date": "2026-11-19T11:13:42+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "f92b33dfae54f4484e3db93f79356a8af869f62c",
+        "short": "f92b33d",
+        "date": "2026-11-19T17:15:24+08:00",
+        "subject": "WIP on main: 1d54237 fix(frontend,b205): close cross-component disclosure aria gap and type debt",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "4c3689d3859581451da59e85c870bd358f1ddf9e",
+        "short": "4c3689d",
+        "date": "2026-11-08T16:04:03+08:00",
+        "subject": "archive: 9991fb3 b171 e2e lint-staged backup（树哈希尺：对 4bc4023 整树 diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "2e3b2ca7ae21877fc09ee34eabf4b405ae00348d",
+        "short": "2e3b2ca",
+        "date": "2026-11-19T23:46:18+08:00",
+        "subject": "WIP on main: 9973e50 fix(frontend,b209): unfreeze setup-time i18n message snapshots and add guard",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "ffc41ddbe62050bffafe245d7d88ceea48365e18",
+        "short": "ffc41dd",
+        "date": "2026-11-24T08:33:36+08:00",
+        "subject": "WIP on main: d8be667 fix(frontend,b290): role=button 容器键盘可达 + 守卫采集面扩展",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
+        "short": "5246658",
+        "date": "2026-11-19T13:23:55+08:00",
+        "subject": "WIP on main: e9eec47 fix(frontend,b204): close a11y toggle and window.open noopener gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5d4a4074a5567bb7f448b0896eb7d8007fd5b67a",
+        "short": "5d4a407",
+        "date": "2026-11-20T13:33:31+08:00",
+        "subject": "WIP on main: 8a207bb fix(perm,b216): tenant 4处checkPermi快照收敛为computed + 响应式守卫",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "fe4a4ee4361daf7cad75e6de6ec03acf7b82d5eb",
+        "short": "fe4a4ee",
+        "date": "2026-11-19T01:24:34+08:00",
+        "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "56ce4e405f63082b18b626aa8a8fd1277d360730",
+        "short": "56ce4e4",
+        "date": "2026-11-19T22:54:53+08:00",
+        "subject": "WIP on main: db10803 fix(frontend,b206): unfreeze i18n validation messages across all rule containers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "86ce9b5f3761f99e9582e0855cf77dd259a1017b",
+        "short": "86ce9b5",
+        "date": "2026-11-17T20:21:21+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份（树哈希尺：tree=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "b4cf85f26bb32d902918607f1c4f57d44ec86054",
+        "short": "b4cf85f",
+        "date": "2026-10-29T00:33:59+08:00",
+        "subject": "archive: 7d27dcb b119 lint-staged backup",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "d2dcc244d59ac3e3a6ff41c7dca2dc1ebbe3641a",
+        "short": "d2dcc24",
+        "date": "2026-11-17T20:21:45+08:00",
+        "subject": "archive(lint-staged): b185 53662cf 备份 + 作废包装 723e115（两枚 tree 均=40a6db8 = HEAD 807f27e 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "84e032fe7211f80f94a2791e5565cda54a05326c",
+        "short": "84e032f",
+        "date": "2026-11-08T06:57:25+08:00",
+        "subject": "WIP on main: 5b74562 test(e2e): b160 结清 N-159-B——10 页入册三套采集面，数量棘轮改基线页范围（v6）",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "b86655c94ca693d28c5527d1fc5b074571f9bffb",
         "short": "b86655c",
         "date": "2026-11-22T22:16:36+08:00",
@@ -160,10 +153,17 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "ffc41ddbe62050bffafe245d7d88ceea48365e18",
-        "short": "ffc41dd",
-        "date": "2026-11-24T08:33:38+08:00",
-        "subject": "WIP on main: d8be667 fix(frontend,b290): role=button 容器键盘可达 + 守卫采集面扩展",
+        "sha": "866cb9f39827c9c51470b78c8bea4bf1a8923665",
+        "short": "866cb9f",
+        "date": "2026-11-19T23:29:57+08:00",
+        "subject": "WIP on main: 9bc8e88 fix(frontend,b208): unfreeze option-array i18n labels across 7 sites",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "0eef041c29038af5b893681a28fdbed5650c4a48",
+        "short": "0eef041",
+        "date": "2026-11-19T11:13:25+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
         "ancestorOfHead": false
       }
     ]
@@ -239,6 +239,7 @@
         "5ff3450c344894a8634e39232d08ad272c5a11e2",
         "60566009b145b3c7729a5a44a35cea66f9e555af",
         "611537ee12f48b4c4b7270dd99a2c661be657172",
+        "617d133b2baaa69c7777ffc230126f9c7738b86b",
         "61e64fa40387caaca26fa0f6417d45bbcb000951",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "63f5e81d4848e78f9155a7fb536ecb55ef95fdde",
@@ -267,6 +268,7 @@
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
         "8123d1395d734b110dc221e1bb3162710bc6e1fb",
         "8239af1bec745b97d5b1c0a415dda67c63b27a49",
+        "83a6bf658f28d1e509dd91fbcef3dac617b9c5cf",
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "882652ca22aa0abd969b0201b7c6614955806c16",
@@ -357,8 +359,7 @@
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
-        "617d133b2baaa69c7777ffc230126f9c7738b86b"
+        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
       "tip": "b82fc8671a8e4167a0c999eeb93ed8801ba471bc"
@@ -367,6 +368,7 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "83a6bf658f28d1e509dd91fbcef3dac617b9c5cf": "b303 提交 c2cb362 时 lint-staged 留下的备份。git diff 83a6bf6 HEAD 仅 1 文件（tagsView.test.ts）且为 prettier 格式化差异（单行三元→换行，语义逐字符相同）；格式化后版本已随 c2cb362 落地（WIP tree ffd7424 含 prettier 前单行形态，HEAD tree c4dc7b3 为格式化后形态）⇒ 无独有内容缺失。已以旧归档 tip cd6ddf4 与本枚为父生成归档包装 85420ab（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "4682cf91c30e856d123b942b15de0e774da9aeb5": "b242 根仓 amend 修正提交信息头部误入的 @ 字符后，原提交 4682cf9 变为不可达。git rev-parse 4682cf9^{tree} = HEAD(a05b343)^{tree} = 89924745bafe4b3e81c8f81d5aef531e2764a829（逐字符相同），git diff --name-only 4682cf9 HEAD 为 0 文件 ⇒ amend 只改提交信息正文，未改任何文件，内容与当前 HEAD 完全一致、无独有内容缺失。按树哈希尺（b86 §12）定性为已落地，登记为已知悬挂（根仓无 archive ref 机制）。",
     "192ac2209c735f4198056a7bdd435f74bd6e4ac5": "b242 悬挂审计：stepby-vue 这枚 WIP（两父 9a70c52 HEAD + index，git stash create 同形）是 b241 提交 9374f0a 时 lint-staged 留下的备份。git rev-parse 192ac22^{tree} 与 HEAD^{tree} 逐字符相同（均为 460e54b9074ff485dfe326bfb0df4432165b266d），git diff --name-only 192ac22 HEAD 为空 ⇒ 备份未携带任何未提交内容（dataRule 字面量端点拆分 + 守卫测试已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip 4f7c3a0 与本枚为父生成 baaedb1（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
     "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779": "b230 提交 ae285ce 时首次 commitlint 失败产生的 lint-staged 备份：git rev-parse bf8b313^{tree} 与 ae285ce^{tree} 逐字符相同（394817d5873c0a27b8f12a8ad1c1fb429fbff535），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 a48d853",
@@ -585,6 +587,7 @@
     "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8": "b282 vue 提交 06b6165 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 7b00b39，双父=HEAD+index）。git rev-parse 9e4327f^{tree} = HEAD(06b6165)^{tree} = ad200d471faf137326c2ad078ce164ec4dc744b4；git diff 9e4327f HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
     "134d6cf224a834714c8e0a2cc1ea1a8664b0f072": "b284 悬挂审计：stepby-vue 这枚 WIP 是提交 758c4d6（配置表单长度封顶）时 lint-staged 留下的备份。git rev-parse 134d6cf^{tree} 与 HEAD(758c4d6)^{tree} 逐字符相同（均为 554817265b235d7a6884900b3749d9419bda6ec0），git diff --name-only 134d6cf HEAD 空输出 ⇒ 备份未携带任何未提交内容（maxlength 改动已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip b82fc86 与本枚为父生成 1b8b547（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d": "b287 提交 stepby-vue（931e99a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=4bfa7a6bf26cfe1b0922a84b6c885ff30f0be597 与正式提交 931e99a^{tree} 逐字符相同，git diff 5c940c1 931e99a 零输出 ⇒ 无独有内容，钩子未改一字（同 b261/b233 树哈希纪律）；归档包装 fea8ab9f5a83d8eb18356f0de56ea4c0f15ae6d8（父=前一归档+5c940c1，树=HEAD 4bfa7a6）并入 refs/archive/lint-staged-backups，无不可逆清理。",
-    "617d133b2baaa69c7777ffc230126f9c7738b86b": "b290 提交 vue d8be667 时 lint-staged 生成的 WIP 备份：git rev-parse 617d133^{tree} 与 d8be667^{tree} 逐字符相同（65390936301cd5fe3fbdf6728ac17663e3166807），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 cd6ddf49139485f94dc861009229cbe07f3b98a0。"
+    "617d133b2baaa69c7777ffc230126f9c7738b86b": "b290 提交 vue d8be667 时 lint-staged 生成的 WIP 备份：git rev-parse 617d133^{tree} 与 d8be667^{tree} 逐字符相同（65390936301cd5fe3fbdf6728ac17663e3166807），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 cd6ddf49139485f94dc861009229cbe07f3b98a0。",
+    "ffc41ddbe62050bffafe245d7d88ceea48365e18": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号"
   }
 }
