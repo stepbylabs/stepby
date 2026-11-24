@@ -343,6 +343,27 @@ run_selftest() {
   printf '%s\n' "$bad5" | grep -qF 'have ss && ss -ltn'
   st_yes "E17 §5 的合成旧形状必须被同一个 needle 搜到" "$?" yes
 
+  # --- F. JWT_SECRET deny-list 与后端 settings.rs::WEAK_PATTERNS 逐条一致（b313 AL-01）---
+  # 判据源是后端权威清单（单一事实源）；脚本里那条 grep 模式必须包含每一项。
+  # 此前脚本漏 please-set / strong-random-key ⇒ 预检报 OK、后端拒绝启动，部署在预检之后炸。
+  local backend_settings="$SELF_DIR/../../stepby-axum/src/config/settings.rs"
+  local script_self="$THIS_FILE"
+  local jwt_grep_line
+  # 精确取判据行本身（行首缩进 + if echo ... | grep -qiE），不取注释里提到的模式名
+  jwt_grep_line="$(grep -E '^[[:space:]]*if echo "\$jwt".*grep -qiE' "$script_self" | head -1)"
+  if [ -f "$backend_settings" ] && [ -n "$jwt_grep_line" ]; then
+    local pattern
+    # 只取 WEAK_PATTERNS 数组里引号包住的项（跳过 const 行与注释）
+    while IFS= read -r pattern; do
+      [ -n "$pattern" ] || continue
+      printf '%s\n' "$jwt_grep_line" | grep -qF "$pattern"
+      st_yes "F: 脚本 deny-list 含后端弱模式 '$pattern'" "$?" yes
+    done < <(sed -n '/const WEAK_PATTERNS/,/\];/p' "$backend_settings" | grep -oE '"[a-z_-]+"' | tr -d '"')
+  else
+    ST_FAIL=$((ST_FAIL+1))
+    echo "  ✗ F: 判据源缺失（settings.rs 或脚本 JWT 判据行读不到）⇒ 本次不作数"
+  fi
+
   local total=$((ST_PASS + ST_FAIL))
   if [ "$total" -eq 0 ]; then
     echo "SYNTH_FAIL 一条判定都没执行 ⇒ 本次不作数"
@@ -379,7 +400,9 @@ if [ -n "$ENV_FILE" ]; then
     jwt="$(grep '^JWT_SECRET=' "$ENV_FILE" | head -1 | cut -d= -f2- | tr -d '\"')"
     if [ -n "$jwt" ]; then
       len=${#jwt}
-      if echo "$jwt" | grep -qiE 'changeme|change_me|test_|stepby_local_test_|example|password'; then
+      # b313 AL-01：deny-list 必须与后端 settings.rs::is_weak_secret 的 WEAK_PATTERNS
+      # 逐条一致（8 项）。此前漏了 please-set / strong-random-key ⇒ 预检报 OK 但后端拒绝启动。
+      if echo "$jwt" | grep -qiE 'changeme|change_me|test_|stepby_local_test_|example|password|please-set|strong-random-key'; then
         fail "JWT_SECRET 命中后端 deny-list（settings.rs weak_patterns），后端会拒绝启动"
       elif [ "$len" -lt 32 ]; then
         fail "JWT_SECRET 长度 $len < 32，后端 validate_secrets 会拒绝启动"
