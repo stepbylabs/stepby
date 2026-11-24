@@ -74,7 +74,18 @@ def bad_mysql_argv(line: str) -> bool:
 def bad_pg_argv(line: str) -> bool:
     if not any(x in line for x in ("pg_restore", "psql ", "psql\t")):
         return False
-    return bool(re.search(r'--dbname=[\"\']?\x24DATABASE_URL', line))
+    # b317 G2：旧判据写死字面 `$DATABASE_URL`，`${DATABASE_URL}`（花括号展开）整类逃逸——
+    # 同一变量换个展开写法就把完整 conninfo（含明文口令）塞进 argv。补齐花括号形态，
+    # 并覆盖几个语义明确"整条 URL"的别名（DB_URL/PG_URL/POSTGRES_URL/…）。
+    # 刻意**不**匹配任意 `$VAR`：b316 的合规写法 `--dbname="$pg_safe_db"` 就是无口令
+    # conninfo 变量，泛化会把它误报（把"合规"判成违禁比漏报更伤门禁可信度）。
+    return bool(
+        re.search(
+            r'--dbname=[\"\']?\x24(?:DATABASE_URL|\{DATABASE_URL\}|DB_URL|\{DB_URL\}|'
+            r'PG_URL|\{PG_URL\}|POSTGRES_URL|\{POSTGRES_URL\}|CONNECTION_URL|\{CONNECTION_URL\})',
+            line,
+        )
+    )
 
 
 RULES = (
@@ -85,20 +96,26 @@ RULES = (
 
 
 def collect_files(root: str) -> list[str]:
+    # b317 G1：旧实现用 os.listdir 只扫平面目录，而脚本 docstring/R1 声称"任何 shell 脚本"
+    # 都受管。真树 `scripts/bench/wrk-smoke.sh` 是 git 跟踪的 .sh，却因在子目录里天然逃逸——
+    # 这正是 b316 台账经验㉔"全仓结论必须有全仓载体"的同型漏网。改为递归遍历：
+    # shell/python 子目录全部纳入；compose 仍按文件名前缀匹配（子目录里偶有示例文件也纳入）。
     out: list[str] = []
     for rel_dir, suffix in FACE_GLOBS:
         d = os.path.join(root, rel_dir)
         if not os.path.isdir(d):
             continue
-        for name in sorted(os.listdir(d)):
-            p = os.path.join(d, name)
-            if not os.path.isfile(p):
-                continue
-            if suffix == "docker-compose":
-                if name.startswith("docker-compose") and name.endswith((".yml", ".yaml")):
+        for cur, dirs, names in os.walk(d):
+            dirs.sort()
+            for name in sorted(names):
+                p = os.path.join(cur, name)
+                if not os.path.isfile(p):
+                    continue
+                if suffix == "docker-compose":
+                    if name.startswith("docker-compose") and name.endswith((".yml", ".yaml")):
+                        out.append(p)
+                elif name.endswith(suffix):
                     out.append(p)
-            elif name.endswith(suffix):
-                out.append(p)
     return out
 
 
@@ -146,6 +163,10 @@ def selftest() -> int:
         ('redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping', bad_redis_argv),
         ('mysql -p"$PASS" -h h -u u db', bad_mysql_argv),
         ('run pg_restore --clean --dbname="$DATABASE_URL" f.dump', bad_pg_argv),
+        # b317 G2：花括号展开与别名变量——旧判据对这两条返回 False（假绿），现必须抓。
+        ('run pg_restore --clean --dbname="${DATABASE_URL}" f.dump', bad_pg_argv),
+        ('run psql --dbname="$DB_URL" -c SELECT', bad_pg_argv),
+        ('run pg_restore --dbname="${PG_URL}" f.dump', bad_pg_argv),
     ]
     for line, pred in cases:
         if not pred(strip_comment(line)):
@@ -155,10 +176,34 @@ def selftest() -> int:
     if any(pred(strip_comment("# redis-cli -a \"$PASS\" ping")) for _, pred in RULES):
         print("FAIL 注释行被误报")
         bad += 1
+    # b317 G1：采集面递归性——真树被 git 跟踪的嵌套 .sh 必须在面内。
+    # 取 `scripts/bench/wrk-smoke.sh`（真树既存子目录脚本）；若递归退化回 os.listdir，
+    # 此断言红（它此前正是天然逃逸的活样本）。
+    nested = os.path.join(REPO, "scripts", "bench", "wrk-smoke.sh")
+    if os.path.isfile(nested):
+        collected = collect_files(REPO)
+        if not any(os.path.abspath(p) == os.path.abspath(nested) for p in collected):
+            print(f"FAIL 嵌套脚本未进采集面（递归退化）：{nested}")
+            bad += 1
+    # 合成立体：临时建嵌套违禁脚本，scan() 必须点名（不只测谓词，测整条采集链）。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        shadow = os.path.join(td, "scripts", "nested")
+        os.makedirs(shadow)
+        os.makedirs(os.path.join(td, "deploy", "scripts"))
+        os.makedirs(os.path.join(td, "stepby-axum"))
+        # 补齐 MIN_FILES 采集面地板（否则 scan 以"面坏"提前返回、根本不判违禁串）
+        for i in range(6):
+            open(os.path.join(td, "scripts", f"clean{i}.sh"), "w", encoding="utf-8").write("echo ok\n")
+        open(os.path.join(shadow, "x.sh"), "w", encoding="utf-8").write('redis-cli -a "$PASS" ping\n')
+        _, probs = scan(td)
+        if not any("nested/x.sh" in p.replace("\\", "/") for p in probs):
+            print("FAIL 嵌套违禁脚本 scan() 没抓（采集链只测谓词的假绿）")
+            bad += 1
     if bad:
         print(f"SYNTH_FAIL secret_argv {bad} 条")
         return 1
-    print("SYNTH_OK secret_argv：4 合规 + 3 违禁 + 1 注释 双向、逐条可证伪")
+    print("SYNTH_OK secret_argv：4 合规 + 6 违禁（含 G2 花括号/别名）+ 1 注释 + G1 嵌套采集链 双向、逐条可证伪")
     return 0
 
 

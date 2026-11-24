@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T15:00:25Z",
+  "generatedAt": "2026-11-24T15:37:44Z",
   "repos": {
     "": [
       {
@@ -259,6 +259,7 @@
         "72ccbc3503fdf184c44485861e53c6452b99f2f2",
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
         "732281b97a61ea3c6491c6f1844003dca18b2f9e",
+        "736265fbeb225c9cf704839db4b9b7ac190d639a",
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
         "75b57e67ddb99c451992d0b4e709581647c49186",
         "76b6419a2b1270527c73bb58176a91011c5a14d2",
@@ -610,6 +611,7 @@
     "49d1e165d6c93c648c046dcbc6a06bed0c42cbc4": "b311 vue 提交 32a9f51 时 husky lint-staged 在 prettier --write 之前留下的 WIP 备份（父 24d4220 + index）。git diff 49d1e16 32a9f51 仅两处纯 prettier 换行重排（reserveSelection.guard.test.ts 的 vueFiles 链式调用合并、importTable.test.ts 的 selection-change 数组换行），语义逐字一致、无内容缺失；本轮三文件改动已全部落地 HEAD。按 b86 §12 双父包装归档 f6cae957（父 7ec5d20+49d1e16，tree=010d98f）并入 refs/archive/lint-staged-backups，git merge-base --is-ancestor 通过，WIP 可达，无不可逆清理。",
     "f00e1467d2c007bd34028f118b2ee2570e249d12": "b313 lint-staged 在 vue 仓提交钩子内生成 1 枚 WIP f00e146（subject 'WIP on main: 32a9f51'，双父=HEAD+index）。git diff f00e146 HEAD 仅 isLatestContract.guard.test.ts 一文件，差异纯为 prettier 把一条长 expect(...) 拆成三行——语义相同，提交后守卫 2/2 绿 ⇒ WIP 未携带未落地内容（树哈希尺扩展判定：diff 仅格式=已落地）。以旧归档 tip f6cae95 + f00e146 双父、tree=HEAD(3fb521d) 生成包装 6ecc1be，前移 refs/archive/lint-staged-backups。",
     "f4473660cf88706e6d721a9d7640f37b59eecbaa": "b314 lint-staged 在 vue 仓提交钩子内生成 1 枚 WIP f447366（subject 'WIP on main: 3fb521d'，双父=HEAD+index）。git diff f447366 HEAD 仅 listFailureClearsRows.guard.test.ts 一文件，差异纯为 prettier 把两条长 expect(...) 拆成多行——语义相同，提交后守卫 2/2 绿 ⇒ WIP 未携带未落地内容（树哈希尺扩展判定：diff 仅格式=已落地）。以旧归档 tip 6ecc1be + f447366 双父、tree=HEAD(6596229) 生成包装 f192ff8，前移 refs/archive/lint-staged-backups。",
-    "aa9cd1b078d550b378936c3ccd11a31ebb3861f7": "b315 lint-staged 在 vue 仓提交 4e18882 (Editor 粘贴/断言修复) 的钩子内生成 1 枚 WIP aa9cd1b（双父=HEAD+index）。WIP ^{tree}=bf3899d，HEAD(4e18882)^{tree}=61778b4，git diff 仅 src/components/Editor/uploadGuard.guard.test.ts 2+/4-，逐行核对为 prettier 对箭头函数体 与长断言的换行/括号改动，3 个测试、判据 needle、合成双向夹具逐字一致，功能内容 100% 落地。按 b171『格式差异包装』先例：以旧归档 tip + aa9cd1b 双父、tree=HEAD 生成包装 204e0eb，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor 通过。未执行不可逆清理。"
+    "aa9cd1b078d550b378936c3ccd11a31ebb3861f7": "b315 lint-staged 在 vue 仓提交 4e18882 (Editor 粘贴/断言修复) 的钩子内生成 1 枚 WIP aa9cd1b（双父=HEAD+index）。WIP ^{tree}=bf3899d，HEAD(4e18882)^{tree}=61778b4，git diff 仅 src/components/Editor/uploadGuard.guard.test.ts 2+/4-，逐行核对为 prettier 对箭头函数体 与长断言的换行/括号改动，3 个测试、判据 needle、合成双向夹具逐字一致，功能内容 100% 落地。按 b171『格式差异包装』先例：以旧归档 tip + aa9cd1b 双父、tree=HEAD 生成包装 204e0eb，前移 refs/archive/lint-staged-backups；git merge-base --is-ancestor 通过。未执行不可逆清理。",
+    "736265fbeb225c9cf704839db4b9b7ac190d639a": "b317 前端提交 a6fd01a 时 lint-staged 留下的 WIP 备份（vue sort 归位）。WIP tree=c49946c 与提交后 HEAD^{tree}=c49946c 完全相同，git diff 736265f HEAD 零输出 ⇒ 无独有内容缺失（WIP 是 prettier/eslint 前的暂存快照，格式化后版本已随 a6fd01a 落地）。已以旧归档 tip 204e0eb 与本枚为父生成归档包装 9a7d39a（tree=HEAD 整树），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 逐枚核对可达。"
   }
 }
