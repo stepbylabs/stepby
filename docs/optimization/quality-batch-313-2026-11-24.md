@@ -80,5 +80,5 @@
 
 ## 5 悬挂/提交
 
-- 悬挂：起点 23 枚零新增；本轮 vue 提交若产生 lint-staged WIP 按树哈希尺回查归档。
-- 提交序：stepby-vue 先行（AK-01 四文件），根仓随后（AL-01 脚本 + 台账 + gitlink）。
+- 起点悬挂 23 枚零新增；vue 提交后新增 1 枚 lint-staged WIP `f00e146`（diff 仅 prettier 把一条长 expect 拆行、语义一致 ⇒ 内容已落地），归档包装 `6ecc1be`（旧 tip `f6cae95` + WIP 双父、tree=HEAD），基线 196→197 枚，终验 PASS 无新增。
+- 提交序：stepby-vue `3fb521d`（AK-01 四文件）→ 根仓 `139cf23`（AL-01 脚本 + 台账 + CHANGELOG + gitlink）；三仓干净、gitlink 逐字符一致、无残留进程。
