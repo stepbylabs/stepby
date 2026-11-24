@@ -200,4 +200,7 @@ b309 的 47 个文件在本轮开始时仍是工作树改动（未提交）。�
   本轮文档提交（mdtable 修复 + 悬挂基线 + 本节回填）。
 - 门禁：变化面 18/18 PASS（含 docdelta 之外的 docnum/docgate/eolcheck/dupdoc/dupsynth/
   heading/nclaim/rusthyg/placeholder/mdtable/dangaudit/linkaudit）。
-- 前端：`24d4220`（b309 前端剩余）+ `7faea5a`（b310）→ 推送后回填。
+- 前端：`c63a212` → `7faea5a`（b310 缓存 UI + 上传取消）→ `24d4220`（b309 前端剩余 + 助手迁移）。
+- 推送：axum `8f157d8`、vue `24d4220` 已推 origin（gitcode bmate），远端 hooks PASSED；
+  另有 gitee / github / labs 三个镜像源停在 2026-11-02（落后 111 提交）——属预先存在的
+  镜像滞后，不在本轮推送范围（根仓无 remote，台账只在本地产物内）。
