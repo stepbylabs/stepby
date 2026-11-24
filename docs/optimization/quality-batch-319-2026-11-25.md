@@ -87,7 +87,7 @@
 
 ## 6 悬挂与提交
 
-- 提交终态：vue `6420c7b`（15 文件）· axum `77673f3`（20 文件）· 根仓（台账/CHANGELOG/tenant 基线/悬挂基线/gitlink）· backfill（本 hash 回填）。
+- 提交终态：vue `6420c7b`（15 文件）· axum `77673f3`（20 文件）· 根仓 `a68a9c4`（台账/CHANGELOG/tenant 基线/悬挂基线/gitlink）· backfill `见下`。
 - 悬挂：vue `6420c7b` 提交时 lint-staged 留 WIP `4e2f722`（prettier 前形态），
   `git diff 4e2f722 6420c7b` 仅 7 文件且全为格式化差异（语义逐字符相同），格式化后版本已随提交落地。
   以旧归档 tip `7b4ed25` 与本枚为父生成双父包装 `7e8e06e`（tree=HEAD^{tree}=`313cf61`），
