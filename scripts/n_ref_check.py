@@ -181,17 +181,31 @@ def collect_definitions(root: str = ROOT) -> set[str]:
 
 
 def scan(root: str = ROOT, min_refs: int = MIN_REFERENCES,
-         min_defs: int = MIN_DEFINITIONS) -> tuple[dict[str, list[str]], set[str], list[str]]:
+         min_defs: int = MIN_DEFINITIONS,
+         check_faces: bool = False) -> tuple[dict[str, list[str]], set[str], list[str]]:
     """返回 (引用, 定义, 致命口径问题)。口径问题非空时**不得**再判内容（前言 ⑨）。
 
     两条下限做成**参数**而不是常量：夹具树天生是个位数（真实树是 17 / 131），拿真实树的
     尺去量夹具，① 那条正控会永远红在"面太小"上——而那 exactly 是 `markdown_files(min_files=…)`
     那条纪律的复写（前言 ㉓：夹具的形状必须等于被检对象的形状，包括它该多大）。
+
+    `check_faces`（b315 G1b）：真树 gate 必须确认 REF_FACES 每一支目录都在。此前 collect_references
+    对整支目录消失是 `continue` 静默跳过，而全局下限只卡引用**总数**（实测丢掉 tests 支 80 条后
+    仍 109≥10）⇒ 目录被改名时里面的悬挂编号永远进不了 refs，门禁反而全绿。夹具树只建个别支，
+    故默认 False；只有 main 的真实 gate 调用传 True（与 min_refs/min_defs 同一"夹具不套真尺"纪律）。
     真实树一律走默认值；调用方（包括 `--gate` 本体）不改这两个数。
     """
     refs = collect_references(root)
     defs = collect_definitions(root)
     problems = []
+    # b315 G1b：引用面完整性——整支目录消失必须响亮失败，不得静默跳过（与定义侧
+    # :158 台账目录缺失 raise 同口径）。只查目录是否存在，不查每支引用数：真树
+    # stepby-axum/scripts 与 docs 两支实测 0 条引用，卡数量会假红。
+    if check_faces:
+        missing = [f for f in REF_FACES if not os.path.isdir(os.path.join(root, f))]
+        if missing:
+            problems.append(f"引用面整支消失：{', '.join(missing)} ⇒ collect_references 会静默跳过，"
+                            f"其中的悬挂编号永远进不了视野，不得读成「没有悬挂引用」（前言 ⑥/②）")
     total_refs = sum(len(v) for v in refs.values())
     if total_refs < min_refs:
         problems.append(f"引用面只数出 {total_refs} 处（下限 {min_refs}）⇒ 采集面坏了，"
@@ -209,7 +223,8 @@ def main(argv: list[str]) -> int:
         return selftest()
 
     try:
-        refs, defs, problems = scan()
+        # b315 G1b：真树 gate 打开引用面完整性检查（夹具 selftest 仍走默认 False）。
+        refs, defs, problems = scan(check_faces=True)
     except RuntimeError as exc:
         print(f"[FATAL] {exc}")
         return 2
@@ -401,6 +416,21 @@ def selftest() -> int:
     expect("⑧ 真实树采集面必须过两条下限且不 FATAL",
            not problems2 and len(refs2) >= 10 and len(defs2) >= MIN_DEFINITIONS,
            f"refs={len(refs2)} defs={len(defs2)} problems={problems2}")
+
+    # ⑧b（b315 G1b）引用面完整性：真树全在（正控）；空目录 + check_faces 必须点名缺失（反控）。
+    # 注意夹具树天生缺大部分支，故 scan 默认 False——这里显式开，验证"开着时缺一即红"。
+    _, _, face_ok = scan(check_faces=True)
+    expect("⑧b 正控：真树所有引用面均在，check_faces 不误报",
+           not any("引用面整支消失" in p for p in face_ok), f"problems={face_ok}")
+    with tempfile.TemporaryDirectory() as empty_root:
+        # 建台账目录，否则 collect_definitions 先抛"台账源缺失"，测不到引用面这一腿。
+        os.makedirs(os.path.join(empty_root, LEDGER_DIR), exist_ok=True)
+        _, _, face_bad = scan(empty_root, min_refs=0, min_defs=0, check_faces=True)
+        expect("⑧b 反控：引用面整支消失必须点名且不得读成干净",
+               any("引用面整支消失" in p for p in face_bad), f"problems={face_bad}")
+        _, _, face_off = scan(empty_root, min_refs=0, min_defs=0)
+        expect("⑧b 反控：check_faces 关闭时不得误报（夹具兼容）",
+               not any("引用面整支消失" in p for p in face_off), f"problems={face_off}")
 
     # ⑨ 判据自己的源码不得进引用面（否则它写的每一个示例编号都会成为"未定性引用"）
     expect("⑨ 判据自身必须不在采集面里",

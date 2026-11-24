@@ -46,6 +46,11 @@ CASES = [
      ['--set', 'config.ssoEnabled=true', '--set', 'config.ssoIssuer=https://app.example.com',
       '--set', 'config.metricsToken=metrics-token', '--set', 'mail.password=smtp-pass',
       '--set', 'database.existingSecret=stepby-external'], True),
+    # b315 D1：只给 mail.existingSecret（口令在外部 Secret、password 留空）必须仍渲染出
+    # MAIL_PASSWORD env。此前整块被 if password 包住，这一路注入不了，渲染仍成功但 env 缺失。
+    ('邮件口令走外部 Secret（password 留空）',
+     ['--set', 'mail.existingSecret=my-mail-secret',
+      '--set', 'database.existingSecret=stepby-external'], True),
     ('多可信代理网段',
      ['--set', 'config.trustedProxies[0]=10.244.0.0/16', '--set', 'config.trustedProxies[1]=172.17.0.0/16',
       '--set', 'database.existingSecret=stepby-external'], True),
@@ -128,8 +133,40 @@ except Exception as exc:
     print('✘ [外部 Secret 指纹] 渲染/解析异常：%s' % str(exc)[:150])
     fail += 1
 
+# b315 D1：只给 mail.existingSecret（mail.password 留空）时，backend Deployment 必须
+# 仍有 MAIL_PASSWORD env，且 secretKeyRef.name 指向那个外部 Secret。旧模板把整块包在
+# `if .Values.mail.password` 里 ⇒ 这一路静默不注入、邮件认证失败且无从排查。
+def _mail_env_from_external_secret():
+    r = render(['--set', 'mail.existingSecret=my-mail-secret',
+                '--set', 'database.existingSecret=stepby-external'])
+    if r.returncode != 0:
+        return None
+    docs = [d for d in yaml.safe_load_all(r.stdout or '') if d]
+    dep = next((d for d in docs if d.get('kind') == 'Deployment'
+                and d.get('metadata', {}).get('name') == 'backend'), None)
+    if dep is None:
+        return None
+    for c in dep['spec']['template']['spec']['containers']:
+        for e in c.get('env', []):
+            if e.get('name') == 'MAIL_PASSWORD':
+                return (e.get('valueFrom', {}).get('secretKeyRef', {}) or {}).get('name')
+    return None
+
+
+try:
+    mail_secret = _mail_env_from_external_secret()
+    if mail_secret != 'my-mail-secret':
+        print('✘ [邮件外部 Secret] 只给 mail.existingSecret 时 MAIL_PASSWORD 必须注入并指向该 Secret：'
+              '实得 %r' % (mail_secret,))
+        fail += 1
+    else:
+        print('✔ [邮件外部 Secret] 单独设置 existingSecret 仍注入 MAIL_PASSWORD')
+except Exception as exc:
+    print('✘ [邮件外部 Secret] 渲染/解析异常：%s' % str(exc)[:150])
+    fail += 1
+
 print('-' * 70)
 if fail:
     print('HELM_MATRIX FAIL：%d 条不符' % fail)
     sys.exit(1)
-print('HELM_MATRIX OK：%d 条形态 + 外部 Secret 指纹活性全部符合预期' % len(CASES))
+print('HELM_MATRIX OK：%d 条形态 + 外部 Secret 指纹活性 + 邮件外部 Secret 注入全部符合预期' % len(CASES))

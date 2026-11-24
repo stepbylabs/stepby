@@ -1013,6 +1013,14 @@ def run_selftest() -> int:
     nginx_kind = nginx_got[0] if nginx_got else "<分类器对 nginx 单行夹具返回 None>"
     rollup_got = env_absence(_ENV_HELM_ROLLUP)
     rollup_kind = rollup_got[0] if rollup_got else "<分类器对'带汇总行'夹具返回 None>"
+    # b315 G1：整体退出码判据的接线锁——selftest 断言的 overall_exit 必须与 main()
+    # 真正调用的函数是同一个，防止"测死函数"假绿（b312 G2 同族）。读自身源码，
+    # 取 main() 定义体（到下一个顶层 def 或 `if __name__`），钉住汇总 return 必须委托。
+    _self_src = io.open(os.path.abspath(__file__), encoding="utf-8", errors="replace").read()
+    _main_at = _self_src.find("\ndef main()")
+    _main_body = _self_src[_main_at:] if _main_at >= 0 else ""
+    # 剥掉纯注释行：本函数上方的说明里引用了旧内联式字面量，不能让"注释提到"算作接线。
+    _main_code = "\n".join(ln for ln in _main_body.splitlines() if not ln.lstrip().startswith("#"))
     checks = [
         ("结构：自检与本体并存 ⇒ 清单没有缺口（正控）",
          manifest_gaps(fake_both, set(), set(), {}) == []),
@@ -1272,6 +1280,11 @@ def run_selftest() -> int:
         ("b191 反例：CI test 行缺 --workspace ⇒ 必须报 CI test 缺口",
          any("CI test" in p for p in workspace_scope_flags(
              GATES, ["  - name: Test", "    run: cargo test"]))),
+        # ---- b315 G1：整体退出码 selftest 与 main 的接线锁（防"测死函数"假绿）----
+        ("b315 G1 正控：main 汇总必须委托 overall_exit(results)",
+         "return overall_exit(results)" in _main_code),
+        ("b315 G1 反控：main 不得保留内联汇总表达式（与 overall_exit 脱钩）",
+         "return EXIT_FAIL if (fails or unrun) else EXIT_PASS" not in _main_code),
     ]
     bad = [d for d, ok in checks if not ok]
     if bad:
@@ -2042,7 +2055,12 @@ def main() -> int:
         print(f"  ○ UNRUN {name}")
     print(f"日志：{args.log}")
     print("=" * 78)
-    return EXIT_FAIL if (fails or unrun) else EXIT_PASS
+    # b315 G1：汇总口径必须走 overall_exit 单一事实源。此前这里内联
+    # `EXIT_FAIL if (fails or unrun) else EXIT_PASS`，当 results 为空（清单被清空 /
+    # 全部门禁在更上游被跳过）时 fails=[] unrun=[] ⇒ 误报 0，而 overall_exit([])
+    # 明确返回 EXIT_UNRUN（b89 项11 立的"结果为空=响亮失败"不变量）。内联式让那条
+    # 不变量在 selftest 里条条绿、主流程却从未接线——死函数假绿（b312 G2 同族）。
+    return overall_exit(results)
 
 
 if __name__ == "__main__":

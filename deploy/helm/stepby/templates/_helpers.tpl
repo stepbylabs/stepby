@@ -180,7 +180,17 @@ app.kubernetes.io/component: frontend
 - name: MAIL_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.mail.existingSecret | default (include "stepby.chartSecretName" .) }}
+      name: {{ include "stepby.chartSecretName" . }}
+      key: {{ .Values.mail.passwordSecretKey }}
+{{- else if .Values.mail.existingSecret }}
+{{- /* b315 D1：只给 existingSecret（口令在外部 Secret 里、password 留空）也是合法路径，
+        与上面 MONITOR_METRICS_TOKEN 的 if/else if 同口径。此前把整个块包在 if password 里，
+        只在 name 处用 existingSecret 作 default ⇒ 单独给 existingSecret 时该分支根本不进，
+        MAIL_PASSWORD 不注入、邮件静默认证失败，而 helm get values 仍显示已配置。 */}}
+- name: MAIL_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.mail.existingSecret }}
       key: {{ .Values.mail.passwordSecretKey }}
 {{- end }}
 {{- if eq .Values.config.uploadBackend "s3" }}

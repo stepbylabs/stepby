@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **门禁"守卫存在但不承重"的四类假绿**（b315）：① `run-gates` 的 `overall_exit()` 只被 selftest 测、主流程却用内联式，空结果集误报 PASS——主流程改走单一事实源 + 接线锁；② `n_ref_check`/`doc_heading_guard` 整支引用面/文档目录消失静默跳过（丢 80 条引用仍过下限）——改面完整性 FATAL + 正反例；③ `doc_delta_guard` 台账路径两处字面量漂移——收敛到单一事实源；④ Helm `mail.existingSecret` 假旋钮（单独设置时 MAIL_PASSWORD 不注入）——改 if/else if 分支 + 端到端渲染断言。
+- **Editor 粘贴图片失败静默 + 坏图入库**（b315）：粘贴路径 magic bytes/大小校验失败直接 return 无提示（工具栏同款有提示），补可见反馈；`handleUploadSuccess` 缺 `res.fileName` 断言（b274 同族第三处漏网），缺字段会拼出 `base/undefined` 坏图，补契约断言 + 静态守卫。
 - **四个手写列表页刷新失败后盯着陈旧数据却看不到失败提示**（b314）：`ListEmpty` 挂在 `el-table` 的 `#empty` 槽里（无行才渲染），user / pat / aiHistory / job-log 四页的 catch 只置 `loadError=true` 不清空行集 ⇒ 旧数据让槽不渲染、"加载失败+重试"完全不可见。四处 catch 补齐清空行集 + total 归零（对齐 `useCrudTable` 基准），新增静态守卫（四页 CASES + 合成双向）防回退。
 - **流程定义历史草稿全被标成"最新版"**（b313）：后端 `is_latest` 是 String `'1'/'0'`（集成测试断言 `"0"`），前端手写类型却声明 `boolean`，`v-if="row.isLatest"` 对 `"0"` 为真 ⇒ 历史版本挂绿标、发布按钮开在旧版、版本对比基准取到历史行。类型改 `string`、四处判定改 `=== '1'`、夹具产真实形状，并加三源对账守卫（后端 String / 前端 string / 无裸 truthy）。
 - **发布预检 JWT deny-list 漏两项成假绿**（b313）：`preflight-check.sh` 弱密钥清单只有 6 项，后端 `WEAK_PATTERNS` 有 8 项（漏 `please-set`/`strong-random-key`）⇒ 预检报 OK 但后端拒绝启动。补齐 2 项并让自检从后端权威数组逐条对账（8 条双向）。

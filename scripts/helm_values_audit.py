@@ -631,6 +631,18 @@ def selftest(root: str) -> int:
             misses.append(f"后端 env 形态漏识：std::env::var + env_bool 都应识别，实得 {probe_envs}")
         # 退化夹具：若只认 std::env::var，env_bool 三键会被误判为"后端不认"（本锁要抓这个）
 
+        # b315 D1：mail.existingSecret 单独设置必须仍是合法注入路径。静态钉住
+        # _helpers.tpl 的 MAIL_PASSWORD 块有 else-if existingSecret 分支（与 metricsToken
+        # 同口径）；旧模板整块包在 if password 里，只给外部 Secret 时 env 静默缺失。
+        helpers = io.open(os.path.join(root, CHART_REL, "templates", "_helpers.tpl"),
+                          encoding="utf-8").read()
+        mp_at = helpers.find("name: MAIL_PASSWORD")
+        mp_window = helpers[mp_at:mp_at + 260] if mp_at >= 0 else ""
+        # 判据必须命中 "else if .Values.mail.existingSecret" 这一整串——仅在 name: 里
+        # 用 existingSecret 作 default（旧形状）不算：那一版 password 留空时整块不进。
+        if mp_at < 0 or "{{- else if .Values.mail.existingSecret }}" not in mp_window:
+            misses.append("MAIL_PASSWORD 注入块缺少 existingSecret 单独分支（b315 D1 假旋钮回归）")
+
         if misses:
             for m in misses:
                 print("✘ SELFTEST：" + m)

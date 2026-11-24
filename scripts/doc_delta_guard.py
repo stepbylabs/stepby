@@ -168,7 +168,10 @@ def collect_face(root: str) -> dict[str, dict[str, list[str]]]:
 
 
 def is_ledger(rel: str) -> bool:
-    return rel.replace("\\", "/").startswith("docs/optimization/")
+    # b315 G3：路径从 LEDGER_DIR 单一事实源派生。此前这里另写一份 "docs/optimization/"
+    # 字面量，与 :86 的 LEDGER_DIR 各写一遍——改一处（如迁到 docs/quality-ledger）另一处
+    # 仍认旧路径：采集源搬了、分类却说"不是台账"，r1_lost_headings / attestations 静默漏算。
+    return rel.replace("\\", "/").startswith(LEDGER_DIR.replace("\\", "/") + "/")
 
 
 def norm(text: str) -> str:
@@ -634,6 +637,20 @@ def selftest() -> int:
         len(legs) + 1 < 29,
         f"实得 {len(legs) + 1} 条",
     )
+    # ㉒（b315 G3）：is_ledger 必须由 LEDGER_DIR 派生，不得另写路径字面量。
+    # 改 LEDGER_DIR 后 is_ledger 对新路径必须认、对旧路径必须不认——这条一旦退化成
+    # 写死字面量就会红（正是本轮修的那处漂移）。
+    _orig_ledger = LEDGER_DIR
+    try:
+        globals()["LEDGER_DIR"] = os.path.join("docs", "quality-ledger")
+        expect(
+            "b315 G3：is_ledger 随 LEDGER_DIR 单一事实源迁移（新路径认/旧路径不认）",
+            not is_ledger("docs/quality-ledger/x.md") or is_ledger("docs/optimization/x.md"),
+            "is_ledger 写死了旧路径字面量，没有跟随 LEDGER_DIR",
+        )
+    finally:
+        globals()["LEDGER_DIR"] = _orig_ledger
+
     failed = [n for n, bad in legs if bad]
     print(synth_label(len(legs), failed, legs))
     if failed:

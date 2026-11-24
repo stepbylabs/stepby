@@ -96,7 +96,10 @@ def living_targets(root: str) -> list[str]:
     for rel_dir in LIVING_DOC_DIRS:
         d = os.path.join(root, rel_dir.replace("/", os.sep))
         if not os.path.isdir(d):
-            continue
+            # b315 G1b 连带：与 LIVING_DOCS 单文件缺失同口径（上面 raise），整支目录
+            # 消失也必须响亮失败。此前 continue 静默跳过，MIN_FILES=6 兜不住（真树 25 份，
+            # 丢 stepby-axum/docs 整支 17 份后仍 8≥6 ⇒ 68% 文档脱离判据却全绿）。
+            raise SystemExit(f"[FATAL] 现行文档目录缺失：{rel_dir}——采集面不完整，判据不作数")
         for name in sorted(os.listdir(d)):
             if name.endswith(".md") and os.path.isfile(os.path.join(d, name)):
                 out.append(f"{rel_dir}/{name}")
@@ -293,6 +296,23 @@ def selftest() -> int:
             missing_rejected = True
             reason_ok = "现行文档缺失" in str(err)
     expect("R1", not missing_rejected or not reason_ok, "⑥ 缺失现行文档被放行了（或拒绝理由没指向缺失）")
+    # ⑥b（b315 G1b 连带）：文件都齐、但整支 LIVING_DOC_DIRS 目录消失 ⇒ 必须 FATAL。
+    # ⑥ 的空 tmp 先撞"文件缺失"，测不到这一腿；MIN_FILES=6 也兜不住（真树丢 17 份仍 8≥6）。
+    with tempfile.TemporaryDirectory(prefix="heading-dir-") as tmp:
+        for rel in LIVING_DOCS:
+            p = os.path.join(tmp, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            io.open(p, "w", encoding="utf-8").write("# 甲\n\n正文一句。\n")
+        os.makedirs(os.path.join(tmp, "docs"), exist_ok=True)  # 只建一支，缺 stepby-axum/docs
+        dir_rejected = False
+        dir_reason_ok = False
+        try:
+            living_targets(tmp)
+        except SystemExit as err:
+            dir_rejected = True
+            dir_reason_ok = "文档目录缺失" in str(err) and "stepby-axum/docs" in str(err)
+    expect("R1", not (dir_rejected and dir_reason_ok),
+           "⑥b 整支文档目录消失被 continue 静默跳过（或理由没点名缺失目录）")
     # ⑦–⑰ R2 引用归属（N-31 收口）：只判"引用自己写明目标"的那些。
     #   双向：合法引用必须放行（⑦⑨⑩⑬），悬空引用必须点名（⑧⑪），归属不明一律不判（⑩⑫）。
     with tempfile.TemporaryDirectory(prefix="refs-") as tmp:
