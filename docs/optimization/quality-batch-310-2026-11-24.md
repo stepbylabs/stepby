@@ -163,6 +163,18 @@ B 同时在该父下挂子）两边各自通过判据 ⇒ 父被软删而子已�
 - 前端：`vue-tsc --noEmit` 0；`vitest`（upload / FileUpload / monitor cache / i18n）**111 passed**。
 - 变异实证三处：归档补偿删除、清理互斥、promise 队列桩隔离（各自点名到具体断言）。
 
+### 5.1 门禁与既有缺陷（本轮连带修）
+
+- `mdtable` 红在 `quality-batch-304` 的 F1 行：单元格内含字面竖线（`三处副本） | 早期 P1 …`）
+  ⇒ 该行被解析成 5 列。属**预先存在**的文档缺陷（表格守卫此前未在本机跑过），本轮改成分号。
+- `linkaudit` 计数 `apis 358→359`：根因是 `api/upload.ts` 里新增的两个纯判定助手
+  （`uploadAbortError` / `isUploadAborted`）被"api 子树导出函数"口径算成一条 api——它们不发请求、
+  不构成接口面。**没有刷新基线**，而是把二者移到 `utils/uploadAbort.ts`（`api/` 只留真实请求
+  函数），计数回到 358。这比"确认合理后刷基线"更符合该门禁的立节目（api 面 = 真实请求面）。
+- `dangaudit` 新增 2 枚 lint-staged 备份：按既有流程并入 `refs/archive/lint-staged-backups`
+  （`commit-tree` 双父），逐枚写 dispositions 证据（25a183b 的 tree 与 HEAD 完全相同；
+  4bc1b30 的 b309 内容已在 7faea5a/24d4220 落地，与 HEAD 仅差助手迁移），再 `--update-baseline`。
+
 ## 6 未立项（逐条理由）
 
 - **流程"提交"无幂等键**：提交即 INSERT 新单据，两次点击产生两张单据——与全站其它"新建"
@@ -184,4 +196,8 @@ b309 的 47 个文件在本轮开始时仍是工作树改动（未提交）。�
 - axum：`9bc8951` → `99c18bf`（B1）→ `9957fe9`（B4）→ `2adf53a`（B5）→ `3106453`（B3）
   → `bbcdc05`（B6）→ `a0406eb`（B7）→ `20f7d07`（B8）→ `8f157d8`（b309 剩余）。
 - vue：`c63a212` → `7faea5a`（B2 + 缓存截断 UI）。
-- 待回填：根仓台账提交哈希与三仓推送结果（见下一次提交）。
+- 根仓：`4972f41` → `04babc1`（b310 台账+CHANGELOG）→ `220eae9`（移除临时脚本）→
+  本轮文档提交（mdtable 修复 + 悬挂基线 + 本节回填）。
+- 门禁：变化面 18/18 PASS（含 docdelta 之外的 docnum/docgate/eolcheck/dupdoc/dupsynth/
+  heading/nclaim/rusthyg/placeholder/mdtable/dangaudit/linkaudit）。
+- 前端：`24d4220`（b309 前端剩余）+ `7faea5a`（b310）→ 推送后回填。

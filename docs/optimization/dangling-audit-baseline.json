@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T05:21:54Z",
+  "generatedAt": "2026-11-24T11:51:50Z",
   "repos": {
     "": [
       {
@@ -198,6 +198,7 @@
         "235805b3f3dd21756697ec28c70934a3eef8d5c4",
         "24941b1bb43a608c1486d02be41310b4ec380dfe",
         "249fd9d57a66a7947e18ae4a98392880e366d823",
+        "25a183b36bf4a652b8490c9d2368357a5ed9c46f",
         "2667dc87e4535e0a2f471314398144d1f622956b",
         "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
         "2a9dc05adb45a6ce3810d3a77ea54ad8d9278a49",
@@ -225,6 +226,7 @@
         "426d29156c75f71f7f95de764f7aee1a54e180fe",
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
+        "4bc1b301d85accd39425c0029ff0f186a4fb1007",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
         "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
@@ -598,6 +600,8 @@
     "7d7f7eb00b466955440542337913c76ef5aa0b71": "b304 提交 vue 4274de1 时 lint-staged 生成的 WIP 备份：git diff 7d7f7eb 4274de1 仅 src/utils/menuQuery.ts 1 文件 5 行 prettier 格式重排（多行 return 折叠单行），语义等同、无独有内容（与 b290 617d133 同形状）；已并入归档包装 8d441b4（链 85420ab→bed5496→7d7f7eb）。",
     "9585c5f06150502533bb732f319864511a5750bc": "b304b 提交 vue 5c83762 时 lint-staged 生成的 WIP 备份：git diff 9585c5f 5c83762 仅 2 个守卫测试文件 53 行 prettier 格式重排（多行折叠单行/resolve 参数行合并），语义等同、无独有内容（与 b290 617d133、b303 83a6bf6 同形状）；已并入归档包装 c003d9a18ff52fafc98483ecc00910e7107dd1e1（父链 8d441b4→9585c5f）。",
     "32d24a416413645dadd15cd70e65aaf5468dd6d1": "b304d 提交 vue 7527318 时 lint-staged 生成的 WIP 备份：git diff 32d24a4 7527318 零输出（树哈希相同，单行模板改动 prettier 无格式变化，语义与内容完全一致——比 b290 617d133 的格式差异形状更干净）；已并入归档包装 5cecc632f00643a9602c6f9c650ab09d91353790（父链 c003d9a→32d24a4）。",
-    "3bc758f7b9dadaa5472b9fd66e72562581ff5ba7": "b305 提交 vue c63a212 时 lint-staged 生成的 WIP 备份：git diff 3bc758f c63a212 仅 cache.ts 1 文件 prettier 格式重排（import 单行折多行），语义等同、无独有内容（与 b290 617d133 / b304d 32d24a4 同族形状）；已并入归档包装 c28f8aaf6b34d106304a4dd35cee4f055a6b4c88（父链 5cecc63→3bc758f）。"
+    "3bc758f7b9dadaa5472b9fd66e72562581ff5ba7": "b305 提交 vue c63a212 时 lint-staged 生成的 WIP 备份：git diff 3bc758f c63a212 仅 cache.ts 1 文件 prettier 格式重排（import 单行折多行），语义等同、无独有内容（与 b290 617d133 / b304d 32d24a4 同族形状）；已并入归档包装 c28f8aaf6b34d106304a4dd35cee4f055a6b4c88（父链 5cecc63→3bc758f）。",
+    "25a183b36bf4a652b8490c9d2368357a5ed9c46f": "tree 与 HEAD 完全相同（git diff 25a183b HEAD 无输出）——备份内容已在提交 24d4220 落地",
+    "4bc1b301d85accd39425c0029ff0f186a4fb1007": "提交前快照：b309 前端内容已在 7faea5a/24d4220 落地，与 HEAD 仅差 uploadAbort 助手迁移（diff 4 文件）"
   }
 }
