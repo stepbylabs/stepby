@@ -7,6 +7,7 @@
 
 ### 修复
 
+- **四个手写列表页刷新失败后盯着陈旧数据却看不到失败提示**（b314）：`ListEmpty` 挂在 `el-table` 的 `#empty` 槽里（无行才渲染），user / pat / aiHistory / job-log 四页的 catch 只置 `loadError=true` 不清空行集 ⇒ 旧数据让槽不渲染、"加载失败+重试"完全不可见。四处 catch 补齐清空行集 + total 归零（对齐 `useCrudTable` 基准），新增静态守卫（四页 CASES + 合成双向）防回退。
 - **流程定义历史草稿全被标成"最新版"**（b313）：后端 `is_latest` 是 String `'1'/'0'`（集成测试断言 `"0"`），前端手写类型却声明 `boolean`，`v-if="row.isLatest"` 对 `"0"` 为真 ⇒ 历史版本挂绿标、发布按钮开在旧版、版本对比基准取到历史行。类型改 `string`、四处判定改 `=== '1'`、夹具产真实形状，并加三源对账守卫（后端 String / 前端 string / 无裸 truthy）。
 - **发布预检 JWT deny-list 漏两项成假绿**（b313）：`preflight-check.sh` 弱密钥清单只有 6 项，后端 `WEAK_PATTERNS` 有 8 项（漏 `please-set`/`strong-random-key`）⇒ 预检报 OK 但后端拒绝启动。补齐 2 项并让自检从后端权威数组逐条对账（8 条双向）。
 - **代码生成元数据排序翻页重复/漏表 + 两把 CI 门禁假绿**（b312）：
