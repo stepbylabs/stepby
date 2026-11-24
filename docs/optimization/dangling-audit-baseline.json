@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T03:22:47Z",
+  "generatedAt": "2026-11-24T04:02:49Z",
   "repos": {
     "": [
       {
@@ -264,6 +264,7 @@
         "7bf1dabb1a4bc8dfb7cbc10b370675710cba0290",
         "7c28437b15d3844b00b081c0d74ef369d63ede60",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
+        "7d7f7eb00b466955440542337913c76ef5aa0b71",
         "7f8664c8f65bdab295c08150dc4f103316ab6459",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
         "8123d1395d734b110dc221e1bb3162710bc6e1fb",
@@ -308,6 +309,7 @@
         "bb578a98df819e86ab1eda896114e0c672784526",
         "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4",
         "be761132ae9807c4fad2cee9e1f7f2e1a9ab4242",
+        "bed5496c3c2fb90c3ac5d32606374d1d1954361e",
         "bf374f7f69b9b0c082d4c1fab58d7ee37f106c59",
         "bf8b313923f1fd0fcf0fb9ab8803c4cc96bad779",
         "c11e81eeb7ae454202fe9a924979caa1b1ca57ea",
@@ -588,6 +590,8 @@
     "134d6cf224a834714c8e0a2cc1ea1a8664b0f072": "b284 悬挂审计：stepby-vue 这枚 WIP 是提交 758c4d6（配置表单长度封顶）时 lint-staged 留下的备份。git rev-parse 134d6cf^{tree} 与 HEAD(758c4d6)^{tree} 逐字符相同（均为 554817265b235d7a6884900b3749d9419bda6ec0），git diff --name-only 134d6cf HEAD 空输出 ⇒ 备份未携带任何未提交内容（maxlength 改动已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip b82fc86 与本枚为父生成 1b8b547（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d": "b287 提交 stepby-vue（931e99a）时 lint-staged 在 eslint --fix / prettier --write 之前留下的 WIP（git stash create 同形）。WIP^{tree}=4bfa7a6bf26cfe1b0922a84b6c885ff30f0be597 与正式提交 931e99a^{tree} 逐字符相同，git diff 5c940c1 931e99a 零输出 ⇒ 无独有内容，钩子未改一字（同 b261/b233 树哈希纪律）；归档包装 fea8ab9f5a83d8eb18356f0de56ea4c0f15ae6d8（父=前一归档+5c940c1，树=HEAD 4bfa7a6）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "617d133b2baaa69c7777ffc230126f9c7738b86b": "b290 提交 vue d8be667 时 lint-staged 生成的 WIP 备份：git rev-parse 617d133^{tree} 与 d8be667^{tree} 逐字符相同（65390936301cd5fe3fbdf6728ac17663e3166807），git diff --name-only 空输出 ⇒ 无独有内容；已并入归档包装 cd6ddf49139485f94dc861009229cbe07f3b98a0。",
-    "ffc41ddbe62050bffafe245d7d88ceea48365e18": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号"
+    "ffc41ddbe62050bffafe245d7d88ceea48365e18": "b86 §12 集体定性：133 文件 → 602 行 → 70 行 → 13 行四把尺，最后一层逐条指到现文件行号",
+    "bed5496c3c2fb90c3ac5d32606374d1d1954361e": "b304 实验用 git stash push -m b304-experiment 的残留（二分定位 b191 偶发假红时产生）：4 文件（HeaderSearch/TopNav 组件+测试）+45/-9 是 4274de1 的中间版本，对照 git diff bed5496 4274de1 -- 4文件，stash 有而提交无的行仅 2 处 await Promise.resolve()（正是 b191 flushPromises 确定性改造替换掉的旧行）⇒ 无独有内容，终态已完整提交；已并入归档包装 8d441b4（双父 85420ab+bed5496）。",
+    "7d7f7eb00b466955440542337913c76ef5aa0b71": "b304 提交 vue 4274de1 时 lint-staged 生成的 WIP 备份：git diff 7d7f7eb 4274de1 仅 src/utils/menuQuery.ts 1 文件 5 行 prettier 格式重排（多行 return 折叠单行），语义等同、无独有内容（与 b290 617d133 同形状）；已并入归档包装 8d441b4（链 85420ab→bed5496→7d7f7eb）。"
   }
 }

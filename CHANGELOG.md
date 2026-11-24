@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **菜单 query 解析三副本形状穿透**（b304，横查 b303 同类）：侧边栏/顶部导航/全局搜索三处菜单 query 解析只挡"非法 JSON 抛错"，**合法 JSON 但非 plain object**（`"5"`/`"null"`/`"[1,2]"`）照样穿透，标量/数组被 vue-router 按下标序列化成 `?0=5` 形态垃圾参数。收敛到 `utils/menuQuery` 单源两层守卫（容器层 plain object + 值域层标量/标量数组，杜绝 `[object Object]` 嵌套垃圾参数），三渲染分支零断言收敛；值域守卫同时让 `LocationQueryRaw` 类型契约真实化（旧 `JSON.parse` 返回 any 绕过检查）。
+- **录制导出文件名双端口径漂移**（b304，横查 b303 CSV 口径同族）：前端 slug 按UTF-16 code unit 截断、后端按 UTF-8 字节——中文 21 字起两端文件名永久分叉；空名兜底后端写死 `recording`、前端省略整段；code unit 截断可切增补平面字符代理对。抽 `utils/slugFilename` 单源与后端 `sanitize_filename` 逐输入对齐（折叠→trim→兜底→60 字节整装截断），实际落盘名由前端 `saveBlob` 决定、后端 Content-Disposition 在 blob 下载链路不参与，口径必须一致。
 - **分页 pageSize 变更双请求与参数错位**（b303，坐实 b231 挂账）：el-pagination 改 pageSize 且当前页超界时连发 size-change + current-change（内部钳页补发），统一组件两 handler 各自 emit ⇒ 双请求，且 size-change 里读 props.page（父渲染未 flush）是旧页码 ⇒ 首个请求参数错位。分页出口改"同渲染周期合并"（多次调用只 emit 最后一次、参数取钳页后正确值；跨事件循环独立点击不受影响），size-change 用局部钳页值；四维度横查连带修复 flow/designer 裸 el-pagination 双事件同族（operlog/dataRule 无 sizes 选择器无双请求面）；新建组件测试 5 条（含连发合并/独立点击不合并双对照）。
 - **开放 API 签名协议不覆盖查询串**（b303，AK 签名挂账项）：string_to_sign 只含 PATH（协议文档明示，纳入会破坏外部客户端），带 query 的请求其 query 完全不受签名保护，此前靠"当前唯一端点无参"的偶然兜着。服务端 fail-closed：带 query 的请求一律 401 + `query_not_covered` 双语文案（与错签/超窗/重放同族契约），闸放在验签/nonce 消耗之前（早失败不烧 nonce）；模块头写明"加带参端点前必须先扩签名协议"；形状锁钉住闸的次序 + 集成测试端到端。
 - **前端 CSV 纯数字豁免与后端口径漂移**（b303，b302 发现项转修复）：前端 `NUMERIC` 正则按"形似数字"放行超范围指数（`-1e999`），后端 `is_plain_number` 用 `f64::is_finite` 拒绝——注释声称"同口径"实为漂移。前端改字符集白名单 + `Number.isFinite` 逐输入对齐，范围内指数仍豁免；补双向测试。
