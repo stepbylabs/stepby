@@ -43,13 +43,37 @@
 | 项 | 结果 |
 |---|---|
 | cargo check --workspace | EXIT 0 |
-| cargo clippy --workspace --all-targets -D warnings | EXIT 0 |
-| response_cache 单测（含 2 新锁） | 15/15 |
+| cargo clippy --workspace --all-targets -D warnings | EXIT 0（两轮） |
+| response_cache 单测（含 3 新测试 + 掩码反证） | 15/15 |
 | sys_backup_handler 形状锁（含新断言） | 2/2 |
 | dict 相关单测/集成 | 20/20 |
+| response_cache 集成（含新端到端用例 (e)） | 6/6 |
+| 变异实证 | 摘掉 dict_type_add 失效调用 ⇒ 端到端用例精确红（"新增后必须立即反映"）；裸 contains 被注释行骗绿的弱点由掩码+反证修复 |
+
+## 3b b304d 追加轮（全码扫描 8 面 + B8 端到端补强）
+
+### 扫描面结论（全部回码）
+
+| 面 | 结论 |
+|---|---|
+| addEventListener/removeEventListener 配对 | 生产码 ~48 注册 48 清理，抽查 6 个高风险文件（TreePanel 拖拽临时监听/Tour/HeaderNotice popper 动态属性/Cache 系/lock/dashboard）配对全正确；应用级全局监听（main.ts/crossTab/keyboard/useNetworkStatus）不清理属合理设计 |
+| setInterval 清理 | 抽查 4 持有文件（useRetryAfterLock onScopeDispose/404 onBeforeUnmount/workbench onUnmounted/useSessionTimeout onBeforeUnmount）全配对 |
+| TODO/FIXME 残留 | 两仓生产码 0 处（3 处命中全为测试夹具/历史注释引用） |
+| 空 catch 吞异常 | vue 0 处；axum `let _ =` 命中全为测试夹具/守卫扫描器自身/合理忽略（JoinHandle 等待、列宽装饰性设置），fold_scan 零豁免纪律在位 |
+| `as any`/`@ts-ignore` | 真实 any 仅 ai/panel 模板 1 处 → 已修（类型推断已覆盖，内联注解纯多余）；@ts-nocheck 仅 unplugin 自动生成文件 |
+| window.open/target=_blank 安全属性 | printTable（opener=null 等效 + 单测钉住）/RightPanel（rel 属性在位）闭合 |
+| route.query 数字解析 | oauthlogin 全 typeof 守卫/tool/gen toPositiveInt/recording Number.isInteger/operlog applyRouteQuery 校验——全防护 |
+| 错误边界/优雅停机/分片上传 | App.vue 全局 onErrorCaptured 上报 + SIGTERM 10s 超时 + 调度器关闭；upload.ts b118 重试判据/b188 会话失效/abort 清理完备 |
+
+### B8 连带补强（铁律：修复后立即横查同类）
+
+1. **进程内缓存面横查**：moka 实例仅 response_cache/rate_limit 两处（均有失效路径）；其余 OnceLock 全为启动期只读快照（features/gate/breaker/config_policy WARNED 去重集），无写后失效缺口。
+2. **端到端集成测试 (e)** `test_dict_type_write_invalidates_optionselect_cache`：写前快照 → 新增类型 → optionselect 必含新类型 → 删除 → 必不含——真实应用栈（oneshot）端到端坐实写后失效；变异实证摘掉失效调用即红。
+3. **结构锁掩码强化 + 反证**：变异过程中发现裸 `contains` 会被**注释行**骗绿（`// state.response_cache...` 仍含该子串）——判据改在 `masked_body_source`（注释/字符串掩码）之后提取，并加反证用例（合成注释形状必须被抓）钉住掩码的承重性。
 
 ## 4 改动面
 
-- axum 6 文件：`middleware/response_cache.rs`（invalidate_all + 文档 + 2 测试 + fn_body 泛化）、`state.rs`（字段 + 构造）、`router/mod.rs`（共享实例挂载）、`handler/sys_dict_handler.rs`（三处配对失效）、`handler/sys_backup_handler.rs`（恢复收尾 + 形状锁断言）。
-- vue 0 文件；根仓台账 + CHANGELOG + gitlink。
-- 提交序：axum → 根仓（vue 无改动）。
+- axum 7 文件：`middleware/response_cache.rs`（invalidate_all + 文档 + 3 新测试 + fn_body 泛化）、`state.rs`（字段 + 构造）、`router/mod.rs`（共享实例挂载）、`handler/sys_dict_handler.rs`（三处配对失效）、`handler/sys_backup_handler.rs`（恢复收尾 + 形状锁断言）、`integration_tests/response_cache.rs`（端到端 (e)）。
+- vue 1 文件：`views/ai/panel/index.vue`（模板内联 `(c: any)` → 类型推断）。
+- 根仓台账 + CHANGELOG + gitlink。
+- 提交序：axum → vue → 根仓。
