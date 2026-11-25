@@ -13,6 +13,10 @@
 
 ### 修复
 
+- **回放测试并行 flaky + 用户偏好跨账号串配置**（b326）：
+  ① `RecordingReplay` 全局闸（permits=2、static）被回放测试的对照组持至执行结束占满，另两个测 409 的请求被挡成 429（并行 7/8，b325 挂账）；用测试级 `static Mutex` 串行化 4 个回放测试（零生产改动、不放宽闸容量），并行连跑 4 次 8/8 稳定。
+  ② `user-prefs` 全局单键（不含 uid）在 `clearLocalSession` 漏清，账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键（b305 同族漏网）；settings store 加 `resetUserPrefs`（内存复位 + 存档删除 + fsd 标记清除 + 摘 watcher），登出链调用；53/53 + 变异实证。
+
 - **共享写闸陈旧持锁者误删后继锁**（b325，P1）：`with_write_guard` 用裸 `set_nx_ex("1")+DEL`，业务体超过 TTL（大报表逐封发信/WebHook 重试/匿名化撤权）时 A 租约过期→B 抢同键→A 完成时裸删掉 B 的锁→C 再抢，不可回滚外部副作用重复（多份报表、下游重复扣款）。改用共享态已有 CAS 锁原语 `lock_acquire`(UUID fencing token)+`HeldLock`，显式/Drop 释放都走 token 匹配的 `lock_release`；新增可证伪测试（A 超时→B 抢占→A 释放→B 锁仍在，旧实现必红）。幂等槽 24h TTL＋120s 止损判不同族不连带；保留期运行锁已有 owner fencing 是正确样板。
 - **告警通知静默期永久丢失**（b325，P2）：`claim_fire` 先推进 `last_fired_at`，而 `send_resolved` 的前置校验失败零落库 ⇒ 重试链无行可认领、静默期跳过 ⇒ 通知永久丢失。改为校验失败也先落 `status='2'` 待重试行再上抛（正常 `status='0'` 语义不变），中英文案去除「已交由重试兜底」的绝对承诺；红灯实证 + 集成测试证伪。
 - **e2e 链路真实性三项**（b325）：①切号 feature（F13/F14/F17/F18/F35）结束/异常未恢复 admin 会话污染后续 7 个 feature——per-feature 入口身份基线断言 + finally 无条件重放 admin storageState（非重登），一处覆盖全部切号点；②F17 API 断言只判非 403 的弱判据改为 JSON 双判（code===200 + 业务数据非空）；③SKIP 计 PASS 掩盖覆盖缺口——三态计数 + 26 条 SKIP 基线登记，未登记 SKIP 判红。
