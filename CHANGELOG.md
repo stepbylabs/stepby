@@ -7,10 +7,18 @@
 
 ### 新增
 
+- **优雅停机双层防护**（b324）：SIGTERM/Ctrl+C 在活跃 WebSocket 连接下曾永久挂起——axum 0.8 的 graceful shutdown 不管辖已升级连接，业务读循环（活跃客户端持续回 pong）永不退出，docker/k8s 强杀超时把每次滚动发布变成 SIGKILL。新增 `common::shutdown` 全局 watch 信号：WS 循环新增 shutdown 臂（发 GoingAway Close 后优雅退出，客户端可感知停机），serve future 另包 30s drain 超时兜底（半开 socket 顽固连接强制收敛）；含 main/ws 双侧形状锁防重构拆除。
 - **录制快捷命令链路：跨界面右键调用 + 工作台任务配置执行**（b319，b320 收口）：补齐原链路缺失的三环——新建服务端 `sys_recording_command` 表（个人数据 tenant+owner 双隔离），可在录制页配置"绑定录制 + 回放选项 + 放置位置 + 右键作用域"；任意声明 `data-recording-command-zone` 的界面右键即可调用已录制任务（触屏长按同样可达），工作台新增「我的任务」卡片点击执行（在途转圈防重复点击）。execute 走 PERM_ROUTE_TABLE 的 `tool:recording:replay`（与直接回放同一套 middleware 判定，见 b320 修复条）。含后端测试（链路闭环落库取证）+ 前端测试 + 真实 e2e 全绿。
+- **`.tmp` 孤儿文件清扫**（b324）：`atomic_write` 在进程硬杀（SIGKILL/OOM/断电）时残留在最终对象目录的临时文件此前无人清扫（失败路径清理帮不上这种死法、分片区目录级扫描碰不到它们）。`chunk_cleanup` 任务同轮追加 `sweep_stale_tmp_files`（24h 超龄线、复用 stale_verdict/classify_remove 单一判据、每数各自可归因 + needs_attention 可观测），配行为测试 3 + 形状锁 2（计数器递增点与 detail 可见性）。
 
 ### 修复
 
+- **深翻页扫描代价无上界**（b324，收 b323 遗留半成品）：`limit` 已钳 100 但 `pageNum` 不封顶——脚本式深翻（第 8000 页 = 扫过 80 万索引项再丢弃）与合法浏览在服务端无法区分。页码钳制 `MAX_PAGE_NUM=1000`（边界页语义）经 `offset_of` 单一事实源自动覆盖全部 offset 点位，比 keyset 化（4 repo+4 handler+4 前端页）改动面小一个量级且与已落地的三表 keyset 不冲突；前端 `fetchAllPages` 经四维度审查确认与钳制交互安全（maxRows+空页止损+truncated 三重保险）。
+- **新迁移缺 down() + SCIM 整行读进内存**（b324，全量轮抓出）：① b323 新增的 `msg_send_log_send_time_idx` 迁移漏 `down()`（回滚链中断点，b322 同族教训再现）——按方言分支补齐；② SCIM 组成员批量校验 `sys_user` 未投影就取整行（password 摘要读进 SCIM 链路内存，形状守卫红）——投影 (user_id, tenant_id) + into_tuple，SCIM 域 5 个读点全部收口。
+- **tool/gen/editTable 三项**（b324）：① 无未保存守卫——整页可编辑但三条离开路径全无提示，一次误点丢全部改动（登记 useUnsavedChangesGuard，快照脏判定与 flow/report 设计器同款）；② 详情加载失败呈"可编辑空表单"假象，用户在空表单编辑提交会写垃圾数据（失败态整卡替换 + 可重试）；③ 提交失败双重报错（errorHub 已 toast 页面再弹）。
+- **gen/preview 后发先回覆盖**（b324）：A 表预览未返回时点 B 表，两响应都写 dataMap，先到的 B 数据被后到的 A 覆盖（弹窗开着内容却是另一张表）——createLatestGuard 判票三段落地全裁决（b119 单一实现）；页面级重复 toast 去重。
+- **ai/panel ask/replay 跨写者竞态**（b324）：两个闸独立，ask 进行中可点 replay（结果区被覆盖）、反向亦然——共享 aiBusy 互斥闸 + 两按钮 disabled 同步。
+- **monitor/health 手动刷新与轮询并发无票据**（b324）：autoRefresh 的陈旧响应可覆盖刚点出来的手动刷新（五组状态全受影响）——createLatestGuard 判票，catch/finally 落地处同步裁决（旧请求不得点亮新请求的错误标记/关掉新请求的 loading）。
 - **e2e 脚本健康度六项**（b323）：deep-e2e（24598 行）87 处裸 fetch 无超时——后端卡死时脚本无限挂起（模块作用域 fetch 包装一处覆盖，另落 5 个小脚本）；4 脚本凭据默认值绕开 fail-fast 纪律（换单源 test-config + runner 透传预检）；URL 环境变量三重漂移归一（STEPBY_UI_URL / /prod-api 前缀显式化）；full-visual-audit 登录失败只打一个词（补 status/msg/err 诊断 + 非零退出）；main.mjs 改密回路 6 处硬编码 admin123（env 改值时回路漂移——全部引用 TEST_PASS 事实源）；截图目录硬编码旧机器绝对路径（归仓 tests/e2e/screenshots/）。
 - **性能面三项**（b323）：① SCIM 组成员同步 M×T 串行往返（IdP 全量同步 300 人组 ≈2400 次串行 INSERT，事务持锁线性放大）——成员插入/校验/grant 授权三段批量化（insert_many + ON CONFLICT 幂等语义逐字保留，五路径接线）；② 角色批量授权垂直越权校验每用户 2 次点查（operator 侧恒定重复）——repo 新增 `effective_roles_by_user_ids`（3 条语句与 M 无关，过滤口径与单条版逐字同源），cancel/selectAll 两路径接线；③ `sys_msg_send_log.send_time` 缺索引（投递窗口过滤/管理页筛选随表增长全表扫）——新迁移幂等补齐。
 - **全量测试轮：14 项存量漏网收口**（b322）：按"每十轮全量"约定对 b320/b321 横切改动做双端全量兜底，抓出变化面轮结构性看不到的存量缺陷——后端 1 项（`sys_recording_command` 建 b319 时漏登记 initialize 白名单，存量库升级将 500）+ 前端 13 文件 21 例：① 命令管理器五项交互合规缺口（对话框关语义走脏守卫/假必填星号换真 rules/pageSize 超服务端钳制上限/删除无同步占闸可双删/提交占闸晚于 validate 可双提交）；② 命令菜单三项（全局 Esc 未判输入法组合态/resize 手写监听未走失活通道/2 处孤儿 Promise 链）；③ **运行时真 bug**：`varsInvalid` 文案含 `{"deptId":"12"}` 被 vue-i18n 当命名占位符解析，提示文案必然异常；④ 两页渲染测试夹具缺 b319 新 store 的 mock（6+2 例全炸）；⑤ 两个形状锁采集面随 b321 处理器迁移同步更新。修复后后端 2599 / 前端 3116 双全绿。
