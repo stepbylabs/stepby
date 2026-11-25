@@ -275,5 +275,12 @@ b336 台账 §4 挂了三项"需先回码再动手"的候选。本轮逐条核�
   `docdelta` 提交前 PASS（提交后 UNRUN 属设计内）。
 - **测试断面**：backend lib **2638 passed / 1 ignored**（+ governance 15）；frontend vitest
   **343 文件 / 3147 例**；变化面 9 文件 66 例。
-- 三仓提交：axum `（见下条）`、vue `（见下条）`、根仓 `（见下条）`；
+- 三仓提交：axum `c4952fc`（9 文件：任务 CAS+调度闸 / SSO 轮换 CAS / L3 导航写闸 +
+  闸内重读 / 审计链删除互斥 + 四组测试）、vue `ed87e42`（13 文件：一次性凭据三通道 /
+  统计三态 / WS 监听与轮询卸载 / 未保存守卫 + 新守卫测试）、根仓 `9f645aa`（17 文件：
+  12 份脚本 stderr 守卫 + 控制台纪律 R2b 与自检夹具 + 视图自检解码 + 台账 + CHANGELOG + 双 gitlink）；
   门禁数 124 不变。
+- **提交后复跑**：`eolcheck` PASS、`recover` PASS、`tenant` PASS、`dangaudit` 首跑红
+  （lint-staged 备份 `f33656c` 一枚，标准处置：树哈希与 HEAD 相同 + diff 空输出 → 并入
+  `refs/archive/lint-staged-backups` → dispositions 登记完整 40 位 sha → `--update-baseline`）
+  → 复跑 PASS。
