@@ -63,4 +63,7 @@
 
 ## 三、终态
 
-（收口时回填提交链与哈希）
+- 提交链：axum `6f38ef3` → vue `d91959c` → 根仓主 `2260205` → 台账/基线回填（本提交）。
+- 验证终值：全量 lib **2612 passed / 0 failed / 1 ignored**（261s）；clippy 0、fmt 0；变化面门禁 clippy/fencesynth/docnum/cfgparity/eolcheck/assertscan 全 PASS（assertscan 首跑暴露既有 `recording-command.mjs:59` 字面 true，改 `!!token` 后转绿）；docdelta R1/R2 双零。
+- 悬挂：vue lint-staged 1 枚 WIP `4cba59f`，diff 仅 prettier 换行（去空白 md5 与 HEAD 完全相同 `ca57326b...`），双父归档 `dbf8598` + 完整 40 位 sha 证据登记；复审 23 枚零新增。
+- 诚实登记：① 回放资源闸 permits=2 的并行集成 flaky（单跑/串行绿，改闸容量超本轮授权域）；② `deep-e2e.mjs:5280` 模块 9 切号是该模块终态段（无后续 admin 操作），与 main.mjs 切号污染后续 feature 不同族，不连带；③ e2e 每 feature 新增 1 条「会话身份基线（admin）」记录，全量轮结果条目约 +150（AF 计数口径变化，非失败）。
