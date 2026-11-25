@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T18:39:28Z",
+  "generatedAt": "2026-11-25T20:08:01Z",
   "repos": {
     "": [
       {
@@ -309,6 +309,7 @@
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
         "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8",
+        "a0bd01142dcb8481fe4c445e547a2c1507446007",
         "a1d195727ca2ae00621d9ab9226aab08314df069",
         "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357",
         "a2dc51c7c3e2c351962b15397f2299a95c5da641",
@@ -649,6 +650,7 @@
     "c9ee95e8d10e0d7aa6871856061560b644900d55": "b334 lint-staged WIP 备份（失败 commit 尝试留下的格式化前快照）：与提交后 HEAD 73c54c8 唯一差异是 tests/e2e/main.mjs 的 fetch 包装函数折行（prettier 将两行压一行），git diff 仅该 1 行格式、语义完全相同，无独有内容；归档包装 2ebbc81（父 ced1d1f+c9ee95e，树=HEAD c5325e3）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "8fdcecd9c304fcbf719fe187b90186da914e14ad": "b334 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=c5325e3 与提交后 HEAD 73c54c8^{tree}=c5325e3 整树逐字节相同、git diff 空输出，无独有内容；归档包装 d60936b（父 2ebbc81+8fdcecd，树=HEAD c5325e3）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "fae9a1a4307c29a864df3d5a01b8b4efde28179f": "b335 vue 提交 6c114ea716a3280710793ddb69c42c6e8eba1808 时 lint-staged 留下的备份（stash 形态，父 73c54c8）。git rev-parse fae9a1a^{tree} = HEAD^{tree} = 7c141dfe8ad340834ad3edd6d1a80143dd8eb3d0（逐字符相同），git diff --stat fae9a1a HEAD 为 0 文件 ⇒ 备份未携带任何未提交内容（双 toast 守卫与三处去重改动已完整落地 6c114ea），树哈希尺（b86 §12）判定为已落地、无独有内容缺失。已以旧归档 tip d60936bf46c9947b4268a2c18b131e7597536f75 与本枚为父生成归档包装 6fbcad2e0a2c44543823d5bde1dff4e581a86f4d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，git merge-base --is-ancestor fae9a1a <ref> 通过（可达）。",
-    "f33656c5343edd1044ed4b97fbc48dde2dc5af3b": "lint-staged b337 备份：tree=0069cdf9764a1b5b19f705dd75b663cd96cfc039 与 HEAD ed87e42 整树相同（git diff f33656c HEAD 空输出），内容即本轮已提交的 13 个前端文件，无未落地改动"
+    "f33656c5343edd1044ed4b97fbc48dde2dc5af3b": "lint-staged b337 备份：tree=0069cdf9764a1b5b19f705dd75b663cd96cfc039 与 HEAD ed87e42 整树相同（git diff f33656c HEAD 空输出），内容即本轮已提交的 13 个前端文件，无未落地改动",
+    "a0bd01142dcb8481fe4c445e547a2c1507446007": "lint-staged b338 备份：tree=a2b2d65997d26aabd82f0892b0b23b778bf23bad 与 HEAD c7f8e62 整树相同（git diff a0bd011 HEAD 空输出），内容即本轮已提交的 6 个前端文件，无未落地改动"
   }
 }

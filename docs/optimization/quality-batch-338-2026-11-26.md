@@ -127,6 +127,10 @@
 
 ## 5 终态（回填）
 
-- 三仓提交：axum `（见回填提交）`、vue `（见回填提交）`、根仓 `（见回填提交）`；
-  门禁数 124 不变；双 gitlink 随根仓提交前移。
+- 三仓提交：axum `eee6942`（22 文件：两把写闸 + 18 入口接线 + 统计区间 + 7 例测试）、
+  vue `c7f8e62`（6 文件：统计窗口纯函数 + 接线 + i18n + 9 例）、根仓 `91362a2`
+  （AGENTS 铁律 4 + CHANGELOG + b337/b338 台账 + 双 gitlink）；门禁数 124 不变。
+- 提交后：`eolcheck` / `recover` / `tenant` PASS；`dangaudit` 首跑红（lint-staged 备份
+  `a0bd011`，树哈希与 HEAD 相同 + diff 空 → 并入 `refs/archive/lint-staged-backups`
+  （tip `994c712`）→ dispositions 登记完整 sha → `--update-baseline`）→ 复跑 PASS。
 - 承接：b337 §4 三项挂账已在本轮全部闭环（逐项结论就地追加）；本轮无新增挂账。
