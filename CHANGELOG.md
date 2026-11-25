@@ -13,6 +13,7 @@
 
 ### 修复
 
+- **仪表盘布局设置跨账号串味**（b333，b326 同族孪生）：`layout-setting` 与 `user-prefs` 在 b305 被并列判为"设计内跨账号偏好"，b326 已推翻 user-prefs 那一半（模块级 const 内存断面不清则同 SPA 切号沿用旧值），layout-setting 从未回炉。`storageSetting` 同为模块级 const，`state()` 的 11 项（主题/导航/标签页/固定头部/页脚…）全从它初始化；新增 `resetLayoutSettings()` 做内存复位 + 删存档，接入会话边界清理链。
 - **保留期整轮锁非原子释放可删掉后继者的锁**（b332）：`cleanup_expired_logs` 用裸 `set_nx_ex(owner)` + 释放前 `get` 比对 `del`——两次独立往返的 check-then-act，TTL(3600s) 过期后 B 抢占、A 在 get/del 窗口仍会删掉 B 的锁 ⇒ C 再入、两实例同时归档并写重复锚点（b325 fencing 同族，且 b325 曾把它误判为"已手写 fencing 的正确样板"）。改用 `lock_acquire`/`lock_release` 原子 CAS；形状锁 + LocalStore 行为测试（陈旧持锁者释放后 B 仍可 renew）+ 变异实证齐备。
 - **告警通知链路解析失败永久漏发**（b332，b325 C-2 同族）：`claim_fire` 已推进 `last_fired_at` 后，渠道/模板被软删/停用时 `resolve_notify_route` 的 Err 臂只打 WARN 不落发送记录 ⇒ 静默期内不再评估、重试链无行可认领。新增 `SysMsgService::record_unresolved_failure` 落 status='2' 待重试行（原文只进日志、错误走脱敏单源），Err 臂调用后再返回；形状锁 + 行为测试 + 两项变异实证。
 - **仪表盘布局跨账号串味**（b332，b305/b326 同族）：`dashboard-layout` 是不含 uid 的全局单键，`clearLocalSession()` 清了 user-prefs/search-persist 却漏它 ⇒ 账号 B 看到账号 A 的卡片顺序/显隐。导出 `clearDashboardLayout()` 单一入口并在会话边界调用；登出链 + 布局行为测试 + 变异实证。
