@@ -89,7 +89,8 @@
 - vue：vue-tsc 0、变化面 vitest 15 例全绿（含两新测试 + a11y 静态守卫）。
 - root：secretargv/cicheckout/cilock/eol/docnum 门禁全 PASS；ci.yml + security.yml YAML 解析通过；cold-start shell `bash -n` 通过。
 - 变异实证 3 项：SCIM 失效删一处（7→6 红）、msg 键换族（守卫红）、SCIM 切换不清空（3 例红），全部还原。
-- 悬挂 23 枚无新增、red=[]、gitlink 一致。
+- 悬挂 23 枚无新增、red=[]、gitlink 一致（两枚 lint-staged WIP 备份 58730aa/4b98aab 已归档并登记）。
+- 终态：axum `d122cf1` / vue `78f54f8` / 根仓 `56fbc97`（台账与 CI 守卫）+ `ff1544e`（悬挂归档）。
 
 ## 6 经验
 
