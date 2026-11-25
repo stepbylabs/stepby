@@ -13,6 +13,9 @@
 
 ### 修复
 
+- **共享写闸陈旧持锁者误删后继锁**（b325，P1）：`with_write_guard` 用裸 `set_nx_ex("1")+DEL`，业务体超过 TTL（大报表逐封发信/WebHook 重试/匿名化撤权）时 A 租约过期→B 抢同键→A 完成时裸删掉 B 的锁→C 再抢，不可回滚外部副作用重复（多份报表、下游重复扣款）。改用共享态已有 CAS 锁原语 `lock_acquire`(UUID fencing token)+`HeldLock`，显式/Drop 释放都走 token 匹配的 `lock_release`；新增可证伪测试（A 超时→B 抢占→A 释放→B 锁仍在，旧实现必红）。幂等槽 24h TTL＋120s 止损判不同族不连带；保留期运行锁已有 owner fencing 是正确样板。
+- **告警通知静默期永久丢失**（b325，P2）：`claim_fire` 先推进 `last_fired_at`，而 `send_resolved` 的前置校验失败零落库 ⇒ 重试链无行可认领、静默期跳过 ⇒ 通知永久丢失。改为校验失败也先落 `status='2'` 待重试行再上抛（正常 `status='0'` 语义不变），中英文案去除「已交由重试兜底」的绝对承诺；红灯实证 + 集成测试证伪。
+- **e2e 链路真实性三项**（b325）：①切号 feature（F13/F14/F17/F18/F35）结束/异常未恢复 admin 会话污染后续 7 个 feature——per-feature 入口身份基线断言 + finally 无条件重放 admin storageState（非重登），一处覆盖全部切号点；②F17 API 断言只判非 403 的弱判据改为 JSON 双判（code===200 + 业务数据非空）；③SKIP 计 PASS 掩盖覆盖缺口——三态计数 + 26 条 SKIP 基线登记，未登记 SKIP 判红。
 - **深翻页扫描代价无上界**（b324，收 b323 遗留半成品）：`limit` 已钳 100 但 `pageNum` 不封顶——脚本式深翻（第 8000 页 = 扫过 80 万索引项再丢弃）与合法浏览在服务端无法区分。页码钳制 `MAX_PAGE_NUM=1000`（边界页语义）经 `offset_of` 单一事实源自动覆盖全部 offset 点位，比 keyset 化（4 repo+4 handler+4 前端页）改动面小一个量级且与已落地的三表 keyset 不冲突；前端 `fetchAllPages` 经四维度审查确认与钳制交互安全（maxRows+空页止损+truncated 三重保险）。
 - **新迁移缺 down() + SCIM 整行读进内存**（b324，全量轮抓出）：① b323 新增的 `msg_send_log_send_time_idx` 迁移漏 `down()`（回滚链中断点，b322 同族教训再现）——按方言分支补齐；② SCIM 组成员批量校验 `sys_user` 未投影就取整行（password 摘要读进 SCIM 链路内存，形状守卫红）——投影 (user_id, tenant_id) + into_tuple，SCIM 域 5 个读点全部收口。
 - **tool/gen/editTable 三项**（b324）：① 无未保存守卫——整页可编辑但三条离开路径全无提示，一次误点丢全部改动（登记 useUnsavedChangesGuard，快照脏判定与 flow/report 设计器同款）；② 详情加载失败呈"可编辑空表单"假象，用户在空表单编辑提交会写垃圾数据（失败态整卡替换 + 可重试）；③ 提交失败双重报错（errorHub 已 toast 页面再弹）。

@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "description": "main.mjs recordSkip 已知跳过登记。键 = feature|name；reason 为登记理由原文（模板插值收敛为 *）。新增未登记的 recordSkip 由 main.mjs 汇总门禁判红。",
+  "entries": [
+    {
+      "feature": "2",
+      "name": "scheduler 已注册 login_anomaly_detector",
+      "reason": "后端启动日志已确认，无运行时 API 可兜底",
+      "source": "main.mjs:1113"
+    },
+    {
+      "feature": "7",
+      "name": "公告状态筛选（关闭态）",
+      "reason": "API token 未取得，无法构造一关闭一正常对照夹具",
+      "source": "main.mjs:1789"
+    },
+    {
+      "feature": "40",
+      "name": "TierB-5 骨架屏实际渲染（loading 期间显示）",
+      "reason": "加载完成后骨架屏状态读取失败（页面跳转/DOM 不可用），本轮无法判定",
+      "source": "main.mjs:10226"
+    },
+    {
+      "feature": "153",
+      "name": "② 前置：至少一条公告",
+      "reason": "通知中心无公告数据，无法构造深链目标",
+      "source": "main.mjs:20694"
+    },
+    {
+      "feature": "161",
+      "name": "实时日志页可达",
+      "reason": "深链落到 404 兜底页",
+      "source": "main.mjs:22989"
+    },
+    {
+      "feature": "161",
+      "name": "缓存页失活轮询判据（前置：本页有可选日志文件）",
+      "reason": "页面落在\"未选择日志文件\"空态或容器不可定位（hasHost=* noFile=*）",
+      "source": "main.mjs:22998"
+    },
+    {
+      "feature": "80",
+      "name": "C1 secondary 看他人手机号掩码",
+      "reason": "列表可读（code=*, rows=*）但无带手机号的行 ⇒ 掩码无可比对样本；DB 级掩码由集成测试 user_pii_masking 覆盖",
+      "source": "main.mjs:25121"
+    },
+    {
+      "feature": "104",
+      "name": "②b 勾选角色保存 → API 回读含该角色",
+      "reason": "无未持有的非 admin 启用角色可勾选",
+      "source": "main.mjs:28617"
+    },
+    {
+      "feature": "104",
+      "name": "③b 取消授权生效",
+      "reason": "allocatedList 中未定位到该用户行",
+      "source": "main.mjs:28702"
+    },
+    {
+      "feature": "104",
+      "name": "③b 取消授权生效",
+      "reason": "API 挂载角色 2 未成功（code=*），仅断言表格渲染",
+      "source": "main.mjs:28709"
+    },
+    {
+      "feature": "106",
+      "name": "① passkeys：注册失败出现错误提示（.catch 语义）",
+      "reason": "能力位未开放（无注册按钮），仅断言卡片渲染",
+      "source": "main.mjs:28999"
+    },
+    {
+      "feature": "106",
+      "name": "②b 撤销确认「取消」→ 授权仍在",
+      "reason": "无已授权应用，撤销链不可达",
+      "source": "main.mjs:29126"
+    },
+    {
+      "feature": "109",
+      "name": "① frontendError 详情字段非空渲染",
+      "reason": "列表无行，空态渲染断言兜底",
+      "source": "main.mjs:29680"
+    },
+    {
+      "feature": "109",
+      "name": "② operlog 详情字段非空渲染",
+      "reason": "操作日志列表无行",
+      "source": "main.mjs:29729"
+    },
+    {
+      "feature": "109",
+      "name": "③ 公告已读情况弹窗渲染（含表格）",
+      "reason": "公告列表无行",
+      "source": "main.mjs:29770"
+    },
+    {
+      "feature": "109",
+      "name": "④ dict 详情渲染",
+      "reason": "字典类型列表无行",
+      "source": "main.mjs:29817"
+    },
+    {
+      "feature": "113",
+      "name": "④ 批量标记已读接口 200",
+      "reason": "新建公告行不可勾选（未读预置异常）",
+      "source": "main.mjs:30164"
+    },
+    {
+      "feature": "118",
+      "name": "② 前置 SCIM provisioning 建组",
+      "reason": "未注入 SCIM_BEARER_TOKEN（IdP 凭据，不入库）——注入后可跑真实 provisioning 链路",
+      "source": "main.mjs:30425"
+    },
+    {
+      "feature": "118",
+      "name": "② 行内编辑/删除负路径",
+      "reason": "当前环境无 SCIM 组数据行（组由 IdP 同步产生，e2e 不构造）",
+      "source": "main.mjs:30475"
+    },
+    {
+      "feature": "119",
+      "name": "② openEdit 异常健壮性",
+      "reason": "当前环境无 SCIM 组数据行可点击（组由 IdP 同步产生）",
+      "source": "main.mjs:30628"
+    },
+    {
+      "feature": "127",
+      "name": "② 事件目录对话框打开且目录表有行",
+      "reason": "事件目录为空（无可订阅事件）",
+      "source": "main.mjs:31473"
+    },
+    {
+      "feature": "129",
+      "name": "① 真实头像上传 + 恢复原头像",
+      "reason": "原头像不可取（avatar=*），跳过以免无法恢复",
+      "source": "main.mjs:31923"
+    },
+    {
+      "feature": "129",
+      "name": "③ passkeys Tab 渲染",
+      "reason": "能力位 auth.webauthn 关闭（showPasskey=false）→ 页签按 v-if 不渲染",
+      "source": "main.mjs:32045"
+    },
+    {
+      "feature": "162",
+      "name": "岗位管理页可达",
+      "reason": "深链落到 404 兜底页",
+      "source": "main.mjs:34708"
+    },
+    {
+      "feature": "163",
+      "name": "缓存页尺寸轴判据（前置：审计大屏可达）",
+      "reason": "深链落到 404 兜底页",
+      "source": "main.mjs:35151"
+    },
+    {
+      "feature": "163",
+      "name": "失活尺寸轴后续判据（前置未成立：画布读数未落定）",
+      "reason": "① 未落定 ⇒ 没有可比对的画布基准（/monitor/operlog/stats HTTP *）",
+      "source": "main.mjs:35174"
+    }
+  ]
+}
