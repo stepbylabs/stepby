@@ -47,6 +47,9 @@ FACE_GLOBS = (
     ("scripts", ".py"),
     ("deploy", "docker-compose"),
     ("stepby-axum", "docker-compose"),
+    # b331：CI workflow 的 service healthcheck 也是明文口令进 argv 的高发面
+    # （ci.yml 曾有 `mysqladmin ping ... -proot123`），纳入同一判据。
+    (".github/workflows", ".yml"),
 )
 MIN_FILES = 6
 
@@ -76,8 +79,9 @@ def bad_redis_argv(line: str) -> bool:
 def bad_mysql_argv(line: str) -> bool:
     # b318 A2：旧判据 `or "mysqldump" in line` 把 mysqldump 整类豁免——但 mysqldump
     # 同样吃 -p<口令>（且同样支持 MYSQL_PWD 环境变量），是同一口令纪律的另一条 CLI。
-    # mysql/mysqldump 两个入口都纳入；mysqladmin 等“mysql 前缀”工具不算（需独立判据）。
-    if not re.search(r"(?<![\w-])(?:mysql|mysqldump)(?:\s|$)", line):
+    # b331：mysqladmin 同样吃 -p<口令>、同样支持 MYSQL_PWD，与 mysql/mysqldump 同族——
+    # 旧注释把 mysqladmin 归"需独立判据"是漏网（CI healthcheck 的 -proot123 长存无人管）。
+    if not re.search(r"(?<![\w-])(?:mysql|mysqldump|mysqladmin)(?:\s|$)", line):
         return False
     # -p"$PASS" / -p$PASS / -p'PASS'（变量形态）；纯 `-p`（交互式提示）不算。
     if re.search(r"(?<![\w])-p[\"']?\x24", line):
@@ -173,6 +177,8 @@ def selftest() -> int:
         'REDISCLI_AUTH="$PASS" redis-cli --no-auth-warning ping | grep -q PONG',
         'export REDISCLI_AUTH="$PASS"',
         'MYSQL_PWD="$PASS" mysql -h "$HOST" -u "$USER" "$DB"',
+        # b331：CI healthcheck 改成环境变量形态（合规正控）
+        'MYSQL_PWD=root123 mysqladmin ping -h 127.0.0.1 -u root',
         'PGPASSWORD="$pg_pass" pg_restore --dbname="$pg_safe_db" "$FILE"',
         # b318 A3 反例：bash `local -a` 是数组声明旗标，不是 redis 口令（真树 backup.sh:225）
         'local -a cli=(redis-cli --no-auth-warning -h "$host" -p "$port")',
@@ -195,6 +201,8 @@ def selftest() -> int:
         # b318 A3：明文口令（无 $ 变量形态）
         ('redis-cli -a secret123 ping', bad_redis_argv),
         ('mysql -p secret123 db', bad_mysql_argv),
+        # b331：mysqladmin 的 -p<口令>（CI healthcheck 立案原形）
+        ('--health-cmd "mysqladmin ping -h 127.0.0.1 -u root -proot123"', bad_mysql_argv),
     ]
     for line, pred in cases:
         if not pred(strip_comment(line)):
@@ -226,6 +234,11 @@ def selftest() -> int:
         os.makedirs(shadow)
         os.makedirs(os.path.join(td, "deploy", "scripts"))
         os.makedirs(os.path.join(td, "stepby-axum"))
+        # b331：FACE_GLOBS 新增 .github/workflows 一支，夹具必须补齐（否则 scan 以
+        # "采集面整支缺失"提前 UNRUN、根本不判违禁串——正是本夹具要抓的假绿）。
+        wf = os.path.join(td, ".github", "workflows")
+        os.makedirs(wf)
+        open(os.path.join(wf, "clean.yml"), "w", encoding="utf-8").write("jobs: {}\n")
         # 补齐 MIN_FILES 采集面地板（否则 scan 以"面坏"提前返回、根本不判违禁串）
         for i in range(6):
             open(os.path.join(td, "scripts", f"clean{i}.sh"), "w", encoding="utf-8").write("echo ok\n")
@@ -237,7 +250,7 @@ def selftest() -> int:
     if bad:
         print(f"SYNTH_FAIL secret_argv {bad} 条")
         return 1
-    print("SYNTH_OK secret_argv：5 合规 + 10 违禁（含 G2 花括号/别名、A2 mysqldump、A3 明文）+ 1 注释 + G1 递归/A5 三态 双向、逐条可证伪")
+    print("SYNTH_OK secret_argv：6 合规 + 11 违禁（含 G2 花括号/别名、A2 mysqldump、A3 明文、b331 mysqladmin healthcheck）+ 1 注释 + G1 递归/A5 三态 双向、逐条可证伪")
     return 0
 
 

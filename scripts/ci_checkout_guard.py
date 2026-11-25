@@ -180,7 +180,7 @@ def scan_workflow(text: str) -> list[str]:
     return problems
 
 
-# L5（b295 立、b312 扩到四把）：必须在 CI run 块出现本体的零容忍静态门禁。
+# L5（b295 立、b312 扩到四把、b331 扩到六把含两把 CI 结构守卫自身）：必须在 CI run 块出现本体的零容忍静态门禁。
 # 每项 = (脚本相对仓库路径, 本体调用必须含的额外参数, 门禁名, 参数互斥说明)。
 # 用"脚本路径 + 参数"而非仅脚本名，是为了区分 `--selftest`（合成夹具）与本体；
 # 三把 Rust 门禁默认 ROOT = `_HERE.parent/stepby-axum`，b261 后 doc-gates job 已 checkout
@@ -194,11 +194,22 @@ CI_REQUIRED_BODIES = (
     # 文件一个不扫。输入（deployment.yaml/public.rs/health.rs/rollback.sh）在 doc-gates
     # 的 root checkout 全部在场，与另三把同口径，补本体接线。
     ("scripts/probe_path_audit.py", (), "probe", "readiness=/ready、rollback 默认端点=/ready"),
+    # b331（L6）：CI 结构守卫自己必须也在 CI 跑——否则改坏 ci.yml（删子仓 checkout、
+    # 去掉 cargo --locked）的 PR 在这两把门禁缺席时 CI 自身全绿合并。守住别人、
+    # 没人守它，是前言⑮「写了没接线=没写」的自指盲区。两把本体接线后，CI 删任一步
+    # 都会被本 L6 检出（合成双向见 selftest 的 b331 夹具）。
+    (
+        "scripts/ci_checkout_guard.py",
+        (),
+        "cicheckout",
+        "子仓 checkout 配对 + 零容忍本体接线",
+    ),
+    ("scripts/ci_lockfile_guard.py", (), "cilock", "受管 cargo 命令带 --locked"),
 )
 
 
 def scan_gate_bodies(text: str) -> list[str]:
-    """L5：三把零容忍静态本体必须在 ci.yml 的 run 块以非 selftest 形态出现。
+    """L5：六把零容忍静态本体必须在 ci.yml 的 run 块以非 selftest 形态出现。
 
     只收集 `run:` 触发的命令行（含 `run: |` 多行块），跳过注释与 checkout 声明；
     每行去掉引号后按 token 判定：脚本路径命中且不含 `--selftest`、且本体专属参数
@@ -349,6 +360,8 @@ def selftest() -> int:
           python scripts/rust_hygiene_scan.py
           python scripts/rust_hygiene_scan.py --gate-qualified
           python scripts/probe_path_audit.py
+          python scripts/ci_checkout_guard.py
+          python scripts/ci_lockfile_guard.py
 """
     # 立案原形：CI 只跑 selftest 合成夹具，四把真实 crate/文件零扫描。
     bodies_selftest_only = """jobs:
@@ -369,6 +382,14 @@ def selftest() -> int:
     )
     # b312 G1：缺 probe 本体须红（此前 CI 的真实形态）。
     bodies_missing_probe = bodies_ok.replace("          python scripts/probe_path_audit.py\n", "")
+    # b331 L6：缺任一 CI 结构守卫自身（cicheckout/cilock）须红——这是本轮立案原形：
+    # 两把守卫只活在 run-gates.py 电池里，CI 的 doc-gates job 全程缺席。
+    bodies_missing_cicheckout = bodies_ok.replace(
+        "          python scripts/ci_checkout_guard.py\n", ""
+    )
+    bodies_missing_cilock = bodies_ok.replace(
+        "          python scripts/ci_lockfile_guard.py\n", ""
+    )
     # b312 G2 变异实证：删掉裸 rusthyg 行、只留 --gate-qualified —— 旧判据的假锁。
     # 注意只删裸行（不含 --gate-qualified 的那行），用逐行过滤避免误删。
     bodies_rusthyg_qualified_only = "\n".join(
@@ -401,8 +422,12 @@ def selftest() -> int:
     # L5 双向
     if scan_gate_bodies(bodies_ok):
         errs.append("L5：四把本体齐全的好夹具被误报")
-    if len(scan_gate_bodies(bodies_selftest_only)) != 4:
-        errs.append("L5：只跑 selftest 的坏夹具（b295 立案原形）应抓出 4 把缺失")
+    if len(scan_gate_bodies(bodies_selftest_only)) != 6:
+        errs.append("L5：只跑 selftest 的坏夹具（b295 立案原形）应抓出 6 把缺失")
+    if not any("cicheckout" in p for p in scan_gate_bodies(bodies_missing_cicheckout)):
+        errs.append("L6：缺 ci_checkout_guard 本体（b331 立案原形）没被抓")
+    if not any("cilock" in p for p in scan_gate_bodies(bodies_missing_cilock)):
+        errs.append("L6：缺 ci_lockfile_guard 本体（b331 立案原形）没被抓")
     if not any("hygqualified" in p for p in scan_gate_bodies(bodies_missing_qualified)):
         errs.append("L5：缺 hygqualified 本体的坏夹具没被抓")
     if not any("hygqualified" in p for p in scan_gate_bodies(bodies_wrong_arg)):
@@ -449,7 +474,7 @@ def main() -> int:
         return 1
     print("=" * 74)
     print("✅ 所有 job 的子仓引用都有对应的显式 checkout")
-    print("✅ 四把零容忍静态门禁本体（iflet/rusthyg/hygqualified/probe）都已在 CI 接线")
+    print("✅ 六把零容忍静态门禁本体（iflet/rusthyg/hygqualified/probe/cicheckout/cilock）都已在 CI 接线")
     print("CI_CHECKOUT_GUARD 通过")
     return 0
 

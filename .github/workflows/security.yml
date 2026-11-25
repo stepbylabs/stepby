@@ -121,6 +121,12 @@ jobs:
           ref: main
           path: stepby-vue
 
+      # b331：Install pnpm 必须在 Setup Node(cache: pnpm) **之前**——setup-node 解析 pnpm
+      # 缓存目录需要 pnpm 可执行；原顺序颠倒会让该步失败，而 job 级 continue-on-error
+      # 把失败显示成绿/黄成功 ⇒ 前端依赖审计"绿着没跑"。与 ci.yml 同款顺序。
+      - name: Install pnpm
+        run: npm install -g pnpm
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         # 版本下限由 stepby-vue/package.json 的 engines.node 决定（pnpm 11 需 node ≥22.13）；
@@ -129,10 +135,6 @@ jobs:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: stepby-vue/pnpm-lock.yaml
-
-      - name: Install pnpm
-        working-directory: stepby-vue
-        run: corepack enable && corepack prepare
 
       # --audit-level=high：只让 high/critical 决定退出码。
       # ⚠️ 不用 `pnpm audit --production`：本仓 devDependencies（vite/vitest/eslint）的

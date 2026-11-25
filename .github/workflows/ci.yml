@@ -274,7 +274,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -proot123"
+          --health-cmd "MYSQL_PWD=root123 mysqladmin ping -h 127.0.0.1 -u root"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -445,6 +445,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'  # b79：22→24，test-data-audit 自检 import node:sqlite（22 里仍带 --experimental-sqlite）
+
+      # b331：CI 结构守卫自己必须在 CI 跑——否则改坏 ci.yml（删子仓 checkout、去掉
+      # cargo --locked）的 PR 在这些门禁缺席时 CI 自身全绿合并。接线由
+      # ci_checkout_guard.py 的 L6 钉住（缺任一步即红，含合成双向自检）。
+      - name: CI structure guards selftest (checkout/lockfile 合成双向)
+        run: |
+          python scripts/ci_checkout_guard.py --selftest
+          python scripts/ci_lockfile_guard.py --selftest
+
+      - name: CI structure guards bodies (checkout / --locked 零容忍)
+        run: |
+          python scripts/ci_checkout_guard.py
+          python scripts/ci_lockfile_guard.py
 
       # 判据自检必须**先于**本体跑：本体绿而自检红 = 判据坏了（看不见问题的那种绿）
       # b79：汇总器自己也得有锁——原来它按 `rc == 1` 计 FAIL，clippy 退出 101 时标签写着
@@ -867,6 +880,9 @@ jobs:
 
       - name: Zero-config cold start smoke
         run: |
+          # b331：原实现整段无 set -e，/login 的 `curl | grep -q` 退出码被彻底丢弃——
+          # /login 返回 500/空体/无 msg 时脚本照常打印"冷启动冒烟全过"，假绿。
+          set -euo pipefail
           RUN_DIR=$(mktemp -d)
           cd "$RUN_DIR"
           EXE="$GITHUB_WORKSPACE/stepby-axum/target/debug/stepby-axum"
@@ -888,9 +904,11 @@ jobs:
           # /login 端点可达（验证码默认开启，错误验证码也应返回带 msg 的 JSON——证明主链路通）
           CAP=$(curl -fsS http://127.0.0.1:8080/captchaImage)
           UUID=$(echo "$CAP" | grep -oP '"uuid":"\K[^"]+')
-          curl -s -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' \
-            -d "{\"username\":\"admin\",\"password\":\"admin123\",\"uuid\":\"$UUID\",\"code\":\"0000\"}" \
-            | grep -q '"msg"'
+          LOGIN=$(curl -fsS -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"admin123\",\"uuid\":\"$UUID\",\"code\":\"0000\"}") \
+            || { echo "::error::/login 请求失败"; tail -40 cold.log; exit 1; }
+          echo "$LOGIN" | grep -q '"msg"' \
+            || { echo "::error::/login 未返回带 msg 的 JSON（主链路不通）"; tail -40 cold.log; exit 1; }
           echo "--- /login reachable ---"
           # 零配置自建断言：data/secret.key 已生成（JWT 密钥引导）
           test -f "$RUN_DIR/data/secret.key" || { echo "::error::data/secret.key 未生成"; tail -40 cold.log; exit 1; }
