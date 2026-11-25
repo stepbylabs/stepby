@@ -13,6 +13,10 @@
 
 ### 修复
 
+- **跨租户审计 PII 泄漏 + 全量门禁 4 项预先缺陷**（b327）：
+  ① 审计快照在鉴权前按平台视角读取（无租户谓词），租户 A 更新/删除他租 uid 时请求虽被 403/404，中间件已把目标用户完整 UserVo（含 phone/email）写进自己租户可见的 `oper_before`；在唯一出口 `snapshot_outcome` 按实体 tenantId + `tenant_allowed` 校验，他租按 Absent 丢弃（读侧写谓词同源），13 个读点一处收口 + 五分支单测 + 变异实证。
+  ② 全量门禁 8 FAIL 逐条归因：修 2 处失效 rustdoc 链接/HTML 标签、1 条已腐化的 ws 发送豁免、recover 的 backups 本机产物登记 + 4 条判据夹具定性（补空文件会让反脆弱用例恒绿，故只定性）。perf 2 项与环境类 6 项诚实登记专项/UNRUN。全量 lib 2613/0、vitest 3117/0。
+
 - **回放测试并行 flaky + 用户偏好跨账号串配置**（b326）：
   ① `RecordingReplay` 全局闸（permits=2、static）被回放测试的对照组持至执行结束占满，另两个测 409 的请求被挡成 429（并行 7/8，b325 挂账）；用测试级 `static Mutex` 串行化 4 个回放测试（零生产改动、不放宽闸容量），并行连跑 4 次 8/8 稳定。
   ② `user-prefs` 全局单键（不含 uid）在 `clearLocalSession` 漏清，账号 B 沿用 A 的列显隐/水印/密度/时区/快捷键（b305 同族漏网）；settings store 加 `resetUserPrefs`（内存复位 + 存档删除 + fsd 标记清除 + 摘 watcher），登出链调用；53/53 + 变异实证。

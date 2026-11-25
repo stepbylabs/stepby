@@ -156,10 +156,9 @@ QUALIFIED: dict[tuple[str, str], str] = {
         "ensure_sqlite_parent_dir 是**同步**函数（`pub(crate) fn`），只在启动期解析 "
         "database.url 时调用一次；失败 debug 留痕、交由 sqlx 建池时报真实错误",
     # ---- silent_ok（b89 补：这些 `let _ =` 的"唯一失败原因"必须写清，否则下批当新缺陷重复处理）----
-    ("src/handler/ws_handler.rs", "let _ = sender.send("):
-        "WS 出站发送：`SendError` 的唯一成因是**该连接的任务已结束/对端已断**，"
-        "此时既无接收方也无重连语义可借用；断开清理走 on_close/心跳超时那一条路径，"
-        "不是这里。welcome/pong/close 四类帧同形，故一条锚点覆盖 4 个站点",
+    # b326 退役：ws_handler 的裸 `let _ = sender.send(` 已由 b321 全面改为
+    # `send_with_deadline`（写超时 10s，防半开 TCP 永久 pending）——原锚点在真码中
+    # 一处都不命中，留着就是"给未来同类裸写留后门"（与 0x 采集面腐化同一纪律）。
     ("src/shared_store/local_store.rs", "let _ = txn.rollback().await"):
         "回滚只在前置操作**已经失败**的分支上执行（真正的错误已在调用点返回/上报），"
         "回滚自身失败没有更高优先级的错误可覆盖它；4 个站点同形",

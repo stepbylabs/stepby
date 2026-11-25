@@ -198,5 +198,25 @@
     "verdict": "判据夹具（省略号缩写路径，按设计不存在）",
     "reason": "docs/optimization/quality-batch-276-2026-11-23.md:26 在 AD-1 族同类横向检索里用 deploy/helm/.../configmap-nginx.yaml 作省略号缩写，指的真实文件是 deploy/helm/stepby/templates/configmap-nginx.yaml（该台账同段紧接着就写了前者的完整形态语义）。省略号是行文中段省略的惯例写法，不是对该字面路径的真实引用；按字面建同名目录/文件反而会污染部署树。与 stepby-axum/src/x.rs（路径形状样例）、scripts/lib/nested.py（变异夹具）的登记理由同族，登记定性不建文件。",
     "refs": "docs/optimization/quality-batch-276-2026-11-23.md:26"
+  },
+  "docs/optimization/x.md": {
+    "verdict": "判据夹具（路径形状样例，按设计不存在）",
+    "reason": "doc_delta_guard.py 的 b315 G3 自检拿它验证 is_ledger 随 LEDGER_DIR 单一事实源迁移：把 LEDGER_DIR 临时改成 docs/quality-ledger 后，旧路径 docs/quality-ledger/x.md 不应再被认作台账、新路径 docs/optimization/x.md 应被认作——两个都是**合成字符串**，不落盘。补空文件会让\"路径切换\"自检失去意义。",
+    "refs": "scripts/doc_delta_guard.py:648"
+  },
+  "docs/quality-ledger/x.md": {
+    "verdict": "判据夹具（路径形状样例，按设计不存在）",
+    "reason": "同上：doc_delta_guard.py b315 G3 自检的旧台账路径样例，仅在内存里传给 is_ledger 断言路径口径，按设计不存在于工作树。",
+    "refs": "scripts/doc_delta_guard.py:648"
+  },
+  "scripts/bench/_t/x.sh": {
+    "verdict": "判据夹具（临时注入后清理，按设计不存在）",
+    "reason": "b317 的 secret_argv_guard G1 采集链证伪夹具：自检时临时建该嵌套脚本写入 redis-cli -a \"$PASS\"，断言门禁点名文件:行号，finally 清理后必须消失。留成常驻文件等于把\"嵌套采集面\"测试变成恒绿。",
+    "refs": "docs/optimization/quality-batch-317-2026-11-24.md:63、:118"
+  },
+  "scripts/x.py": {
+    "verdict": "判据夹具（措辞样例，按设计不存在）",
+    "reason": "b317 台账讨论 echo python scripts/x.py 这类\"注释/回显形态仍命中 finding\"的判据措辞样例，不是真实脚本引用；按字面补文件会污染脚本采集面。",
+    "refs": "docs/optimization/quality-batch-317-2026-11-24.md:98"
   }
 }
