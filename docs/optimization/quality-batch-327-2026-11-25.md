@@ -50,6 +50,6 @@
 
 ## 五、终态
 
-- 提交顺序：axum（A1 + D1 两处 rustdoc）→ 根仓（D2/D3 脚本+allow + 台账 + CHANGELOG + 2 份 tenant-audit 产物 + gitlink）→ 回填。
-- 终态哈希：提交后回填。
-- 悬挂：提交后复验（vue 无提交，预计无新增 husky WIP）。
+- 提交顺序：axum（A1 + D1 两处 rustdoc）`65d2de9` → 根仓（D2/D3 脚本+allow + 台账 + CHANGELOG + 2 份 tenant-audit 产物 + gitlink）`2349ec8` → 回填。
+- 终态哈希：axum **`65d2de9`** / vue **`98ef421`**（无改动）/ 根仓主提交 **`2349ec8`**（回填提交为其后一条，不再追记）。
+- 悬挂：提交后复验 23 枚全在基线、无新增（vue 无提交，未产生 husky WIP）。
