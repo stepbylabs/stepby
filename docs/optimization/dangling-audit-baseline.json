@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T15:40:00+08:00",
+  "generatedAt": "2026-11-25T09:46:36Z",
   "repos": {
     "": [
       {
@@ -215,6 +215,7 @@
         "2ed201b650fa9e2095d593c2fa4a82dba7f234f0",
         "311679a37358d384eb203900c8f5d2b773eb5245",
         "312cc423cd5784bb6b57255cc36d3ea2154591fa",
+        "32754b6ddceca4e79fbd1505d51309f03d5741c2",
         "32d24a416413645dadd15cd70e65aaf5468dd6d1",
         "3471d907162ec7f4e7fe1bfc0268e425cedebf0d",
         "34c00f71afe724dd3c572172774ac25898853250",
@@ -230,6 +231,7 @@
         "45285dceaad24993ad62514f85c3336948948ece",
         "47a162ea9a334f101152c1454a3fe3c38ec7d441",
         "49d1e165d6c93c648c046dcbc6a06bed0c42cbc4",
+        "4b98aab1906791455e2a04d0bb4c2c6601549642",
         "4bc1b301d85accd39425c0029ff0f186a4fb1007",
         "4cba59f29a4bb038a6590114d797a754cf1f2459",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
@@ -243,6 +245,7 @@
         "54816bd18aa264b439738a2ba064ee2b8cd5fa70",
         "5668a55a05df02143afac925c2c22a09696fb21c",
         "570a8e6767f107ccd302aabeef63b2b1837e03a7",
+        "58730aa7b2ccc770c86ff430b8447f139d38a769",
         "59beea1fa2cb836a035d6c69d914aecc91bff74f",
         "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
@@ -252,6 +255,7 @@
         "611537ee12f48b4c4b7270dd99a2c661be657172",
         "617d133b2baaa69c7777ffc230126f9c7738b86b",
         "61e64fa40387caaca26fa0f6417d45bbcb000951",
+        "620773b73768d5ae9e09cdc7e7db95db4ea6d82f",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
         "63f5e81d4848e78f9155a7fb536ecb55ef95fdde",
         "652c75ac23fc16eeb12bcc37f09266f2efd6bc69",
@@ -290,6 +294,7 @@
         "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23",
         "8d32f4828e84d2bbc76b545f9a864e8a67379a47",
         "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
+        "8fdcecd9c304fcbf719fe187b90186da914e14ad",
         "9027daaaa222bf5d269e54e04f4fd3a112061bdc",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
@@ -337,6 +342,7 @@
         "c847a88410b4a297963673619b7ac4a18af77d2e",
         "c8c9199337242cb1d89baf990c77a63012b89c0f",
         "c90aab3a6a4d4d44632244fe8d80dce9f8823740",
+        "c9ee95e8d10e0d7aa6871856061560b644900d55",
         "ca91c5d60639ab61a0aa954e51bb0e4111f83a0a",
         "ccaaf092e2a512a48252fab719f37276e0481e21",
         "ce0f9928dddd06ec506bed21da7564ac2effedf5",
@@ -381,11 +387,7 @@
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
-        "58730aa7b2ccc770c86ff430b8447f139d38a769",
-        "4b98aab1906791455e2a04d0bb4c2c6601549642",
-        "620773b73768d5ae9e09cdc7e7db95db4ea6d82f",
-        "32754b6ddceca4e79fbd1505d51309f03d5741c2"
+        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
       "tip": "20bbe7e57ccab66253a72c88cc8f8722e0b3f817"
@@ -641,6 +643,8 @@
     "58730aa7b2ccc770c86ff430b8447f139d38a769": "b331 提交 78f54f8 时 lint-staged 连续两次留下的 WIP 备份。git diff <sha> HEAD 零输出、tree 逐字相同（edcd9a94658a3d986a72379567895f5be307f38e=HEAD^{tree}）⇒ 无独有内容缺失。已与旧归档 tip 3b178e0 以 commit-tree 双父/多父包装为归档提交 20bbe7e5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "4b98aab1906791455e2a04d0bb4c2c6601549642": "b331 提交 78f54f8 时 lint-staged 连续两次留下的 WIP 备份。git diff <sha> HEAD 零输出、tree 逐字相同（edcd9a94658a3d986a72379567895f5be307f38e=HEAD^{tree}）⇒ 无独有内容缺失。已与旧归档 tip 3b178e0 以 commit-tree 双父/多父包装为归档提交 20bbe7e5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "620773b73768d5ae9e09cdc7e7db95db4ea6d82f": "b332 vue 提交 0dd8843 时 lint-staged 留的备份（格式化前快照）。git diff 620773b HEAD 仅 1 文件 useDashboardLayout.test.ts 且为 prettier 差异（1 insertion/3 deletions，新增测试块的换行重排）；两版本去空白 md5 完全相同 bf05c04d1d6a7390a193ce7db52059fb ⇒ 语义逐字符相同、内容已随 0dd8843 落地。已用 commit-tree 双父并入 refs/archive/lint-staged-backups（e2c549a，subject 以 archive 开头）⇒ 无内容缺失。",
-    "32754b6ddceca4e79fbd1505d51309f03d5741c2": "b333 vue 提交 7fa0992 时 lint-staged 留的备份。git diff --name-only 32754b6 HEAD 为空、两树逐字节相同（prettier/eslint 对已格式化文件无实际改动）⇒ 内容已全部随 7fa0992 落地。已用 commit-tree 双父并入 refs/archive/lint-staged-backups，无内容缺失。"
+    "32754b6ddceca4e79fbd1505d51309f03d5741c2": "b333 vue 提交 7fa0992 时 lint-staged 留的备份。git diff --name-only 32754b6 HEAD 为空、两树逐字节相同（prettier/eslint 对已格式化文件无实际改动）⇒ 内容已全部随 7fa0992 落地。已用 commit-tree 双父并入 refs/archive/lint-staged-backups，无内容缺失。",
+    "c9ee95e8d10e0d7aa6871856061560b644900d55": "b334 lint-staged WIP 备份（失败 commit 尝试留下的格式化前快照）：与提交后 HEAD 73c54c8 唯一差异是 tests/e2e/main.mjs 的 fetch 包装函数折行（prettier 将两行压一行），git diff 仅该 1 行格式、语义完全相同，无独有内容；归档包装 2ebbc81（父 ced1d1f+c9ee95e，树=HEAD c5325e3）并入 refs/archive/lint-staged-backups，无不可逆清理。",
+    "8fdcecd9c304fcbf719fe187b90186da914e14ad": "b334 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=c5325e3 与提交后 HEAD 73c54c8^{tree}=c5325e3 整树逐字节相同、git diff 空输出，无独有内容；归档包装 d60936b（父 2ebbc81+8fdcecd，树=HEAD c5325e3）并入 refs/archive/lint-staged-backups，无不可逆清理。"
   }
 }
