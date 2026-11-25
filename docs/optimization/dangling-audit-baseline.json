@@ -383,7 +383,8 @@
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
         "58730aa7b2ccc770c86ff430b8447f139d38a769",
-        "4b98aab1906791455e2a04d0bb4c2c6601549642"
+        "4b98aab1906791455e2a04d0bb4c2c6601549642",
+        "620773b73768d5ae9e09cdc7e7db95db4ea6d82f"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
       "tip": "20bbe7e57ccab66253a72c88cc8f8722e0b3f817"
@@ -637,6 +638,7 @@
     "bf0dc11549e13543ece51ce2e67530c5a9ad2e45": "b326 vue 提交 98ef421 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD d91959c + index）。git rev-parse bf0dc11^{tree}=5a57e258efc2111e553f2430ba15ea7ec577c973，与提交后 HEAD 98ef421^{tree} 逐字符相同，git diff --stat bf0dc11 HEAD 零输出、git diff bf0dc11^ bf0dc11 正是本轮 4 文件全部改动 ⇒ 钩子未改一字、无独有内容（树哈希纪律）。按 b86 §12 双父包装归档 30c9a57（父=dbf8598+bf0dc11，tree 同 WIP），更新 refs/archive/lint-staged-backups；本条 disposition 供 --update-baseline 逐枚登记。",
     "fab1280a0d75e9474daa3fa92f5179270678a8bc": "b328 悬挂审计：stepby-vue 这枚 WIP 是提交 0ff311d（图标白名单 + 三处重库静态引入 + 门禁三态）时 lint-staged 留下的备份。git rev-parse fab1280^{tree} 与 HEAD(0ff311d)^{tree} 逐字符相同 （均为 f5369d063493a15817965508c8909904a3d9016e），git diff --name-only fab1280 HEAD 空输出 ⇒ 备份未携带任何未提交内容（tree 哈希尺成立）；已以旧归档 tip 30c9a57 与本枚为父生成 3b178e0 （tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移，rev-list 1164。",
     "58730aa7b2ccc770c86ff430b8447f139d38a769": "b331 提交 78f54f8 时 lint-staged 连续两次留下的 WIP 备份。git diff <sha> HEAD 零输出、tree 逐字相同（edcd9a94658a3d986a72379567895f5be307f38e=HEAD^{tree}）⇒ 无独有内容缺失。已与旧归档 tip 3b178e0 以 commit-tree 双父/多父包装为归档提交 20bbe7e5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
-    "4b98aab1906791455e2a04d0bb4c2c6601549642": "b331 提交 78f54f8 时 lint-staged 连续两次留下的 WIP 备份。git diff <sha> HEAD 零输出、tree 逐字相同（edcd9a94658a3d986a72379567895f5be307f38e=HEAD^{tree}）⇒ 无独有内容缺失。已与旧归档 tip 3b178e0 以 commit-tree 双父/多父包装为归档提交 20bbe7e5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。"
+    "4b98aab1906791455e2a04d0bb4c2c6601549642": "b331 提交 78f54f8 时 lint-staged 连续两次留下的 WIP 备份。git diff <sha> HEAD 零输出、tree 逐字相同（edcd9a94658a3d986a72379567895f5be307f38e=HEAD^{tree}）⇒ 无独有内容缺失。已与旧归档 tip 3b178e0 以 commit-tree 双父/多父包装为归档提交 20bbe7e5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
+    "620773b73768d5ae9e09cdc7e7db95db4ea6d82f": "b332 vue 提交 0dd8843 时 lint-staged 留的备份（格式化前快照）。git diff 620773b HEAD 仅 1 文件 useDashboardLayout.test.ts 且为 prettier 差异（1 insertion/3 deletions，新增测试块的换行重排）；两版本去空白 md5 完全相同 bf05c04d1d6a7390a193ce7db52059fb ⇒ 语义逐字符相同、内容已随 0dd8843 落地。已用 commit-tree 双父并入 refs/archive/lint-staged-backups（e2c549a，subject 以 archive 开头）⇒ 无内容缺失。"
   }
 }
