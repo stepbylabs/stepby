@@ -41,10 +41,24 @@ WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 
 # 受管子命令：这些会消费/可能改写项目 Cargo.lock。
 MANAGED_SUBCMDS = ("fetch", "clippy", "test", "build", "run")
-# run: 行（含 | 块内的裸命令另由 CARGO_LINE_RE 覆盖）
-RUN_CARGO_RE = re.compile(r"^\s*run:\s*(cargo\s+[a-z+][a-zA-Z0-9+_-]*)\b", re.M)
-BARE_CARGO_RE = re.compile(r"^\s+(cargo\s+[a-z+][a-zA-Z0-9+_-]*)\b", re.M)
 LOCK_RE = re.compile(r"--(?:locked|frozen)\b")
+#: `run:` 的两种写法：行内命令（`run: cargo …` / `- run: …`）与块标量（`run: |`）。
+RUN_INLINE_RE = re.compile(r"^(\s*)(?:-\s+)?run:\s*(.*)$")
+#: 块标量指示符（`run: |` / `run: >-` …）：后续缩进行才是命令。
+BLOCK_SCALAR = {"|", ">", "|-", ">-", "|+", ">+"}
+#: 一条 shell 行里的命令分隔符。只用于**按命令判定** `--locked`：整行只出现一次
+#: `--locked` 时，`cargo fetch --locked && cargo build` 的第二条实际是裸跑的，
+#: 按整行判定会漏（b336 立案）。
+SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||;")
+
+
+def _command_segments(raw: str) -> list[str]:
+    """把 shell 行切成单条命令。
+
+    刻意不处理引号内的 `&&`：真实 workflow 没有这种形态，而一个简单切分会把
+    "注释掉的命令" 与 "回显文案" 都留在判定面里（它们另有前缀过滤）。
+    """
+    return [seg.strip() for seg in SEGMENT_SPLIT_RE.split(raw) if seg.strip()]
 
 
 def _managed(cmd: str) -> bool:
@@ -60,23 +74,56 @@ def _managed(cmd: str) -> bool:
 
 
 def scan_workflow(text: str) -> tuple[list[str], int]:
-    """返回 (问题列表, 受管命令命中数)。"""
+    """返回 (问题列表, 受管命令命中数)。
+
+    b336 采集面修两处：
+    1. **行内前置命令逃逸**：旧实现只认 `run: cargo …` 与缩进裸 `cargo …` 两种形态，
+       `run: cd stepby-axum && cargo clippy` 整行逃过判据（生产 workflow 暂无此形态，
+       但这是"判据没覆盖"而不是"没缺陷"）。
+    2. **整行 `--locked` 冒充逐条**：`cargo fetch --locked && cargo build` 里第二条裸跑，
+       旧实现按整行 `LOCK_RE.search` 判定 ⇒ 漏报。改为按 `&&`/`||`/`;` 切段逐条判。
+
+    采集面语义：`run:` 行内的 shell 片段与 `run: |` 块的缩进行都是命令；注释行与
+    `echo …` 回显不是命令（它们只是文案）。
+    """
     problems: list[str] = []
     managed_hits = 0
+    in_run = False
+    run_indent = 0
     for lineno, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
-        # 注释 / 回显文案（如 echo "Run 'cargo build' ..."）不算命令。
-        if stripped.startswith("#") or "echo " in stripped:
+        candidates: list[str] = []
+        m = RUN_INLINE_RE.match(line)
+        if m:
+            indent = len(m.group(1))
+            value = m.group(2).strip()
+            if value in BLOCK_SCALAR:
+                in_run = True
+                run_indent = indent
+                continue
+            candidates = [value]
+        elif in_run:
+            indent = len(line) - len(line.lstrip(" "))
+            if stripped and indent <= run_indent:
+                in_run = False
+            else:
+                candidates = [stripped]
+        if not candidates:
             continue
-        m = RUN_CARGO_RE.match(line) or BARE_CARGO_RE.match(line)
-        if not m:
-            continue
-        cmd = m.group(1)
-        if not _managed(cmd):
-            continue
-        managed_hits += 1
-        if not LOCK_RE.search(line):
-            problems.append(f"第 {lineno} 行 cargo 命令未锁版本：{stripped}（应加 --locked）")
+        for raw in candidates:
+            # 注释 / 回显文案（如 echo "Run 'cargo build' ..."）不算命令。
+            if not raw or raw.startswith("#") or raw.startswith("echo "):
+                continue
+            for seg in _command_segments(raw):
+                if seg.startswith("#"):
+                    continue
+                if not _managed(seg):
+                    continue
+                managed_hits += 1
+                if not LOCK_RE.search(seg):
+                    problems.append(
+                        f"第 {lineno} 行 cargo 命令未锁版本：{seg}（应加 --locked）"
+                    )
     return problems, managed_hits
 
 
@@ -124,6 +171,56 @@ def selftest() -> int:
     ep, eh = scan_workflow(excluded)
     if ep or eh != 0:
         errs.append(f"排除项被误报：problems={ep} hits={eh}")
+
+    # b336 立案原形 ①：`run:` 行内的前置命令（cd … && cargo …）不得再逃出采集面。
+    inline = """jobs:
+  build:
+    steps:
+      - name: clippy
+        run: cd stepby-axum && cargo clippy --all-targets
+"""
+    ip, ih = scan_workflow(inline)
+    if len(ip) != 1 or ih != 1:
+        errs.append(f"b336：行内前置命令未锁版本应被精确抓到：problems={ip} hits={ih}")
+
+    # b336 立案原形 ②：整行只出现一次 --locked 时，第二条裸跑命令也要被抓。
+    chained = """jobs:
+  build:
+    steps:
+      - name: fetch-and-build
+        run: cargo fetch --locked && cargo build
+"""
+    cp, ch = scan_workflow(chained)
+    if len(cp) != 1 or ch != 2:
+        errs.append(f"b336：链式命令的第二条裸跑应被抓到：problems={cp} hits={ch}")
+
+    # b336 立案原形 ③：`run: |` 块内的前置命令同样在采集面内。
+    block = """jobs:
+  build:
+    steps:
+      - name: block
+        run: |
+          cd stepby-axum
+          cargo test --workspace
+"""
+    kp, kh = scan_workflow(block)
+    if len(kp) != 1 or kh != 1:
+        errs.append(f"b336：块内裸 cargo 应被抓到：problems={kp} hits={kh}")
+
+    # 排除项的双向控制：块内的 echo/注释/install 不得被误判。
+    block_clean = """jobs:
+  build:
+    steps:
+      - name: block
+        run: |
+          echo "cargo build 只打印"
+          # cargo build 注释
+          cargo install cargo-audit --locked
+          cargo +nightly fuzz build
+"""
+    np_, nh = scan_workflow(block_clean)
+    if np_ or nh != 0:
+        errs.append(f"b336：块内回显/注释/install/fuzz 被误报：problems={np_} hits={nh}")
     # 真树采集面自证：至少 6 条受管命令才说明扫描面没坏。
     total = 0
     all_problems: list[str] = []

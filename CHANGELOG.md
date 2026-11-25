@@ -13,6 +13,10 @@
 
 ### 修复
 
+- **平台配置改一次波及全部租户 + 缺行假保存 + 多键半应用**（b336）：内部写通道 `set_platform_value` 的 SQL 只有 `WHERE config_key = ?`，而 `sys_config` 唯一域是 `(tenant_id, config_key)`——平台改默认值会把租户同名覆盖行一起改掉；`UPDATE` 影响 0 行时仍返回成功（键无种子行即"保存成功但没保存"）；AI 六键 / 上传七键逐条写，中途失败留下 `enabled=true` 而 `base_url` 空。改为单事务批量 upsert（冲突列 `(tenant_id, config_key)`，缺行按 fail-closed 治理列补建）+ 全键先过值域闸；AI/OSS 两个管理页各收敛成一次调用。含真库三用例（租户行原样 / upsert 不重复 + 治理列 / 批量拒绝零落库）。
+- **消息渠道改码后模板断链、通知静默丢失**（b336）：模板按 `channel_code` 字符串引用渠道，渠道管理页的编码字段可编辑（改类型还会自动同步编码），改名后模板仍指旧码 ⇒ 发送报 `channel_not_found`，而管理端毫无提示。渠道行更新与模板改码收进同一事务、只级联同租户行，并留改动人/时间；真库三行用例（改本租户、不动他租户同码、不动其它码）+ 形状锁。
+- **租户删除的用户数复检在事务外**（b336）：并发建号可落在"预检 0 人"与"提交软删"之间，租户被删而用户仍活跃（孤儿数据 + 无归因）。事务错误类型改业务错误、事务内第一条语句复检并复用 `has_users` 文案；形状锁钉"复检用事务连接且排在软删之前"（与 `delete_dept` 的 P0-H4 同范式）。
+- **CI 依赖锁门禁两处采集面漏洞**（b336）：`ci_lockfile_guard` 只认 `run: cargo …` 与缩进裸 `cargo …`，`run: cd stepby-axum && cargo clippy` 整行逃逸；`--locked` 按整行判定，`cargo fetch --locked && cargo build` 的第二条裸跑被掩护。改为行内+块内统一采集、按 `&&`/`||`/`;` 切段逐条判锁；selftest 增三条立案原形 + 一条反向控制。
 - **定时任务下次执行时间显示错 8 小时 + 四处门禁/查询同类漏判**（b335）：`calc_next_valid_time` 用 `with_timezone(&Local)` 二次转换展示——croner 4.0.1 返回的是入参时区墙钟，TZ=UTC 容器配 Asia/Shanghai 时页面显示前一天 19:00 而调度器按 03:00 触发（推翻 b309 错误前提，接续 b334 §7 挂账）；拆纯函数 + 固定 base 真值表 + 形状锁 + 变异实证。SQLite 元数据查询三个排除前缀（`sqlite_`/`_cf_`/`AUTHS_`）的 `_` 通配符只修了一个（b309），统一 LIKE_ESCAPE_CHAR 转义。CI 门禁 `echo "…"` 伪接线假绿（与 ci_lockfile_guard 口径分裂）补齐过滤；`secret_argv_guard` 的 `-a"secret"` 无空格口令漏判对齐 mysql 口径。三个异步失败页（initPassword 配置/上传失败）重复弹通用 toast，新增全 src catch 守卫（自产物双块 SFC 失明同族一并修复）。
 - **多文件上传只成功第一个 + 三页导出可连点重复下载 + e2e 裸 fetch 挂死**（b334）：请求层重复提交闸按 `JSON.stringify(FormData)` 去重恒为 `'{}'`，同 URL 1s 内的两个不同文件互判重复、第二个出网前被拒；改为 FormData/Blob 载荷豁免该闸（上传天然非幂等）。导出按钮 `:loading` 只改样式，同帧双击发两次请求——auditChange/flow/webHook-log 三页补同步重入闸（后两页由横查抓出），新增 11 处承诺面静态守卫；webHook-log 的导出 API 透传 `Promise<boolean>` 供 finally 精确复位。e2e 主脚本 551 处裸 fetch 零超时，补模块作用域遮蔽包装（10s AbortSignal，保留 --plan 免凭据语义）。
 - **CI 门禁本体可被注释行冒充**（b334）：`ci_checkout_guard` 收集 `run:` 块命令时未过滤 `#` 开头行，六把零容忍门禁全写成注释仍判绿；补齐注释过滤 + 双向夹具 + 变异实证。同轮修复起点真红：b332 新增的告警解析失败落库函数用了平台级 `tenant_id=0` 但漏登记租户审计白名单，补登记后 tenant 门禁转绿。

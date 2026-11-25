@@ -139,7 +139,9 @@
     "_doc: 'b157（项 3）：`terminate_unrecoverable_row` 体内出现 `SysMsgSendLogActiveModel { .. }` 而无 tenant_id ⇒ R2 报 high。回代码复核结论为安全，四条事实分别可查：① 它只按主键改「已经加载进内存的那一行」的三个字段（`log_id: Set(log.log_id)` 是主键 + `status` / `retry_count` / `last_error`，其余走 `..Default::default()` ⇒ UPDATE 的 SET 里根本没有 tenant_id 列），既不新建行也不改归属，也不按 code 批量改行；② 它仅有的两个调用点都在**入口已收窄的行集**上迭代：人工入口 `retry_logs` 对 `find_by_ids` 的结果逐行判 `tenant_allowed(operator_tid, l.tenant_id)`，任一行不属于本租当场 403 且一次落态写都不发生（b130 的整批原子性），调度器入口 `retry_pending` 把 `tenant_scope(operator_tid)` 交给 `find_pending_retry` ⇒ 行集在 SQL 侧就已收窄；③ 本函数正是本批为避免「终态形状写两遍」抽出来的单一实现（行由调用方交出、体内不重读库），租户判定留在入口那一处是刻意的（㉘「同一句纪律写几遍就有几个严格度」）；④ 它的生效路径有独立判据在册：单测 `broken_snapshot_decided_before_any_claim_and_never_folded` 既判「终态只有一处实现」（`self.terminate_unrecoverable_row(` 在重试体恰 2 次）又判全文件恰 1 定义 / 2 消费点（少了＝接线被摘，多了＝长了第二把尺），集成用例 `test_msg_retry_pending_fails_orphan_row_without_blocking_batch` 与 `test_msg_retry_pending_fails_unreadable_snapshot_without_blocking_batch` 在真库上判该行落 `status=1` 且兄弟行照常投递。不改成「写侧再套一次租户谓词」：那两个调用点的行集已由入口收窄，在共用段里再判一次结构上永远为真（⑯(c)：前置条件不成立的分支是每轮产出噪声的负资产），而铁律要的「读侧与写侧共用同一租户谓词」由②的两条入口保证'",
     "stepby-axum/src/service/sys_msg_service.rs::terminate_unrecoverable_row",
     "stepby-axum/src/service/ip_location_service.rs::hardcoded0",
-    "stepby-axum/src/service/sys_msg_service.rs::hardcoded0"
+    "stepby-axum/src/service/sys_msg_service.rs::hardcoded0",
+    "_doc: 'b336：`upsert_platform_row` 的 `tenant_id: Set(0)` 是**平台写入通道的字面语义**——函数名即 set_platform_*，服务的键全部是 platform_only（`sys.ai.*` 六键 / `sys.upload.*` 八键，两处管理页 handler 内都有 `tenant_id==0` 门控，租户根本调不到）。三条事实：① 平台行恒为 tenant_id=0（实体注释与 `find_platform_by_key` 的单一事实源）；② 冲突域 `(tenant_id, config_key)` 保证只命中平台那一行——b336 之前缺这句谓词的 `WHERE config_key = ?` 才会越租界改租户覆盖行；③ 新增行的治理列取 fail-closed（platform_only / 不可编辑 / 不可见），不会因补建而把平台键下放给租户'",
+    "stepby-axum/src/service/sys_config_service.rs::hardcoded0"
   ],
   "redisKeys": [
     "_doc: 'redis key 前缀（不含冒号，脚本按前缀字面量匹配）'，命中即跳过 R3 候选；理由见 notes-R3",
