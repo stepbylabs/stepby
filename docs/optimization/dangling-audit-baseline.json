@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T22:08:44Z",
+  "generatedAt": "2026-11-25T02:01:07Z",
   "repos": {
     "": [
       {
@@ -314,6 +314,7 @@
         "aa6ab056e6131b6d9cd4163b23a01d41451720c7",
         "aa9cd1b078d550b378936c3ccd11a31ebb3861f7",
         "abbea0015fae8b644d87f8e2cd549febd23949e9",
+        "ac440ed2cb77b07dcdaaf0029b5113c2dd872b8b",
         "af3fea4054b2cd6308b73522bc4209eb0570fecd",
         "b0e23ea296596637740b2fb62633a07d3c9df024",
         "b3fdac43a32e5b6d5c12da2bf4c5b787677ff44b",
@@ -626,6 +627,7 @@
     "652f12f5a4ce5c0faff98cf2f00223b6af119440": "b320 提交 01bad09 时 lint-staged 留下的备份（prettier 前形态）。git diff 652f12f 01bad09 仅 4 文件且全为 prettier 格式化差异（el-select 属性换行/ICON_CHOICES 数组展开/长行重排，语义逐字符相同）；格式化后版本已随 01bad09 落地（WIP tree 41e1d8e 为格式化前形态，HEAD^{tree} 53b6b58 为格式化后形态）⇒ 无独有内容缺失。已以旧归档 tip 7e8e06e 与本枚为父生成归档包装 55b3ebc（tree=HEAD^{tree}=53b6b58），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
     "312cc423cd5784bb6b57255cc36d3ea2154591fa": "b321 提交 2d886ab 时 lint-staged 留下的备份。WIP tree ac8b2fe 与提交后 HEAD^{tree} ac8b2fe 完全相同（git diff 312cc42 2d886ab 零输出）⇒ 无独有内容缺失。已以旧归档 tip 55b3ebc 与本枚为父生成归档包装 fcfac1b（tree=HEAD^{tree}=ac8b2fe），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
     "5179f5a257dad7376de25abb71c78bbe32c7d5bf": "b322 提交 9fe9e18 时 lint-staged 留下的备份（prettier 前形态）。git diff 5179f5a 9fe9e18 仅 2 文件且全为 prettier 格式化差异（ElMessageBox.confirm 长参换行 / varsInvalid 长文案换行，语义逐字符相同）；格式化后版本已随 9fe9e18 落地（WIP tree 5b62515，HEAD^{tree} 40494f1）⇒ 无独有内容缺失。已以旧归档 tip fcfac1b 与本枚为父生成归档包装 2c49d78（tree=HEAD^{tree}=40494f1），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
-    "841d571f7b6a560c1d4f82312e348719296acddd": "b323 提交 0c29076 时 lint-staged 留下的备份（prettier 前形态）。git diff 841d571 0c29076 仅 5 文件且全为 prettier 格式化差异（空行删减 / fetch 长链换行，语义逐字符相同）；格式化后版本已随 0c29076 落地（WIP tree 5decb45，HEAD^{tree} 5decb45——实测 rev-parse 同值）⇒ 无独有内容缺失。已以旧归档 tip 2c49d78 与本枚为父生成归档包装 aa92632（tree=HEAD^{tree}=5decb45），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。"
+    "841d571f7b6a560c1d4f82312e348719296acddd": "b323 提交 0c29076 时 lint-staged 留下的备份（prettier 前形态）。git diff 841d571 0c29076 仅 5 文件且全为 prettier 格式化差异（空行删减 / fetch 长链换行，语义逐字符相同）；格式化后版本已随 0c29076 落地（WIP tree 5decb45，HEAD^{tree} 5decb45——实测 rev-parse 同值）⇒ 无独有内容缺失。已以旧归档 tip 2c49d78 与本枚为父生成归档包装 aa92632（tree=HEAD^{tree}=5decb45），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
+    "ac440ed2cb77b07dcdaaf0029b5113c2dd872b8b": "b324 提交 903cdf9 时 lint-staged 留下的备份（prettier 前形态）。git diff ac440ed 903cdf9 仅 2 文件且全为 prettier 格式化差异（el-button 属性换行 / isEditDirty 长表达式换行 / el-tabs 缩进对齐，语义逐字符相同）；格式化后版本已随 903cdf9 落地（WIP tree 56582b2+ 含格式化前形态，HEAD^{tree} 5b1eb49+ 为格式化后形态）⇒ 无独有内容缺失。已以旧归档 tip aa92632 与本枚为父生成归档包装 3082def（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。"
   }
 }
