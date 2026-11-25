@@ -233,7 +233,9 @@ def scan_gate_bodies(text: str) -> list[str]:
             # b334：docstring 承诺"跳过注释"，但旧实现把 `run: # ...` 也收进了 run_lines，
             # 于是把六把本体全部注释掉仍能假绿（gate 判据形同没写）。与 scan_workflow
             # 的注释过滤口径对齐：以 # 开头的行不是命令。
-            if inline and not inline.startswith("#"):
+            # b335：echo 行同样不是命令——`echo "python scripts/xxx"` 只打印不执行，
+            # 子串判据却会认成"本体已接线"（与 ci_lockfile_guard 的 echo 过滤口径对齐）。
+            if inline and not inline.startswith("#") and not inline.startswith("echo "):
                 run_lines.append(inline)
             in_run_block = False
             continue
@@ -242,8 +244,8 @@ def scan_gate_bodies(text: str) -> list[str]:
                 continue
             if indent <= run_indent:
                 in_run_block = False
-            elif not stripped.startswith("#"):
-                # 注释行仍在 run 块内（缩进更深），只跳过收集、不结束块。
+            elif not stripped.startswith("#") and not stripped.startswith("echo "):
+                # 注释/echo 行仍在 run 块内（缩进更深），只跳过收集、不结束块。
                 run_lines.append(stripped)
 
     for script, extra, gate, meaning in CI_REQUIRED_BODIES:
@@ -383,6 +385,21 @@ def selftest() -> int:
             "",
         ]
     )
+    # b335 立案原形：把六把本体全写成 echo（只打印不执行），子串判据会认成已接线。
+    bodies_all_echo = "\n".join(
+        [
+            "jobs:",
+            "  doc-gates:",
+            "    steps:",
+            "      - name: bodies",
+            "        run: |",
+            *[
+                f'          echo "python scripts/{script} {" ".join(extra)}"'.rstrip()
+                for script, extra, _gate, _meaning in CI_REQUIRED_BODIES
+            ],
+            "",
+        ]
+    )
 
     # 立案原形：CI 只跑 selftest 合成夹具，四把真实 crate/文件零扫描。
     bodies_selftest_only = """jobs:
@@ -450,6 +467,12 @@ def selftest() -> int:
         errs.append(
             f"b334：六把本体全注释（伪接线）应抓出 {len(CI_REQUIRED_BODIES)} 把缺失，"
             f"实际 {len(b334_commented)}（注释行冒充本体假绿）"
+        )
+    b335_echo = scan_gate_bodies(bodies_all_echo)
+    if len(b335_echo) != len(CI_REQUIRED_BODIES):
+        errs.append(
+            f"b335：六把本体全 echo（只打印不执行）应抓出 {len(CI_REQUIRED_BODIES)} 把缺失，"
+            f"实际 {len(b335_echo)}（echo 子串冒充本体假绿）"
         )
     if not any("cicheckout" in p for p in scan_gate_bodies(bodies_missing_cicheckout)):
         errs.append("L6：缺 ci_checkout_guard 本体（b331 立案原形）没被抓")

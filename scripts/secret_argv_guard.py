@@ -72,7 +72,9 @@ def bad_redis_argv(line: str) -> bool:
     tail = line.split("redis-cli", 1)[1] if "redis-cli" in line else ""
     return bool(
         re.search(r"(?<![\w])-a[\\\"']*\s*[\\\"']*\x24", tail)
-        or re.search(r"(?<![\w])-a[\\\"']*\s+[\\\"']?[A-Za-z0-9_!@#%^&*+./=-]{2,}", tail)
+        # b335：与 bad_mysql_argv 的 \s* 对齐——`-a"secret"` / `-a'secret'`（无空格、
+        # 口令紧跟引号）语义完全相同，旧 \s+ 只认 `-a secret` 留了方向性空洞。
+        or re.search(r"(?<![\w])-a[\\\"']*\s*[\\\"']?[A-Za-z0-9_!@#%^&*+./=-]{2,}", tail)
     )
 
 
@@ -200,6 +202,9 @@ def selftest() -> int:
         ('mysqldump -p secret123 -h h db', bad_mysql_argv),
         # b318 A3：明文口令（无 $ 变量形态）
         ('redis-cli -a secret123 ping', bad_redis_argv),
+        # b335：无空格引号形态——旧 \s+ 漏判（与 mysql -p'secret' 同义，必须抓）
+        ('redis-cli -a"supersecret" ping', bad_redis_argv),
+        ("redis-cli -a'secret' ping", bad_redis_argv),
         ('mysql -p secret123 db', bad_mysql_argv),
         # b331：mysqladmin 的 -p<口令>（CI healthcheck 立案原形）
         ('--health-cmd "mysqladmin ping -h 127.0.0.1 -u root -proot123"', bad_mysql_argv),

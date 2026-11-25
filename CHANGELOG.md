@@ -13,6 +13,7 @@
 
 ### 修复
 
+- **定时任务下次执行时间显示错 8 小时 + 四处门禁/查询同类漏判**（b335）：`calc_next_valid_time` 用 `with_timezone(&Local)` 二次转换展示——croner 4.0.1 返回的是入参时区墙钟，TZ=UTC 容器配 Asia/Shanghai 时页面显示前一天 19:00 而调度器按 03:00 触发（推翻 b309 错误前提，接续 b334 §7 挂账）；拆纯函数 + 固定 base 真值表 + 形状锁 + 变异实证。SQLite 元数据查询三个排除前缀（`sqlite_`/`_cf_`/`AUTHS_`）的 `_` 通配符只修了一个（b309），统一 LIKE_ESCAPE_CHAR 转义。CI 门禁 `echo "…"` 伪接线假绿（与 ci_lockfile_guard 口径分裂）补齐过滤；`secret_argv_guard` 的 `-a"secret"` 无空格口令漏判对齐 mysql 口径。三个异步失败页（initPassword 配置/上传失败）重复弹通用 toast，新增全 src catch 守卫（自产物双块 SFC 失明同族一并修复）。
 - **多文件上传只成功第一个 + 三页导出可连点重复下载 + e2e 裸 fetch 挂死**（b334）：请求层重复提交闸按 `JSON.stringify(FormData)` 去重恒为 `'{}'`，同 URL 1s 内的两个不同文件互判重复、第二个出网前被拒；改为 FormData/Blob 载荷豁免该闸（上传天然非幂等）。导出按钮 `:loading` 只改样式，同帧双击发两次请求——auditChange/flow/webHook-log 三页补同步重入闸（后两页由横查抓出），新增 11 处承诺面静态守卫；webHook-log 的导出 API 透传 `Promise<boolean>` 供 finally 精确复位。e2e 主脚本 551 处裸 fetch 零超时，补模块作用域遮蔽包装（10s AbortSignal，保留 --plan 免凭据语义）。
 - **CI 门禁本体可被注释行冒充**（b334）：`ci_checkout_guard` 收集 `run:` 块命令时未过滤 `#` 开头行，六把零容忍门禁全写成注释仍判绿；补齐注释过滤 + 双向夹具 + 变异实证。同轮修复起点真红：b332 新增的告警解析失败落库函数用了平台级 `tenant_id=0` 但漏登记租户审计白名单，补登记后 tenant 门禁转绿。
 - **仪表盘布局设置跨账号串味**（b333，b326 同族孪生）：`layout-setting` 与 `user-prefs` 在 b305 被并列判为"设计内跨账号偏好"，b326 已推翻 user-prefs 那一半（模块级 const 内存断面不清则同 SPA 切号沿用旧值），layout-setting 从未回炉。`storageSetting` 同为模块级 const，`state()` 的 11 项（主题/导航/标签页/固定头部/页脚…）全从它初始化；新增 `resetLayoutSettings()` 做内存复位 + 删存档，接入会话边界清理链。
