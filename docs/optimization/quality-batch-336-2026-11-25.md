@@ -114,8 +114,10 @@
    调度器仍注册"。现状兜底：调度器 DB 为 source of truth，失败只 WARN，重启自愈。
    落地条件：用 `write_guard` 按 `job_id` 分片串行化"读旧态 → 更新 → 同步调度器"，并加
    并发用例；与 b129 的写闸范式同源，需一轮完整编译+并发测试窗口。
-2. **报告看板保存 vs 数据集删除**（agent 报告，未回码）：涉及 `sys_report_board` 与
-   数据集引用的跨表一致性，需先确认真实写路径，下一轮立项。
+2. **报告看板保存 vs 数据集删除**（agent 报告，已回码：**不成立**）：`sys_report_board` 只有
+   `config` 自由 JSON 列，服务层无 `dataset` 字段/无跨表写，不存在"保存覆盖"路径；
+   卡片引用数据集是软引用（无外键语义），与本轮各缺陷不同类。若日后要做引用完整性，
+   应作为新能力（删除前提示 + 断链占位），不是缺陷修复。
 3. **`delete_role` 的用户绑定预检**（已回码复核，闭合）：`delete_role` 在 M-1 修复里
    已把 `count_by_role_id` 移入事务（`sys_role_service.rs` 事务内 `count_by_role_id_conn`），
    与 `delete_dept` 同范式；本轮 `remove` 是第三个落队者，修完该类**三点全绿**，无剩余副本。
@@ -135,6 +137,11 @@
   `dangaudit` PASS（新增 1 枚 lint-staged WIP 已按树哈希尺归档登记，24→23 枚 = 基线，
   archived 216→217）；`cicheckout×2` / `docnum×2` / `eol×2` / `docdelta` / `dupdoc` /
   `mdtable` / `heading` / `linkaudit×2` 全 PASS。
+- **链路级（真 HTTP + Redis 栈）**：`integration_tests::ai_config` **8/8**
+  （含 `test_ai_config_update_hot_reload`、`test_ai_config_rejects_invalid_allowed_table_without_partial_write`）、
+  `integration_tests::sys_msg` **13/13**（渠道 CRUD 链、批量删除去重、重试前置解析）、
+  `integration_tests::clear_fields` **3/3**（渠道 configJson 保留/显式清空）——
+  三项改动对应的真实业务链路均跑通。
 - **vue**：本轮无前端代码改动（b335 的 15/15 守卫与 vue-tsc/eslint 已在上一提交验证）。
 - 未跑全量（变化面轮纪律；b337 为第 110 轮全量断面）。
 
@@ -150,3 +157,11 @@
 - 起点（b335 收口后）：三仓 tracked 干净；根仓/axum 无 stash。
 - 本轮新增悬挂 1 枚（vue lint-staged 备份 `fae9a1a`）：按上表归档 + 登记，终态 23 枚全在基线、`red=[]`。
 - 提交序：axum 先行（四项后端）→ 根仓（CI 门禁 + 白名单 + 报告 + 台账 + CHANGELOG + gitlink）。
+
+## 7 终态（回填）
+
+- axum `0f76fac`（5 文件：平台配置批量写 / 渠道级联 / 租户复检 / AI+OSS 调用方 / 三组测试）、
+  根仓 `25d7bc7`（8 文件：`ci_lockfile_guard` + 租户白名单 + 审计报告 + 台账 + CHANGELOG + gitlink）。
+- 提交后复跑：`eolcheck` PASS、`dangaudit` PASS（23 枚全在基线）、`tenant` PASS、`cilock` PASS；
+  `docdelta` UNRUN 属设计内（提交后无未提交 .md 差异）。
+- 三仓 tracked 干净；门禁数 124 不变。
