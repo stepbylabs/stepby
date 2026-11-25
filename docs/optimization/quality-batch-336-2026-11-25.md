@@ -102,13 +102,50 @@
   >0 直接 400（复用 `error.tenant.has_users` 文案与事务外预检同码）。
 - **验证**：形状锁 `tenant_remove_rechecks_users_inside_transaction_before_soft_delete`
   （事务错误类型 + `count(txn)` + 排在软删之前 + 同一文案）。
-- **四维度横查**：① 同一判据：全仓"删除前判引用"的事务外预检——`delete_dept`（已修）、
-  `delete_channel`（判模板引用，无并发建模板路径）、`delete_role`（判用户绑定，下一轮挂账复核）；
+- **四维度横查**：① 同一判据：全仓"删除前判引用"的预检——`delete_dept`（已修，P0-H4）、
+  `delete_role`（M-1 已把 `count_by_role_id` 移入事务，`sys_role_service.rs` 内取证）、
+  `delete_channel`（判模板引用，无并发建模板路径）⇒ 本类三点全绿，`remove` 是最后一个；
   ② 同一入口：`remove` 仅平台操作者可达（`ensure_platform_operator`），无租户侧副本；
   ③ ④：N/A。
 
-## 4 挂账（有意留到下一轮，附翻案/落地条件）
+### 3.5 b335 遗留回归：VO 时间显示守卫把"配置时区墙钟"误判成 UTC 裸串（全量门禁抓出）
 
+- **触发**：全量 `cargo test --workspace --lib` 中 `common::datetime::tests::vo_display_time_fields_use_local_wallclock_not_raw_utc_string` 红，
+  唯一命中是 b335 的 `sys_job_service.rs: .map(|dt| dt.format("%Y-%m-%d %H:%M:%S")`。
+- **定性**：**守卫的判据字形与 b335 的正确修复重合**，不是 b335 改错。守卫（b288/b309）
+  按 `.map(|t| t.format("%Y-%m-%d %H:%M:%S"))` 抓"库 UTC naive 裸转"，而 b335 的 `dt` 是
+  croner 返回的 `DateTime<Tz>`（配置时区墙钟）——正确的展示来源。
+- **修复（不给守卫开豁免，而是给正确来源一个类型化出口）**：`common/datetime.rs` 新增
+  `format_tz_wallclock(&DateTime<Tz>) -> String`（参数类型收口：DB naive 传不进来），
+  job 展示改走它；守卫的 `map_fmt_re` 保持零豁免，并新增双向合成控制
+  （`create_time: …map(|t| t.format(..))` 仍抓；`format_tz_wallclock(&dt)` 不误报）。
+- **为什么不是"加白名单"**：白名单会让该函数体内任何 `.format()` 都免检（未来真写成
+  DB naive 也不会红）；类型化出口把"两种来源"变成编译期可区分的事实。
+- **同类横查**：全仓 `DateTime<Tz>` 直接 `.format` 的其它点——`cron_compat.rs` 的测试断言、
+  `is_due` 的比较（不格式化）、`validate_cron`（丢弃结果）；生产展示仅此一处。
+
+### 3.6 分片合并并发闸在并行测试下制造假失败
+
+- **触发**：全量 lib 中 `integration_tests::upload_chunk::test_chunk_upload_error_branches` 红——
+  "缺片 complete 应 400" 实际拿到 `429 合并任务繁忙`。
+- **定性**：`CHUNK_COMPLETE_PERMITS = 2` 是**生产内存保护**（`try_acquire` fail-closed 不排队，
+  A2 硬上限），本身正确；cargo test 默认并行跑同文件用例，4 个用例同时 complete 就会
+  挤爆 2 张许可（AGENTS ㉒ 的"并行度决定绿红"同族，但根因在**测试临界区**而非 permits 取值——
+  该闸守的是内存，不能为了测试放宽）。
+- **修复**：测试侧新增 `static COMPLETE_SERIAL: tokio::sync::Mutex<()>`，4 个调用 complete 的
+  用例在**自己的临界区**里串行；并发幂等用例仍在临界区内同时发两枪（恰 2 张许可），
+  其"同一 session 幂等"语义不受影响。生产闸容量/语义零改动。
+- **验证**：`integration_tests::upload_chunk` 全绿（4 用例）；全量 `--lib` 复跑见 §5。
+
+### 3.7 recover 门禁：b334 台账占位路径未定性（预存红）
+
+- **触发**：`recovery_gap.py --gate --strict-docs` 报 `scripts/xxx.py`（b334 台账:35）未定性。
+- **定性**：该路径是"把六把门禁本体注释成 `# python scripts/xxx.py` 仍判绿"这句立案描述的
+  **占位写法**，不是真实脚本引用（与已登记的 `scripts/x.py` 同类）。
+- **修复**：登记 `recovery_gap_allow.json`（verdict=判据夹具/省略号式占位，reason 说明按字面
+  补文件会污染脚本采集面）；`recover` 转 PASS（未定性 1→0）。
+
+## 4 挂账（有意留到下一轮，附翻案/落地条件）
 1. **定时任务启停与调度器同步的并发窗口**（`sys_job_service::change_status/edit_job`）：
    旧状态在事务外读、调度器动作在提交后按旧状态分支。两个并发启停可能让"DB 已停用、
    调度器仍注册"。现状兜底：调度器 DB 为 source of truth，失败只 WARN，重启自愈。
@@ -121,7 +158,12 @@
 3. **`delete_role` 的用户绑定预检**（已回码复核，闭合）：`delete_role` 在 M-1 修复里
    已把 `count_by_role_id` 移入事务（`sys_role_service.rs` 事务内 `count_by_role_id_conn`），
    与 `delete_dept` 同范式；本轮 `remove` 是第三个落队者，修完该类**三点全绿**，无剩余副本。
-4. **SSO client secret 轮换 CAS**（agent 报告，未回码）：需先读 `sso_service` 写路径。
+4. **SSO client secret 并发轮换**（已回码，成立但未落地）：`sso_service.rs::rotate_client_secret`
+   是"读行 → 生成新 hash → 整行 update"，两次并发轮换各自基于同一旧快照 ⇒ 后写者把先写者的
+   新 secret 覆盖掉，**先调用方拿到的 secret 立刻失效**（用户以为轮换成功却登录不上）。
+   修法（下一轮）：`update_many` 带 `client_secret_hash = previous_hash` 期望谓词 + 影响行数判定，
+   0 行返回 409"已被他人轮换，请刷新"；配并发/陈旧快照用例。未在本轮落地的原因：该项属
+   安全域，需与 SSO 集成用例（client 凭证校验链）同轮验证，单独改会让本轮验证断面不完整。
 5. **前端深审**：本轮 8 条候选经回码 5 条失准、3 条属既有已修机制的变体（导出重入 / 双 toast /
    定时器清理），无新增可证伪缺陷；前端下一轮改走"逐页 e2e 断言 + 控制台错误采集"路线，
    不再以静态猜测为主。
@@ -131,7 +173,8 @@
 - **axum**：`cargo fmt` 0；`cargo clippy --all-targets -- -D warnings` 0；
   `service::sys_config_service` 10/10、`service::sys_msg_service` 23/23、
   `service::upload_config_service` 8/8、`ai::config_service` 1/1、
-  `service::sys_tenant_service` 18/18 全绿（4 个新用例均跑在真库 `migrated_db` 上）。
+  `service::sys_tenant_service` 18/18 全绿。本轮新增 6 条：真库行为用例 4
+  （平台写三例 + 渠道级联一例）+ 形状锁 2（`edit_channel_*` / `tenant_remove_*`）。
 - **门禁**：`cilocksynth` / `cilock` PASS（受管命令 8 条，全带 `--locked`）；
   `tenantsynth` / `tenant` PASS（起点真红 R2=1 已清，报告重跑为 8 条 R6/R8 信息级候选）；
   `dangaudit` PASS（新增 1 枚 lint-staged WIP 已按树哈希尺归档登记，24→23 枚 = 基线，
@@ -140,8 +183,12 @@
 - **链路级（真 HTTP + Redis 栈）**：`integration_tests::ai_config` **8/8**
   （含 `test_ai_config_update_hot_reload`、`test_ai_config_rejects_invalid_allowed_table_without_partial_write`）、
   `integration_tests::sys_msg` **13/13**（渠道 CRUD 链、批量删除去重、重试前置解析）、
-  `integration_tests::clear_fields` **3/3**（渠道 configJson 保留/显式清空）——
-  三项改动对应的真实业务链路均跑通。
+  `integration_tests::clear_fields` **3/3**（渠道 configJson 保留/显式清空）、
+  `integration_tests::upload_chunk` **5/5**（加测试串行临界区后）——
+  四项改动对应的真实业务链路均跑通。
+- **全量 lib（libtest 判据命令原样）**：`cargo test -j 4 --workspace --lib` ⇒
+  governance 24 / migration 15 / stepby-axum **2632 passed, 0 failed, 1 ignored**（371s）。
+  起点两红（VO 时间守卫 + 分片 429 假失败）均已转绿，见 §3.5/§3.6。
 - **vue**：本轮无前端代码改动（b335 的 15/15 守卫与 vue-tsc/eslint 已在上一提交验证）。
 - 未跑全量（变化面轮纪律；b337 为第 110 轮全量断面）。
 
@@ -161,7 +208,11 @@
 ## 7 终态（回填）
 
 - axum `0f76fac`（5 文件：平台配置批量写 / 渠道级联 / 租户复检 / AI+OSS 调用方 / 三组测试）、
+  axum `5e34edc`（3 文件：`format_tz_wallclock` 类型化出口 + job 展示改道 + 分片测试串行临界区）、
   根仓 `25d7bc7`（8 文件：`ci_lockfile_guard` + 租户白名单 + 审计报告 + 台账 + CHANGELOG + gitlink）。
-- 提交后复跑：`eolcheck` PASS、`dangaudit` PASS（23 枚全在基线）、`tenant` PASS、`cilock` PASS；
+- **全门禁扫（124 把）**：PASS 115 / FAIL 2 / UNRUN 7；两把 FAIL 已在本轮修复（§3.5/§3.6/§3.7），
+  7 把 UNRUN 是浏览器级套件（需要起服务，按 RUN-RECIPE 单独跑）。
+- 提交后复跑：`eolcheck` PASS、`dangaudit` PASS（23 枚全在基线）、`tenant` PASS、`cilock` PASS、
+  `recover` PASS（未定性 1→0）、`libtest` PASS（2632 passed）。
   `docdelta` UNRUN 属设计内（提交后无未提交 .md 差异）。
 - 三仓 tracked 干净；门禁数 124 不变。

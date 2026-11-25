@@ -218,5 +218,10 @@
     "verdict": "判据夹具（措辞样例，按设计不存在）",
     "reason": "b317 台账讨论 echo python scripts/x.py 这类\"注释/回显形态仍命中 finding\"的判据措辞样例，不是真实脚本引用；按字面补文件会污染脚本采集面。",
     "refs": "docs/optimization/quality-batch-317-2026-11-24.md:98"
+  },
+  "scripts/xxx.py": {
+    "verdict": "判据夹具（省略号式占位路径，按设计不存在）",
+    "reason": "b334 台账描述\"把六把门禁本体全部注释成 `# python scripts/xxx.py` 仍判绿\"的立案原形，xxx 是任意脚本名的占位写法；按字面补文件会污染脚本采集面，且会让该盐句失去\"随手一个脚本名\"的示范性。",
+    "refs": "docs/optimization/quality-batch-334-2026-11-25.md:35"
   }
 }
