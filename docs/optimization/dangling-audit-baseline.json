@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T02:57:13Z",
+  "generatedAt": "2026-11-25T03:32:00Z",
   "repos": {
     "": [
       {
@@ -630,6 +630,7 @@
     "5179f5a257dad7376de25abb71c78bbe32c7d5bf": "b322 提交 9fe9e18 时 lint-staged 留下的备份（prettier 前形态）。git diff 5179f5a 9fe9e18 仅 2 文件且全为 prettier 格式化差异（ElMessageBox.confirm 长参换行 / varsInvalid 长文案换行，语义逐字符相同）；格式化后版本已随 9fe9e18 落地（WIP tree 5b62515，HEAD^{tree} 40494f1）⇒ 无独有内容缺失。已以旧归档 tip fcfac1b 与本枚为父生成归档包装 2c49d78（tree=HEAD^{tree}=40494f1），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
     "841d571f7b6a560c1d4f82312e348719296acddd": "b323 提交 0c29076 时 lint-staged 留下的备份（prettier 前形态）。git diff 841d571 0c29076 仅 5 文件且全为 prettier 格式化差异（空行删减 / fetch 长链换行，语义逐字符相同）；格式化后版本已随 0c29076 落地（WIP tree 5decb45，HEAD^{tree} 5decb45——实测 rev-parse 同值）⇒ 无独有内容缺失。已以旧归档 tip 2c49d78 与本枚为父生成归档包装 aa92632（tree=HEAD^{tree}=5decb45），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
     "ac440ed2cb77b07dcdaaf0029b5113c2dd872b8b": "b324 提交 903cdf9 时 lint-staged 留下的备份（prettier 前形态）。git diff ac440ed 903cdf9 仅 2 文件且全为 prettier 格式化差异（el-button 属性换行 / isEditDirty 长表达式换行 / el-tabs 缩进对齐，语义逐字符相同）；格式化后版本已随 903cdf9 落地（WIP tree 56582b2+ 含格式化前形态，HEAD^{tree} 5b1eb49+ 为格式化后形态）⇒ 无独有内容缺失。已以旧归档 tip aa92632 与本枚为父生成归档包装 3082def（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base 核对可达。",
-    "4cba59f29a4bb038a6590114d797a754cf1f2459": "b325 vue 提交 d91959c 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 903cdf9，双父=HEAD+index）。git diff 4cba59f HEAD 仅 17 行 prettier 换行差异（cookies 链式换行 + 3 处 console.log 单行/多行）；两版去空白 md5 均为 ca57326b63c9b3cc9733707864ad8fb9 ⇒ 语义零差异，内容已完整落地在 HEAD(d91959c)。已双父包装并入 refs/archive/lint-staged-backups。"
+    "4cba59f29a4bb038a6590114d797a754cf1f2459": "b325 vue 提交 d91959c 时 husky lint-staged（prettier --write）生成的 WIP 备份（subject WIP on main: 903cdf9，双父=HEAD+index）。git diff 4cba59f HEAD 仅 17 行 prettier 换行差异（cookies 链式换行 + 3 处 console.log 单行/多行）；两版去空白 md5 均为 ca57326b63c9b3cc9733707864ad8fb9 ⇒ 语义零差异，内容已完整落地在 HEAD(d91959c)。已双父包装并入 refs/archive/lint-staged-backups。",
+    "bf0dc11549e13543ece51ce2e67530c5a9ad2e45": "b326 vue 提交 98ef421 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（双父：旧 HEAD d91959c + index）。git rev-parse bf0dc11^{tree}=5a57e258efc2111e553f2430ba15ea7ec577c973，与提交后 HEAD 98ef421^{tree} 逐字符相同，git diff --stat bf0dc11 HEAD 零输出、git diff bf0dc11^ bf0dc11 正是本轮 4 文件全部改动 ⇒ 钩子未改一字、无独有内容（树哈希纪律）。按 b86 §12 双父包装归档 30c9a57（父=dbf8598+bf0dc11，tree 同 WIP），更新 refs/archive/lint-staged-backups；本条 disposition 供 --update-baseline 逐枚登记。"
   }
 }
