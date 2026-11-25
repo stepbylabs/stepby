@@ -81,4 +81,6 @@
 
 ## 8 提交与门禁数（终态）
 
-（提交后回填：三仓提交哈希、门禁数）
+- **提交**：vue `73c54c8`（8 文件：request/upload 测试/导出守卫/三页导出/webHook API/main.mjs）→ 根仓 `a1e788b`（CI 守卫 + 租户白名单 + 2 报告产物 + 台账 + CHANGELOG + 悬挂基线 + 双 gitlink）；随后本文件终态回填提交。
+- **门禁数 124 不变**；起点 tenant 真红已转绿；悬挂 23 枚全在基线、red=[]。
+- 三仓 tracked 干净、双 gitlink 一致；本轮无后端生产码改动（axum HEAD 仍 `a20cac6`）。
