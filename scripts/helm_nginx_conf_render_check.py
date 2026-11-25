@@ -21,6 +21,8 @@ from _deps import require_yaml
 yaml = require_yaml("helm_nginx_conf_render_check")
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+# b337：stderr 同口径（FATAL 走 stderr，父进程按 UTF-8 捕获时 GBK 字节会毁掉整段输出）
+sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 # 输入一律取**本仓**（恢复树 C:\stepby-restore 已成为过期副本，读它等于给工作树发假绿）；
 # 渲染产物写系统临时目录，不在仓库里留未跟踪文件。
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

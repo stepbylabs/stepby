@@ -17,6 +17,8 @@ from _deps import require_yaml
 yaml = require_yaml("helm_render_matrix")
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+# b337：stderr 同口径（FATAL 走 stderr，父进程按 UTF-8 捕获时 GBK 字节会毁掉整段输出）
+sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 # chart 从**本仓**取（此前硬编码 C:/stepby-restore/merged——恢复树变成过期副本后，
 # 这个门禁会在旧文件上跑出"绿"，而工作树里的 chart 从没被验过）
 CHART_HOST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

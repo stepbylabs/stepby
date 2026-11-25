@@ -13,6 +13,15 @@
 
 ### 修复
 
+- **审计链删除与挂链写入无互斥 → 误报断链并永久掩盖真篡改**（b337）：`attach_chain_hash` 给行 X 挂链与"删掉 X 并登记锚点"是同一行的两个写者。交错序下删除方先读到 X 的 `chain_hash` 为 NULL（判成无链行、不登记锚点），挂链方随后写入 `H_X`，删除方再提交 —— 存活行 Y 的哈希是按 `H_X` 算的，verify 却从 X 的前驱直接算到 Y，判定 broken；而 verify 遇错即短路，断点之后的真篡改从此永久不可见。删除/清理改与链写入共用 `lock:oper_chain`（覆盖"段切分 → 登记锚点 → 删除 → 提交"），归档清理另在闸内**重算窗口统计**（首次统计在导出之前，大表数十秒内 NULL 行可能已被挂链）；存储不可用 503 fail-closed、锁被占用 3×300ms 退避后 429 且一行未删。含真库用例（持锁窗口 429 + 零删除 → 释放后清理 3 行 + 锚点尾哈希/模式正确）。
+- **定时任务启停/编辑/删除：DB 写序与调度器动作序可相反**（b337）：原 `change_status` 是"读旧态 → 无条件 UPDATE → 按旧态分支动调度器"，两个并发启停都以为自己是跃迁发起方，`add_job` 可能先于 `remove_job` 执行完 ⇒ 终态"界面显示运行、调度器里没有该任务"（任务自此不再触发直到重启）或"显示暂停、仍在跑"。改为**双层**：状态跃迁用 `WHERE job_id=? AND status=? AND del_flag='0'` 的 CAS（落败方重读，已是目标态则幂等，否则 409 + 明确文案），并用进程内单闸包住"读旧态 → 写库 → 动调度器"整窗（调度器是进程内对象，进程内互斥即可）；`add/edit/delete` 三个入口同闸。含真库 CAS 四断面用例 + 四入口闸位形状锁（带变异自检）。
+- **SSO 客户端密钥并发轮换：先返回的那把密钥生下来就无效**（b337）：轮换是"读整行 → update 整行"，两次并发都读到 `H0`，后写者把 `previous` 覆盖成同一个 `H0` ⇒ 先返回的明文既不是当前密钥也不在双密钥读取期，配置了它的 RP 立即断服，而两个请求都回 200。改为**期望摘要 CAS**（`WHERE sso_client_id=? AND client_secret_hash=?`），影响 0 行即 409 要求刷新；"结束双密钥读取期"共用同一把 CAS（否则会抹掉新一轮刚写入的过渡密钥）。
+- **L3 租户导航双向改父可成环**（b337）：`ensure_parent_valid` 是"读全表 → 内存上溯"的 check-then-act，与 UPDATE 之间无互斥 ⇒ A→B 与 B→A 同时提交成环，读侧钳制把两行的 L3 覆盖静默回退为平台默认，`count_children` 又让双方互相挡住删除。新增 `nav_tree_key(tenant_id)`（与 `menu_tree_key`/`dept_tree_key` 同构），`add`/`edit`/`remove` 三个写入口统一"抢闸 → `*_locked` 实现"，闸覆盖"父级校验 → 查重/复活 → 落库"整窗（`add` 与 `remove` 同闸另修"父已删子还在"与"判无子后并发挂子"）。
+- **一次性凭据弹窗可被 Esc / × 静默关闭，唯一一份明文永久丢失**（b337）：PAT 明文 / AK·SK / OAuth client secret 三个展示框只封了点遮罩，而 Element Plus 默认 `showClose`/`closeOnPressEscape` 均为 true —— 误触即丢失唯一副本（只能重新轮换，旧密钥立即失效）。两个对话框补 `:show-close="false"` + `:close-on-press-escape="false"`；`$modal` 新增不可关闭的 `alertSecret`，租户管理员初始密码改走它。含新守卫 `oneTimeSecret.guard.test.ts`（登记制 + 展示容器反查 + 合成双向）。
+- **前端错误页统计把"加载失败"渲染成"暂无数据"**（b337）：`loadStats` 的 catch 把 `stats` 置 null，模板落到 `<el-empty>暂无数据` —— 接口 500/403/超时与"这 7 天确实没有前端错误"逐像素相同，值班据此判断"线上没问题"；且绘图在 try 内，图渲染抛错会把已取到的统计一并清空。改走 `useWidgetLoad` 三态（从未成功 / 失败保留旧值 / 成功），失败态给"加载失败 + 重试"，已成功过再失败标注"显示 HH:mm:ss 的数据"，绘图单独 try/catch。
+- **TaskProgress 的 WS `open` 监听泄漏**（b337）：`wsService` 是模块级单例，登出只断连接不清监听器，而 `on('open', () => …)` 是匿名闭包、卸载时摘不掉 ⇒ 每「登出→登录」一次多一个孤儿监听，第 N 次登录后每次重连跑 N 遍对账（每遍 2 个 `GET /system/task`）。回调提成具名并 `off('open', …)`。
+- **录制回放轮询在页面卸载后继续跑**（b337）：`pollRun` 只靠票据退出，全文件没有卸载钩子作废票据 ⇒ 关页签后仍每 1.5s 调 `getRun` 最多 60 次，终态还对已卸载组件弹提示并写 ref。`onBeforeUnmount` 作废票据（与工作台 `invalidateRun` 同款）。
+- **表单构建器无"未保存离开"守卫**（b337）：画布只存在内存（无 localStorage/无后端草稿），侧栏跳转 / 关页签 / 刷新三条路径全无提示，而同仓 flow/report 设计器与 gen/editTable 都接了守卫。补 `useUnsavedChangesGuard`，快照含画布节点与表单配置。
 - **b335 遗留回归：VO 时间守卫把"配置时区墙钟"误判成 UTC 裸串**（b336，全量门禁抓出）：
   `common/datetime.rs` 的显示锁按 `.map(|t| t.format("%Y-%m-%d %H:%M:%S"))` 字形抓"库 UTC naive 裸转"，
   而 b335 修的 cron 下次执行时间用的是 croner 返回的 `DateTime<Tz>`（配置时区墙钟）——正确来源却被判红。

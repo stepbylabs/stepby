@@ -868,6 +868,8 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        # b337：stderr 同口径（FATAL 走 stderr，父进程按 UTF-8 捕获时 GBK 字节会毁掉整段输出）
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
     raise SystemExit(main())

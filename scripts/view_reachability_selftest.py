@@ -25,7 +25,19 @@ DB = os.path.join(ROOT, "stepby-axum", "data", "stepby.db")
 
 
 def run(args: list[str]) -> tuple[int, str]:
-    p = subprocess.run([sys.executable, SCAN] + args, capture_output=True, text=True, encoding="utf-8")
+    # b337：子解释器强制 UTF-8 模式（`-X utf8`）。只给父进程 `encoding="utf-8"` 不够：
+    # 子进程的 stderr 在管道上仍按 ANSI 码页（GBK）编码，父进程解码时会抛
+    # UnicodeDecodeError，两个变异夹具的输出变成空串 ⇒ 断言只看到"未 FATAL"，
+    # 真正的失败原因被解码器吃掉（本轮全量实测）。`errors="replace"` 是第二道：
+    # 万一还有非 UTF-8 字节，它会变成可见的 � 而不是空串——判据仍按文本断言，
+    # 但失败时人能看见原因（"取不到数不得读成没有"）。
+    p = subprocess.run(
+        [sys.executable, "-X", "utf8", SCAN] + args,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -33,6 +45,8 @@ def main() -> int:
     problems: list[str] = []
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        # b337：stderr 同口径（本脚本的 [ERR]/SYNTH_FAIL 走 stderr，只切 stdout 会被父进程解码器吃掉）
+        sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     except Exception:
         pass
     if not os.path.isfile(DB):

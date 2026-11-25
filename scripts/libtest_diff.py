@@ -39,6 +39,8 @@ import sys
 import tempfile
 
 sys.stdout.reconfigure(encoding="utf-8")
+# b337：stderr 同口径（只切 stdout 时诊断走 GBK，父进程按 UTF-8 捕获会整段丢）
+sys.stderr.reconfigure(encoding="utf-8")
 
 OK_RE = re.compile(r"^test ([\w:]+) \.\.\. ok", re.M)
 RESULT_RE = re.compile(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored")

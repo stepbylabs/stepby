@@ -26,6 +26,10 @@ R2 含**任何非 ASCII 字符**的脚本必须设置 stdio 编码，两种合�
    `sys.stdout.reconfigure(encoding="utf-8", …)`（新写法）或
    `sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", …)`（`e2e_assertion_scan.py`
    的既有写法）。纯 ASCII 脚本不要求（它打不出会炸的字符，加守卫只是噪声）。
+   **b337：`stderr` 也必须切**（直接 reconfigure / TextIOWrapper / 同一个 for 循环三条流
+   任一都算）。只切 stdout 时 FATAL 仍按 GBK 出去，父进程按 UTF-8 捕获会
+   `UnicodeDecodeError` 并把整段输出变成空串——判据红在"没看到那句话"，真原因被解码器吃掉
+   （本轮 `view_reachability_selftest` 实测：两个变异夹具双双误报）。
 R3 豁免表**必须带理由**，且"豁免了但其实已经合规"的文件也要报（否则豁免表会变第二份事实源，
    慢慢和代码脱节）。当前豁免 0 条。
 
@@ -74,6 +78,15 @@ MIN_FILES = 20
 # 上一版把正则钉成 `sys\.stdout\.reconfigure\(` ⇒ 七把已合规的门禁全部误报（刀口太窄的代价）。
 RECONFIGURE_RE = re.compile(r"\.reconfigure\s*\(\s*encoding\s*=")
 TEXTIOWRAP_RE = re.compile(r"=\s*io\.TextIOWrapper\s*\(")
+# b337：**stderr 也必须有守卫**。R2 原来只要求"存在任意 reconfigure"，于是
+# `sys.stdout.reconfigure(...)` 就算合规——而 FATAL/诊断几乎全走 stderr：
+# 在管道上它仍按 ANSI 码页（GBK）编码，父进程按 UTF-8 捕获时 `UnicodeDecodeError`
+# 会把**整段输出变成空串**，断言只能看到"没有那句话"（本轮 view_reachability_selftest
+# 实测：两个变异夹具都被误报成"未 FATAL"，真原因被解码器吃掉）。
+# 三种合规写法：直接 `sys.stderr.reconfigure(...)`、`sys.stderr = io.TextIOWrapper(...)`、
+# 或在同一个 `for` 循环里把两条流都切了（仓里 21 份脚本用的就是这种）。
+STDERR_RECONFIGURE_RE = re.compile(r"sys\.stderr\.reconfigure\s*\(")
+STDERR_TEXTIO_RE = re.compile(r"sys\.stderr\s*=\s*io\.TextIOWrapper\s*\(")
 # 只看会不会**打出**非 ASCII：源码里有中文（注释/文档串）但整份没有 print/emoji 输出，
 # 在 GBK 控制台上同样会炸——文档串不算输出，但注释里的中文不会打印。
 # 判据取宽（源码含非 ASCII 就要求守卫）而不是取窄：写窄了要精确区分"打印 vs 注释"，
@@ -93,12 +106,12 @@ def code_only(text: str) -> str:
 
     # 立案的形状
 
-    `has_guard` 原先是裸正则扫全文：把守卫注释掉（`# sys.stdout.reconfigure(...)`）、
+    守卫判定原先是裸正则扫全文：把守卫注释掉（`# sys.stdout.reconfigure(...)`）、
     或把它写进一个字符串（提示文案/日志样例），正则照样命中 ⇒ 判据认为"已合规"，
     而真正的第一行中文 print 仍会在 GBK 控制台上抛 `UnicodeEncodeError`。
     "写了守卫"与"守卫会被执行"是两件事，判据必须打在后者上。
 
-    # 为什么只用于 has_guard，不用于 is_non_ascii
+    # 为什么只用于守卫判定，不用于 is_non_ascii
 
     `is_non_ascii` 取宽（含注释也算非 ASCII）是**有意**的（见上方 NON_ASCII_RE 注释：
     精确区分"打印 vs 注释"是会漏的形状）。本函数只回答"这行守卫会不会执行"，
@@ -148,9 +161,50 @@ def code_only(text: str) -> str:
     return "".join(out)
 
 
-def has_guard(text: str) -> bool:
-    code = code_only(text)
+def has_stdout_guard(code: str) -> bool:
+    """stdout 是否有可执行的编码守卫（`code` 必须是 `code_only` 视图）。"""
     return bool(RECONFIGURE_RE.search(code) or TEXTIOWRAP_RE.search(code))
+
+
+def has_stderr_guard(text: str) -> bool:
+    """stderr 是否也被切到 UTF-8（入参是**原文**，不是 `code_only` 视图）。
+
+    第三种写法（`for stream in (sys.stdout, sys.stderr): stream.reconfigure(...)`）必须用
+    **语法树**判，不能用"循环后 N 个字符内出现 reconfigure"那种窗口：真实文件里 for 与
+    调用之间常夹着 5~10 行注释（`run-gates.py` 就是），窗口一大又会把文件末尾无关的
+    reconfigure 算进来（两个方向都会误判，本轮先撞的是前者）。
+
+    也别把 `code_only` 的输出喂给 ast：它把字符串字面量抹成空白，`encoding=     ,`
+    直接是语法错误（实测：所有 for 写法都被误判成"没有 stderr 守卫"）。AST 天然不看
+    注释、也不把字符串里的文本当成调用，正是这里需要的语义。
+    """
+    if STDERR_RECONFIGURE_RE.search(text) or STDERR_TEXTIO_RE.search(text):
+        return True
+    import ast
+
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        # 语法残缺：守卫的存在性无法证明 ⇒ 判缺席（与 code_only 的 fail-closed 同向）
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.For) or not isinstance(node.iter, ast.Tuple):
+            continue
+        targets = {
+            f"{e.value.id}.{e.attr}"
+            for e in node.iter.elts
+            if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name)
+        }
+        if not {"sys.stdout", "sys.stderr"} <= targets:
+            continue
+        for sub in ast.walk(node):
+            if (
+                isinstance(sub, ast.Call)
+                and isinstance(sub.func, ast.Attribute)
+                and sub.func.attr == "reconfigure"
+            ):
+                return True
+    return False
 
 
 def py_files(base: str, rel_dir: str) -> list:
@@ -195,33 +249,44 @@ def scan(root: str, min_files: int = MIN_FILES):
 
     out = []
     cjk_count = 0
+    # b337：`with_non_ascii` 必须**总是**统计。原来只在"零违规"时补算，
+    # 有违规时 stats 里没有这个键 ⇒ 自检拿 None 去比下限，把"真实违规"淹没成
+    # "采集面可疑"（两种失败只报出一种，且报错了方向）。
+    with_ascii = 0
     for rel in files:
         name = os.path.basename(rel)
         with io.open(os.path.join(root, rel), "r", encoding="utf-8", errors="replace") as fh:
             text = fh.read()
-        guarded = has_guard(text)
+        has_cjk = is_non_ascii(text)
+        if has_cjk:
+            with_ascii += 1
+        code = code_only(text)
+        guarded = has_stdout_guard(code)
+        stderr_guarded = has_stderr_guard(text)
         if name in EXEMPT:
-            if guarded or not is_non_ascii(text):
+            if (guarded and stderr_guarded) or not has_cjk:
                 out.append(f"{rel}: 登记了豁免，但它现在{'已带守卫' if guarded else '纯 ASCII'} ⇒ 豁免应删除（豁免表不得成为第二份事实源）")
             continue
-        if is_non_ascii(text) and not guarded:
+        if has_cjk and not guarded:
             cjk_count += 1
             out.append(
                 f"{rel}: 源码含非 ASCII 却没有设置 stdio 编码 ⇒ GBK 控制台上第一条中文 print 会抛 "
                 "UnicodeEncodeError。加 `sys.stdout.reconfigure(encoding='utf-8', errors='replace')`"
                 "（stderr 同口径）"
             )
-    stats = {"files": len(files), "non_ascii_unguarded": cjk_count}
+        elif is_non_ascii(text) and not stderr_guarded:
+            cjk_count += 1
+            out.append(
+                f"{rel}: 只切了 stdout，stderr 仍是 GBK ⇒ FATAL/诊断被父进程按 UTF-8 捕获时"
+                "UnicodeDecodeError，整段输出变成空串（断言只看到'没有那句话'）。"
+                "补 `sys.stderr.reconfigure(encoding='utf-8', errors='replace')`，"
+                "或在同一个 for 循环里同时切两条流"
+            )
+    stats = {"files": len(files), "non_ascii_unguarded": cjk_count, "with_non_ascii": with_ascii}
     if cjk_count == 0:
         # 正控：一条"含非 ASCII 且没守卫"都没找到，可能是判据自己坏了。
         # 用**总非 ASCII 文件数**做区分——真有中文脚本却全带守卫是合法的好结果，
         # 一份中文脚本都扫不到才是采集面坏了。
-        with_ascii = 0
-        for rel in files:
-            with io.open(os.path.join(root, rel), "r", encoding="utf-8", errors="replace") as fh:
-                if is_non_ascii(fh.read()):
-                    with_ascii += 1
-        stats["with_non_ascii"] = with_ascii
         if with_ascii == 0:
             return None, {"fatal": f"{len(files)} 个脚本里一个含非 ASCII 的都没有 ⇒ 非 ASCII 识别已失效，本条『零违规』不作结论"}
     return out, stats
@@ -265,11 +330,40 @@ FIXTURES = [
         "min_files": 1,
     },
     {
-        "name": "S2 reconfigure 写法 ⇒ 不得报（正控）",
+        # b337：只切 stdout 是最常见的"半个守卫"——FATAL 走 stderr 仍按 GBK 出去，
+        # 父进程按 UTF-8 捕获时整段输出变空串。必须与"完全没守卫"分开点名。
+        "name": "S2 只切 stdout ⇒ 必须报（stderr 仍是 GBK）",
         "files": {
             "scripts/a.py": (
                 'import sys\n'
                 'sys.stdout.reconfigure(encoding="utf-8", errors="replace")\n'
+                'print("判据通过 ✅")\n'
+            )
+        },
+        "expect": ["a.py", "stderr"],
+        "min_files": 1,
+    },
+    {
+        "name": "S2b stdout + stderr 都切 ⇒ 不得报（正控）",
+        "files": {
+            "scripts/a.py": (
+                'import sys\n'
+                'sys.stdout.reconfigure(encoding="utf-8", errors="replace")\n'
+                'sys.stderr.reconfigure(encoding="utf-8", errors="replace")\n'
+                'print("判据通过 ✅")\n'
+            )
+        },
+        "expect_none": ["scripts/a.py"],
+        "min_files": 1,
+    },
+    {
+        "name": "S2c for 循环同时切两条流 ⇒ 不得报（仓里 21 份脚本的既有写法）",
+        "files": {
+            "scripts/a.py": (
+                'import sys\n'
+                'for _stream in (sys.stdout, sys.stderr):\n'
+                '    if hasattr(_stream, "reconfigure"):\n'
+                '        _stream.reconfigure(encoding="utf-8", errors="replace")\n'
                 'print("判据通过 ✅")\n'
             )
         },
@@ -282,6 +376,7 @@ FIXTURES = [
             "scripts/a.py": (
                 "import io, sys\n"
                 "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding=\"utf-8\", errors=\"replace\")\n"
+                "sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding=\"utf-8\", errors=\"replace\")\n"
                 "print(\"判据 ✅\")\n"
             )
         },
@@ -294,7 +389,12 @@ FIXTURES = [
         "name": "S4 纯 ASCII 脚本不要求守卫（不得把规则写成一律加）",
         "files": {
             "scripts/a.py": "print('ok')\n",
-            "scripts/b.py": 'import sys\nsys.stdout.reconfigure(encoding="utf-8")\nprint("判据 ✅")\n',
+            "scripts/b.py": (
+                'import sys\n'
+                'sys.stdout.reconfigure(encoding="utf-8")\n'
+                'sys.stderr.reconfigure(encoding="utf-8")\n'
+                'print("判据 ✅")\n'
+            ),
         },
         "expect_none": ["scripts/a.py", "scripts/b.py"],
         "min_files": 1,
@@ -309,7 +409,7 @@ FIXTURES = [
     },
     {
         "name": "S5b 豁免已失效（文件其实带守卫）⇒ 必须报该豁免应删除",
-        "files": {"scripts/a.py": "import sys\nsys.stdout.reconfigure(encoding='utf-8')\nprint('判据 ✅')\n"},
+        "files": {"scripts/a.py": "import sys\nsys.stdout.reconfigure(encoding='utf-8')\nsys.stderr.reconfigure(encoding='utf-8')\nprint('判据 ✅')\n"},
         "expect": ["豁免应删除"],
         "min_files": 1,
         "exempt": {"a.py": "以前需要，现在不需要了"},
@@ -420,7 +520,7 @@ def selftest() -> int:
         return 1
     print(
         f"SYNTH_OK py_console_discipline {len(FIXTURES) + 2} 条双向"
-        f"（合成 {len(FIXTURES)} 组：2 种合规写法 + 纯 ASCII 不要求 + 注释/字符串里的守卫不算合规 + "
+        f"（合成 {len(FIXTURES)} 组：stdout+stderr 双流三种合规写法 + 只切 stdout 必报 + 纯 ASCII 不要求 + 注释/字符串里的守卫不算合规 + "
         f"豁免需保留/豁免脱节两向 + 3 类 FATAL 正控；另 2 条真实树自证：含非 ASCII 的脚本数下限、当前零违规）"
     )
     return 0

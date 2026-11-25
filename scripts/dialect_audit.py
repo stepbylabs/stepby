@@ -1087,6 +1087,8 @@ def selftest() -> int:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        # b337：stderr 同口径（只切 stdout 会让 FATAL 以 GBK 出去，父进程按 UTF-8 捕获即崩）
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="SQL 方言分支审计")
     ap.add_argument("--root", default=None, help="扫描根（默认脚本所在仓库根）")
     ap.add_argument("--gate", action="store_true", help="有 FINDING 时退出码 1")
