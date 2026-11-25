@@ -209,10 +209,13 @@
 
 - axum `0f76fac`（5 文件：平台配置批量写 / 渠道级联 / 租户复检 / AI+OSS 调用方 / 三组测试）、
   axum `5e34edc`（3 文件：`format_tz_wallclock` 类型化出口 + job 展示改道 + 分片测试串行临界区）、
-  根仓 `25d7bc7`（8 文件：`ci_lockfile_guard` + 租户白名单 + 审计报告 + 台账 + CHANGELOG + gitlink）。
-- **全门禁扫（124 把）**：PASS 115 / FAIL 2 / UNRUN 7；两把 FAIL 已在本轮修复（§3.5/§3.6/§3.7），
-  7 把 UNRUN 是浏览器级套件（需要起服务，按 RUN-RECIPE 单独跑）。
-- 提交后复跑：`eolcheck` PASS、`dangaudit` PASS（23 枚全在基线）、`tenant` PASS、`cilock` PASS、
-  `recover` PASS（未定性 1→0）、`libtest` PASS（2632 passed）。
-  `docdelta` UNRUN 属设计内（提交后无未提交 .md 差异）。
-- 三仓 tracked 干净；门禁数 124 不变。
+  根仓 `25d7bc7`（8 文件：`ci_lockfile_guard` + 租户白名单 + 审计报告 + 台账 + CHANGELOG + gitlink）、
+  根仓 `1253aa3`（4 文件：recover 占位路径定性 + 台账/CHANGELOG + 双 gitlink 前移）。
+- **全门禁扫（124 把）**：起点 PASS 115 / FAIL 2 / UNRUN 7；两把 FAIL 已在本轮修复
+  （§3.5 `libtest`、§3.6/§3.7 `recover`+分片假失败），7 把 UNRUN 是浏览器级套件
+  （需要起服务，按 RUN-RECIPE 单独跑）。
+- **终态复跑（12 把关键门禁）**：`libtest` PASS（571s，全量 lib 2632 passed）、`recover` PASS、
+  `eol` PASS、`dangaudit` PASS（23 枚全在基线）、`tenant` PASS、`cilock` PASS、`cicheckout` PASS；
+  `docdelta` 提交前 PASS（提交后 UNRUN 属设计内）。
+- 全量前端 vitest（全门禁扫顺带跑）：**342 文件 / 3144 测试全绿**。
+- 三仓 tracked 干净；门禁数 124 不变；双 gitlink = axum `5e34edc` / vue `6c114ea`。
