@@ -142,4 +142,9 @@ node 以 **exit 1** 结束，而 `run-gates.py` 的三态约定是 `0=PASS / 1=F
 
 ## 五、终态
 
-- 待回填：提交哈希、全量 libtest/vitest 实测数字。
+- 提交顺序：axum `dc519f2`（B1/B2/B3 + 配套迁移）→ vue `0ff311d`（体积回归 + 三处重库 + 门禁三态）
+  → 根仓 `9346a70`（台账/CHANGELOG/gitlink）→ 回填与本页 `ac57d8b`（悬挂归档登记）。
+- 悬挂：vue 提交触发 lint-staged 备份 `fab1280`，树哈希尺核对（`tree=f5369d0` = HEAD 整树、
+  `git diff --name-only` 空输出）后归档为 `3b178e0`（覆盖 209→210 枚，dispositions 记完整 40 位 sha），
+  复验 **23 枚、red=[]**。
+- 门禁：文档/悬挂子集 16 PASS / 0 FAIL / 1 UNRUN（docdelta 提交后无对象可判，属设计）。
