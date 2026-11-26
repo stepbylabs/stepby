@@ -165,6 +165,6 @@
 
 ## 五、终态
 
-- 提交顺序：axum（B1/B2/B3/B5 + F2 后端，`17a59e5`）→ vue（F1/F2/F3/F6，`19b17a2`）→ 根仓（G1/G2 + 台账 + CHANGELOG + 两个 gitlink，本批主提交）。
+- 提交顺序：axum（B1/B2/B3/B5 + F2 后端，`17a59e5`）→ vue（F1/F2/F3/F6，`19b17a2`）→ 根仓（G1/G2 + 台账 + CHANGELOG + 两个 gitlink，主提交 `96d6dd7`；其后的终态回填提交不再追记）。
 - 门禁收尾：文档/租户组 **15 PASS / 0 FAIL**（docdelta/docnum/heading/mdtable/eolcheck/nclaim/placeholder/tenantsynth/tenant）；静态组 **11 PASS / 0 FAIL**（rusthyg/cfgstruct/recover/linkaudit/cilock/hygqualified/pcdisc），合计 **26 把**。
 - 悬挂：起点 23 枚全在基线（`dangling_audit` 报"无新增"）；vue 本次 lint-staged 产生 1 枚备份 `8af3bd0`，按既有范式并入 `refs/archive/lint-staged-backups` 并登记 disposition。
