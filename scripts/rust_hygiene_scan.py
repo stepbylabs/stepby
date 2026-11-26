@@ -167,10 +167,16 @@ QUALIFIED: dict[tuple[str, str], str] = {
         "改成 `match`，两种结局现在都可观测），返回值 `Option<i64>` 只服务于测试断言；"
         "启动路径不得因自检失败而中断（同 3.7 SSO 自检口径）",
     # ---- spawn_unguarded（长驻/自带超时与审计的投递任务）----
-    ("src/service/sys_web_hook_service.rs", "let Ok(_permit) = gate.acquire_owned().await else {"):
-        "出站投递：超时由每条回调自身 timeout_secs（clamp MAX_TIMEOUT_SECS）负责，"
-        "panic 时 SemaphorePermit 随栈展开归还，结局落 web_hook_log + deliver() 内记录组件指标"
-        "（豁免注释见同文件 dispatch_event/emit 内层 spawn 上方）",
+    # b346：b345 把 16 permits 的出站闸从派发点下沉到 `deliver_body()` 唯一构造点后，
+    # 派发点里那行 `let Ok(_permit) = gate.acquire_owned().await else {` 已不存在
+    # （豁免锚点一改就静默失效，本脚本的"未命中对账"正是为此）。锚点改到两条派发轨道
+    # 各自的投递调用上——它就在 `tokio::spawn` 行的 ±10 行窗口内。
+    ("src/service/sys_web_hook_service.rs", ".deliver(&hook, &event_type, &payload, Some(LOG_SOURCE_DISPATCH))"):
+        "出站投递（dispatch_event 轨道）：超时由每条回调自身 timeout_secs（clamp "
+        "MAX_TIMEOUT_SECS）负责；panic 时 16 permits 的许可随栈展开归还（闸已收敛到 "
+        "deliver_body() 构造点）；结局落 web_hook_log + deliver() 内记录组件指标",
+    ("src/service/sys_web_hook_service.rs", ".deliver(&hook, &event_key, &payload, Some(LOG_SOURCE_DISPATCH))"):
+        "出站投递（事件目录 emit 轨道）：理由同上（同一把闸、同一套审计与指标）",
     ("src/common/background.rs", "tokio::spawn(async move {"):
         "本文件即守卫实现本身（spawn_tracked 的内层派生），不能再要求它自我豁免",
     ("src/scheduler/mod.rs", "let result = AssertUnwindSafe(execute_with_logging("):
