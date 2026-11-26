@@ -59,5 +59,5 @@
 ## 五、终态
 
 - 提交顺序：axum（B1 `7b9cbd0`）→ vue（F1+F2 `dd005b6`）→ 根仓（G1 + README + 台账 + CHANGELOG + 两个 gitlink，本批主提交）→ 回填。
-- 终态哈希：axum `7b9cbd0` / vue `dd005b6` / 根仓（主提交后回填，不再追记回填提交自身）。
-- 悬挂：vue 提交产生 husky WIP `3384968`，按树哈希纪律核对与归档（tree=HEAD 则纯备份）。
+- 终态哈希：axum `7b9cbd0` / vue `dd005b6` / 根仓主提交 `8dc4531`（其后的终态回填提交不再追记）。
+- 悬挂：vue WIP `3384968` tree 与 HEAD 整树相同 `16210001`、diff 零输出 ⇒ 双父包装 `b388482` 归档 + 完整 40 位 sha disposition 登记，复审 23 枚无新增。

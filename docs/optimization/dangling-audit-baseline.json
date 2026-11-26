@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T05:10:20Z",
+  "generatedAt": "2026-11-26T05:48:23Z",
   "repos": {
     "": [
       {
@@ -655,6 +655,7 @@
     "a0bd01142dcb8481fe4c445e547a2c1507446007": "lint-staged b338 备份：tree=a2b2d65997d26aabd82f0892b0b23b778bf23bad 与 HEAD c7f8e62 整树相同（git diff a0bd011 HEAD 空输出），内容即本轮已提交的 6 个前端文件，无未落地改动",
     "c2d92d02cf00a6b81e2ddb6a64eda6ed973024d8": "b339 提交 fefba53（时间列统一按本地时区渲染+两把守卫+锁屏重入+TOTP三态+刷新闸+交互一致性）时 lint-staged 留下的备份（WIP on main: c7f8e62）。git rev-parse c2d92d0^{tree} = fefba53^{tree} = 9d6bc26ad7538f4e7b4c22a37c84e02bb590233e（逐字符相同），git diff c2d92d0 fefba53 为 0 文件（零输出）⇒ 备份未携带任何未落地内容，b339 全部改动已随 fefba53 落库，树哈希尺成立、无独有内容缺失。已以旧归档 tip 994c712 与本枚为父生成归档包装 18fda5a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
     "b65e1eec1eba640d02f4086508a973bff1a765a0": "b339 提交 fefba53 时 lint-staged 留下的第二枚备份（同批两次 stash create，WIP on main: c7f8e62）。git rev-parse b65e1ee^{tree} = c2d92d0^{tree} = fefba53^{tree} = 9d6bc26ad7538f4e7b4c22a37c84e02bb590233e（逐字符相同），git diff b65e1ee fefba53 为 0 文件（零输出）⇒ 同批备份、内容与终态完全一致，无独有内容缺失。已并入归档包装 18fda5a（refs/archive/lint-staged-backups 前移）。",
-    "f1f0979b035169978222e0198717a84e2e4dd796": "b326 vue 提交 888ee65 时 husky lint-staged（eslint --fix/prettier --write）生成的 WIP 备份（subject WIP on main: fefba53——hook 运行时 HEAD 仍为本批父提交 b339 的 fefba53）。git rev-parse f1f0979^{tree} = HEAD(888ee65)^{tree} = 434811fd0ab705ec345dccf7506a8c813103e084；git diff f1f0979 HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。"
+    "f1f0979b035169978222e0198717a84e2e4dd796": "b326 vue 提交 888ee65 时 husky lint-staged（eslint --fix/prettier --write）生成的 WIP 备份（subject WIP on main: fefba53——hook 运行时 HEAD 仍为本批父提交 b339 的 fefba53）。git rev-parse f1f0979^{tree} = HEAD(888ee65)^{tree} = 434811fd0ab705ec345dccf7506a8c813103e084；git diff f1f0979 HEAD 零输出 ⇒ 内容已完整落地，纯 stash 备份。已双父包装并入 refs/archive/lint-staged-backups。",
+    "33849688f77fac78d822b635d9fc48705540a191": "b340 vue 提交 dd005b6 时 husky lint-staged（eslint --fix + prettier --write）生成的 WIP 备份（WIP on main: fef76ae）。git rev-parse 3384968^{tree} = DD005B6^{tree} = 16210001579bb5bfc1910003165330a254cb68c2（逐字符相同），git diff --stat 3384968 HEAD 零输出，git diff --stat 3384968^ 3384968 正是本轮 6 文件全部改动 ⇒ 钩子未改一字、内容已完整落地，树哈希尺成立。按 b86 §12 以旧归档 tip 937c466 + 本枚为父包装归档 b388482，refs/archive/lint-staged-backups 前移。"
   }
 }
