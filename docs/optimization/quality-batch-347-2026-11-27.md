@@ -123,7 +123,7 @@ tenant/scimGroup 命名空间 12 处 `t('k', [x])` + zh-CN/en-US `system.ts` 13 
 
 - **后端全量 lib**：**2688 passed / 0 failed / 1 ignored**（`live_db_smoke` 为文档化跳过，275s）——横切谓词 + 种子变更下无一处远处模块回归。
 - **前端全量 vitest**：**352 文件 / 3207 passed / 0 failed**（146s）。
-- 终态哈希：axum `50c332b85617add6205977b3d88a90e12390833e` / vue `6de10725ccf36ac0c9beee59faa10be0c6851965` / 根 `{{ROOT}}`。
+- 终态哈希：axum `50c332b85617add6205977b3d88a90e12390833e` / vue `6de10725ccf36ac0c9beee59faa10be0c6851965` / 根 `44734c5`。
 
 ## 六、经验
 
