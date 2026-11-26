@@ -20,6 +20,12 @@ Cargo.toml 与源码但漏提交 Cargo.lock 时，CI 会**静默重解析依赖*
    命令（install/fmt/audit/注释）不得误报。
 3. L3 采集面自证：真树至少命中 6 条受管 cargo 命令（低于此说明正则/文件读取坏了，
    不能把"没扫到"读成"没问题"）。
+4. L4（b340）README 环境/安装契约：从 `stepby-vue/package.json` 的 `engines.node`
+   与仓库锁文件集合、CI 的 pnpm 命令三处事实源派生，断言 README 快速开始段同步：
+   - 环境段声明的 Node 下限 == `engines.node` 的最低版本；
+   - 安装段 bash 代码块用 pnpm（与 CI 同一命令），且没有 `npm install` 作为安装命令。
+   - **只判代码块内的命令**：README 里"不要用 npm install"是说明文字，不是安装步骤；
+     把散文纳入采集面会造出"修对了也报红"的假阳性（b340 实测）。
 
 用法：
     python scripts/ci_lockfile_guard.py             # 本体（真树 workflows）
@@ -235,6 +241,27 @@ def selftest() -> int:
         errs.append(f"真树只命中 {total} 条受管 cargo 命令（<6）——采集面坏了，不得判绿")
     if all_problems:
         errs.extend(all_problems)
+
+    # L4 合成双向：真树正控必须绿；Node 漂移与 npm install 两个 victim 必须红；
+    # 散文里的 "npm install"（"不要用"说明）不得误报。
+    pkg_synth = '{"engines":{"node":">=22.13"}}'
+    readme_ok = (
+        "### 环境要求\n- **Node.js** ≥ 22.13（一致）\n\n"
+        "### 前端\n1. 安装依赖（不要用 npm install，会分叉）：\n```bash\ncd stepby-vue\n"
+        "pnpm install --frozen-lockfile\n```\n\n### 后端\n"
+    )
+    if _readme_contract_problems_from(readme_ok, pkg_synth, True):
+        errs.append("L4 正控被误判（真树口径的 README 应绿）")
+    node_drift = readme_ok.replace("≥ 22.13", "≥ 20")
+    if not _readme_contract_problems_from(node_drift, pkg_synth, True):
+        errs.append("L4 victim：Node 版本漂移（20 vs engines 22.13）必须被抓")
+    npm_victim = readme_ok.replace("pnpm install --frozen-lockfile", "npm install")
+    if not _readme_contract_problems_from(npm_victim, pkg_synth, True):
+        errs.append("L4 victim：安装段用 npm install 必须被抓（与 CI 分叉）")
+    no_frozen = readme_ok.replace("pnpm install --frozen-lockfile", "pnpm install")
+    if not _readme_contract_problems_from(no_frozen, pkg_synth, True):
+        errs.append("L4 victim：pnpm 安装缺 --frozen-lockfile 必须被抓")
+
     if errs:
         for e in errs:
             print(f"  ✗ {e}")
@@ -242,6 +269,78 @@ def selftest() -> int:
         return 1
     print(f"CI_LOCKFILE_GUARD SELFTEST_OK（合成双向 + 真树采集面 {total} 条）")
     return 0
+
+
+def _readme_contract_problems_from(readme_text: str, pkg_text: str, has_pnpm_lock: bool) -> list[str]:
+    """L4 纯判据：README 快速开始的环境/安装命令与三处事实源对齐。空列表=通过。
+
+    抽出纯函数是让 selftest 用合成文本双向（真读文件无法注入 victim）——本仓反复
+    自曝"锁与夹具不同源"，这里让真树与合成夹具走同一条判据。
+    """
+    import json
+
+    problems: list[str] = []
+    try:
+        engines_node = json.loads(pkg_text)["engines"]["node"]
+    except (KeyError, ValueError, TypeError) as e:
+        return [f"L4 读不到 engines.node（判据没跑，不得判绿）：{e}"]
+    # '>=22.13' / '^22.13.0' → '22.13'（README 写最低版本即可，不要求补丁位逐字相同）
+    m = re.search(r"(\d+\.\d+)", engines_node)
+    if not m:
+        return [f"L4 engines.node 值无法解析最低版本：{engines_node!r}"]
+    min_node = m.group(1)
+
+    text = readme_text
+    # 环境段：从 '### 环境要求' 到下一个 '###'。判据只落在这一段，避免正文里别处的
+    # Node 描述（如 CI 版本说明）被当成环境声明。
+    env_m = re.search(r"###\s*环境要求([\s\S]*?)(?=\n###\s|\Z)", text)
+    if not env_m:
+        problems.append("L4 README 找不到『环境要求』段（采集面失效，不得判绿）")
+    else:
+        env_block = env_m.group(1)
+        node_m = re.search(r"Node\.js[^\n]*?[≥>=\s]+(\d+\.\d+)", env_block)
+        if not node_m:
+            problems.append("L4 环境段找不到 Node.js 版本声明")
+        elif node_m.group(1) != min_node:
+            problems.append(
+                f"L4 README Node.js 声明 {node_m.group(1)} 与 engines.node 最低版本 {min_node} 漂移"
+            )
+
+    # 安装段：从 '### 前端' 到下一个 '###'。只取围栏代码块（` ```bash ... ``` `）内的命令。
+    # 行尾锚定：README 有两个『前端』标题——45 行『前端（stepby-vue）』是概览段，
+    # 161 行纯『前端』才是安装段。松匹配会先撞概览段、看不到安装命令而假红（b340 实测）。
+    fe_m = re.search(r"^###\s*前端[ \t]*\n([\s\S]*?)(?=^###\s|\Z)", text, re.M)
+    if not fe_m:
+        problems.append("L4 README 找不到『前端』安装段（采集面失效，不得判绿）")
+    else:
+        # 围栏在有序列表里带 3 空格缩进（`   ```bash`），\s* 必须放在反引号前。
+        blocks = re.findall(r"[ \t]*```(?:bash|sh|shell)[ \t]*\n([\s\S]*?)[ \t]*```", fe_m.group(1))
+        cmds = [ln.strip() for b in blocks for ln in b.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        installs = [c for c in cmds if re.match(r"^(?:npm|pnpm|yarn)\s+install\b", c)]
+        if not installs:
+            problems.append("L4 前端安装段代码块找不到依赖安装命令（采集面失效）")
+        else:
+            # 仓库只有 pnpm-lock.yaml ⇒ 唯一合法安装命令是 pnpm + frozen-lockfile。
+            pkg_mgr = "pnpm" if has_pnpm_lock else "npm"
+            for c in installs:
+                if not c.startswith(pkg_mgr + " "):
+                    problems.append(f"L4 安装命令用了 {c.split()[0]}，仓库锁文件要求 {pkg_mgr}（与 CI 分叉）")
+                if pkg_mgr == "pnpm" and "--frozen-lockfile" not in c:
+                    problems.append(f"L4 安装命令缺 --frozen-lockfile，与 CI 不一致：{c}")
+    return problems
+
+
+def _readme_contract_problems() -> list[str]:
+    """L4 外壳：从真树读三处事实源，交给纯判据。"""
+    readme = ROOT / "README.md"
+    pkg = ROOT / "stepby-vue" / "package.json"
+    if not readme.exists() or not pkg.exists():
+        return [f"L4 采集面缺失：README={readme.exists()} package.json={pkg.exists()}（不得冒充干净）"]
+    return _readme_contract_problems_from(
+        readme.read_text(encoding="utf-8"),
+        pkg.read_text(encoding="utf-8"),
+        (ROOT / "stepby-vue" / "pnpm-lock.yaml").exists(),
+    )
 
 
 def main() -> int:
@@ -262,6 +361,7 @@ def main() -> int:
     if total < 6:
         print(f"FATAL: 真树只命中 {total} 条受管 cargo 命令（<6）——采集面坏了")
         return 2
+    problems.extend(_readme_contract_problems())
     if problems:
         print("=" * 74)
         for p in problems:
@@ -269,7 +369,7 @@ def main() -> int:
         print("CI_LOCKFILE_GUARD 不通过")
         return 1
     print("=" * 74)
-    print(f"CI_LOCKFILE_GUARD PASS（{total} 条受管 cargo 命令均已锁版本）")
+    print(f"CI_LOCKFILE_GUARD PASS（{total} 条受管 cargo 命令均已锁版本 + README 环境/安装契约对齐）")
     return 0
 
 

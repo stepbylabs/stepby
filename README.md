@@ -121,8 +121,8 @@ stepby/
 
 ### 环境要求
 - **Rust** ≥ 1.96（推荐 stable 最新版）
-- **Node.js** ≥ 20
-- **pnpm** 或 **npm**
+- **Node.js** ≥ 22.13（与 `stepby-vue/package.json` 的 `engines.node` 一致；CI 用 22/24）
+- **pnpm** ≥ 11（仓库只有 `pnpm-lock.yaml`，CI 用 `pnpm install --frozen-lockfile`；**不要用 npm install**，会忽略锁文件装出与 CI 不同的依赖树）
 - **PostgreSQL 14+ / MySQL 8.0+ / SQLite**（任选其一）
 - **Redis** 6+
 
@@ -160,10 +160,10 @@ stepby/
 
 ### 前端
 
-1. 安装依赖：
+1. 安装依赖（必须用 pnpm——仓库只有 `pnpm-lock.yaml`，用 npm 会忽略锁文件导致依赖树与 CI 分叉）：
    ```bash
    cd stepby-vue
-   npm install
+   pnpm install --frozen-lockfile
    ```
 
 2. 配置后端地址（按需修改 `.env.development`）：
