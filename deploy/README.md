@@ -310,6 +310,20 @@ gunzip < stepby-2026-08-19.sql.gz | \
   psql -U "${POSTGRES_USER:-stepby}" "${POSTGRES_DB:-stepby}"
 ```
 
+用 `deploy/scripts/backup.sh` 产出的 `*_postgres.dump`（`pg_dump -Fc` 自定义格式）恢复时，
+必须带 `--single-transaction --set=ON_ERROR_STOP=1`：`--clean --if-exists` 先 DROP，而
+`pg_restore` 默认**逐对象独立事务且遇错继续**，缺这两项时失败会留下"部分新表 / 部分被
+DROP 没建回 / 部分旧表"的混合态。口令走 `PGPASSWORD`，不进 argv：
+
+```bash
+PGPASSWORD="<口令>" pg_restore --clean --if-exists --no-owner \
+  --single-transaction --set=ON_ERROR_STOP=1 \
+  --dbname="postgresql://<user>@<host>:5432/<db>" stepby_backup_*_postgres.dump
+```
+
+`scripts/rollback.sh --to <image> --db-restore <产物> --confirm` 已按同一口径执行（先停应用、
+备份现库，恢复完成后再起应用并判健康）；带 `--db-restore` 的失败路径不自动退回镜像。
+
 ### 推送异地 / 定时
 
 仓库提供 `scripts/backup-db.sh`（可 cron 调度）。建议：

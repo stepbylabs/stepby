@@ -19,6 +19,11 @@ helm 的 readinessProbe 指向 `/ready`；livenessProbe/startupProbe 保持 `/he
   ④ rollback.sh 的 HEALTH_URL **默认值设置行**必须命中 `/ready`、不得是 `/prod-api/health`
      （b281：/health 恒 200，回滚链路用它判恢复 ⇒ DB DOWN 也误报"回滚完成"退出 0）。
      定位精确到"赋值动作那一行"（b280 G1 教训：不用固定字符窗滑进别的函数/注释）。
+  ⑤ rollback.sh 里**恢复语义**的 pg_restore（带 --clean，即先 DROP 再建）必须同时带
+     `--single-transaction` 与 `--set=ON_ERROR_STOP=1`（b326 B1）：默认逐对象独立事务 +
+     遇错继续 + --clean 先 DROP ⇒ 失败留下"部分新表/部分被 DROP 没建回/部分旧表"的混合态；
+     此时 backend 已停、tag 已改，且 --db-restore 路径明确不自动退回 ⇒ 生产停机 + DB 混合态。
+     只读的 `pg_restore --list`（backup.sh:159）不算恢复语义，不纳入判据。
 
 用法：python scripts/probe_path_audit.py [--selftest]
 """
@@ -184,6 +189,53 @@ def audit_rollback_health_url(rollback_sh: str):
     return out
 
 
+def pg_restore_restore_lines(text: str):
+    """定位 rollback.sh 里**恢复语义**的 pg_restore 行（剥注释；只读 --list 不算）。
+
+    命中条件：同一行含 `pg_restore` 与 `--clean`（先 DROP 再建，失败会留混合态）。
+    行首注释不算；`pg_restore --list`（只读清单）不算——backup.sh:159 那条是只读枚举，
+    把它算进来会误报无关的只读调用（把合规判违禁比漏报更伤门禁可信度）。
+    返回 [(行号, 行文本), ...]；空列表 = 定位失败，判据 fail-closed。
+    """
+    if not text:
+        return []
+    out = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith("#"):
+            continue
+        if "pg_restore" not in line or "--clean" not in line:
+            continue
+        if re.search(r"pg_restore\s+--list\b", line):
+            continue
+        out.append((lineno, line))
+    return out
+
+
+def audit_rollback_pg_restore_atomicity(rollback_sh: str):
+    """恢复语义的 pg_restore 必须带 --single-transaction + --set=ON_ERROR_STOP=1。"""
+    if not rollback_sh:
+        return ["<判据源缺失：scripts/rollback.sh 读不到 ⇒ pg_restore 原子性判据没跑成>"]
+    lines = pg_restore_restore_lines(rollback_sh)
+    if not lines:
+        return ["rollback.sh 找不到恢复语义的 pg_restore 行（带 --clean）⇒ 判据没跑成"]
+    out = []
+    for lineno, line in lines:
+        if not re.search(r"--single-transaction\b", line):
+            out.append(
+                "rollback.sh:%d 恢复语义 pg_restore 缺 --single-transaction"
+                "（默认逐对象独立事务 + --clean 先 DROP ⇒ 失败留半恢复混合态）: %s"
+                % (lineno, line[:160])
+            )
+        if not re.search(r"--set\s*=?\s*ON_ERROR_STOP\s*=?\s*1\b", line):
+            out.append(
+                "rollback.sh:%d 恢复语义 pg_restore 缺 --set=ON_ERROR_STOP=1"
+                "（默认遇错继续，DROP 之后不建回也不报错）: %s"
+                % (lineno, line[:160])
+            )
+    return out
+
+
 def selftest():
     """合成正反用例：正常、三种探针错位、路由漏接、handler 恒 200 都必须被抓。"""
     good_dep = """          startupProbe:
@@ -274,6 +326,52 @@ fn ready_status_code(db: &str, shared_store: &str) -> StatusCode {
                              '    HEALTH_URL="http://127.0.0.1:${WEB_PORT:-8088}/prod-api/health"'))
     check_rb("反控：找不到默认值设置行（fail-closed）", True, "# 没有 HEALTH_URL 赋值\n")
     check_rb("反控：判据源缺失", True, None)
+
+    # b326 B1：恢复语义 pg_restore 原子性判据（同一把 probe 门禁内追加，不新增 GATES 条目）
+    good_rb_restore = (
+        "# 注释里的旧口径 pg_restore --clean --if-exists 不应被判\n"
+        '    log "pg_restore --clean --if-exists --no-owner --single-transaction --set=ON_ERROR_STOP=1 --dbname=x f.dump"\n'
+        '    PGPASSWORD="$p" run pg_restore --clean --if-exists --no-owner --single-transaction --set=ON_ERROR_STOP=1 --dbname="$db" "$f"\n'
+        '    pg_restore --list "$f"  # 只读清单，不算恢复\n'
+    )
+
+    def check_rb_restore(label, expected_bad, text):
+        nonlocal bad
+        violations = audit_rollback_pg_restore_atomicity(text)
+        if expected_bad and not violations:
+            print("✘ SELFTEST：%s 应报却没报" % label)
+            bad += 1
+        elif not expected_bad and violations:
+            print("✘ SELFTEST：%s 不应报却报了：%s" % (label, violations))
+            bad += 1
+        else:
+            print("  ✓ %s" % label)
+
+    # 正探针：好样本必须真被采集到（0 违规也可能是"一行都没扫到"的假绿）
+    if not pg_restore_restore_lines(good_rb_restore):
+        print("✘ SELFTEST：pg_restore 恢复行正探针为 0（采集面失效，不是通过）")
+        bad += 1
+    check_rb_restore("正控：恢复行带齐原子+fail-closed、注释/--list 不误判", False, good_rb_restore)
+    check_rb_restore(
+        "反控：实际恢复行缺 --single-transaction",
+        True,
+        good_rb_restore.replace(" --single-transaction", ""),
+    )
+    check_rb_restore(
+        "反控：实际恢复行缺 --set=ON_ERROR_STOP=1",
+        True,
+        good_rb_restore.replace(" --set=ON_ERROR_STOP=1", ""),
+    )
+    check_rb_restore(
+        "反控：只改提示行丢开关也要转红（同一渲染分支）",
+        True,
+        good_rb_restore.replace(
+            'log "pg_restore --clean --if-exists --no-owner --single-transaction --set=ON_ERROR_STOP=1',
+            'log "pg_restore --clean --if-exists --no-owner',
+        ),
+    )
+    check_rb_restore("反控：找不到恢复行（fail-closed）", True, "# 只有注释\n")
+    check_rb_restore("反控：判据源缺失", True, None)
     return bad
 
 
@@ -282,13 +380,16 @@ def main():
         return selftest()
     violations = audit(_read(DEPLOYMENT_REL), _read(PUBLIC_ROUTER_REL), _read(HEALTH_RS_REL))
     # b281：同一把 probe 门禁内追加回滚链路默认值判据（不新增 GATES 条目）
-    violations += audit_rollback_health_url(_read(ROLLBACK_SH_REL))
+    # b326 B1：同一把门禁内追加恢复语义 pg_restore 原子性判据（仍不新增 GATES 条目）
+    rollback_sh = _read(ROLLBACK_SH_REL)
+    violations += audit_rollback_health_url(rollback_sh)
+    violations += audit_rollback_pg_restore_atomicity(rollback_sh)
     if violations:
         print("❌ 探针接线判据不通过：")
         for v in violations:
             print("  · " + v)
         return 1
-    print("✅ 探针接线判据通过：readiness=/ready、liveness/startup=/health、后端 /ready 已接线、rollback 默认端点=/ready")
+    print("✅ 探针接线判据通过：readiness=/ready、liveness/startup=/health、后端 /ready 已接线、rollback 默认端点=/ready、恢复 pg_restore 原子+fail-closed")
     return 0
 
 

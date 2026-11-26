@@ -286,7 +286,9 @@ if [[ -z "$DB_RESTORE" ]]; then
     log "  若新版本已写入与旧版本不兼容的数据，用备份恢复："
     log "    1) 产物由 deploy/scripts/backup.sh 生成；先核对校验和："
     log "       (cd <BACKUP_DIR> && sha256sum -c <产物>.sha256)"
-    log "    2) PostgreSQL：口令走 PGPASSWORD 环境变量，pg_restore --clean --if-exists --no-owner --dbname=<无口令 conninfo> <产物>.dump"
+    log "    2) PostgreSQL：口令走 PGPASSWORD 环境变量，pg_restore --clean --if-exists --no-owner --single-transaction --set=ON_ERROR_STOP=1 --dbname=<无口令 conninfo> <产物>.dump"
+    log "       （--single-transaction + --set=ON_ERROR_STOP=1 必带：pg_restore 默认逐对象独立事务且遇错继续，"
+    log "         配合 --clean 先 DROP 会把失败现场留成「部分新表/部分被 DROP 没建回/部分旧表」的混合态）"
     log "    3) MySQL     ：gzip -dc <产物>.sql.gz | mysql -h <host> -u <user> <db>"
     log "  要本脚本代劳（自动停应用 → 备份现库 → 恢复 → 起应用 → 判健康）："
     log "    $0 --to <image> --db-restore <产物> --confirm"
@@ -318,7 +320,7 @@ fi
 
 case "$DB_RESTORE" in
     *_postgres.dump)
-        log "pg_restore --clean --if-exists 恢复到目标库"
+        log "pg_restore --clean --if-exists --single-transaction --set=ON_ERROR_STOP=1 恢复到目标库（失败整体回滚，不留半恢复混合态）"
         # b316 D1：口令必须走 PGPASSWORD 环境变量，不进 argv（同机 ps /
         # /proc/<pid>/cmdline 可读）。此前整条 DATABASE_URL（含明文口令）直接塞进
         # --dbname，既进 argv，dry-run 时又被 run() 打印进日志。与同仓 backup.sh
@@ -342,7 +344,13 @@ case "$DB_RESTORE" in
         pg_safe_db="postgresql://${pg_user}@${pg_hostdb}"
         [[ -n "$pg_query" ]] && pg_safe_db="${pg_safe_db}?${pg_query}"
         # --clean --if-exists：先 DROP 再建，避免"旧对象还在 ⇒ 恢复半成功"的混合结构。
-        PGPASSWORD="$pg_pass" run pg_restore --clean --if-exists --no-owner --dbname="$pg_safe_db" "$DB_RESTORE"
+        # b326 B1：必须再带 --single-transaction + --set=ON_ERROR_STOP=1。默认 pg_restore
+        # 逐对象独立事务、遇错继续；配合 --clean 先 DROP，任何一步失败都会留下"部分表已换
+        # 新结构、部分表被 DROP 没建回、部分表还是旧结构"的混合态。此时 backend 已在第 3 步
+        # 停掉、:prod tag 已改，而本路径明确不做自动退回 ⇒ 生产停机 + DB 混合态。
+        # 两项开关与 --clean/--if-exists 兼容，且与应用层 sys_backup_service.rs::pg_restore_args()
+        # 的原子+fail-closed 契约同口径（形状锁在 scripts/probe_path_audit.py）。
+        PGPASSWORD="$pg_pass" run pg_restore --clean --if-exists --no-owner --single-transaction --set=ON_ERROR_STOP=1 --dbname="$pg_safe_db" "$DB_RESTORE"
         ;;
     *_mysql.sql.gz)
         rest="${DATABASE_URL#mysql://}"

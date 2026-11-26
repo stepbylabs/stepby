@@ -13,6 +13,11 @@
 
 ### 修复
 
+- **手写列表页失败态不可见（b326，P1）**：`listFailureClearsRows` 守卫 CASES 硬编码 4 页，磁盘派生后发现 5 页（4 profile 页 + TenantDomainPanel）失败 catch 只置 `loadError=true` 不清行集 ⇒ 翻页刷新失败时旧行遮住 `#empty` 槽、失败态与重试完全不可见。守卫改磁盘派生 + 有/无 total 两型判据 + EXCLUDE 活性指纹 + 逐文件原地变异；5 页业务码连带清空行集（patToken 另归零 total）。
+- **confirm 重入闸与必填星号守卫语义洞（b326，P2）**：`confirmReentrancy` 三腿不检查置位 `= true`（删掉后早退成死代码仍绿）⇒ 加第四腿 + 反例夹具；`fakeRequiredField` 只认 prop 存在 + 整文件有 rules ⇒ 升级为规则对象键解析、required prop 必须有 `required: true` 规则，三型违规夹具。
+- **表单设计器 undefined 脏值 + 图标搜索残留（b326，P2）**：`RightPanel.setDefaultValue` 把种子 undefined 显示成字面文本，续写固化 `undefinedX` 进生成配置——空值折算为空显示 + drawingDefault 种子根因归一；`IconsDialog` 搜索词跨开关残留遮蔽图标全集——开窗复位。
+
+
 - **表格时间列把 UTC 裸串当本地时间显示**（b339）：后端统一 UTC 存储并序列化为带 `Z` 的
   RFC3339，而 21 个表格列直接 `prop` 绑定、9 处详情直接插值 ⇒ 屏幕上是
   `2026-11-26T05:45:12Z` 且比中国时区少 8 小时；同一页两个 Tab 里同一字段一个走 `parseTime`、
