@@ -107,7 +107,7 @@ GET /system/user/{id} 兼任详情查看与编辑回显，此前只做 M1 掩码
 - **axum 变化面**：19 过滤词族（auth/msg/notice/flow/report/menu/dept/scheduler/job/ai/field_perm/tenant/pii/binding/config/settings/rbac/write_guard/excel/ws）**1298 passed / 0 failed**（153s；含修复后 WS 全族、msg 契约反转用例、dept 三写口形状锁、B7 修复验证）；clippy --tests 0 warning。
 - **vue 变化面**：vuetsc 0 / eslint 0 / prettier 0；变化面 vitest **78 例绿**（alert/ai/online/dashboard/designer/register/守卫 10 文件 68 例 + layout/i18n 8 文件 100 例中的变化面部分）。
 - **门禁**：docnum（含新限流对账腿，selftest 6+3 夹具）/mdtable/docgate/gatesynth/helmmatrixsynth PASS；电池 124→125 把（AGENTS/TESTING 同步）。
-- **终态哈希**：axum `b93fe85` / vue `c9bdfe4` / 根 `34d3bf8`。
+- **终态哈希**：axum `b93fe85` / vue `c9bdfe4` / 根 `cc71c88`（含悬挂归档补记 f4240aa）。
 
 ## 八、经验
 
