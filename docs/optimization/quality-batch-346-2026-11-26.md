@@ -178,7 +178,7 @@ if !is_super && !perms.iter().any(|p| p == RECORD_PERM) { /* 403 */ }
 
 - stepby-axum：`4229079`（17 文件，+546/−150）
 - stepby-vue：`68e233d`（12 文件，+329/−73）
-- 根仓：`5573cf3`（6 文件，+207/−8）+ 本条回填
+- 根仓：`5573cf3`（台账 + CHANGELOG + 门禁锚点 + 悬挂证据 + 双仓指针）、`36714dd`（终态回填）、`d42d922`（真实进程冒烟断面）
 - 三仓工作树干净；gitlink 与子仓 HEAD 逐字一致（axum `42290796541c` / vue `68e233d7e61f`）
 - 悬挂审计：合计 24 枚全在基线，本轮 lint-staged 备份 `6f1b42c` 已归档并入 `refs/archive/lint-staged-backups`（归档 tip `3834e84`，覆盖 226 枚），`red=[]`
 - 门禁静态族全 PASS（清单见 §四）
