@@ -70,7 +70,9 @@ SCOPE_DIRS = [
     os.path.join("stepby-vue", "scripts"),
 ]
 # 根级零散脚本：只列**已入库**且需要覆盖的少数几个（目录级扫描会带进未跟踪探针）。
-SCOPE_FILES = [os.path.join("stepby-axum", "_start_server.py")]
+# b347：`stepby-axum/_start_server.py` 已正名为 `stepby-axum/scripts/start_server.py`
+# （git mv，路径由 scripts/ 目录扫描覆盖，本清单不再单列；根级清单当前为空）。
+SCOPE_FILES = []
 MIN_FILES = 20
 
 # 两种合规写法都认，且**不要求接收者写成 `sys.stdout`**：仓里更常见的形状是
