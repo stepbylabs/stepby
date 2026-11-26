@@ -53,10 +53,16 @@
 
 ## 二、验证断面
 
-- **前端全量 vitest**：`node vitest.mjs run --maxWorkers=4` **348 文件 / 3176 例全绿**（改了 3 把守卫扫描刀口 + 5 页业务码 + 2 个设计器组件，按铁律④共享工具全量级联）。
+- **后端全量 lib**：`cargo test --lib` **2670 passed / 0 failed / 1 ignored**（262s，较 b325 终点净增 ~58 例；改共享判据 `common::alive` 后三次全量级联：首跑抓出 dashboard 形状锁折行失配 1 例、二跑抓出 flow 形状锁旧形状失配 1 例，均当轮修复后终跑全绿）。clippy 0 警告、fmt 0。
+- **前端全量 vitest**：`node vitest.mjs run --maxWorkers=4` **348 文件 / 3176 例全绿**（3 把守卫扫描刀口 + 5 页业务码 + 2 设计器组件，按铁律④共享工具全量级联）；vue-tsc --noEmit 0、eslint 0、prettier 0（12 个改动文件）。
 - **前端门禁**：`vitest`/`eslint`/`docnum`/`assertscan` 6/6 PASS（assertscan 在 D1 判据收紧 + 5 页修复后转绿）。
-- **前端类型/lint**：vue-tsc --noEmit 0、eslint 0（12 个改动文件）。
 - **三守卫定向**：`listFailureClearsRows`/`confirmReentrancy`/`fakeRequiredField` 18/18 绿（D1 真实树由红转绿，D2/D3 变异夹具全过）。
 - **B-1 形状锁门禁**：`probe`/`secretargv` 4/4 PASS；`bash -n scripts/rollback.sh` OK。
-- **后端**：全量 lib 在跑（A 组改共享判据 `common::alive`，按铁律全量级联），收口回填。
+- **门禁全集**：变化面 `docnum`/`eolcheck`/`cfgparity`/`assertscan`/`probe`/`fencesynth` **10/10 PASS**；电池仍 **124 把**；docdelta R1/R2 双零。
 - **辅助核查（开场，全排除）**：clippy 0、生产码无真 TODO（Rust 3 处/前端 0 处均注释）、守卫族基线 398 例全绿、两语言叶子键对齐。
+- **悬挂**：vue lint-staged 1 枚 WIP `f1f0979`（tree 与 HEAD 整树相同 `434811fd`、diff 零输出）双父归档 `937c466` + 完整 sha 证据登记，复审零新增。
+
+## 三、终态
+
+- **提交链**（注：本批编号 b326 落在并行会话 b336–b339 **之后**提交——多会话共享工作区，编号与提交顺序交错属既有现象，改动文件域与本批台账逐项对应，无交叠覆盖）：axum `9d11cf1` → vue `888ee65` → 根仓 `1606235`（gitlink 同步）→ 本终态回填提交。
+- **与本批改动交互的并行批次**：b337 L3 导航写闸 / b338 RBAC 关联闸 / b339 分页确定性均触碰 `sys_tenant_service.rs` 等同文件——本批全量测试在**合并态工作树**（含 b339 全部提交 + 本批改动）上跑绿 ⇒ 零冲突实证；本批 `git add` 前工作树洁净（`git status` 仅含本批授权域文件）⇒ 无并行未提交遗留被裹挟。
