@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T19:24:22Z",
+  "generatedAt": "2026-11-26T21:48:03Z",
   "repos": {
     "": [
       {
@@ -273,6 +273,7 @@
         "656bdede139b6c759ab3d55191ba513935510829",
         "67ad532af50301299c562ed766c3a86fa08486de",
         "6acadb5c0cea3afed5d111a2798e2b0a0ff76b38",
+        "6be5bdb77f42f4e7629288af3fe1e774d3100b11",
         "6c11ed041047d71ca62115e9f064f8d4d626a995",
         "6d9c976eba6f76b758ed8ecf7be29e25f822899d",
         "6f1b42c240c4dc61fdda43f10873732c8e110386",
@@ -678,6 +679,9 @@
     "4f48d691c05218f68729f6baa91f22b8abbefd60": "b344 vue 提交 534de2a 时 lint-staged 的 original-state 备份（WIP on 4e3b2eb）。取证：git rev-parse 4f48d691c05218f68729f6baa91f22b8abbefd60^{tree} = 534de2a^{tree} = d1e134672b857d787eb3b27a4fac026f5f142ed8（逐字符相同），git diff --name-only 4f48d69 HEAD 零输出 ⇒ 无独有内容缺失。已以旧归档 tip ac59ec738a5ee5e37d58d7e560440fc39e11a042 与本枚为父双父包装 c090a999ea212891eb30ea9377feef01fe468744（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 为真。",
     "bce45a216da8987b5963d24b85307d60d24d866c": "b345 vue 提交 d115634 时 lint-staged 的 original-state 备份（WIP on 534de2a）。取证：git rev-parse bce45a216da8987b5963d24b85307d60d24d866c^{tree} = d115634^{tree} = f7fe02c7348d08703cb9f6a6e51c4d4127db0b81（逐字符相同），git diff --name-only bce45a2 HEAD 零输出 ⇒ 无独有内容缺失。已以旧归档 tip c090a999ea212891eb30ea9377feef01fe468744 与本枚为父双父包装 71f1dd9fd4a748d115acffd14eaea31a1c37a5ea（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 为真。",
     "6f1b42c240c4dc61fdda43f10873732c8e110386": "b346 提交 68e233d 时 lint-staged 留下的备份。git rev-parse 6f1b42c^{tree} = HEAD(68e233d)^{tree} = 0e145add07783a66f8f8cf7fb19a189bf0984d0c（逐字符相同），git diff --stat 6f1b42c HEAD 输出为空（0 文件）⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（归档 tip 3834e84）。",
-    "9a6a1c2457714020816aaa723de3af822123be5c": "b347 提交 6de1072 时 lint-staged 留下的备份。git rev-parse 9a6a1c2^{tree} = HEAD(6de1072)^{tree} = 355c56cd8d3db64cc0e019eace1689bd6f4019eb（逐字符相同），git diff --stat 9a6a1c2 HEAD 输出为空（0 文件 0 行）⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（归档 tip e2bf2d851f9bf876266a88037c5e6022ae7f4e7c，b346 tip 3834e84 的直接后继，两父分别为旧 tip 与本备份）。"
+    "9a6a1c2457714020816aaa723de3af822123be5c": "b347 提交 6de1072 时 lint-staged 留下的备份。git rev-parse 9a6a1c2^{tree} = HEAD(6de1072)^{tree} = 355c56cd8d3db64cc0e019eace1689bd6f4019eb（逐字符相同），git diff --stat 9a6a1c2 HEAD 输出为空（0 文件 0 行）⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（归档 tip e2bf2d851f9bf876266a88037c5e6022ae7f4e7c，b346 tip 3834e84 的直接后继，两父分别为旧 tip 与本备份）。",
+    "befc100749fa79768e5dd5a5fddfdbb9b7bb70d0": "b348 的 git stash push 二分快照（裁决'WS 测试失败是不是我改的'）。修复中途态树 19b4926f，最终内容已全部落地 b93fe85（shutdown/锁定键归一等）；已并入 refs/archive/lint-staged-backups（axum tip 00cbbef，f7918e6 的直接后继，父含本快照与 421b005）。",
+    "421b00579e4ed550c52b9472dda172eadae31d51": "b348 第二次 git stash push 二分快照（另一 shell 通道对照）。修复中途态树 7aea73cb，最终内容已全部落地 b93fe85；与 befc100 同批并入 refs/archive/lint-staged-backups（tip 00cbbef）。",
+    "6be5bdb77f42f4e7629288af3fe1e774d3100b11": "b348 vue 提交 c9bdfe4 时 lint-staged 留下的备份。git rev-parse 6be5bdb^{tree} = HEAD(c9bdfe4)^{tree} = 52db26fa4e9361ad7c47c3487c7f1e550c1cb970（逐字符相同），git diff --stat 6be5bdb HEAD 输出为空 ⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（vue tip 69bc5ee0，3834e84 链的直接后继）。"
   }
 }
