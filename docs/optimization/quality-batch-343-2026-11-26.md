@@ -76,7 +76,11 @@ HeaderNotice markRead、totp keyGen、file PDF 预览——request 层 errorHub 
 - axum：fmt 0 / clippy 0 warning / check 0；三项守卫 1+1+1 绿，变异实证 3 次（2→实际2红、条件改true红、兜底2→1红）全部精确转红并还原（备份一律 D:\tmp，/tmp 在 C 盘满时不可靠）。
 - vue：vue-tsc 0 / eslint 0 / prettier 0；变化面 vitest 114 例全绿（5 文件）；i18n parity 46 例绿。
 - 变异实证纪律升级：备份文件必须放 D 盘（本轮 C 盘满导致 /tmp 备份丢失、变异态滞留工作区 2 小时才发现——`else if true` 残留被 git diff 复查抓出还原）。
-- 悬挂：无新增（lint-staged 备份待提交后处置）。
+- 悬挂：提交后新增 1 枚 lint-staged WIP（53f834a，tree=HEAD 逐字相同）已 commit-tree 并入归档 ref（ac59ec73）+ dispositions 登记，red=[]。
+
+## 4.5 终态
+
+axum `4afb57c` / vue `4e3b2eb` / 根 `4cf5465` + `6848b54`（悬挂归档），三仓干净、gitlink 一致、悬挂 red=[]。
 
 ## 五、经验
 
