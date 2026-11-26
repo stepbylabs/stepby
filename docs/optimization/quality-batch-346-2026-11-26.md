@@ -172,6 +172,7 @@ if !is_super && !perms.iter().any(|p| p == RECORD_PERM) { /* 403 */ }
 - 变异实证 2 次（前端）：删掉详情抽屉成功路径的 `isCurrent` 早退 ⇒ 竞态用例转红；删掉 `submitForm` 的 `!form.value.userId` 运行时判据 ⇒ "没有 userId 时不得发请求"转红。均还原复绿。
 - 门禁静态族：`rust_hygiene_scan`（改锚点后无未命中豁免）、`placeholder_flag_scan --gate`、`config_parity_scan --gate`、`dialect_audit --gate`、`n_ref_check`、`n_claim_check`、`doc_dup_guard --gate`、`md_surface --consistency`、`doc_entry_glue_scan --gate`、`e2e_flag_discipline`、`doc_heading_guard`、`md_table_guard`、`doc_baseline_check --gate`、`eol_discipline`、`doc_delta_guard` 全部 PASS。
 - 悬挂：本轮 vue 提交的 lint-staged WIP 备份 `6f1b42c`（树 `0e145ad` = HEAD `68e233d` 整树、diff 空）已并入 `refs/archive/lint-staged-backups`（tip `3834e84`），dispositions 逐枚登记；复审 `red=[]`。
+- 真实进程冒烟（`cargo build --bin` 后以 `config/config.toml` 默认档启动：SQLite + `[cache].mode=local`）：`/health` → `{"status":"UP","db":"UP","redis":"UP"}`、`/ready` 200、`/captchaImage` 200、`/metrics` 200、**未带 token 访问 `/system/user/list` → 401**、`/login` 错误口令 → `{"code":401,"msg":"用户名或密码错误","trace_id":"…"}`（认证链、错误码与 trace 贯穿都成立）。启动期迁移与种子无报错；认证后的业务链路由 460 余个集成用例（真实 DB + Redis + HTTP）覆盖。
 
 ## 五、终态
 
