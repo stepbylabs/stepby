@@ -1805,6 +1805,7 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("cfgstruct",      REPO, ["{py}", "scripts/config_structure_audit.py", "--gate"], "py"),
     ("helmvaluessynth", REPO, ["{py}", "scripts/helm_values_audit.py", "--selftest"], "py"),
     ("helmvalues",     REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
+    ("helmmatrixsynth", REPO, ["{py}", "scripts/helm_render_matrix.py", "--selftest"], "py"),
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
     # b276：nginx body-limit 判据的 selftest 常驻载体——本体依赖 docker(helm render + nginx -t)，
     # 但 selftest 只用仓内文本做正/反/对照，不启容器。没有载体时「判据自己坏了」无人执行。

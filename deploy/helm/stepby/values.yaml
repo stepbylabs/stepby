@@ -78,6 +78,8 @@ config:
   # SSO（OIDC Provider）开关；开启须另配 issuer 与 RS256 密钥（deploy/README.md 3.4）
   ssoEnabled: false
   ssoIssuer: ""
+  # b348：SSO 不透明令牌 TTL 秒（SSO_ACCESS_TOKEN_TTL_SECS）；0 = 用代码缺省（不注入）
+  ssoAccessTokenTtlSecs: 0
   # 浏览器直连后端时才需要（同源反代形态留空）
   corsOrigins: []
   # /metrics 访问令牌（MONITOR_METRICS_TOKEN）。推荐用 metricsTokenExistingSecret 引用现成 Secret。
@@ -105,6 +107,10 @@ jwt:
   # 配置加密主密钥（>=32 字符；IP 库 License Key 与参数敏感项加解密用）
   configEncKey: ""
   configEncKeySecretKey: CONFIG_ENC_KEY
+  # b348：密钥轮换过渡期旧密钥（CONFIG_ENC_KEY_PREVIOUS，解密 enc3:k0 存量信封，
+  # 启动回填自动迁移）；留空 = 无轮换过渡
+  configEncKeyPrevious: ""
+  configEncKeyPreviousSecretKey: CONFIG_ENC_KEY_PREVIOUS
 mail:
   # SMTP 密码（MAIL_PASSWORD）；留空 ⇒ 不注入
   password: ""

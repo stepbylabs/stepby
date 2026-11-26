@@ -750,12 +750,15 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 
 **重资源入口的进程内闸门（代码级，b89 项 E2 / b90 扩员，无配置键）**
 
-上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：13 个重资源入口的并发上限写在
+上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：17 个重资源入口的并发上限写在（b348 与 `HeavyEntry::ALL` 17 项对账）
 `stepby-axum/src/common/resource_gate.rs` 的 `HeavyEntry::permits()`（`backup:create` **1** /
 `backup:export` **2** / `operlog:compliance-report` **2** / `operlog:archive-download` **2** /
 `user:import` **4** / `report:snapshot` **2** / `alert:evaluate` **2** / `tool:http-debug` **2** /
 `export:excel` **8** / `db:bulk-delete` **4** / `cache:maintenance` **2** / `gen:batch-code` **1** /
-`msg:outbound` **1**）。取向与 AGENTS A.2 一致：**默认安全态由代码保证，而不是由运维记得去开**；
+`msg:outbound` **1** / `backup:download` **2**（b140，与 archive-download 同成本级）/
+`report:board-source` **8**（b140，看板首屏扇出 = 白名单源数，< 源数必假 429）/
+`tool:recording-replay` **2**（b147，一次回放连出网 ≤200 次）/
+`operlog:chain-verify` **4**（b240，审计链校验）。取向与 AGENTS A.2 一致：**默认安全态由代码保证，而不是由运维记得去开**；
 闸满 ⇒ **立即 429 + `Retry-After: 30` + 明确错误键**（fail-closed，不排队、不静默降速），
 理由同 `[ai].max_concurrency` 那一行——这一族单次耗时在 10 秒～数分钟，是可重来的人类请求；
 拒绝文案为 `error.common.resource_busy`，**逐条点名是哪个入口**（`rejection_shape_is_429_with_retry_after_naming_the_entry` 锁）。
@@ -933,7 +936,7 @@ b90 扩员的三个口径值得单独说明：
 - [ ] **敏感操作独立限流（b72，AGENTS C.10）生效后必须双向验证**：① 爆破侧——连续请求
       `/system/user/profile/updatePwd` 至桶满，确认返回 **429 + `Retry-After`**；② 业务侧——打满之后
       `GET /system/user/list` **仍须正常放行**（跨档饿死是 b72 修掉的真实缺陷：桶键曾按 (租户,IP) 全规则共用）；
-      ③ 播种侧——`SELECT route_pattern, capacity, refill_per_second FROM sys_rate_limit` 应有 19 条敏感档，
+      ③ 播种侧——`SELECT route_pattern, capacity, refill_per_second FROM sys_rate_limit` 应有 **67** 条敏感档（与代码 `SENSITIVE_LIMIT_TIERS` 常量双向对账，`doc_num_guard.py` 钉住；
       且**管理员调过的配额不被重启覆盖**（`ensure_sensitive_rate_limit_tiers` 只补缺失键）。
 - [ ] 若开启 `[health].external_probes = "basic"`：先确认 `/health` 里 `external[]` 的每个 `name` 都有终态
       （不得长期 `SKIPPED` 掩盖"其实没配"），再确认 `externalStatus` 与自身依赖事实相符；

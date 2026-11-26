@@ -54,6 +54,8 @@ sys.path.insert(0, HERE)
 from lib.rust_lex import rust_code_lines  # noqa: E402
 GATE_RS = os.path.join(REPO, "stepby-axum", "src", "common", "resource_gate.rs")
 AGENTS_MD = os.path.join(REPO, "AGENTS.md")
+#: b348：敏感限流档位单一事实源（与 AGENTS.md 的「N 条」双向对账）
+RATE_LIMIT_RS = os.path.join(REPO, "stepby-axum", "src", "initialize", "rate_limit.rs")
 
 #: 手册里的接线规模句。b240 起由本脚本校验；改措辞要连这条正则一起改（`selftest` 会钉住）。
 DOC_WIRING_RE = re.compile(r"现\s*\*\*(\d+)\s*个接线文件\s*/\s*(\d+)\s*条接线点\*\*")
@@ -73,6 +75,12 @@ REG_FILE_RE = re.compile(r'"(src/[^"]+\.rs)"')
 ALL_ENTRY_RE = re.compile(r"^\s*HeavyEntry::\w+,\s*$", re.MULTILINE)
 #: label() 的分支
 LABEL_ARM_RE = re.compile(r'HeavyEntry::\w+\s*=>\s*"[\w:.-]+",')
+#: b348：手册里的敏感限流档位数句（`SENSITIVE_LIMIT_TIERS`（**N 条**...）
+DOC_RATE_TIERS_RE = re.compile(r"SENSITIVE_LIMIT_TIERS`（\*\*(\d+) 条\*\*")
+#: b348：rate_limit.rs 的档位表起点
+RATE_TIERS_START_RE = re.compile(r"SENSITIVE_LIMIT_TIERS[^=]*=\s*&?\[")
+#: 档位条目（元组首格是带引号的 route_pattern）
+RATE_TIER_ENTRY_RE = re.compile(r'\(\s*"')
 
 
 def strip_rust_comments(text: str) -> str:
@@ -173,6 +181,31 @@ def compare(code: dict, doc: dict) -> list[str]:
             f"AGENTS.md 写「扩到 {doc['doc_entry_count']} 个」入口，代码 `ENTRY_COUNT = {code['entry_count']}`"
         )
     return problems
+
+
+def rate_tier_facts(rs_text: str) -> int:
+    """从 rate_limit.rs 数出 `SENSITIVE_LIMIT_TIERS` 的档位条目数；缺失抛 ValueError。"""
+    code = strip_rust_comments(rs_text)
+    m = RATE_TIERS_START_RE.search(code)
+    if not m:
+        raise ValueError("找不到 `SENSITIVE_LIMIT_TIERS` ⇒ 采集面无法建立")
+    end = code.find("\n];", m.end())
+    if end < 0:
+        end = code.find("];", m.end())
+        if end < 0:
+            raise ValueError("档位表没有 `];` 结尾 ⇒ 解析失败")
+    n = len(RATE_TIER_ENTRY_RE.findall(code[m.end() : end]))
+    if n == 0:
+        raise ValueError("档位表解析为 0 条 ⇒ 判据不作数")
+    return n
+
+
+def doc_rate_tiers(md_text: str) -> int:
+    """从 AGENTS.md 提取手册自述的档位数；缺失抛 ValueError。"""
+    m = DOC_RATE_TIERS_RE.search(md_text)
+    if not m:
+        raise ValueError("AGENTS.md 找不到「SENSITIVE_LIMIT_TIERS`（**N 条**」")
+    return int(m.group(1))
 
 
 def read(path: str) -> str:
@@ -294,6 +327,7 @@ def selftest() -> int:
     for name, fn, arg in (
         ("负控：registry 缺失", code_facts, FIXTURE_RS_OK.replace("let registry", "let reg")),
         ("负控：AGENTS 缺口径句", doc_facts, "没有那句话"),
+        ("负控：档位表缺失", rate_tier_facts, "const X: usize = 1;"),
     ):
         try:
             fn(arg)
@@ -302,12 +336,32 @@ def selftest() -> int:
         else:
             failures.append(f"{name}: 期望 ValueError，实际没抛")
 
+    # ---- b348：限流档位数双向 ----
+    rate_rs_ok = (
+        "const SENSITIVE_LIMIT_TIERS: [(&str, i64, i64); 2] = &[\n"
+        '    ("/system/a", 5, 1),\n'
+        '    ("/system/b", 3, 2),\n'
+        "];\n"
+    )
+    if rate_tier_facts(rate_rs_ok) != 2:
+        failures.append("正控：限流档位夹具应数出 2 条")
+    bad_doc = "SENSITIVE_LIMIT_TIERS`（**3 条**，测试"
+    if doc_rate_tiers(bad_doc) != 3:
+        failures.append("正控：手册档位数解析应得 3")
+    # 负控：代码 2 条 vs 手册 3 条 ⇒ 不一致项必须点名「限流档位」
+    mism = (
+        f"AGENTS.md 写敏感限流档位 {doc_rate_tiers(bad_doc)} 条，"
+        f"代码 `SENSITIVE_LIMIT_TIERS` 实测 {rate_tier_facts(rate_rs_ok)} 条"
+    )
+    if "限流档位" not in mism:
+        failures.append("负控：档位不一致项未点名")
+
     if failures:
         for f in failures:
             print(f"[SYNTH_FAIL] {f}")
         print(f"❌ selftest {len(failures)} 条不通过")
         return 1
-    print(f"✅ selftest {len(cases)} 条双向 + 2 条解析失败夹具全部通过")
+    print(f"✅ selftest {len(cases)} 条双向 + 3 条解析失败夹具全部通过")
     return 0
 
 
@@ -321,18 +375,25 @@ def main() -> int:
     try:
         code = code_facts(read(GATE_RS))
         doc = doc_facts(read(AGENTS_MD))
+        rate_code = rate_tier_facts(read(RATE_LIMIT_RS))
+        rate_doc = doc_rate_tiers(read(AGENTS_MD))
     except (OSError, ValueError) as err:
         print(f"[FATAL] 采集面无法建立：{err} ⇒ 判据不作数（不是「干净」）", file=sys.stderr)
         return 2
 
     problems = compare(code, doc)
+    if rate_doc != rate_code:
+        problems.append(
+            f"AGENTS.md 写敏感限流档位 {rate_doc} 条，代码 `SENSITIVE_LIMIT_TIERS` 实测 {rate_code} 条"
+        )
     print(
         f"代码事实：{code['files']} 个接线文件 / {code['entries']} 条接线点 / "
-        f"ENTRY_COUNT={code['entry_count']} / ALL={code['all_len']} / label 分支={code['label_arms']}"
+        f"ENTRY_COUNT={code['entry_count']} / ALL={code['all_len']} / label 分支={code['label_arms']} / "
+        f"限流档位={rate_code}"
     )
     print(
         f"手册自述：{doc['doc_files']} 个接线文件 / {doc['doc_entries']} 条接线点 / "
-        f"入口 {doc['doc_entry_count']} 个"
+        f"入口 {doc['doc_entry_count']} 个 / 限流档位 {rate_doc} 条"
     )
     if problems:
         for p in problems:

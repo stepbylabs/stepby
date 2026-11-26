@@ -73,6 +73,8 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set, e.g. postgres://user:pass@postgres:5432/stepby}
       REDIS_URL: ${REDIS_URL:?REDIS_URL must be set, e.g. redis://:pass@redis:6379/0}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a strong secret >= 32 chars}
+      # b348 口径说明：部署面缺省 6h 是**生产收紧**（缩暴露窗）；代码缺省是 24h
+      # （settings.rs 回退值）。两者是有意差值，不是漂移——本地裸跑（不经本文件）才是 24h。
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-6}
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8080

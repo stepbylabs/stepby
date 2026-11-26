@@ -159,6 +159,11 @@ app.kubernetes.io/component: frontend
 - name: SSO_ISSUER
   value: {{ .Values.config.ssoIssuer | quote }}
 {{- end }}
+{{- /* b348：SSO 不透明令牌 TTL（与 compose 同形态）；0 = 代码缺省不注入 */}}
+{{- if .Values.config.ssoAccessTokenTtlSecs }}
+- name: SSO_ACCESS_TOKEN_TTL_SECS
+  value: {{ .Values.config.ssoAccessTokenTtlSecs | quote }}
+{{- end }}
 {{- if .Values.config.corsOrigins }}
 - name: CORS_ORIGINS
   value: {{ join "," .Values.config.corsOrigins | quote }}
