@@ -78,4 +78,4 @@
 
 ## 五、终态
 
-（提交后回填：axum / vue / 根仓哈希，三仓干净、gitlink 一致、悬挂 red=[]）
+axum `9bfb3f8` / vue `534de2a` / 根 `271e19c`（台账与悬挂基线补记见紧随其后的一笔）。三仓干净、gitlink 一致、`cargo fmt/clippy` 0、vue-tsc/eslint/prettier/eol 0、静态门禁 8/8、悬挂 `red=[]`（新 WIP `4f48d691c05218f68729f6baa91f22b8abbefd60` 已双父归档 `c090a999ea212891eb30ea9377feef01fe468744` 并登记完整 sha 证据）。

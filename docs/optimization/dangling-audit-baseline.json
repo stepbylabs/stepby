@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T21:00:00+08:00",
+  "generatedAt": "2026-11-26T14:06:45Z",
   "repos": {
     "": [
       {
@@ -245,11 +245,13 @@
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
         "4e2f722dc2ec4c0c2208162d20fa9b32f0227aef",
+        "4f48d691c05218f68729f6baa91f22b8abbefd60",
         "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
         "50f634a21a903fec00ffffd3169200d2004d1133",
         "5179f5a257dad7376de25abb71c78bbe32c7d5bf",
         "53662cfc76852082203099cb65a1776ac9f66aad",
         "53f18e77cdb3ef51c5271838039aed333ce23653",
+        "53f834a143922c07c1cf8dac277f090254a42225",
         "54816bd18aa264b439738a2ba064ee2b8cd5fa70",
         "5668a55a05df02143afac925c2c22a09696fb21c",
         "570a8e6767f107ccd302aabeef63b2b1837e03a7",
@@ -400,11 +402,10 @@
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
-        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7",
-        "53f834a143922c07c1cf8dac277f090254a42225"
+        "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "ac59ec738a5ee5e37d58d7e560440fc39e11a042"
+      "tip": "c090a999ea212891eb30ea9377feef01fe468744"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -670,6 +671,7 @@
     "8af3bd0d6aac806ed3b835a43b5c7ba34b74e08e": "b341 vue 提交 19b17a2 时 lint-staged 的 original-state 备份（WIP on dd005b6）。取证：git rev-parse 8af3bd0^{tree} = 19b17a2^{tree} = 64815dbd41843a0e83f6625992ddbb9269c7b5d8（逐字符相同），git diff --stat 8af3bd0 HEAD 零输出；双父包装 3bf7da3 并入 refs/archive/lint-staged-backups（父 b388482 + 8af3bd0），git merge-base --is-ancestor 8af3bd0 该 ref = 真。无内容丢失。",
     "2eea3c6575d8c6f6b1e63138d6aca79e3903c08c": "b342 vue 提交 1163703 时 lint-staged 的 original-state 备份（WIP on 19b17a2）。取证：git rev-parse 2eea3c6^{tree} = 1163703^{tree} = f1021bd8e3637f5e416ff49bcbf9ce3b28a7c75b（逐字符相同），git diff 2eea3c6 HEAD 零输出；双父包装 763cee5 并入 refs/archive/lint-staged-backups（父 3bf7da3 + 2eea3c6），merge-base --is-ancestor 为真。无内容丢失。",
     "07c21a26dec2aa451b8a92ae427b13c518dce04a": "b342 归档操作的第一枚包装提交：update-ref 时把旧 tip 误预期为 b388482（实际已推进到 3bf7da3）⇒ ref 更新失败，该包装成为孤儿重影；随即用正确旧 tip 重打的 763cee5 才是 ref 上的正式版。取证：两枚 tree 相同（f1021bd8e3637f5e416ff49bcbf9ce3b28a7c75b = HEAD 1163703^{tree}），末位父同为备份 2eea3c6（git diff 07c21a2 763cee5 零输出，仅第一父不同：b388482 vs 3bf7da3，内容证据一致）。无内容丢失，正式归档见 763cee5 的 disposition（2eea3c6）。",
-    "53f834a143922c07c1cf8dac277f090254a42225": "b343 提交 4e3b2eb 时 lint-staged 留下的 WIP 备份。tree 89ec6be2=HEAD^{tree}（逐字相同、diff 零输出）⇒ 无独有内容缺失。已与旧归档 tip 并入 commit-tree 包装 ac59ec73（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。"
+    "53f834a143922c07c1cf8dac277f090254a42225": "b343 提交 4e3b2eb 时 lint-staged 留下的 WIP 备份。tree 89ec6be2=HEAD^{tree}（逐字相同、diff 零输出）⇒ 无独有内容缺失。已与旧归档 tip 并入 commit-tree 包装 ac59ec73（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
+    "4f48d691c05218f68729f6baa91f22b8abbefd60": "b344 vue 提交 534de2a 时 lint-staged 的 original-state 备份（WIP on 4e3b2eb）。取证：git rev-parse 4f48d691c05218f68729f6baa91f22b8abbefd60^{tree} = 534de2a^{tree} = d1e134672b857d787eb3b27a4fac026f5f142ed8（逐字符相同），git diff --name-only 4f48d69 HEAD 零输出 ⇒ 无独有内容缺失。已以旧归档 tip ac59ec738a5ee5e37d58d7e560440fc39e11a042 与本枚为父双父包装 c090a999ea212891eb30ea9377feef01fe468744（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 为真。"
   }
 }
