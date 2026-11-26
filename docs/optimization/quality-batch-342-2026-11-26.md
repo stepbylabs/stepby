@@ -183,4 +183,8 @@ i18n 硬编码普查：207 个 .vue 模板文本节点中文 0 处；N-152-C（b
 
 ## 五、终态
 
-（待回填）
+- 提交顺序：axum（D1–D6，`1001f90`）→ vue（F1–F5，`1163703`）→ 根仓（台账/CHANGELOG/R9 类 F 豁免 + 双仓指针，主提交 `232cf50`；终态回填提交不再追记）。
+- 门禁：收尾 **26 把全 PASS**（mdtable/eolcheck/tenant/docdelta/docnum/heading/nclaim/placeholder/rusthyg/cfgstruct/linkaudit/recover/cilock/pcdisc/hygqualified + 各 synth）；`tenant-audit --full` 候选 8 条（R9 的 2 条名称碰撞已按类 F 登记）。
+- 悬挂：起点 23 枚全在基线；vue lint-staged 备份 `2eea3c6`（tree=f1021bd=HEAD 逐字符相同）→ 双父包装 `763cee5` 归档 + 完整 40 位 sha disposition；过程产生的孤儿重影 `07c21a2`（update-ref 旧 tip 误预期所致，与 763cee5 同 tree/同备份末父，diff 零输出）已带证据登记。复审 **24 枚零新增**。
+- 后端验证：`cargo fmt --check` / `clippy -D warnings` **0**；`batch_delete_semantics`（2 例）与 `every_binding_writer`（22 条）形状锁绿；真实冒烟 8 项断言全 PASS（四条入口 404 点名 + 真实行正常删除闭环 + 库内取证）。
+- 前端验证：`vue-tsc` / `eslint` / `prettier` **0**；`opRecordingCapture`+对账守卫 **27/27**、`capabilityGuard` **7/7**、tenant/flow/online/designer 相关 **35/35**。
