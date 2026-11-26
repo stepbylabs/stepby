@@ -1824,7 +1824,7 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("linkaudit",   REPO, ["{node}", "scripts/verify/link-audit.mjs", "--gate"], "node"),
     # 租户隔离门禁自检（b152 补载体）。**立项是"自检有 CI 步骤、但根仓没有 remote"**：
     # `.github/workflows/ci.yml` 的 tenant job 确实跑了 `--selftest`，而 `git remote -v` 在根仓
-    # 为空 ⇒ 那个 job 从未在任何平台执行过，37 条双向判据（R1/R2/R9 三个方向各配合成违规与合规
+    # 为空 ⇒ 那个 job 从未在任何平台执行过，全部双向判据（R1/R2/R9/R10 各方向各配合成违规与合规
     # 反例）今天只靠人想起来手动跑一次。与 b85 `docgate` 那条同形：写在 CI 里而 CI 不跑 = 没有生效
     # 路径。R9 是"函数级豁免的补偿锁"，它坏掉的形态恰好是**门禁照常绿**（少一条方向不产生红），
     # 所以只能由自检常驻作证，不能由"本轮 manual 跑过一次"作证——手动跑一次的那批之后仍然会漂。

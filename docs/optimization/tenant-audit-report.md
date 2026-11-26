@@ -1,9 +1,10 @@
 # 多租户隔离审计报告（自动扫描候选）
 
-- 生成时间：2026-11-26T02:36:59.353Z
-- 扫描文件：580（跳过未变更 0）
+- 生成时间：2026-11-26T06:09:42.199Z
+- 扫描文件：581（跳过未变更 0）
 - 候选总计：8
 - 规则命中：R6=1，R8=7
+- 白名单规模：queries 108 / writes 13 / callSites 79 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
 
 > 本报告为**候选集**：每条均需回代码人工复核后才可写入定案文档。
 > 白名单见 `scripts/tenant-audit-allow.json`。
@@ -51,5 +52,9 @@
 | info | stepby-axum/src | R8 PASS R8.7 | R8.7 已就绪：tier 2 过滤矩阵与授予前门禁齐备（tier2-filter-matrix-2026-09-25.md + stepby-axum/src/common/dataset_scope.rs、stepby-axum/src/common/tenant.rs、stepby-axum/src/repository/sys_tenant_menu.rs） |
 
 ## R9 白名单函数的调用点复核锁（R1 函数级豁免的补偿规则）（0）
+
+无候选。
+
+## R10 白名单活性（登记指向的符号/表字段是否还存在）（b341）（0）
 
 无候选。

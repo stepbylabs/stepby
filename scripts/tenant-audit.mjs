@@ -335,6 +335,92 @@ if (fs.existsSync(ALLOW)) {
 }
 const allowSet = (kind) => new Set(allow[kind] || [])
 
+/**
+ * R10（b341）：白名单的**活性**——键指向的代码符号若已不存在，这条登记就是永久假绿后门：
+ * 将来有人重新引入同名函数（如把 `find_active_by_ids_conn` 又改回单数版）会被静默豁免，
+ * R1 永不报。对照 `config_parity_scan.py` 的 `unused` 判据。
+ *
+ * 四组同族键一并判（b341 横向检索：只判 queries/writes 时 callSites 已实测腐化 1 条）：
+ *   queries / writes        `file::fn`
+ *   callSites               `<calleeFile>::<calleeFn> => <callerFile>::<callerFn>`（两侧都判）
+ *   uniques                 `表名.字段名` / `表名.(sql)`
+ * redisKeys 是字符串前缀（无符号可判）、roleKeyAdmin 是文件路径（判存在性），形态不同故不入本闸。
+ *
+ * 纯函数（sourceOf / tableFields 可注入）：真树传"读文件/实体表字段"，selftest 传合成数据，
+ * 同一判据不写两遍。格式例外：`_doc` 说明行、`dual:表名`（dual-source 键）不落到 `file::fn`。
+ */
+function staleFnRef(ref, sourceOf, allowPseudo = false) {
+  const sep = ref.indexOf('::')
+  if (sep < 0) return null
+  const file = ref.slice(0, sep)
+  const fn = ref.slice(sep + 2)
+  if (!fn) return null
+  const src = sourceOf(file)
+  if (src === null) return '文件不存在'
+  // `file::hardcoded0` 是 R2b 生成的**文件级伪键**（脚本里 add('R2',...) 的 symbol），
+  // 不是真函数名——writes 分组必须允许它，但仍要检查文件存在（文件也没了就是真腐化）。
+  if (allowPseudo && fn === 'hardcoded0') return null
+  // 判据必须看**代码**而非注释：注释里 `// fn ghost_conn(` 会喂饱全文正则让腐化键
+  // 假绿（b138/b280「注释也在采集面里」同族）。轻量状态机剥 // 与 /* */，行尾注释
+  // 只砍该行后半段（函数声明本身仍在代码里，不影响真键）。
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((ln) => {
+    const i = ln.indexOf('//')
+    return i < 0 ? ln : ln.slice(0, i)
+  }).join('\n')
+  if (!new RegExp(`\\bfn\\s+${fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:<|\\()`).test(code)) {
+    return '函数不存在'
+  }
+  return null
+}
+
+function allowLivenessViolations(queries, sourceOf, allowPseudo = false) {
+  const stale = []
+  for (const key of queries || []) {
+    if (key.startsWith('_doc') || key.startsWith('dual:')) continue
+    const why = staleFnRef(key, sourceOf, allowPseudo)
+    if (why) stale.push({ key, why })
+  }
+  return stale
+}
+
+/** callSites：`callee => caller` 两侧都必须指向真实函数。 */
+function callSiteLivenessViolations(keys, sourceOf) {
+  const stale = []
+  for (const key of keys || []) {
+    if (key.startsWith('_doc')) continue
+    const parts = key.split(' => ')
+    if (parts.length !== 2) { stale.push({ key, why: '格式不是 "callee => caller"' }); continue }
+    let why = null
+    for (const side of parts) {
+      why = staleFnRef(side.trim(), sourceOf)
+      if (why) break
+    }
+    if (why) stale.push({ key, why })
+  }
+  return stale
+}
+
+/** uniques：`表名.字段名` 或 `表名.(sql)`；表名必须存在于实体集合，字段名（非 (sql)）必须存在于该表实体。
+ *
+ * fail-closed：实体目录缺失（CI 未 checkout stepby-axum）时 `tableFields` 为空 ⇒ 全部键报
+ * "表无实体"。这是**有意**的方向——把"采集面没挂上"从静默假绿翻成红，与 `cfgstruct` 判
+ * "判据源缺失即 FATAL" 同口径（不得把"没扫到"读成"没问题"）。 */
+function uniqueLivenessViolations(keys, tableFields) {
+  const stale = []
+  for (const key of keys || []) {
+    if (key.startsWith('_doc')) continue
+    const i = key.indexOf('.')
+    if (i < 0) { stale.push({ key, why: '格式不是 "表名.字段名"' }); continue }
+    const table = key.slice(0, i)
+    const field = key.slice(i + 1)
+    if (!tableFields.has(table)) { stale.push({ key, why: `表 ${table} 无实体` }); continue }
+    if (field !== '(sql)' && !tableFields.get(table).has(field)) {
+      stale.push({ key, why: `表 ${table} 无字段 ${field}` })
+    }
+  }
+  return stale
+}
+
 // ---------------------------------------------------------------- 实体/表元数据
 
 /** module 名 → { table, hasTenant, file } ；同时收集实体唯一约束 */
@@ -349,7 +435,9 @@ function loadEntities() {
     const tm = code.match(/#\[sea_orm\(table_name\s*=\s*"([^"]+)"\)\]/)
     const table = tm ? tm[1] : modName
     const hasTenant = /pub\s+tenant_id\s*:\s*i64/.test(code)
-    modules.set(modName, { table, hasTenant, file: f })
+    // 字段名集合供 R10 判 `uniques` 白名单活性（表名.字段名 里字段是否还在）。
+    const fields = new Set([...code.matchAll(/^\s*pub\s+(\w+)\s*:/gm)].map((x) => x[1]))
+    modules.set(modName, { table, hasTenant, file: f, fields })
     if (!hasTenant) continue
     // 带 #[sea_orm(unique)] 的非 tenant_id 字段 → R5 候选
     const lines = code.split('\n')
@@ -391,6 +479,13 @@ const { modules: ENTITY_MODULES, uniqueFields: ENTITY_UNIQUE_FIELDS } = loadEnti
 const TENANT_TABLES = new Set(
   [...ENTITY_MODULES.values()].filter((v) => v.hasTenant).map((v) => v.table)
 )
+/** 表名 → 字段名集（R10 uniques 活性判据的采集面；同表多 module 时并集，不后写覆盖前写）。 */
+const TABLE_FIELDS = new Map()
+for (const v of ENTITY_MODULES.values()) {
+  const s = TABLE_FIELDS.get(v.table) || new Set()
+  for (const f of v.fields) s.add(f)
+  TABLE_FIELDS.set(v.table, s)
+}
 
 function tableOf(ident, aliases, code) {
   // 1) 别名表命中
@@ -1242,6 +1337,32 @@ function run() {
   if (want('R8') && !CHANGED) rulePhase3Readiness()
   if (want('R1') && !CHANGED && (FULL || skippedFiles === 0)) annotateCallers()
   if (want('R9') && !CHANGED && (FULL || skippedFiles === 0)) ruleAllowlistedCallSites()
+  // R10：白名单活性。只在 full 全量扫描跑——增量扫描只看变化文件，无法证明某个键
+  // "在整个仓库里都没用"（把"没扫到"读成"没有"正是本仓反复自曝的假绿形状）。
+  if (FULL) {
+    const sourceOf = (file) => {
+      const p = path.isAbsolute(file) ? file : path.join(ROOT, file)
+      if (!fs.existsSync(p)) return null
+      return fs.readFileSync(p, 'utf8')
+    }
+    // queries 是真函数名键（严格）；writes 还含 R2b 的 `file::hardcoded0` 文件级伪键。
+    for (const [group, allowPseudo] of [['queries', false], ['writes', true]]) {
+      for (const { key, why } of allowLivenessViolations(allow[group], sourceOf, allowPseudo)) {
+        add('R10', 'medium', key.split('::')[0], 0, key,
+          `${group} 白名单键已腐化：${why}（函数/文件不存在却仍登记 ⇒ 假绿后门）`)
+      }
+    }
+    // callSites 与 queries/writes 同族（都是"符号级豁免"），只是键是 `callee => caller` 双引用。
+    for (const { key, why } of callSiteLivenessViolations(allow.callSites, sourceOf)) {
+      add('R10', 'medium', key.split(' => ')[0].split('::')[0], 0, key,
+        `callSites 白名单键已腐化：${why}（调用点不存在却仍登记 ⇒ 该豁免可被同名重建复用）`)
+    }
+    // uniques 的键是 `表名.字段名`：表/字段被改名后这条唯一域豁免同样会悬空。
+    for (const { key, why } of uniqueLivenessViolations(allow.uniques, TABLE_FIELDS)) {
+      add('R10', 'medium', 'stepby-axum/src/entity', 0, key,
+        `uniques 白名单键已腐化：${why}（唯一域豁免悬空）`)
+    }
+  }
 
   // 去重（同规则+文件+行+符号）
   const seen = new Set()
@@ -1445,6 +1566,14 @@ function writeReports(rows, { fullRun }) {
     R7: 'R7 会话/令牌结构体缺租户标识',
     R8: 'R8 Phase 3 就绪度断言（§27 五项决策 + 提权/门禁断言 ↔ 代码现状）',
     R9: 'R9 白名单函数的调用点复核锁（R1 函数级豁免的补偿规则）',
+    R10: 'R10 白名单活性（登记指向的符号/表字段是否还存在）（b341）',
+  }
+  // 渲染面必须由 RULE_TITLE 单一事实源驱动：此前渲染循环硬编码 R1..R9，b341 新增 R10 后
+  // 候选进了 JSON 却不进 MD 正文（"候选 9 条"而正文只有 8 条可读）——规则数与标题表两处
+  // 各写一遍，必然在新增规则时漂移。反过来，产出了候选却没有标题同样是静默丢面，当场自曝。
+  const untitled = Object.keys(byRule).filter((r) => !RULE_TITLE[r])
+  if (untitled.length) {
+    throw new Error(`规则 ${untitled.join(',')} 产出了候选但 RULE_TITLE 无标题 ⇒ MD 报告会静默丢面`)
   }
   const lines = []
   lines.push('# 多租户隔离审计报告（自动扫描候选）')
@@ -1453,11 +1582,17 @@ function writeReports(rows, { fullRun }) {
   lines.push(`- 扫描文件：${scannedFiles}（跳过未变更 ${skippedFiles}）`)
   lines.push(`- 候选总计：${rows.length}`)
   lines.push(`- 规则命中：${Object.entries(byRule).map(([k, v]) => `${k}=${v.length}`).join('，') || '无'}`)
+  // 白名单规模（b341）：报告只写"候选"时，读者无法判断"0 候选"是判据严还是白名单太宽。
+  // 规模是静态事实（不随本轮结论变），键的活性由 R10 判 ⇒ 两者配合才读得出"豁免面有多大"。
+  const allowSize = ['queries', 'writes', 'callSites', 'uniques', 'redisKeys', 'roleKeyAdmin']
+    .map((k) => `${k} ${(allow[k] || []).filter((e) => !e.startsWith('_doc')).length}`)
+    .join(' / ')
+  lines.push(`- 白名单规模：${allowSize}（键活性见 R10）`)
   lines.push('')
   lines.push('> 本报告为**候选集**：每条均需回代码人工复核后才可写入定案文档。')
   lines.push('> 白名单见 `scripts/tenant-audit-allow.json`。')
   lines.push('')
-  for (const rule of ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9']) {
+  for (const rule of Object.keys(RULE_TITLE)) {
     const list = byRule[rule] || []
     lines.push(`## ${RULE_TITLE[rule]}（${list.length}）`)
     lines.push('')
@@ -1768,10 +1903,74 @@ function selftest() {
   expect('F4 基线没有 full 字段判 BAD_BASELINE', baselineVerdict({}), 'BAD_BASELINE')
   expect('F4 合法全量基线进入比对', baselineVerdict({ full: true, findings: [] }), 'COMPARE')
 
+  // b341 R10：queries 白名单活性。真树正控 + 合成 victim（函数被改名/文件消失）
+  // 双向——没有这条，"删掉旧键"只是一次性清洁，下次改名仍会留下假绿后门。
+  {
+    const sources = {
+      'repo/a.rs': 'pub async fn find_active_by_ids_conn<C>(&self) {}',
+      'repo/b.rs': 'pub async fn keep_me(&self) {}',
+    }
+    const sourceOf = (f) => (f in sources ? sources[f] : null)
+    const good = ['repo/a.rs::find_active_by_ids_conn', 'repo/b.rs::keep_me', '_doc: something', 'dual:t']
+    expect('R10 真键 + 格式例外不报', allowLivenessViolations(good, sourceOf).length, 0)
+    const victimFn = ['repo/a.rs::find_active_by_id_conn'] // 曾把复数版改成单数版（真树实测形状）
+    const v1 = allowLivenessViolations(victimFn, sourceOf)
+    expect('R10 victim 函数已改名必须报', v1.length, 1)
+    expect('R10 victim 原因=函数不存在', v1[0]?.why, '函数不存在')
+    const victimFile = ['repo/gone.rs::find_by_id']
+    const v2 = allowLivenessViolations(victimFile, sourceOf)
+    expect('R10 victim 文件消失必须报', v2.length, 1)
+    expect('R10 victim 原因=文件不存在', v2[0]?.why, '文件不存在')
+    // 注释里的假函数不得喂饱判据（b138/b280「注释也在采集面里」同族）——真树曾实测
+    // 全文正则会被 `// fn ghost_conn(` 骗过造成假绿。
+    expect('R10 注释里的假函数名必须报（代码视图，不是全文正则）',
+      allowLivenessViolations(['repo/a.rs::ghost_conn'], (f) =>
+        (f === 'repo/a.rs' ? '// fn ghost_conn(\n/* fn ghost2() */\npub async fn real_conn() {}' : null)).length, 1)
+    // writes 分组的 `file::hardcoded0` 是 R2b 的文件级伪键：allowPseudo=true 时合法，
+    // false（queries 严格形态）时必须报——双向防止"伪键豁免"被误用到真函数名上。
+    const pseudo = ['repo/a.rs::hardcoded0']
+    expect('R10 writes 伪键 hardcoded0 合法（文件存在）', allowLivenessViolations(pseudo, sourceOf, true).length, 0)
+    expect('R10 queries 严格形态下伪键必须报', allowLivenessViolations(pseudo, sourceOf, false).length, 1)
+    expect('R10 writes 伪键文件消失仍须报', allowLivenessViolations(['repo/gone.rs::hardcoded0'], sourceOf, true).length, 1)
+    // 采集面自证：真树 121 键，判据必须真的遍历它们（空分母不叫绿）
+    expect('R10 真树 allow.queries 非空（采集面失效）', allow.queries.length > 0, true)
+    // 同族：callSites 是 `callee => caller` 双引用键（b341 实测真树腐化 1 条：
+    // `sys_user_pref_service::filter_receivable` 在收口零调用者时被删，键留着）；
+    // uniques 是 `表名.字段名`（表/字段改名后同样悬空）。两组都不是 queries 的副本，
+    // 但"白名单键必须指向现存符号"是同一判据，必须一起判。
+    const cs = (k) => callSiteLivenessViolations(k, sourceOf)
+    expect('R10 callSites 双侧存在不报', cs(['repo/a.rs::find_active_by_ids_conn => repo/b.rs::keep_me']).length, 0)
+    const csCallee = cs(['repo/a.rs::ghost_conn => repo/b.rs::keep_me'])
+    expect('R10 callSites callee 腐化必须报', csCallee.length, 1)
+    expect('R10 callSites callee 腐化原因', csCallee[0]?.why, '函数不存在')
+    const csCaller = cs(['repo/a.rs::find_active_by_ids_conn => repo/b.rs::gone_caller'])
+    expect('R10 callSites caller 腐化必须报', csCaller.length, 1)
+    expect('R10 callSites 格式错必须报', cs(['repo/a.rs::x']).length, 1)
+    const tf = new Map([['sys_user', new Set(['id', 'user_name'])]])
+    expect('R10 uniques 表字段存在不报', uniqueLivenessViolations(['sys_user.user_name', 'sys_user.(sql)'], tf).length, 0)
+    const uT = uniqueLivenessViolations(['sys_gone.user_name'], tf)
+    expect('R10 uniques 表消失必须报', uT.length, 1)
+    expect('R10 uniques 表消失原因', uT[0]?.why, '表 sys_gone 无实体')
+    const uF = uniqueLivenessViolations(['sys_user.nick_name'], tf)
+    expect('R10 uniques 字段改名必须报', uF.length, 1)
+    expect('R10 uniques 字段改名原因', uF[0]?.why, '表 sys_user 无字段 nick_name')
+    // 渲染面形状锁：MD 正文的规则清单必须由 RULE_TITLE 单一事实源驱动。b341 实测反例——
+    // 循环硬编码 `['R1'..'R9']` 而 RULE_TITLE 之外新增了 R10 ⇒ 候选计入"候选 9 条"却不进正文，
+    // 门禁读 JSON 是红的、人看报告看不到那一条。加规则只加标题、不再两处各写一遍。
+    {
+      const selfSrc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'tenant-audit.mjs'), 'utf8')
+      expect('R10 形状：报告渲染循环必须由 RULE_TITLE 驱动',
+        selfSrc.includes('for (const rule of Object.keys(RULE_TITLE))'), true)
+      expect('R10 形状：不得回退成硬编码规则数组（新增规则会静默丢面）',
+        /for \(const rule of \['R1'/.test(selfSrc), false)
+    }
+  }
+
   console.log(`自检 ${checks.length} 条双向判据全部符合`
     + '（R3 非键噪声 5 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
     + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条 /'
-    + ' b185 增量游标 6 条（读失败不跳过不推进 / 未变化跳过者仍登记防塌缩 / full 双向））')
+    + ' b185 增量游标 6 条（读失败不跳过不推进 / 未变化跳过者仍登记防塌缩 / full 双向） /'
+    + ' b341 R10 白名单活性（真键正控 / 函数改名 / 文件消失 / 注释假函数不喂饱判据 / 伪键双形态 / 采集面自证 / callSites 双侧 / uniques 表字段 / 渲染面单源；条数以首行总数为准，此处不再写死））')
   console.log('SYNTH_OK')
 }
 
