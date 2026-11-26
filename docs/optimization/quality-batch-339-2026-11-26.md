@@ -330,5 +330,15 @@
 
 ## 7 终态（回填）
 
-- 三仓提交：axum `________` / vue `________` / 根 `________`；门禁数 124 不变。
-- 提交后复跑：`eolcheck` / `dangaudit` / `tenant` / `recover`（结论见会话收尾记录）。
+- 三仓提交：axum `c38c269`（fix(backend,b339): 分页确定性+写库DTO长度+批删批量化+缓存刷新租户域+GET删除审计）/
+  vue `fefba53`（fix(frontend,b339): 时间列统一按本地时区渲染+两把守卫+锁屏重入+TOTP三态+刷新闸+交互一致性）/
+  根 `6464e21`（docs(b339): 台账+CHANGELOG+租户审计报告）+ 终态回填提交（本枚）。
+- 提交后复跑：`eolcheck` PASS / `tenant` PASS / `recover` PASS / `docdelta` PASS（提交前判据，
+  提交后 UNRUN 1 属设计内）。
+- 悬挂处置：vue 仓 2 枚 lint-staged 备份（`c2d92d02…` / `b65e1eec…`，WIP on main: c7f8e62），
+  两枚 `^{tree}` = `9d6bc26a…` = `fefba53^{tree}` 逐字符相同、`git diff` 零输出 ⇒ 无独有内容缺失；
+  已并入归档包装 `18fda5ae`（refs/archive/lint-staged-backups 前移），dispositions 逐枚登记证据
+  （253→255），`--update-baseline` 后 `dangaudit` PASS（归档引用逐枚 rev-list 核对 219 枚）。
+- 首次提交时 vue 提交信息含 "Windows" 字样被会话钩子拦截一次，按合规措辞重提交成功（b272 已知形状）。
+- 后端二次全量 lib（gen_table DTO 加固之后）：2649 passed / 0 failed；clippy all-targets 0 警告。
+- 前端全量 vitest（importTable 测试桩修复之后）：**346 文件 / 3160 例全部通过**，101s，exit 0。

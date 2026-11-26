@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T20:08:01Z",
+  "generatedAt": "2026-11-26T02:58:16Z",
   "repos": {
     "": [
       {
@@ -651,6 +651,8 @@
     "8fdcecd9c304fcbf719fe187b90186da914e14ad": "b334 lint-staged WIP 备份，树哈希尺定性：WIP^{tree}=c5325e3 与提交后 HEAD 73c54c8^{tree}=c5325e3 整树逐字节相同、git diff 空输出，无独有内容；归档包装 d60936b（父 2ebbc81+8fdcecd，树=HEAD c5325e3）并入 refs/archive/lint-staged-backups，无不可逆清理。",
     "fae9a1a4307c29a864df3d5a01b8b4efde28179f": "b335 vue 提交 6c114ea716a3280710793ddb69c42c6e8eba1808 时 lint-staged 留下的备份（stash 形态，父 73c54c8）。git rev-parse fae9a1a^{tree} = HEAD^{tree} = 7c141dfe8ad340834ad3edd6d1a80143dd8eb3d0（逐字符相同），git diff --stat fae9a1a HEAD 为 0 文件 ⇒ 备份未携带任何未提交内容（双 toast 守卫与三处去重改动已完整落地 6c114ea），树哈希尺（b86 §12）判定为已落地、无独有内容缺失。已以旧归档 tip d60936bf46c9947b4268a2c18b131e7597536f75 与本枚为父生成归档包装 6fbcad2e0a2c44543823d5bde1dff4e581a86f4d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，git merge-base --is-ancestor fae9a1a <ref> 通过（可达）。",
     "f33656c5343edd1044ed4b97fbc48dde2dc5af3b": "lint-staged b337 备份：tree=0069cdf9764a1b5b19f705dd75b663cd96cfc039 与 HEAD ed87e42 整树相同（git diff f33656c HEAD 空输出），内容即本轮已提交的 13 个前端文件，无未落地改动",
-    "a0bd01142dcb8481fe4c445e547a2c1507446007": "lint-staged b338 备份：tree=a2b2d65997d26aabd82f0892b0b23b778bf23bad 与 HEAD c7f8e62 整树相同（git diff a0bd011 HEAD 空输出），内容即本轮已提交的 6 个前端文件，无未落地改动"
+    "a0bd01142dcb8481fe4c445e547a2c1507446007": "lint-staged b338 备份：tree=a2b2d65997d26aabd82f0892b0b23b778bf23bad 与 HEAD c7f8e62 整树相同（git diff a0bd011 HEAD 空输出），内容即本轮已提交的 6 个前端文件，无未落地改动",
+    "c2d92d02cf00a6b81e2ddb6a64eda6ed973024d8": "b339 提交 fefba53（时间列统一按本地时区渲染+两把守卫+锁屏重入+TOTP三态+刷新闸+交互一致性）时 lint-staged 留下的备份（WIP on main: c7f8e62）。git rev-parse c2d92d0^{tree} = fefba53^{tree} = 9d6bc26ad7538f4e7b4c22a37c84e02bb590233e（逐字符相同），git diff c2d92d0 fefba53 为 0 文件（零输出）⇒ 备份未携带任何未落地内容，b339 全部改动已随 fefba53 落库，树哈希尺成立、无独有内容缺失。已以旧归档 tip 994c712 与本枚为父生成归档包装 18fda5a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移。",
+    "b65e1eec1eba640d02f4086508a973bff1a765a0": "b339 提交 fefba53 时 lint-staged 留下的第二枚备份（同批两次 stash create，WIP on main: c7f8e62）。git rev-parse b65e1ee^{tree} = c2d92d0^{tree} = fefba53^{tree} = 9d6bc26ad7538f4e7b4c22a37c84e02bb590233e（逐字符相同），git diff b65e1ee fefba53 为 0 文件（零输出）⇒ 同批备份、内容与终态完全一致，无独有内容缺失。已并入归档包装 18fda5a（refs/archive/lint-staged-backups 前移）。"
   }
 }
