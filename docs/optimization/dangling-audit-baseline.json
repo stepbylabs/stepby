@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T08:00:29Z",
+  "generatedAt": "2026-11-27T09:35:30Z",
   "repos": {
     "": [
       {
@@ -431,6 +431,7 @@
         "fc145f4d7263b4b3f2e39a8f71ea4dcd0723c861",
         "fdfe59e655eb241f292aed6814ce6a87a6e2d66a",
         "fea66fb5699b551d22e189ea91129181b23ff676",
+        "fec6e25bdd3c93cfe215806106d0b54a1a20aaf3",
         "ff0e5b8f715defcd8763c175bc6d8c723215ae74",
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
@@ -718,6 +719,7 @@
     "35a2446848b6d55ff16f7831a6fdb5f8d2ed11fe": "b353 lint-staged WIP：树哈希 7cca904 与存活提交 c74e3ff^{tree} 逐字节相同（1 文件已全部提交），已并入 refs/archive/lint-staged-backups 6d0b201",
     "4496c4dea9b5774c836f8edba478d323a2a0a98e": "b353 lint-staged WIP：树哈希 7cca904 与存活提交 c74e3ff^{tree} 逐字节相同（1 文件已全部提交），已并入 refs/archive/lint-staged-backups 6d0b201",
     "f4f33929f31fb5d66ec4efb734758c1546ffc649": "b354 lint-staged WIP：树哈希 7d04396 与存活提交 73343c2^{tree} 逐字节相同（2 文件已全部提交），已并入 refs/archive/lint-staged-backups 41bfb91fe84c53ebd0da5cd3be8c006f0c3730b0",
-    "861e4598307cebd3a89e90eff8d3ce4ddd73aabb": "b355 lint-staged WIP：与存活提交 71702bc 语义逐字相同（diff 仅 prettier 折行 1 处），已并入 refs/archive/lint-staged-backups abac2cd7e8717b29f2ac4bdd738a462ba98cef71"
+    "861e4598307cebd3a89e90eff8d3ce4ddd73aabb": "b355 lint-staged WIP：与存活提交 71702bc 语义逐字相同（diff 仅 prettier 折行 1 处），已并入 refs/archive/lint-staged-backups abac2cd7e8717b29f2ac4bdd738a462ba98cef71",
+    "fec6e25bdd3c93cfe215806106d0b54a1a20aaf3": "b358 提交 8d37ca1 时 lint-staged 留下的备份。git rev-parse fec6e25^{tree} = HEAD^{tree} = 27d5f322ecb776af9d5397f2c807b8943731ebe4（逐字符相同），git diff --name-only fec6e25 HEAD 为 0 文件 ⇒ 备份快照与落地内容完全一致，无独有内容缺失。已以旧归档 tip abac2cd 与本枚为父生成归档包装 62e1e8b（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 逐枚核对可达。"
   }
 }
