@@ -66,12 +66,17 @@
   report_board 族 19 passed；`cargo check --lib --tests` 0 err 0 warning。
 - **vue**：vuetsc 0 / eslint 0 / prettier 0；变化面 vitest 5 文件 60 例全绿
   （TaskProgress/auditDashboardFailure/asyncApiRejection/outboundSyncGate/useCron）。
-- **门禁**：docnum PASS（21/29/17/67 对账无漂移）；其余见 §五全电池。
-- 终态哈希：提交后回填。
+- **门禁**：docnum PASS（21/29/17/67 对账无漂移）；全电池 117 PASS / 0 FAIL / 10 UNRUN。
+- 终态哈希：axum `404dff2` / vue `ddaf296` / 根 `46e631f`（基线回填提交另计）。
 
-## 五、门禁全电池（提交前）
+## 五、门禁全电池（提交前后合并回填）
 
-见文末回填。
+**127 把：PASS 117 / FAIL 0 / UNRUN 10（1557s，日志 `C:\Users\Jeff\AppData\Local\Temp\stepby-gates.log`）**。
+UNRUN 均为环境缺位/设计内：docdelta（提交后跑=UNRUN 属设计内）、actsynth/actgate、
+perfthrottle、backendlog、operlog、endpcov、clickfail、helmmatrix（docker 缺位）、nginx。
+悬挂处置：vue 新增 1 枚（3589272，lint-staged WIP，树哈希尺 = HEAD ddaf296 整树 diff 空）
+→ 归档链 a94be500（父 4cd5cef）→ dispositions 证据 → 基线更新；axum 零悬挂。
+- 终态哈希：axum `404dff2` / vue `ddaf296` / 根 `46e631f`（基线回填提交另计）。
 
 ## 六、经验
 
