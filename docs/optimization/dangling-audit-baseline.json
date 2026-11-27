@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T03:19:53Z",
+  "generatedAt": "2026-11-27T05:09:49Z",
   "repos": {
     "": [
       {
@@ -38,6 +38,13 @@
         "short": "5389967",
         "date": "2026-11-19T12:36:01+08:00",
         "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "010c9f4b4f757e56f3169352421a8fe2b5e0bd71",
+        "short": "010c9f4",
+        "date": "2026-11-27T13:08:34+08:00",
+        "subject": "WIP on main: ddaf296 fix(frontend,b350): 任务进度钳制+日志行归一+饼图直读code+CronTab NaN降级",
         "ancestorOfHead": false
       },
       {
@@ -692,6 +699,7 @@
     "421b00579e4ed550c52b9472dda172eadae31d51": "b348 第二次 git stash push 二分快照（另一 shell 通道对照）。修复中途态树 7aea73cb，最终内容已全部落地 b93fe85；与 befc100 同批并入 refs/archive/lint-staged-backups（tip 00cbbef）。",
     "6be5bdb77f42f4e7629288af3fe1e774d3100b11": "b348 vue 提交 c9bdfe4 时 lint-staged 留下的备份。git rev-parse 6be5bdb^{tree} = HEAD(c9bdfe4)^{tree} = 52db26fa4e9361ad7c47c3487c7f1e550c1cb970（逐字符相同），git diff --stat 6be5bdb HEAD 输出为空 ⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（vue tip 69bc5ee0，3834e84 链的直接后继）。",
     "e9da68ed5bfb20d290e9142658aaaca99a5333f7": "b349 vue 提交 28248f6 时 lint-staged 留下的备份。git rev-parse e9da68e^{tree} = HEAD(28248f6)^{tree} = 1effe27a24a0398f33fe5318b6f89b53b3ac5c04（逐字符相同），git diff --stat e9da68e HEAD 为空 ⇒ 内容与落地提交完全一致，无独立内容；已并入 refs/archive/lint-staged-backups（vue tip 4cd5cef1，3834e84 链的直接后继）。",
-    "35892721818ba28cc21fb1e9e0d541ee51e067dc": "b350 提交 ddaf296 时 lint-staged 留下的备份（WIP on main: 28248f6）。树哈希尺：rev-parse 3589272^{tree} = 804e61e77bcd7c4ba82ddc0c8139dbf378428102 = HEAD(ddaf296)^{tree}，git diff --stat 3589272^{tree} ddaf296^{tree} 空输出 ⇒ 备份内容与提交后 HEAD 整树逐字节相同，无未落地改动。已并入 refs/archive/lint-staged-backups（archive 提交 a94be500，父=4cd5cef 链尾）。"
+    "35892721818ba28cc21fb1e9e0d541ee51e067dc": "b350 提交 ddaf296 时 lint-staged 留下的备份（WIP on main: 28248f6）。树哈希尺：rev-parse 3589272^{tree} = 804e61e77bcd7c4ba82ddc0c8139dbf378428102 = HEAD(ddaf296)^{tree}，git diff --stat 3589272^{tree} ddaf296^{tree} 空输出 ⇒ 备份内容与提交后 HEAD 整树逐字节相同，无未落地改动。已并入 refs/archive/lint-staged-backups（archive 提交 a94be500，父=4cd5cef 链尾）。",
+    "010c9f4b4f757e56f3169352421a8fe2b5e0bd71": "b351 提交 de01662 时 lint-staged 留下的备份（WIP on main: ddaf296）。树哈希尺：rev-parse 010c9f4^{tree}=28cda89c；对 HEAD(de01662)^{tree}=36134509 整树 diff 仅 1 行——src/store/modules/user.test.ts 的 resetPwdChrTypeForLogout mock 行缩进 2→4 空格（脚本插入未经 prettier，lint-staged 提交时已格式化），语义逐字相同、无未落地改动。已并入 refs/archive/lint-staged-backups（archive 提交 c29c656b，父=链尾）。"
   }
 }

@@ -45,7 +45,10 @@
   （from_seaorm_dberr_maps_codes / service_error_source_carries_through_app_error）绿。
 - vue：vuetsc 0 / eslint 0 / prettier 0；vitest 相关面 49 例绿（user store 23 含
   clearLocalSession 清单、passwordRule、ExcelImportDialog importResult 7）。
-- 终态哈希：提交后回填。
+- **悬挂处置**：vue 新增 1 枚（010c9f4，lint-staged WIP；树哈希尺 = HEAD de01662 整树
+  diff 1 行缩进 prettier 格式化，语义逐字相同）→ 归档链 c29c656b → dispositions 证据 →
+  基线更新；axum 零悬挂。
+- 终态哈希：axum `60d6856` / vue `de01662` / 根 `c66610c`（基线回填提交另计）。
 
 ## 五、经验
 
