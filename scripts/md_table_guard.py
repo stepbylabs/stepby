@@ -200,11 +200,8 @@ def main(argv: list[str]) -> int:
     # Windows 控制台缺省 GBK：✅/✗ 属 GBK 不可编码字符，会让"全部通过"分支直接抛
     # UnicodeEncodeError（b74 实测：门禁的结论变成一个 traceback，退出码非 0）。
     # 门禁崩溃不等于失败，但等于**没有结论**——统一按 UTF-8 输出（与同批扫描器一致）。
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-        except (AttributeError, ValueError):
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     ap = argparse.ArgumentParser(description="Markdown 表格列一致性守卫")
     ap.add_argument("files", nargs="*", help="待检文件（缺省扫 docs 与根文档）")
     # 缺省仓根由**脚本位置**反推（本文件在 <root>/scripts/ 下），不得取 CWD：

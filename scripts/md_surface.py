@@ -454,7 +454,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    for _stream in (sys.stdout, sys.stderr):
-        if hasattr(_stream, "reconfigure"):
-            _stream.reconfigure(encoding="utf-8", errors="replace")
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     sys.exit(main())

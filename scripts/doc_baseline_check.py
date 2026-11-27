@@ -31,11 +31,8 @@ from collections import namedtuple
 
 # Windows 控制台默认 GBK：判据里的 ✅/❌ 会抛 UnicodeEncodeError（本仓已在第三个判据脚本上复发，
 # 见 AGENTS §10 N-14 的同一条修法）——新写判据脚本必须显式把 stdio 切到 UTF-8。
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTS = os.path.join(REPO, "AGENTS.md")

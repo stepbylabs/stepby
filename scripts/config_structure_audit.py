@@ -467,10 +467,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        # b337：stderr 同口径。只切 stdout 时，FATAL/诊断走 stderr 仍是 GBK，
-        # 被父进程按 UTF-8 捕获会 UnicodeDecodeError，整段输出变成空串。
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        from lib.stdio_utf8 import setup_stdio
+        setup_stdio()
     except Exception:
         pass
     raise SystemExit(main())

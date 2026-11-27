@@ -16,9 +16,10 @@ from _deps import require_yaml
 
 yaml = require_yaml("helm_render_matrix")
 
-sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-# b337：stderr 同口径（FATAL 走 stderr，父进程按 UTF-8 捕获时 GBK 字节会毁掉整段输出）
-sys.stderr.reconfigure(encoding='utf-8', errors='replace')# chart 从**本仓**取（此前硬编码 C:/stepby-restore/merged——恢复树变成过期副本后，
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
+# b337：双流统一 utf-8（原内联守卫收口到 lib/stdio_utf8 单源，b349 G3）
+# chart 从**本仓**取（此前硬编码 C:/stepby-restore/merged——恢复树变成过期副本后，
 # 这个门禁会在旧文件上跑出"绿"，而工作树里的 chart 从没被验过）
 CHART_HOST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           'deploy', 'helm', 'stepby').replace('\\', '/')
@@ -75,6 +76,20 @@ def render(extra):
 
 def run_matrix() -> int:
     fail = 0
+    # b349：docker daemon 缺位 ⇒ 诚实 UNRUN（退出 2 + 写明需要的动作）——
+    # 修复前 daemon 停掉时 render 全空 ⇒ 10 条判定行全变 "None=None" 形态，
+    # 既骗过 run-gates 的 docker 逐行归因（env_absence 窄路要求失败行带标记），
+    # 又把"环境没起来"伪装成"10 条判据全红"——正是 b89 立案的错误签名形态。
+    probe = subprocess.run(HELM + ['template', 'stepby', '/chart'] + CASES[0][1],
+                           capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', env={**os.environ, 'MSYS_NO_PATHCONV': '1'},
+                           timeout=300)
+    err = (probe.stderr or '')
+    if probe.returncode != 0 and 'failed to connect to the docker API' in err:
+        print('UNRUN：docker daemon 未运行（Docker Desktop 未启动）——helm 渲染判据需要容器')
+        print('动作：启动 Docker Desktop 后重跑 `python scripts/run-gates.py --only helmmatrix`；'
+              '自检腿 `helmmatrixsynth` 不依赖容器，可单独验证判据逻辑')
+        return 2
     for name, extra, should_ok in CASES:
         r = render(extra)
         out = r.stdout or ''

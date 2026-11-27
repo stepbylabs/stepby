@@ -71,8 +71,8 @@ from pathlib import Path
 # `UnicodeEncodeError`，"门禁发现问题"退化成"门禁自己崩了"（N-11，
 # 现由 `scripts/py_console_discipline.py` 常驻判；两种合规写法：`reconfigure` 或 `TextIOWrapper`）。
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))

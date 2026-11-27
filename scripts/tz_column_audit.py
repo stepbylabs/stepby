@@ -404,11 +404,8 @@ def selftest() -> int:
 
 
 def main() -> int:
-    for s in (sys.stdout, sys.stderr):
-        try:
-            s.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     ap = argparse.ArgumentParser(description="时间戳时区口径逐列实测登记器")
     ap.add_argument("--db", default=str(DEFAULT_DB))
     ap.add_argument("--baseline", default=str(BASELINE))

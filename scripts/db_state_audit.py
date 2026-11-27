@@ -766,11 +766,8 @@ def _selftest_anchors(check) -> None:
 
 def main() -> int:
     # Windows 控制台缺省 GBK：中文报告会变 mojibake（b73 首轮实证），统一按 UTF-8 输出
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-        except (AttributeError, ValueError):
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("db", nargs="?", default="stepby-axum/data/stepby.db")
     ap.add_argument("--since", help="本轮起点 HH:MM（清点本轮新增行）")

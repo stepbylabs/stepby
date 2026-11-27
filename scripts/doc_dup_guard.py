@@ -195,7 +195,6 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
-    # b337：stderr 同口径（FATAL 走 stderr，父进程按 UTF-8 捕获时 GBK 字节会毁掉整段输出）
-    sys.stderr.reconfigure(encoding='utf-8')
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     sys.exit(main())

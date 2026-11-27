@@ -223,5 +223,10 @@
     "verdict": "判据夹具（省略号式占位路径，按设计不存在）",
     "reason": "b334 台账描述\"把六把门禁本体全部注释成 `# python scripts/xxx.py` 仍判绿\"的立案原形，xxx 是任意脚本名的占位写法；按字面补文件会污染脚本采集面，且会让该盐句失去\"随手一个脚本名\"的示范性。",
     "refs": "docs/optimization/quality-batch-334-2026-11-25.md:35"
+  },
+  "stepby-axum/_start_server.py": {
+    "verdict": "历史记录",
+    "reason": "b347 G1 已正名迁 stepby-axum/scripts/start_server.py（git mv，内容保留）；现存引用全部来自历史台账（b239/b347 记载当时的工作），指向旧路径属历史事实，不构成悬挂缺口",
+    "refs": "docs/optimization/quality-batch-239-2026-11-21.md:104、docs/optimization/quality-batch-347-2026-11-27.md:20、docs/optimization/quality-batch-347-2026-11-27.md:93"
   }
 }

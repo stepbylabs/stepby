@@ -1807,6 +1807,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("helmvalues",     REPO, ["{py}", "scripts/helm_values_audit.py", "--gate"], "py"),
     ("helmmatrixsynth", REPO, ["{py}", "scripts/helm_render_matrix.py", "--selftest"], "py"),
     ("helmmatrix",  REPO, ["{py}", "scripts/helm_render_matrix.py"], "py"),
+    # b349：SKIP 基线锚点活性（26/26 曾系统性漂移 44-54 行无人复核——"登记后元数据
+    # 静默腐化"的形态锁；selftest 合成夹具不碰 main.mjs）
+    ("skipanchor",  REPO, ["{py}", "scripts/e2e_skip_anchor_audit.py"], "py"),
+    ("skipanchorsynth", REPO, ["{py}", "scripts/e2e_skip_anchor_audit.py", "--selftest"], "py"),
     # b276：nginx body-limit 判据的 selftest 常驻载体——本体依赖 docker(helm render + nginx -t)，
     # 但 selftest 只用仓内文本做正/反/对照，不启容器。没有载体时「判据自己坏了」无人执行。
     ("nginxsynth",  REPO, ["{py}", "scripts/helm_nginx_conf_render_check.py", "--selftest"], "py"),

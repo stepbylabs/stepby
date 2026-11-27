@@ -418,11 +418,8 @@ def run_selftest() -> int:
 
 
 def main() -> int:
-    for s in (sys.stdout, sys.stderr):
-        try:
-            s.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     if "--selftest" in sys.argv:
         return run_selftest()
     try:

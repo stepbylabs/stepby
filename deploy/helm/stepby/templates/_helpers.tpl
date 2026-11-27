@@ -129,6 +129,13 @@ app.kubernetes.io/component: frontend
     secretKeyRef:
       name: {{ include "stepby.secretName" . }}
       key: {{ .Values.jwt.configEncKeySecretKey }}
+{{- if .Values.jwt.configEncKeyPrevious }}
+- name: CONFIG_ENC_KEY_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "stepby.secretName" . }}
+      key: {{ .Values.jwt.configEncKeyPreviousSecretKey }}
+{{- end }}
 - name: SERVER_HOST
   value: "0.0.0.0"
 - name: SERVER_PORT

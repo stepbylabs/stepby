@@ -48,9 +48,8 @@ import subprocess
 import sys
 import tempfile
 
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 # 路径由脚本位置反推仓根，不写死任何副本树（AGENTS ②）
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

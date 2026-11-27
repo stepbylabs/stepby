@@ -53,8 +53,8 @@ import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
@@ -79,6 +79,8 @@ MIN_FILES = 20
 # `for stream in (sys.stdout, sys.stderr): stream.reconfigure(encoding="utf-8", …)`；
 # 上一版把正则钉成 `sys\.stdout\.reconfigure\(` ⇒ 七把已合规的门禁全部误报（刀口太窄的代价）。
 RECONFIGURE_RE = re.compile(r"\.reconfigure\s*\(\s*encoding\s*=")
+# b349 G3：单源守卫调用形态（setup_stdio 同时覆盖 stdout/stderr，双流一把）
+SETUP_STDIO_RE = re.compile(r"\bsetup_stdio\s*\(\s*\)")
 TEXTIOWRAP_RE = re.compile(r"=\s*io\.TextIOWrapper\s*\(")
 # b337：**stderr 也必须有守卫**。R2 原来只要求"存在任意 reconfigure"，于是
 # `sys.stdout.reconfigure(...)` 就算合规——而 FATAL/诊断几乎全走 stderr：
@@ -164,8 +166,17 @@ def code_only(text: str) -> str:
 
 
 def has_stdout_guard(code: str) -> bool:
-    """stdout 是否有可执行的编码守卫（`code` 必须是 `code_only` 视图）。"""
-    return bool(RECONFIGURE_RE.search(code) or TEXTIOWRAP_RE.search(code))
+    """stdout 是否有可执行的编码守卫（`code` 必须是 `code_only` 视图）。
+
+    b349 G3：合规形态新增第四种——`from lib.stdio_utf8 import setup_stdio` +
+    `setup_stdio()`（41 处内联守卫的单源收口）。守卫形状升级时只改 lib 单源，
+    本判据同步接受"调用了单源助手"这一形态，否则单源化反而全体判红。
+    """
+    return bool(
+        RECONFIGURE_RE.search(code)
+        or TEXTIOWRAP_RE.search(code)
+        or SETUP_STDIO_RE.search(code)
+    )
 
 
 def has_stderr_guard(text: str) -> bool:
@@ -180,7 +191,11 @@ def has_stderr_guard(text: str) -> bool:
     直接是语法错误（实测：所有 for 写法都被误判成"没有 stderr 守卫"）。AST 天然不看
     注释、也不把字符串里的文本当成调用，正是这里需要的语义。
     """
-    if STDERR_RECONFIGURE_RE.search(text) or STDERR_TEXTIO_RE.search(text):
+    if (
+        STDERR_RECONFIGURE_RE.search(text)
+        or STDERR_TEXTIO_RE.search(text)
+        or SETUP_STDIO_RE.search(text)
+    ):
         return True
     import ast
 

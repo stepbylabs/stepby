@@ -49,11 +49,8 @@ from prod_face import workspace_prod_rust_files  # noqa: E402  （b279：全 wor
 # UnicodeEncodeError。**注意本文件的自检分支只打印 ASCII，所以崩溃只发生在"真实仓
 # 报告"这条路径上**——即 `--selftest` 转绿、正式跑批却崩，属"自检掩盖主路径"的形态。
 # 统一按 UTF-8 输出（与同批其它扫描器同口径）。
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-    except (AttributeError, ValueError):
-        pass
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 # ---------------------------------------------------------------------------
 # 敏感面枚举判据：按"未认证/低权者能用它推断或达成什么"分桶，不按代码归属。

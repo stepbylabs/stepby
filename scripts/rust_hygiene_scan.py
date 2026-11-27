@@ -57,8 +57,8 @@ from pathlib import Path
 # GBK 控制台下打印中文必须先换 UTF-8（N-11；合规写法二选一：`reconfigure` / `TextIOWrapper`，
 # 由 `scripts/py_console_discipline.py` 常驻判）。
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))

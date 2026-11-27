@@ -34,9 +34,8 @@ import sys
 import tempfile
 
 # Windows 默认 GBK：忘切 UTF-8 会在第一条中文 print 上抛（AGENTS ⑰/py_console_discipline）
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VUE = os.path.join(REPO, "stepby-vue")

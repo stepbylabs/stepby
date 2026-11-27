@@ -34,8 +34,8 @@ import sys
 
 # GBK 控制台上中文 print 会抛 UnicodeEncodeError（与全仓判据脚本同一守卫）
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPLOYMENT_REL = "deploy/helm/stepby/templates/deployment.yaml"

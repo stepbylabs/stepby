@@ -204,10 +204,8 @@ def main() -> int:
 
     # Windows 控制台默认 GBK，中文报告会糊成一团——统一按 UTF-8 输出（与 CI 日志口径一致）
     try:
-        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-        # b337：FATAL 走 stderr，原先只切了 stdout ⇒ 自检按 UTF-8 捕获 stderr 时
-        # UnicodeDecodeError，两个变异夹具的输出变成空串、自检误报"未 FATAL"。
-        sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        from lib.stdio_utf8 import setup_stdio
+        setup_stdio()
     except Exception:
         pass
 

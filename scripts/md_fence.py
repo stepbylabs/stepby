@@ -113,8 +113,8 @@ if __name__ == "__main__":
     import sys
 
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        from lib.stdio_utf8 import setup_stdio
+        setup_stdio()
     except Exception:
         pass
     raise SystemExit(_selftest())

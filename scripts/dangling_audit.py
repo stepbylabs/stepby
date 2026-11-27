@@ -56,11 +56,8 @@ from datetime import datetime, timezone
 
 def utf8_stdio() -> None:
     # Windows 默认 GBK：忘切 UTF-8 的判据脚本会在第一条中文 print 上抛（AGENTS 前言 ⑮ / N-11）
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 
 # 仓根按**本文件位置**反推（scripts/ 的上一层），不写死任何副本树（前言 ②）

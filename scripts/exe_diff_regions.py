@@ -498,11 +498,8 @@ def compare_bytes(a: bytes, b: bytes):
 
 
 def main() -> int:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except (AttributeError, ValueError):
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
     ap = argparse.ArgumentParser(description="两枚同源码产物的字节区域对账（易变字段 vs 生产码）")
     ap.add_argument("path_a", nargs="?")
     ap.add_argument("path_b", nargs="?")

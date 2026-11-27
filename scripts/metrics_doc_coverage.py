@@ -37,9 +37,8 @@ import sys
 from pathlib import Path
 
 # Windows 默认 GBK：忘切 UTF-8 会在第一条中文 print 上抛（"门禁发现问题"退化成"门禁自己崩了"）
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.join(ROOT, "stepby-axum", "src")

@@ -44,9 +44,8 @@ def run(args: list[str]) -> tuple[int, str]:
 def main() -> int:
     problems: list[str] = []
     try:
-        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-        # b337：stderr 同口径（本脚本的 [ERR]/SYNTH_FAIL 走 stderr，只切 stdout 会被父进程解码器吃掉）
-        sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        from lib.stdio_utf8 import setup_stdio
+        setup_stdio()
     except Exception:
         pass
     if not os.path.isfile(DB):

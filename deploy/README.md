@@ -414,7 +414,7 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 - [ ] 首次登录后修改默认账号 `admin/admin123`。
 - [ ] 反代层启用 TLS（http 非 443 访问，WebSocket 自动降级 ws）。
 - [ ] 若部署 `docs_enabled`（Swagger），生产请通过 `configTomlOverride` 或配置关闭。
-- [ ] `trusted_proxies`（config.toml）按反代网络填写（Compose 场景若要求真实客户端 IP，填前端 Nginx 容器所在网段）。
+- [ ] `trusted_proxies`（config.toml）按反代网络填写（Compose 场景若要求真实客户端 IP，填前端 Nginx 容器所在网段）。**b349 语义**：仅当反代**重写** X-Forwarded-For（`$remote_addr`）时才可启用——追加式反代（默认 `$proxy_add_x_forwarded_for`）会保留客户端伪造段 ⇒ 限流/锁定/黑名单按伪造身份分键、配额可被每请求换 XFF 绕过（local 档另有 10 万桶硬顶 fail-closed 兜内存攻击）。
 - [ ] Prometheus 采集 `/metrics` 并接入 `deploy/prometheus/rules.yml` 告警。
 
 ### 7.1 多租户 / SSO / workflow 专项上线检查（台账 MT-4/MT-5/MT-6/WF-2、SSO-6）

@@ -46,9 +46,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.stdout.reconfigure(encoding="utf-8")
-# b337：stderr 同口径（只切 stdout 时诊断走 GBK，父进程按 UTF-8 捕获会整段丢）
-sys.stderr.reconfigure(encoding="utf-8")
+from lib.stdio_utf8 import setup_stdio
+setup_stdio()
 
 # b279：全 workspace 生产 Rust 采集面单源（与 sensitive_route_audit / iflet_ok_scan /
 # placeholder_flag_scan 同口径）。成员 crate 的 #[ts(export)] 类型此前逃过声明集 ⇒

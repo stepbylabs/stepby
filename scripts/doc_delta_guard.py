@@ -90,11 +90,8 @@ DOC_FACES = ("AGENTS.md", "TESTING.md")
 
 def utf8_stdio() -> None:
     # Windows 默认 GBK：忘切 UTF-8 的判据脚本会在第一条中文 print 上抛（前言 ⑮ / N-11）。
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
+    from lib.stdio_utf8 import setup_stdio
+    setup_stdio()
 
 
 def git(root: str, *args: str) -> tuple[int, str, str]:
