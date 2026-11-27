@@ -115,6 +115,9 @@ guard 移交给后台任务持有到执行结束（不能在上游 drop，否则
 
 ## 五、悬挂与终态
 
-- 悬挂审计：`python scripts/dangling_audit.py` → 无新增不可达提交（vue 侧 23 枚均在基线内）。
+- 悬挂审计：提交后 `python scripts/dangling_audit.py` 判红 1 枚（vue 的 lint-staged 备份
+  `fec6e25`）→ 核 `fec6e25^{tree} = HEAD 8d37ca1^{tree} = 27d5f32`、`git diff --name-only` 为 0 文件
+  ⇒ 以旧归档 tip `abac2cd` 与本枚为父生成归档包装 `62e1e8b` 并入 `refs/archive/lint-staged-backups`
+  （逐枚 `merge-base --is-ancestor` 核对），dispositions 登记完整 40 位 sha，`--update-baseline` 回填后复审 **绿**（归档覆盖 234 枚）。
 - 工作区起始态干净（无悬挂提交需合并）。
-- 终态哈希见提交记录；子仓指针随后续 `chore` 记录同步。
+- 终态哈希：axum `57e7283`、vue `8d37ca1`、根仓台账 `e4ff75f`、悬挂基线 `007e0b0`。
