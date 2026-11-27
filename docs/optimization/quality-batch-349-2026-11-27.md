@@ -258,7 +258,7 @@ indexOf）；Editor locale watch 补 `.ql-editor` data-placeholder 同步（aria
   → 脚本显式 UNRUN+动作；tenant 抓 find_email_owners R1 候选 → 白名单登记（故意
   全局谓词）+ R9 三条调用点复核登记；recover 抓 _start_server 改名后的历史引用未定性
   → 定性登记）。**终轮 127 把：全 PASS（UNRUN 仅环境缺位类）**。
-- 终态哈希：axum `{{AXUM}}` / vue `{{VUE}}` / 根 `{{ROOT}}`。
+- 终态哈希：axum `837ad8f` / vue `28248f6` / 根 `ac8e0b2`。
 
 ## 六、经验
 
