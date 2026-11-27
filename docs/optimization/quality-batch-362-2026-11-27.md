@@ -59,6 +59,12 @@
 | 静态 | `cargo clippy --lib --tests -- -D warnings` | 绿（0 warning） |
 | 消息服务单测 | `cargo test --lib sys_msg_service` | 25/0（含新增缺参用例 + 形状锁） |
 | 消息集成 | `cargo test --lib sys_msg` | 41/0（渠道/模板/发送/重试/留痕全链） |
+| 文档注释 | `run-gates --only docgate` | **首跑 FAIL** → 修复后 PASS（见下） |
+
+**docgate 首跑红（本批真收获）**：新函数文档写了 `[`render_template`]` 的 intra-doc 链接，而它指向的
+旧包装是 `#[cfg(test)]`——非测试构建的 rustdoc 看不到该条目，`-D warnings` 下破链即 101。
+单测/集成全绿也发现不了（只影响 rustdoc），与 b357 同一教训。修复：去掉链接改纯反引号，
+并在注释里写明"为什么这里不能写链接"。
 
 新增用例 `render_template_reports_missing_keys_without_duplicates`：缺参去重保序、
 全命中不报、空键不报、未闭合括号既不改渲染也不误报。
