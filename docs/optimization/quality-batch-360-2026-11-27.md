@@ -12,6 +12,7 @@
 | B360-1 | `q=0` 被当成"可接受"参与命中 | `middleware/locale.rs:35`（旧）只按 q 降序排、不过滤 0 值；旧用例 `test_negotiate_q_zero_still_matched` 把该行为写成契约 | `Accept-Language: en-US;q=0, zh-CN`（明确"不要英文"）被协商成 en-US，语义相反 |
 | B360-2 | q 参数位置/大小写解析错误 | 同上：`rest.split('=').nth(1)` 假定 q 是第一个参数、名字恰为小写 | `en-US;level=1;q=0.5, zh-CN;q=0.9` 里 q 解析失败抬成 1.0 ⇒ 选错语言 |
 | B360-3 | 响应缺 `Vary: Accept-Language` | `middleware/locale.rs:101`（旧）只写 `Content-Language`；全仓 `grep -i vary` 为空 | 响应体随语言变化却未声明变体：共享缓存（CDN / 开 proxy_cache 的反代）可能把中文响应复用给英文客户端 |
+| B360-4 | `/health` 探针 detail 全中文 | `handler/health_probes.rs` 生产码 12 处 detail 字面量（邮件/AI/WebHook/IP 归属地/上传目录/超时/panic） | `/health` 是**公开端点**且被前端健康页直接渲染：英文部署看到整屏中文诊断 |
 
 ### 证伪记档：热点日志表"缺 tenant 复合索引"
 
@@ -41,6 +42,10 @@
   覆盖会破坏按 Origin 区分的 CORS 缓存语义。新增路由级用例
   `middleware_sets_content_language_and_appends_vary`：内层 handler 预置 `Vary: Origin`，
   断言两份 Vary 都在、`Content-Language` 分别为 en-US / 缺省 zh-CN。
+- **B360-4**：`/health` 探针 detail 全部改 `pick` / `pick_owned`（11 处替换，覆盖 5 个探针的
+  Up/Down/Skipped 三态文案 + 超时/panic 两条兜底）。**刻意不动** `tracing::*` 日志里的中文
+  （本项目日志语言一贯为中文，属运维面；与 b359 对 `internal` 的边界同一条口径），
+  也不动 `ServiceError::internal` 的"探针未实现"漂移诊断（500 诊断上下文）。
 
 ## 三、同类横向检索（铁律 3，逐维）
 
@@ -51,6 +56,7 @@
 | 同一入口 | 内容协商响应头 | `locale_middleware` 是**唯一**写 `Content-Language` 的地方（grep 唯一） | 覆盖全部路由：locale 层挂在 app 全局层（含 public/静态） |
 | 同一渲染分支 | 前端请求头 | `utils/request.ts:312` 已注入 `Accept-Language: getLanguage()`（应用语言，非系统语言） | 链路完整；浏览器/服务端协商一致 |
 | 共享工具调用方 | `negotiate` 调用方 | 仅 `locale_middleware`；单测 17 例 | 无旁路 |
+| 同一渲染分支 | `/health` detail 文案 | 5 个探针的 Up/Down/Skipped 文案 + 超时/panic 兜底（11 处）；日志与 `internal` 诊断按口径保留中文 | 公开响应面已清零，日志面显式保留 |
 
 补充取证：`Accept-Language` 协商对**公开路由**同样生效——locale 层挂在全局 `app.layer`
 （`router/mod.rs:455`，最外层仅 security_headers），且有真机用例
