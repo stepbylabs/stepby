@@ -99,8 +99,11 @@
 `test_ai_config_ssrf_rejects_private_base_url` 与 `test_http_debug_rejects_ssrf_targets`
 两条依赖 SSRF 文案路径的断言）。
 
-## 五、终态
+## 五、变异实证与终态
 
-- 提交：见 git 记录（axum 子仓 + 根仓台账/CHANGELOG）。
-- 悬挂审计：提交后按 `scripts/dangling_audit.py` 复核，lint-staged 备份按既有流程归档
-  （树哈希尺 + dispositions + 基线回填）。
+- **变异实证**：把 `middleware/op_recording.rs:117` 的 `pick("未认证的录制请求", …)` 临时改回裸字面量
+  ⇒ 锁精确判红并点名该行（`435 文件 / 111459 行` 采集面自证）；**逐字反向替换**还原后复绿
+  （不用 `git checkout`——工作区有未提交改动时它连带撤掉全部修复）。
+- 提交：axum `4138b8a`、根仓台账 `f8c216b`（+ 本文件终态补充提交）。
+- 悬挂审计：提交后 `python scripts/dangling_audit.py` → 无新增不可达提交（axum 无 lint-staged
+  钩子、本轮未动 vue ⇒ 无新备份 WIP）。
