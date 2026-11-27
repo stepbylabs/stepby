@@ -1,7 +1,7 @@
 # tier2「表 → 过滤接入」矩阵（多租户 Phase 3）
 
 > 依据蓝本 `docs/optimization/topic-multitenant-sso-audit-2026-09-23.md` §27.13.1（矩阵）与
-> §27.13.4（授予前门禁）；台账 `docs/optimization/multitenant-pending-items-ledger-2026-09-25.md` P2-4。
+> §27.13.4（授予前门禁）；台账 `multitenant-pending-items-ledger-2026-09-25.md` P2-4（该台账已随重建前工作区遗失，处置见 `lost-workspace-files-2026-10-19.md`）。
 >
 > 生成日期：2026-09-25
 > 代码常量：`stepby-axum/src/common/tenant.rs` → `TENANT_FILTER_MATRIX` / `tenant_filter_lookup()` /

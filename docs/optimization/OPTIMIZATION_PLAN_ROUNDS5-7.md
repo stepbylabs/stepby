@@ -1,6 +1,6 @@
 # Stepby 项目优化方案 - 第五至七轮循环分析补充
 
-> **主文档**：[OPTIMIZATION_PLAN.md](./OPTIMIZATION_PLAN.md)
+> **主文档**：[lost-workspace-files-2026-10-19.md](./lost-workspace-files-2026-10-19.md)（原 `OPTIMIZATION_PLAN.md` 已随重建前工作区遗失，分轮明细以本文件与 ROUNDS101-102 附录为准）
 > **版本**：v1.8
 > **日期**：2026-07-17
 > **内容**：第五轮深度审计（117项）+ 第六轮循环分析（~327项）+ 第七轮循环分析（~253项）

@@ -105,9 +105,11 @@ services:
       # helm 用 if ssoIssuer 条件注入，compose 形态统一走 env，留空即未配置。
       SSO_ISSUER: ${SSO_ISSUER:-}
       # 配置加密旧主密钥（轮换过渡期，可选）：仅用于解密 enc3:k0 存量信封。
-      # helm chart 暂未转发该项，compose 形态统一走 env（容器内无 config.toml）。
+      # helm chart 已转发（b348：configEncKeyPreviousSecretKey + secret/env 接线），
+      # compose 形态统一走 env（容器内无 config.toml）。
       CONFIG_ENC_KEY_PREVIOUS: ${CONFIG_ENC_KEY_PREVIOUS:-}
-      # SSO 不透明访问令牌有效期（秒，可选）；helm chart 暂未转发该项，compose 形态统一走 env。
+      # SSO 不透明访问令牌有效期（秒，可选）；helm chart 已转发（b348，0 = 用代码缺省），
+      # compose 形态统一走 env。
       SSO_ACCESS_TOKEN_TTL_SECS: ${SSO_ACCESS_TOKEN_TTL_SECS:-}
       TZ: Asia/Shanghai
       RUST_LOG: ${RUST_LOG:-info}
