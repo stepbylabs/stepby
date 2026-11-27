@@ -1,13 +1,27 @@
 {
-  "generatedAt": "2026-11-27T01:28:23.927Z",
+  "generatedAt": "2026-11-27T08:42:17.487Z",
   "full": true,
   "scannedFiles": 582,
   "skippedFiles": 0,
   "totals": {
+    "R1": 1,
     "R6": 1,
     "R8": 7
   },
   "findings": [
+    {
+      "rule": "R1",
+      "severity": "medium",
+      "file": "stepby-axum/src/repository/sys_oauth_client.rs",
+      "line": 150,
+      "symbol": "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pks_conn",
+      "evidence": "find_by_pks_conn() 查询租户表 [sys_oauth_client] 但函数体内无 tenant 过滤/归属证据；1/1 个调用方含 tenant 维度 → 需逐条调用路径确认是否都过滤",
+      "tables": [
+        "sys_oauth_client"
+      ],
+      "callerCount": 1,
+      "callersWithTenant": 1
+    },
     {
       "rule": "R6",
       "severity": "info",
