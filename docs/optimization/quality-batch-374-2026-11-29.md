@@ -90,8 +90,13 @@ b373 已收口的（对照）：dept/menu/role 单条 999、批量 `updateSort` 
 
 ## 五、提交与悬挂处置
 
-- axum `9818f6553bd7becd61034c53bd5ea071fef95de1`；vue `21f31c57a45c82ef632b1a72ae06dd5c670a34ea`。
+- axum `9818f6553bd7becd61034c53bd5ea071fef95de1`（+ rustdoc 修正
+  `c18e1a1bb5b5010012f31fef2a4bf373f7e419ba`——docgate 判红后修：schema.rs 跨 crate
+  引用 `[CLAMP_STATEMENTS]` 旧名不可解析，改纯代码文本）；vue
+  `21f31c57a45c82ef632b1a72ae06dd5c670a34ea`；根仓 `05889c5` + 本补记提交。
 - 悬挂处置：vue 提交时 lint-staged 留下 WIP `2909bcf5`（tree=035b5cd9 = HEAD 21f31c5
   整树，diff 空 ⇒ 无独有内容）；以旧归档 tip `44e3fd04` + 本枚为父生成归档提交
   `22a7019`，并入 `refs/archive/lint-staged-backups`；dispositions 写 40 位证据，
   基线 archived 240 → 241，`dangling_audit` 复绿（27 枚、无新增）。
+- 文档门禁子集 21 PASS / 0 FAIL（docgate 首跑抓 rustdoc 悬空链接，修正后复绿；
+  docdelta 提交后跑 = UNRUN 属设计内）。
