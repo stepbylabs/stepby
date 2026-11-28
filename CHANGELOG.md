@@ -7,11 +7,19 @@
 
 ### 新增
 
+- **JSON 数组 id 入口的上限对等锁**（b366）：请求体里的 id 数组与逗号列表此前是两套边界——`parse_id_list` 在解析期就拒绝 >1000 项，而 `{"roleIds": [...]}` 这类 JSON 数组直通 `Column::is_in(vec)`（SQLite 超绑定变量上限即 500，而非可判定的 400）。新增 `handler/json_id_list_cap_guard.rs` 三腿判据：① 全仓 `derive(Deserialize)` 结构体的 `Vec<i64>` 字段集合必须等于登记表（新增数组入口即红，逼作者决定"要不要界"）；② 每个消费入口的上限判据按**出现次数**断言（少接一组绑定也会红）；③ 判据本体只允许住在 `utils`（禁复制实现）。配三组合成控制组与"漏登记/登记腐化"双向断言，防扫描器恒绿。
+
 - **优雅停机双层防护**（b324）：SIGTERM/Ctrl+C 在活跃 WebSocket 连接下曾永久挂起——axum 0.8 的 graceful shutdown 不管辖已升级连接，业务读循环（活跃客户端持续回 pong）永不退出，docker/k8s 强杀超时把每次滚动发布变成 SIGKILL。新增 `common::shutdown` 全局 watch 信号：WS 循环新增 shutdown 臂（发 GoingAway Close 后优雅退出，客户端可感知停机），serve future 另包 30s drain 超时兜底（半开 socket 顽固连接强制收敛）；含 main/ws 双侧形状锁防重构拆除。
 - **录制快捷命令链路：跨界面右键调用 + 工作台任务配置执行**（b319，b320 收口）：补齐原链路缺失的三环——新建服务端 `sys_recording_command` 表（个人数据 tenant+owner 双隔离），可在录制页配置"绑定录制 + 回放选项 + 放置位置 + 右键作用域"；任意声明 `data-recording-command-zone` 的界面右键即可调用已录制任务（触屏长按同样可达），工作台新增「我的任务」卡片点击执行（在途转圈防重复点击）。execute 走 PERM_ROUTE_TABLE 的 `tool:recording:replay`（与直接回放同一套 middleware 判定，见 b320 修复条）。含后端测试（链路闭环落库取证）+ 前端测试 + 真实 e2e 全绿。
 - **`.tmp` 孤儿文件清扫**（b324）：`atomic_write` 在进程硬杀（SIGKILL/OOM/断电）时残留在最终对象目录的临时文件此前无人清扫（失败路径清理帮不上这种死法、分片区目录级扫描碰不到它们）。`chunk_cleanup` 任务同轮追加 `sweep_stale_tmp_files`（24h 超龄线、复用 stale_verdict/classify_remove 单一判据、每数各自可归因 + needs_attention 可观测），配行为测试 3 + 形状锁 2（计数器递增点与 detail 可见性）。
 
 ### 修复
+
+- **同一个"id 列表"在 JSON 数组入口没有上限 ⇒ 超量请求变成 500 而不是 400**（b366）：`role_ids` / `post_ids` / `dept_ids`（用户新增+编辑各 3 组）、`menu_ids`（角色新增+编辑）、`dept_ids`（自定义数据权限）、SCIM 组 `bindingTargetIds` 共 11 个字段是 JSON 数组，绕过 `parse_id_list`（上限 1000）直通 `is_in(...)`。修前实测两种形态都不是上限语义：1001 项被后续存在性校验以**另一句** 400 兜住（`有 999 个角色不存在或已删除`，与逗号列表的 `ID 列表超过上限（最多 1000 项）` 不同句），40000 项则撞方言绑定变量上限变成 **HTTP 500 `数据库操作失败`**（变异实证：去掉判据即复现）。修法：新增 `utils::ensure_id_list_len`（**复用** `ParseIdListError::TooMany`，两个入口给同一句 400 文案），六个服务入口（10 次调用）在**任何 await/抢闸之前**接线；`data_rule_service` 保留 b339 更紧的批量写上限（100）并在锁的登记表中注明理由。
+
+- **报表看板：保存与添加卡片缺同步提交闸 ⇒ 两张一模一样的卡片 / 两次全量覆盖 PUT**（b366）：`saveBoard` 只置 `loading` 而从不检查，连点两次各发一次全量覆盖 PUT 并各弹一条"保存成功"；`confirmAddCard` 在 `await validateForm` 之前没有任何闸，两次点击各过校验、各 `addCard`——两张卡片 id 不同（`genCardId`），`validateConfig` 不认为重复，看板里真的出现两张相同的卡片。b152 给同页的「新建/删除看板」加过同一族闸，这两处漏了。修法：`saveBoard` 加 `if (loading.value) return` 并给保存按钮绑 `:loading`；`confirmAddCard` 新增 `savingCard` 闸，**置位排在 `await validateForm` 之前**、`finally` 释放、按钮绑 `:loading`。附两个并发用例（deferred 挂住 PUT；表单桩提供异步 `validate`），变异实证：删掉两行闸 ⇒ 两用例各判红。
+
+- **流程图设计器「加连线」无提交闸 ⇒ 重复边落库**（b366）：`confirmAddEdge` 直接 `await validateForm` 再推边，本地动作没有接口替它兜重复；两次点击各加一条 `from/to` 相同的边，保存后持久化成两份，图上重合、用户看不出哪条多余。修法：新增 `addingEdge` 闸（先占位再校验、`finally` 释放），确认按钮绑 `:loading="addingEdge"`——这条绑定同时把该入口拉进 `busyGateOrder` 守卫的采集面，闸位再被挪到 `await` 之后会当场红（变异实证：把置位移到 `validateForm` 之后 ⇒ 守卫报 1 处违规）。
 
 - **生产码扫描器 `#[cfg(test)]` 截断语义假设失效 ⇒ 全仓 19 处 item 级标注后的生产码对形状锁静默不可见**（b365）：`prod_scan::cut_at_test_attr` 把"文件中**首个**代码级 `#[cfg(test)]`"当整份文件的截断点（隐含假设：cfg(test) 只出现在文件尾的 `mod tests`）。全仓实存 19 处**item 级**（函数级 fn / 测试专用 use / static）标注散布在文件中部：b362 在 `sys_msg_service.rs:129` 加的测试包装让该行之后约 3400 行生产码（6 处 `record_outbound`、`ChannelAddDto` 定义）从扫描视图静默消失 ⇒ 出站指标锁与 DTO 线上名锁双双假红（stash pristine 对照证实基线预存，侥幸有锁报警；落在无锁文件里就是采集面静默缩小、锁假绿——`error.rs:17` 的测试 use 曾让整份 `ServiceError` 只剩 16 行视图）。修法（结构修复，非把测试辅助 fn 搬家）：截断点只认"`#[cfg(test)]` 后面是 `mod` 声明"（同行或前瞻非空非注释行）的**测试模块边界**；item 级标注则**剥掉 item 本体**（fn 按花括号平衡归零、use/static 按 `;` 行终点，计数在 `masked_body_source` 掩码视图上做——字符串语料里的 `"Client::builder("` 不造深度），其后生产码照常保留；500 行硬上限是失控保险（平衡计数被未登记形态击穿时宁可由形状锁报红，不静默吞码）。修后视图恢复完整有真实回响：outbound_client.rs 的构造点计数从 2 恢复 3 处口径（第 3 处是测试辅助语料，现被剥除后回归 2，由既有真实文件对账用例钉住）。附活性双向单测（item 剥除 + mod 截断 + 同行形态 + 属性接属性接 mod）。变化面：prod_scan 自测 19/0、两把假红锁转绿、全量 libtest 复跑全绿。
 
