@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T15:36:24Z",
+  "generatedAt": "2026-11-28T16:18:45Z",
   "repos": {
     "": [
       {
@@ -248,6 +248,7 @@
         "312cc423cd5784bb6b57255cc36d3ea2154591fa",
         "32754b6ddceca4e79fbd1505d51309f03d5741c2",
         "32d24a416413645dadd15cd70e65aaf5468dd6d1",
+        "3411ebd75303918712150844d71d9cb50732fa4e",
         "3471d907162ec7f4e7fe1bfc0268e425cedebf0d",
         "34c00f71afe724dd3c572172774ac25898853250",
         "3563057929a427c55c3f1a7540e50f2514dafd2b",
@@ -733,6 +734,7 @@
     "6d92032fe58811354ff64a8674526be0dbb4cef7": "b365 修扫描器截断语义后复跑两把假红锁前的第二次 stash 对照残留。核证：git diff 6d92032→d838270 只增不丢（prod_scan/api_contract_guard 演进，149+/10-）；pop 后内容经 d838270 收编，无独有内容缺失。已并入 axum refs/archive/lint-staged-backups（同包装 dbcaf0e1c67dfecc01bc51049d2d6277534226b1），merge-base --is-ancestor 可达。",
     "21865bd1edab624b86b8ca9295e96a5e8c2ed89c": "b366 vue 提交 f7484db 时 lint-staged 留下的备份（WIP on main: 634794c）。git rev-parse 21865bd1e^{tree} = HEAD(f7484db)^{tree} = 0e4e496fbdb07d6f02eb9067cc7e3cba66153c44（逐字符相同），git diff --name-only 21865bd1e HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 771be889 与本枚为父生成归档包装 3c377333（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 3c377333，git merge-base --is-ancestor 21865bd1e 3c377333 通过（可达）。",
     "cb56475dc872afb3a7fb4101a98b97777fed0ce6": "b368 vue 提交 7b512bf 时 lint-staged 留下的备份（WIP on main: f7484db，即提交前 HEAD）。git rev-parse cb56475dc^{tree} = HEAD(7b512bf)^{tree} = 7d25dae39a33aec78c91f88c0125c99a70687269（逐字符相同），git diff --name-only cb56475dc HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 3c377333 与本枚为父生成归档包装 d474db01，tree=HEAD^{tree}，refs/archive/lint-staged-backups 前移至 d474db01，git merge-base --is-ancestor cb56475dc d474db01 通过（可达）。",
-    "2d6f5a5ae435158fe380ec7014f258c7a89d6b6d": "b372 前端提交 lint-staged 原始状态备份：git diff --stat HEAD ae9eed4 2d6f5a5 = 空输出，tree=16a2f60358e212df378c9bc4071bbcf038535f38 与 HEAD 整树相同；已用 commit-tree 并入 refs/archive/lint-staged-backups（归档提交 692edf02f8664532821315478a03c5f0ec6efd4a），内容零差异、无丢失。"
+    "2d6f5a5ae435158fe380ec7014f258c7a89d6b6d": "b372 前端提交 lint-staged 原始状态备份：git diff --stat HEAD ae9eed4 2d6f5a5 = 空输出，tree=16a2f60358e212df378c9bc4071bbcf038535f38 与 HEAD 整树相同；已用 commit-tree 并入 refs/archive/lint-staged-backups（归档提交 692edf02f8664532821315478a03c5f0ec6efd4a），内容零差异、无丢失。",
+    "3411ebd75303918712150844d71d9cb50732fa4e": "b373 前端提交 lint-staged 原始状态备份：git diff --stat HEAD d62d2bd 3411ebd = 空输出，tree=cbffe19e92574517f00dbac9aef45bc4b87d8edb 与 HEAD 整树相同；已用 commit-tree 并入 refs/archive/lint-staged-backups（归档提交 44e3fd04afbd3c4159eee8817824e848ec247000），内容零差异、无丢失。"
   }
 }
