@@ -146,4 +146,4 @@ contactName: form.contactName || undefined        // 清空输入框 ⇒ undefin
 - axum：`260b6ab`（2 文件，+213/−4）
 - vue：`ae9eed4`（19 文件；lint-staged 备份 `2d6f5a5` 树哈希尺 = HEAD 整树，已并入
   `refs/archive/lint-staged-backups`（归档 `692edf0`），dispositions 逐枚证据后基线归档 238 → 239）
-- 根仓：`<待回填>`（台账 + CHANGELOG + 租户审计产物回填 + 子仓指针）
+- 根仓：`f68466b`（台账 + CHANGELOG + 租户审计产物回填 + 子仓指针）
