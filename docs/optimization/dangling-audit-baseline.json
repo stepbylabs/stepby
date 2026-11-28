@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T21:37:12Z",
+  "generatedAt": "2026-11-28T21:45:02Z",
   "repos": {
     "": [
       {
@@ -328,6 +328,7 @@
         "8123d1395d734b110dc221e1bb3162710bc6e1fb",
         "8239af1bec745b97d5b1c0a415dda67c63b27a49",
         "83a6bf658f28d1e509dd91fbcef3dac617b9c5cf",
+        "83c6513fec99724d674eab753612c274ce1ca23e",
         "841d571f7b6a560c1d4f82312e348719296acddd",
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
@@ -746,6 +747,7 @@
     "641dc379570be066c28c2f28fa7e09566051a5a4": "b376 前端提交 0dc792a 时 lint-staged 留下的备份（WIP on main: 502d40e，即提交前 HEAD）。git rev-parse 641dc37^{tree} = HEAD(0dc792a)^{tree} = d3e1c90ae646583043410c20a3e2df737aa877db（逐字符相同），git diff --name-only 641dc37 HEAD 输出 0 文件 => 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip a7d5ef7d 与本枚为父生成归档提交 7163f0066043595aa0e8bad962a292d3d6137487，并入 refs/archive/lint-staged-backups。",
     "ac377d1170ff1844a475289726aaddcdebae041b": "b380 stash 实验：b380 会话为判定 flowEdgeForm 失败归属做了 git stash/pop（ stash 保存 b380 依赖治理改动后 vitest 复跑，pop 还原）。pop 后该 stash 提交不可达，内容已回到工作树并进入提交 b4d1813（package.json/pnpm-workspace.yaml/pnpm-lock.yaml）。树哈希尺：ac377d1^{tree}=a89e03c14185e7016a8ad52054c61ed04cc63a08 为 stash 时的中间态工作树（测试修复前的 3 文件改动），与 HEAD(b4d1813)^{tree}=750c4395551002d234db86ae5202961f1822b777 的差异恰为本轮 6 文件改动的一部分，无独有内容丢失。已并入 refs/archive/lint-staged-backups（85fc6b1）。",
     "60d45719fe781899044c693bcbb6aa5c73b9576b": "b380 前端提交 b4d1813 时 lint-staged 留下的备份（WIP on main: 0dc792a，即提交前 HEAD）。提交输出 Backing up original state (60d4571) 为既知机制：eslint --fix/prettier --write 对 6 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 b4d1813 整树 diff 空输出（备份=提交前状态，提交后 lint-staged 未再改动这些文件）。已并入 refs/archive/lint-staged-backups（85fc6b1）。",
-    "3e3e851ab4439e928968ac44cd8447348ac5f8f6": "b381 前端提交 a516004 时 lint-staged 留下的备份（WIP on main: b4d1813，即提交前 HEAD）。提交输出 Backing up original state (3e3e851) 为既知机制：eslint --fix/prettier --write 对 2 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 a516004 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（7b368c1）。"
+    "3e3e851ab4439e928968ac44cd8447348ac5f8f6": "b381 前端提交 a516004 时 lint-staged 留下的备份（WIP on main: b4d1813，即提交前 HEAD）。提交输出 Backing up original state (3e3e851) 为既知机制：eslint --fix/prettier --write 对 2 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 a516004 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（7b368c1）。",
+    "83c6513fec99724d674eab753612c274ce1ca23e": "b382 前端提交 5e725c2 时 lint-staged 留下的备份（WIP on main: a516004，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 1 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 5e725c2 整树 diff 空输出。已并入 refs/archive/lint-staged-backups。"
   }
 }
