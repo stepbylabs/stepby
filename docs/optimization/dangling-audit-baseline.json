@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T19:03:17Z",
+  "generatedAt": "2026-11-28T21:13:23Z",
   "repos": {
     "": [
       {
@@ -288,6 +288,7 @@
         "5f027433818fd3e8a97eb3f8dd4878c2478c0e9c",
         "5ff3450c344894a8634e39232d08ad272c5a11e2",
         "60566009b145b3c7729a5a44a35cea66f9e555af",
+        "60d45719fe781899044c693bcbb6aa5c73b9576b",
         "611537ee12f48b4c4b7270dd99a2c661be657172",
         "617d133b2baaa69c7777ffc230126f9c7738b86b",
         "61e64fa40387caaca26fa0f6417d45bbcb000951",
@@ -741,6 +742,8 @@
     "3411ebd75303918712150844d71d9cb50732fa4e": "b373 前端提交 lint-staged 原始状态备份：git diff --stat HEAD d62d2bd 3411ebd = 空输出，tree=cbffe19e92574517f00dbac9aef45bc4b87d8edb 与 HEAD 整树相同；已用 commit-tree 并入 refs/archive/lint-staged-backups（归档提交 44e3fd04afbd3c4159eee8817824e848ec247000），内容零差异、无丢失。",
     "2909bcf5bb88413db87ab485fa305b2a6a4eebf0": "b374 前端提交 21f31c5 时 lint-staged 留下的备份（WIP on main: d62d2bd，即提交前 HEAD）。git rev-parse 2909bcf5^{tree} = HEAD(21f31c5)^{tree} = 035b5cd948e40520aaaa7d3ec811c8e63c660532（逐字符相同），git diff --name-only 2909bcf5 HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 44e3fd04 与本枚为父生成归档提交 22a70197f3c8b195c6b4a6b517b1b9828b613029，并入 refs/archive/lint-staged-backups。",
     "c9d141fa341fcc8f5288d5cd48a7e6fcd5643312": "b375 前端提交 502d40e 时 lint-staged 留下的备份（WIP on main: 21f31c5，即提交前 HEAD）。git rev-parse c9d141fa^{tree} = HEAD(502d40e)^{tree} = aefc97b4c44826fdc27e21e781d53f06bd918fa7（逐字符相同），git diff --name-only c9d141fa HEAD 输出 0 文件 => 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 22a70197 与本枚为父生成归档提交 a7d5ef7d6f928cc70f118de3859edc8fc7fcc062，并入 refs/archive/lint-staged-backups。",
-    "641dc379570be066c28c2f28fa7e09566051a5a4": "b376 前端提交 0dc792a 时 lint-staged 留下的备份（WIP on main: 502d40e，即提交前 HEAD）。git rev-parse 641dc37^{tree} = HEAD(0dc792a)^{tree} = d3e1c90ae646583043410c20a3e2df737aa877db（逐字符相同），git diff --name-only 641dc37 HEAD 输出 0 文件 => 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip a7d5ef7d 与本枚为父生成归档提交 7163f0066043595aa0e8bad962a292d3d6137487，并入 refs/archive/lint-staged-backups。"
+    "641dc379570be066c28c2f28fa7e09566051a5a4": "b376 前端提交 0dc792a 时 lint-staged 留下的备份（WIP on main: 502d40e，即提交前 HEAD）。git rev-parse 641dc37^{tree} = HEAD(0dc792a)^{tree} = d3e1c90ae646583043410c20a3e2df737aa877db（逐字符相同），git diff --name-only 641dc37 HEAD 输出 0 文件 => 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip a7d5ef7d 与本枚为父生成归档提交 7163f0066043595aa0e8bad962a292d3d6137487，并入 refs/archive/lint-staged-backups。",
+    "ac377d1170ff1844a475289726aaddcdebae041b": "b380 stash 实验：b380 会话为判定 flowEdgeForm 失败归属做了 git stash/pop（ stash 保存 b380 依赖治理改动后 vitest 复跑，pop 还原）。pop 后该 stash 提交不可达，内容已回到工作树并进入提交 b4d1813（package.json/pnpm-workspace.yaml/pnpm-lock.yaml）。树哈希尺：ac377d1^{tree}=a89e03c14185e7016a8ad52054c61ed04cc63a08 为 stash 时的中间态工作树（测试修复前的 3 文件改动），与 HEAD(b4d1813)^{tree}=750c4395551002d234db86ae5202961f1822b777 的差异恰为本轮 6 文件改动的一部分，无独有内容丢失。已并入 refs/archive/lint-staged-backups（85fc6b1）。",
+    "60d45719fe781899044c693bcbb6aa5c73b9576b": "b380 前端提交 b4d1813 时 lint-staged 留下的备份（WIP on main: 0dc792a，即提交前 HEAD）。提交输出 Backing up original state (60d4571) 为既知机制：eslint --fix/prettier --write 对 6 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 b4d1813 整树 diff 空输出（备份=提交前状态，提交后 lint-staged 未再改动这些文件）。已并入 refs/archive/lint-staged-backups（85fc6b1）。"
   }
 }
