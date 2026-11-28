@@ -120,7 +120,8 @@ contactName: form.contactName || undefined        // 清空输入框 ⇒ undefin
 | `cargo fmt --all -- --check` | 通过（本轮只格式化两个改动文件） |
 | `cargo clippy --all-targets --all-features -- -D warnings` | 通过（6m04s，无告警） |
 | `cargo test --lib role_window_tests` | **4 passed / 0 failed**（线上键名反序列化、纯日期上界含当天、空白=不限、非法日期 400） |
-| `cargo test --lib integration_tests::sys_role::test_role_list_create_time_filter` | **1 passed**（真实 HTTP：创建日窗口命中 1 行；2000 年窗口 0 行；非法日期 HTTP 400） |
+| `cargo test --lib integration_tests::sys_role::test_role_list_create_time_filter` | **1 passed**（真实 HTTP：创建日窗口命中 1 行；2000 年窗口 0 行；非法日期 HTTP 400；**导出服务同窗口 0 行、无窗口 1 行**） |
+| `cargo test --lib integration_tests::sys_role::` | **7 passed / 0 failed**（角色模块全链路：CRUD、数据权限、授权用户、跨租户拒绝、时间窗） |
 | `cargo test --lib integration_tests::clear_fields::` | **3 passed**（租户 `contactName` 保持/清空两态——前端本轮新发的 `clearFields` 正是这条契约） |
 | 前端定向 vitest（`clearFields` / 两把新守卫 / `useCrudTable`） | **4 文件 / 101 例全绿** |
 | `vue-tsc --noEmit` / `eslint`（18 个改动文件） / `prettier --check` | 全绿 |
@@ -143,7 +144,8 @@ contactName: form.contactName || undefined        // 清空输入框 ⇒ undefin
 
 ## 六、提交
 
-- axum：`260b6ab`（2 文件，+213/−4）
+- axum：`260b6ab`（主修，2 文件 / +213−4）+ `c42501d`（导出侧判据）
 - vue：`ae9eed4`（19 文件；lint-staged 备份 `2d6f5a5` 树哈希尺 = HEAD 整树，已并入
   `refs/archive/lint-staged-backups`（归档 `692edf0`），dispositions 逐枚证据后基线归档 238 → 239）
-- 根仓：`f68466b`（台账 + CHANGELOG + 租户审计产物回填 + 子仓指针）
+- 根仓：`f68466b`（台账 + CHANGELOG + 租户审计产物回填 + 指针）、`42d5a5a`（补终态哈希）、
+  本收尾提交（导出侧判据 + axum 指针 `c42501d`）
