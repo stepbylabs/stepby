@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T12:34:50Z",
+  "generatedAt": "2026-11-28T15:36:24Z",
   "repos": {
     "": [
       {
@@ -237,6 +237,7 @@
         "2b636a8cf29d32976340d5f78ddf18947eb24165",
         "2cc59e040a399e1faf91ec737a275e4a23e15744",
         "2ce4a921105fabb457fedcc43ef3f0642d91b6c7",
+        "2d6f5a5ae435158fe380ec7014f258c7a89d6b6d",
         "2de8f49fdfa443ef50ae86a62ea6d36431899dfc",
         "2e1a565bd795b3a143bd9b4236d4a6060c4d281f",
         "2e56462fe2d288264c510eedd8f53afbe8d11235",
@@ -731,6 +732,7 @@
     "b2546b4f1e12a54d2e51e2354a9eb07d5c4084cb": "b365 验证 B365-2 基线预存（sqlite 保留表）时 stash 对照残留（工作区含 10 文件 b365 改动）。核证：git diff b2546b4→d838270 只增不丢（222+/15-，方向为 E0521 修复与扫描器语义演进的超集）；pop 后全部内容以更完整形态进入 d838270。已并入 axum refs/archive/lint-staged-backups（包装 dbcaf0e1c67dfecc01bc51049d2d6277534226b1，树=HEAD^{tree}，父=旧tip 00cbbef + 本枚 + 6d92032），merge-base --is-ancestor 可达。",
     "6d92032fe58811354ff64a8674526be0dbb4cef7": "b365 修扫描器截断语义后复跑两把假红锁前的第二次 stash 对照残留。核证：git diff 6d92032→d838270 只增不丢（prod_scan/api_contract_guard 演进，149+/10-）；pop 后内容经 d838270 收编，无独有内容缺失。已并入 axum refs/archive/lint-staged-backups（同包装 dbcaf0e1c67dfecc01bc51049d2d6277534226b1），merge-base --is-ancestor 可达。",
     "21865bd1edab624b86b8ca9295e96a5e8c2ed89c": "b366 vue 提交 f7484db 时 lint-staged 留下的备份（WIP on main: 634794c）。git rev-parse 21865bd1e^{tree} = HEAD(f7484db)^{tree} = 0e4e496fbdb07d6f02eb9067cc7e3cba66153c44（逐字符相同），git diff --name-only 21865bd1e HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 771be889 与本枚为父生成归档包装 3c377333（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 3c377333，git merge-base --is-ancestor 21865bd1e 3c377333 通过（可达）。",
-    "cb56475dc872afb3a7fb4101a98b97777fed0ce6": "b368 vue 提交 7b512bf 时 lint-staged 留下的备份（WIP on main: f7484db，即提交前 HEAD）。git rev-parse cb56475dc^{tree} = HEAD(7b512bf)^{tree} = 7d25dae39a33aec78c91f88c0125c99a70687269（逐字符相同），git diff --name-only cb56475dc HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 3c377333 与本枚为父生成归档包装 d474db01，tree=HEAD^{tree}，refs/archive/lint-staged-backups 前移至 d474db01，git merge-base --is-ancestor cb56475dc d474db01 通过（可达）。"
+    "cb56475dc872afb3a7fb4101a98b97777fed0ce6": "b368 vue 提交 7b512bf 时 lint-staged 留下的备份（WIP on main: f7484db，即提交前 HEAD）。git rev-parse cb56475dc^{tree} = HEAD(7b512bf)^{tree} = 7d25dae39a33aec78c91f88c0125c99a70687269（逐字符相同），git diff --name-only cb56475dc HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip 3c377333 与本枚为父生成归档包装 d474db01，tree=HEAD^{tree}，refs/archive/lint-staged-backups 前移至 d474db01，git merge-base --is-ancestor cb56475dc d474db01 通过（可达）。",
+    "2d6f5a5ae435158fe380ec7014f258c7a89d6b6d": "b372 前端提交 lint-staged 原始状态备份：git diff --stat HEAD ae9eed4 2d6f5a5 = 空输出，tree=16a2f60358e212df378c9bc4071bbcf038535f38 与 HEAD 整树相同；已用 commit-tree 并入 refs/archive/lint-staged-backups（归档提交 692edf02f8664532821315478a03c5f0ec6efd4a），内容零差异、无丢失。"
   }
 }

@@ -15,6 +15,14 @@
 
 ### 修复
 
+- **角色「创建时间」筛选是装饰性控件：后端 DTO 没有这两个字段，列表与导出都按全量返回**（b372）：前端角色页有 `role.search.createTime` 区间选择器并照常发送 `params[beginTime]`/`params[endTime]`，而 `RoleQueryDto` 只有分页/排序/名称/权限字符/状态——serde 默认忽略未知键，参数被**静默丢弃**；仓储 `find_page_with_data_scope` 早已支持 `begin_time`/`end_time`，但列表与导出两个调用点都硬编码传 `None, None`。同类对照：`ConfigQueryDto`/`DictTypeQueryDto` 都有同名 alias，角色是这条路上唯一漏网者。修法：DTO 补两字段（alias 与 config/dict 逐字一致），新增 `parse_role_window` 由列表与导出**共用**（空白=不限、非法日期 400），两处调用点改传 `begin,end`。集成用例走真实 HTTP：创建日窗口命中 1 行、2000 年窗口 0 行、非法日期 HTTP 400。
+
+- **通用导出忽略日期区间 ⇒ 用户筛完导出的却是全量表**（b372）：`useCrudTable.handleExport` 只发 `queryParams`，而角色/参数/字典三页的日期区间放在独立 `dateRange` ref（只在 `listApi` 里 `addDateRange`）。屏幕上 3 行、导出文件 200 行，且无任何提示。修法：组合子新增 `exportParams?: () => Record<string, unknown>`（缺省 = 当前 queryParams，存量行为不变），三页接上同一 `addDateRange` 口径；参数在置在途态**之前**计算，`exportParams` 抛错不会留下永久 loading 的按钮。新增守卫 `exportParamsWiring.guard.test.ts`：全仓 `.vue` 里"有 exportUrl + 有 dateRange ⇒ 必须有 exportParams"，并登记当前三页（新增/删除日期筛选会逼作者复核）。
+
+- **详情 200 + `data: null` 被直接写进表单 ⇒ 整页被 ErrorBoundary 接管**（b372）：记录被并发删除时详情端点返回 200 空载荷，而定时任务/字典数据/菜单/缓存键值/角色（两处）/任务日志把 `response.data!` 直接赋给表单或读取成员——`!` 只是编译期断言。角色页最隐蔽：`form.roleSort` 抛错被 catch 吞掉，`form` 留成 `null`，之后任意一次 `reset()`（`Object.assign(form.value, …)`）在点击处理器里直接崩。修法：六处改为「局部量 + 判空 + 明确失败出口」（弹窗不打开并提示 / 缓存面板落 `valueError` / 任务日志落 `loadError`），视图层 17 处 `data!` 全部清除（列表族改 `?? []`）。新增守卫 `detailPayloadNullGuard.guard.test.ts`：禁止 `data!` 断言、禁止详情表单直赋 `.data`。
+
+- **租户编辑页无法清空联系人：后端 `clearFields` 能力已备、前端从未接过**（b372）：`TenantEditDto` 实现了 `ClearFieldsDto`（contactName/contactPhone/contactEmail 白名单），但页面提交是 `form.contactName || undefined`——部分更新语义把 `undefined` 读作"这次不改"，用户删掉联系人后看到"保存成功"、重开发现值原样还在。修法：新增纯函数 `utils/clearFields::collectClearedFields`（判据 =「原来有值、现在空」，原来就空不发声明以免无意义清空审计），租户页在 `openEdit` 记录快照、保存时把清空项写进 `clearFields`；API 类型同步补字段。附 4 例单测。
+
 - **审计日志敏感键判据有三份手工副本且已漂移 ⇒ MaxMind 付费许可密钥明文进 `sys_oper_log`**（b371）：`middleware/oper_log.rs` 里「敏感键」有三处实现——`SENSITIVE_FLAT_KEYS`（兜底路径的**精确拼写**名单）、`is_sensitive_key`（子串布尔）、`sanitize_value` 内联四组布尔，注释明写「三处必须同批扩」，实测已漂移：`maxmindLicenseKey` / `accessKey` **三份全不命中**（`PUT /system/ipLocation/config` 的付费密钥明文落 `oper_param`，该表跨租户可读）；`contactEmail` / `notifyEmail` / `tokenUrl` / `tokenHashes` 等 8 键「判据认、名单没认」（JSON 路径脱了、截断体/form-encoded 的兜底路径不脱——结构性原因：前两处是子串判据，兜底是精确拼写，同批扩的成本天然不对称）。修法：判据收口成单一分类函数 `classify_sensitive_key() -> SensitiveKind`（优先序 Token→Phone→IdCard→Email→BankCard），`is_sensitive_key` 降为其派生视图，`sanitize_value` 重构为按类别派发（结构锁禁内联判据），兜底名单补 14 键并新增**闭合腿**——全仓请求体 DTO 中被判敏感的字段名（按 serde 线上拼写）必须在名单里，新增凭据漏登记兜底名单当场红。另修两处：字符串兜底通道在「截断恰好落在值的中间」时旧实现直接 `break` 把半截值原样留在审计里（最该抹的反而最常漏），改为 fail-closed 抹尾；`idTokenAlg`（JWT 签名算法名，排障必需）加精确名豁免不被 `contains("token")` 误伤。
 - **变异实证**：删掉判据里 `license_key` 两行 ⇒ 行为用例与真实栈集成用例**双红**，回显正是立案时的明文形态（`"maxmindLicenseKey":"MmLicKey-PLAINTEXT"`）；`cp`+`touch` 还原后复绿。全量 `cargo test --lib` 2780 passed / 0 failed。
 
