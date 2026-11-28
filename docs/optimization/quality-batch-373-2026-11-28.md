@@ -117,4 +117,4 @@
 - axum：`418cf6a`（15 文件；含 `common/order_num.rs` 新增、存储 trait 与 4 个实现、file handler）
 - vue：`d62d2bd`（8 文件；lint-staged 备份 `3411ebd` 树哈希尺 = HEAD 整树，已并入
   `refs/archive/lint-staged-backups`（归档 `44e3fd0`），dispositions 逐枚证据后基线归档 239 → 240）
-- 根仓：`<待回填>`（台账 + CHANGELOG + 租户审计回填 + 子仓指针）
+- 根仓：`5eb5bca`（台账 + CHANGELOG + 租户审计回填 + 子仓指针）
