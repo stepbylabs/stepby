@@ -93,7 +93,7 @@ b152/b140/b231 已经把"同步占闸必须早于任何 `await`"做成了常驻�
 | --- | --- | --- | --- |
 | 同一判据（后端） | `pub \w+: (Option<)?Vec<i64>>` 且结构体 `derive(Deserialize)` | 全仓 **11** 个字段（见锁 `JSON_ID_ARRAY_FIELDS`） | 10 个字段本轮接线（6 入口）、1 个 b339 已设更紧的界、其余为同一批字段的不同 DTO（`UserAdd`/`UserEdit`）——**全部**在锁的登记表内 |
 | 同一入口（后端） | `parse_id_list` / `MAX_ID_LIST_LEN` / `MAX_BATCH_DELETE_SIZE` | 逗号列表入口 100 余处 | 已受解析期上限保护，无需改动 |
-| 同一入口（后端） | `is_in(` 的入参来源 | 仓库层 30 余处 | 其余入参均来自 `parse_id_list`（≤1000）或内部分页批次（≤50k 但已按 `IN_CHUNK` 分片，`sys_user_service.rs:1450`） |
+| 同一入口（后端） | `is_in(` 的入参来源 | 仓库层全部 `is_in(` 调用点 | 除本表六处外，其余入参均来自 `parse_id_list`（≤1000）或内部分页批次（≤50k，且已按 `IN_CHUNK` 分片，`sys_user_service.rs:1450`）；不存在第二族“用户可控数组直塞 IN” |
 | 同一渲染分支（前端） | `await validateForm(` / `await formRef…validate(` | 16 处 | 13 处已有"同步占位在 await 之前"（b140/b231/b237/b342 已逐个立项）；本轮补 3 处（reportBoard ×2、flow designer ×1）；余下 0 处 |
 | 共享工具调用方 | `ensure_id_list_len` | 6 个入口 / 10 次调用（+ `data_rule` 既有 1 处） | 定义单源（锁第 3 腿）；`From<ParseIdListError>` 未新增第二份文案 |
 | 提交闸同族复查 | `X.value = true` 后无 `if (X.value) return` 的点击处理器 | 25 处（清理/保存/测试/导入类） | **证伪不成立**：这些点位的置位都在函数体第一句，且绑定 `:loading`，第二次点击落在已渲染的 disabled 按钮上；b152/b140 立案的是"闸位在 `await` 之后"（本轮修的 3 处正是该形态）。其中 `observability` 两处在代码注释里已对本形态做过同一裁决，本轮不重复变更（避免与既有明确决定冲突） |
@@ -134,5 +134,10 @@ b152/b140/b231 已经把"同步占闸必须早于任何 `await`"做成了常驻�
 
 ## 六、终态
 
-- 提交：axum 子仓（B366-1 + 锁）、vue 子仓（B366-2）、根仓（台账/CHANGELOG/子仓指针）。
-- 悬挂审计：提交后复核 lint-staged 备份 WIP，按既有流程树哈希归档核销。
+- 提交：
+  - `stepby-axum`：`f78bb5d`（B366-1 + 形状锁）、`b100f43`（移出误入仓的提交信息草稿）、`755a6da`（修 intra-doc 破链）；
+  - `stepby-vue`：`f7484db`（B366-2 三处提交闸 + 2 例单测）；
+  - 根仓：`b59375f`（台账/CHANGELOG/子仓指针）、`383f987`（lint-staged 备份归档 + dispositions + 基线回填）、`a15a86e`（子仓指针跟上 axum 755a6da）。
+- 悬挂审计：vue 提交的 lint-staged 备份 `21865bd1e` 树哈希 = HEAD 整树（diff 0 文件）⇒ 生成归档包装 `3c377333`
+  并入 `refs/archive/lint-staged-backups`，dispositions 记逐枚证据后 `--update-baseline`；复跑"无新增不可达提交"。
+- 行尾纪律：`eolcheck` 三仓 OK。
