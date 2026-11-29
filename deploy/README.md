@@ -374,6 +374,9 @@ BACKUP_DIR=/var/backups/stepby ./deploy/scripts/backup.sh
 SQLite 路径自动探测，也可 `SQLITE_DB=/path/stepby.db` 指定；MySQL/PG 部署本项不适用 ⇒ WARN 跳过）。
 多副本部署（MT-5）另须确认：`[scheduler].cluster_mode = leader` + `[flow].scan_lock_enabled = true`
 （见 `config.toml.example` 注释与 `stepby-axum` README）。
+**首次部署（全新库）迁移时序**：`Migrator::up` 无分布式锁——两个副本**同时**对全新库首启会并发建表
+（一方建表成功、另一方撞表名显式失败，重试后按存量库跳过，无静默损坏）。多副本 + 全新库请先
+**单副本启动完成迁移**，再扩副本；或让副本错峰启动。
 
 > **批七十四订正（发布门禁曾经"全绿但一行没跑"）**：本脚本 §2 证书 / §3 Redis / §4 数据库 / §5 端口
 > 四节都写成 `if have redis-cli && …`，但 **`have()` 从未定义** ⇒ bash 报 `command not found`、

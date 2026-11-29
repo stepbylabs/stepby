@@ -49,6 +49,19 @@
 | config_parity --gate | 已知路径 153 / 双向对账零漂移 ✅ |
 | 变异实证 | 三刀全命中，还原复绿 |
 
+## 四点五、b396 运行时闭环实测（真机证据）
+
+SQLite 本地部署 + `[backup] encryption = "aes256gcm"`（临时密钥）实测全链路：
+
+| 步骤 | 证据 |
+|---|---|
+| 登录 | token 293 字符 |
+| `POST /system/backup` | 200，backupId=570 |
+| **落盘密文头** | `backups/20261129_202817_*.db` 前 5 字节 = **`SBEN1`**（at-rest 加密实证） |
+| **下载接口** | 200 / 33,475,866 字节，内容头 = `PRAGMA foreign_keys=OFF; BEGIN TRANSACT`（**明文 SQL**——解密通道实证，管理员拿到可用 dump） |
+
+临时配置改动已还原（config.toml 恢复原状）；实测产物（570 号加密备份）留在轮转管理内自然淘汰。
+
 ## 五、遗留与边界（当轮闭环声明）
 
 - 无挂账。`export_tenant_package` 不加密的判定与理由已写入横向检索表。
