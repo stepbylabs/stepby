@@ -5,7 +5,13 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **SFC 扫描器 naive 开标签正则被 generic 属性值内的 `>` 掐断——首个泛型组件落地当轮实锤**（b391）：`sourceView` 等四处守卫副本用 `/<script[^>]*\bsetup\b[^>]*>/` 提取 script setup，`[^>]*` 不认识**属性值里的 `>`**——Vue 3.3+ 的 `generic="T extends Record<K, V>"` 值内合法含 `>` ⇒ 开标签在属性值中间被掐断、捕获区多出以 `"` 开头的属性残余 ⇒ 下游注释掩码的引号状态机从文件头错位、script 尾部整段被抹白——a11y/i18n/desensitize/fakeRequired 六把守卫的"刀口活性"测试（注入合成违规断言 +1）当场集体红（207 vs 208）。修复：`e2eSuiteScanKit` 新增**引号感知**提取 `scriptSetupRegion`/`scriptFirstRegion`（逐字符扫描开标签、引号字符串整段跳过），四守卫收敛单点；泛型属性是合法语言特性，修扫描器而非限制文件形状（b203 修 BOM 同哲学）。**教训**：naive 开标签正则是 SFC 文本切分工具的结构性盲区；"刀口活性"测试抓的是**扫描面被静默破坏**（采集面坏 ⇒ 判据恒绿 ⇔ 看不见），新语言特性落地时所有 SFC 文本工具都要重审。
+
 ### 新增
+
+- **表格列宽个性化持久化——全局透明包装**（b391）：全仓 67 个视图的 el-table 用户拖完列宽刷新即丢（零处 `header-dragend` 接线，每次进页都要重拖）。修复取**编译期全局接管**：unplugin-vue-components 自定义 resolver 把 `ElTable` 全量指向 `StepTable` 包装组件（67 页零改动，结构上不可漏——显式 import/虚拟表格等旁路经全仓检索确认为零）——拖宽即存、进页即恢复、动态列（v-if/权限/字典驱动）晚注册也由 store 列表 watch 幂等重放恢复。偏好挂 `settingsStore.userPrefs.tableColumnWidths`（与列显隐 tableColumns 同族同面：登出复位/写失败口径/单键容量管理自动继承）。透明性契约四面齐备：`TableProps<T>` 泛型透传（generic="T" 保住页面行类型逆变的既有类型面）、18 事件显式 reemit（emits 声明后 Vue 摘出 attrs，rest 参数保多参数签名）、12 个实例方法显式转发（`clearSelection()/sort()` 等模板 ref 调用运行时不断）、`inheritAttrs: false` 单通道（否则页面事件处理器被 Vue 合并双触发）。六刀变异实证全命中（删 resolver/删样式 import/删 inheritAttrs/删转发/重放改闭包旧值——最后一刀抓出"恢复覆盖用户刚拖宽度"的原始缺陷并补次数断言）；形状锁 6 条（resolver 顺序与 `name: 'default'`、防递归显式导入、样式接管、事件剥离与转发成对、偏好挂 userPrefs 防口径分裂、EP 包产物 store 形状——EP 升级重排内部结构即红指路）。
 
 - **JSON 数组 id 入口的上限对等锁**（b366）：请求体里的 id 数组与逗号列表此前是两套边界——`parse_id_list` 在解析期就拒绝 >1000 项，而 `{"roleIds": [...]}` 这类 JSON 数组直通 `Column::is_in(vec)`（SQLite 超绑定变量上限即 500，而非可判定的 400）。新增 `handler/json_id_list_cap_guard.rs` 三腿判据：① 全仓 `derive(Deserialize)` 结构体的 `Vec<i64>` 字段集合必须等于登记表（新增数组入口即红，逼作者决定"要不要界"）；② 每个消费入口的上限判据按**出现次数**断言（少接一组绑定也会红）；③ 判据本体只允许住在 `utils`（禁复制实现）。配三组合成控制组与"漏登记/登记腐化"双向断言，防扫描器恒绿。
 
