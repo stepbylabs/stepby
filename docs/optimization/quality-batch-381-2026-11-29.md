@@ -44,7 +44,7 @@
 标记类清理 / 形状锁×2（observer 配置 childList+characterData 无 attributes、
 回调接 scheduleInject、开启/关闭双臂接线、immediate）。
 
-**变异实证**：`scripts/tmp_mutate_b381.py`（已删）把注入函数退回旧版一次性语义
+**变异实证**：临时变异脚本（已按惯例用后即删，不入库）把注入函数退回旧版一次性语义
 （入口 `has-mobile-cards` early-return + 出口挂类）⇒ **恰两条缺陷腿红**（换页/合并
 重评），还原（cp+utime）后 8/8 复绿。
 

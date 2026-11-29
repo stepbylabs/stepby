@@ -1344,7 +1344,8 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # b272：vitest 补 `--maxWorkers=4`。实测（本轮）：默认并发（=CPU 数）下 321 文件的
     # jsdom 环境构建把内存推到阈值，worker 会被 OOM 打死表现为"reading 'config'"；
     # 收敛到 4 个 worker 后全量稳定 2m30s 内跑完（3003 例）。
-    ("vitest",      VUE,  ["{node}", "node_modules/vitest/vitest.mjs", "run", "--reporter=dot", "--maxWorkers=4"], "node"),
+    ("vitest",      VUE,  ["{pwsh}", "-NoProfile", "-NonInteractive", "-Command",
+               "Set-Location -LiteralPath '{cwd}'; $env:NO_COLOR='1'; & \"{node}\" node_modules/vitest/vitest.mjs run --reporter=dot --maxWorkers=4; exit $LASTEXITCODE"], "pwsh"),
     # b151：`vuetsc` 从"裸跑 vue-tsc"换成**活性 + 棘轮**双判的包装器。
     # 立项是本批实测的结构性失明：`src/types/global.d.ts`（脚本，非模块）里那句
     # `declare module 'vue' { … }` 是**环境模块声明**，整块顶替真实 vue 类型 ⇒
@@ -1888,6 +1889,19 @@ def pick_node() -> str | None:
     return shutil.which("node")
 
 
+def pick_powershell() -> str | None:
+    """vitest 专用通道（b390）。
+
+    vitest 4.1.12 在 python subprocess 的 PIPE stdout 下稳定复现
+    "Vitest failed to find the runner/suite"（b380/b387/b390 三轮电池实测同型；
+    同命令经 bash 或 pwsh 通道恒绿）——runner 探测与启动环境存在
+    版本组合敏感（vitest 4.1.12 × vite 8.4 × pnpm 链接形态）。与 bash 通道
+    同一处置哲学：通道是**执行方式**不是判据，通道坏 = UNRUN/换通道，不是 FAIL。
+    pwsh 在前（PowerShell 7），回退 Windows 自带 powershell 5.1。
+    """
+    return shutil.which("pwsh") or shutil.which("powershell")
+
+
 def pick_bash() -> str | None:
     """发布预检脚本（`deploy/scripts/preflight-check.sh --selftest`）的执行通道。
 
@@ -1975,6 +1989,7 @@ def main() -> int:
     py = pick_python()
     node = pick_node()
     bash = pick_bash()
+    pwsh = pick_powershell()
     if py is None:
         print("=" * 78)
         print("❌ 找不到装了 PyYAML 的 python ⇒ helm 三把门禁无法执行（整体 UNRUN，不是 PASS）")
@@ -2000,7 +2015,12 @@ def main() -> int:
             print(f"{name:<11} UNRUN  （找不到 bash ⇒ 预检脚本无法执行，不是它有缺陷）")
             results.append((name, EXIT_UNRUN, 0.0))
             continue
+        if need == "pwsh" and pwsh is None:
+            print(f"{name:<11} UNRUN  （找不到 pwsh/powershell ⇒ vitest 无法按稳定通道执行）")
+            results.append((name, EXIT_UNRUN, 0.0))
+            continue
         cmd = [a.replace("{py}", py).replace("{node}", node or "").replace("{bash}", bash or "")
+               .replace("{pwsh}", pwsh or "").replace("{cwd}", str(cwd))
                for a in argv]
         extra_env = GATE_ENV.get(name)
         env = {**os.environ, **extra_env} if extra_env else None

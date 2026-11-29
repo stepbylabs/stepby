@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T21:45:02Z",
+  "generatedAt": "2026-11-29T04:38:20Z",
   "repos": {
     "": [
       {
@@ -432,6 +432,7 @@
         "f1f0979b035169978222e0198717a84e2e4dd796",
         "f2e0d33e826b5575a7608e46238bd2315a4f9d00",
         "f33656c5343edd1044ed4b97fbc48dde2dc5af3b",
+        "f34b1f94cb8ffe2c4817e3f2f5ea3e279efba018",
         "f4473660cf88706e6d721a9d7640f37b59eecbaa",
         "f4f33929f31fb5d66ec4efb734758c1546ffc649",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
@@ -748,6 +749,7 @@
     "ac377d1170ff1844a475289726aaddcdebae041b": "b380 stash 实验：b380 会话为判定 flowEdgeForm 失败归属做了 git stash/pop（ stash 保存 b380 依赖治理改动后 vitest 复跑，pop 还原）。pop 后该 stash 提交不可达，内容已回到工作树并进入提交 b4d1813（package.json/pnpm-workspace.yaml/pnpm-lock.yaml）。树哈希尺：ac377d1^{tree}=a89e03c14185e7016a8ad52054c61ed04cc63a08 为 stash 时的中间态工作树（测试修复前的 3 文件改动），与 HEAD(b4d1813)^{tree}=750c4395551002d234db86ae5202961f1822b777 的差异恰为本轮 6 文件改动的一部分，无独有内容丢失。已并入 refs/archive/lint-staged-backups（85fc6b1）。",
     "60d45719fe781899044c693bcbb6aa5c73b9576b": "b380 前端提交 b4d1813 时 lint-staged 留下的备份（WIP on main: 0dc792a，即提交前 HEAD）。提交输出 Backing up original state (60d4571) 为既知机制：eslint --fix/prettier --write 对 6 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 b4d1813 整树 diff 空输出（备份=提交前状态，提交后 lint-staged 未再改动这些文件）。已并入 refs/archive/lint-staged-backups（85fc6b1）。",
     "3e3e851ab4439e928968ac44cd8447348ac5f8f6": "b381 前端提交 a516004 时 lint-staged 留下的备份（WIP on main: b4d1813，即提交前 HEAD）。提交输出 Backing up original state (3e3e851) 为既知机制：eslint --fix/prettier --write 对 2 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 a516004 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（7b368c1）。",
-    "83c6513fec99724d674eab753612c274ce1ca23e": "b382 前端提交 5e725c2 时 lint-staged 留下的备份（WIP on main: a516004，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 1 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 5e725c2 整树 diff 空输出。已并入 refs/archive/lint-staged-backups。"
+    "83c6513fec99724d674eab753612c274ce1ca23e": "b382 前端提交 5e725c2 时 lint-staged 留下的备份（WIP on main: a516004，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 1 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 5e725c2 整树 diff 空输出。已并入 refs/archive/lint-staged-backups。",
+    "f34b1f94cb8ffe2c4817e3f2f5ea3e279efba018": "b390 前端提交 7f1005c（依赖治理 49 文件）时 lint-staged 留下的备份（WIP on main: e20ec65，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 46 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 7f1005c 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（f60d688）。"
   }
 }
