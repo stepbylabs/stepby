@@ -7,6 +7,12 @@
 
 ### 修复
 
+- **panic 请求逃逸 5xx 监控统计面**（b393）：handler/service 的 panic 此前沿 tokio 任务炸穿整条中间件链——客户端拿到连接重置而非结构化响应，observability 的 record 永不执行 ⇒ 5xx 指标对 panic 频发完全失明。`CatchPanicLayer` 挂 layer 链最内层（紧贴 handler），panic 转成 `transport_error(500)`（复用 `error.common.internal` 文案），回程穿过 monitoring/locale/security_headers：500 计入指标、带 trace_id 与安全头。回调提成具名函数供行为测试与 layer 共享；形状锁钉接线与层序（挪层即红）。变异实证三刀。
+
+- **remote-method 输入流无防抖**（b393）：`useRemoteOptions.search` 直连 el-select 的 `:remote-method`，每字符发一个 DB 查询（SQLite 单写者连接串行排队放大）。组合子并排导出 `searchDebounced`（300ms 窗口合并、被合并调用静默 resolve、reset/组件卸载双点清理 pending），`search` 保持即时语义（`ensureReportOption` 的 await 时序依赖不被破坏）；全仓 5 处绑定换绑 + 新守卫钉"remote-method 必须绑 Debounced"。变异实证两刀。
+
+### 修复（历史）
+
 - **SFC 扫描器 naive 开标签正则被 generic 属性值内的 `>` 掐断——首个泛型组件落地当轮实锤**（b391）：`sourceView` 等四处守卫副本用 `/<script[^>]*\bsetup\b[^>]*>/` 提取 script setup，`[^>]*` 不认识**属性值里的 `>`**——Vue 3.3+ 的 `generic="T extends Record<K, V>"` 值内合法含 `>` ⇒ 开标签在属性值中间被掐断、捕获区多出以 `"` 开头的属性残余 ⇒ 下游注释掩码的引号状态机从文件头错位、script 尾部整段被抹白——a11y/i18n/desensitize/fakeRequired 六把守卫的"刀口活性"测试（注入合成违规断言 +1）当场集体红（207 vs 208）。修复：`e2eSuiteScanKit` 新增**引号感知**提取 `scriptSetupRegion`/`scriptFirstRegion`（逐字符扫描开标签、引号字符串整段跳过），四守卫收敛单点；泛型属性是合法语言特性，修扫描器而非限制文件形状（b203 修 BOM 同哲学）。**教训**：naive 开标签正则是 SFC 文本切分工具的结构性盲区；"刀口活性"测试抓的是**扫描面被静默破坏**（采集面坏 ⇒ 判据恒绿 ⇔ 看不见），新语言特性落地时所有 SFC 文本工具都要重审。
 
 ### 新增
