@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T10:57:33Z",
+  "generatedAt": "2026-11-29T16:59:51Z",
   "repos": {
     "": [
       {
@@ -209,6 +209,7 @@
         "074ac153f95eef64ea344b6a8de5159d2e9f44bd",
         "098054a4ed39144e839f9dd04ae0cea2277adc8e",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
+        "0e53e25644d94c33809f21a934f376057ef245e7",
         "0f384235c0d8fe92d3c13392b21e87b07a5d4eef",
         "0f4995724a8d2727652473d8ed0c5ad00099a0f2",
         "134d6cf224a834714c8e0a2cc1ea1a8664b0f072",
@@ -754,6 +755,7 @@
     "83c6513fec99724d674eab753612c274ce1ca23e": "b382 前端提交 5e725c2 时 lint-staged 留下的备份（WIP on main: a516004，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 1 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 5e725c2 整树 diff 空输出。已并入 refs/archive/lint-staged-backups。",
     "f34b1f94cb8ffe2c4817e3f2f5ea3e279efba018": "b390 前端提交 7f1005c（依赖治理 49 文件）时 lint-staged 留下的备份（WIP on main: e20ec65，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 46 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 7f1005c 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（f60d688）。",
     "65f8b9342272f7b55e5c9ea25c344b764d3e6da5": "b391 提交 c9a3e3b 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff 65f8b93 HEAD --stat = 5 文件 -43/+17，全部是 prettier/eslint --fix 的格式化效果（StepTable 三件 + tableColumnPersist 两件），内容已着落进 HEAD c9a3e3b；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip 3d3a13a01c376440c692b2e4f1cd739a2c3faec4，父链 f60d688 + 65f8b93）。",
-    "f6786c0fac589d03b916787e5f1095b37b144172": "b393 提交 62583bf 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff f6786c0 HEAD --stat = 1 文件（remoteMethodDebounce.guard.test.ts，+3/-1），是 prettier --write 的格式化效果，内容已着落进 HEAD 62583bf；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip f32357a05546f3daa9e65e9e6e02d8daa10a0e7c，父链 3d3a13a + f6786c0）。"
+    "f6786c0fac589d03b916787e5f1095b37b144172": "b393 提交 62583bf 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff f6786c0 HEAD --stat = 1 文件（remoteMethodDebounce.guard.test.ts，+3/-1），是 prettier --write 的格式化效果，内容已着落进 HEAD 62583bf；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip f32357a05546f3daa9e65e9e6e02d8daa10a0e7c，父链 3d3a13a + f6786c0）。",
+    "0e53e25644d94c33809f21a934f376057ef245e7": "b401 vue 提交 5087e5a 时 lint-staged 留下的备份（WIP on main: d9bfce8，即提交前 HEAD）。git rev-parse 0e53e25^{tree} = HEAD(5087e5a)^{tree} = ec2d517a0bc8dbd2b2673557d03f8cdcb13ea314（逐字符相同），git diff --name-only 0e53e25 HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip f32357a0 与本枚为父生成归档包装 f819ee57（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 f819ee57，git merge-base --is-ancestor 0e53e25 f819ee57 通过（可达）。"
   }
 }
