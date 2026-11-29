@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **调度日志无限增长**（b397）：`sys_job_log` 此前只有管理端手动删除/清空，无自动保留期清理——高频任务（每分钟）一年约 52 万行无限增长（对比操作/登录/前端错误日志三类均有每日清理）。保留期清理轮新增第五类子清理：复用 `[sys_log].retention_days` 同一保留语义（不另开键），按 create_time 截断、平台视角全量、失败进 failures 折叠。真实 DB 行为测试 2 条 + 形状锁 + 变异命中。
+
 - **依赖公告双面收口**（b394）：① rustix 1.1.5→1.1.6（RUSTSEC-2026-0486 xattr unsound，经 tempfile/tar 两条链引入，有补丁即升）；② heapless 0.7.17 两条 unsound（RUSTSEC-2026-0581/0582）0.7 线无补丁，攻击面定性豁免登记 deny.toml（触发条件 u16::MAX 元素规模，电话号码解析中间态差三个数量级）；③ npm 侧三条（glob/minimatch 构建工具链 + quill HTML export XSS）定性豁免——quill 渲染侧 DOMPurify `sanitizeHtml` 防线实证在案，复评条件写入台账 b394。
 
 - **panic 请求逃逸 5xx 监控统计面**（b393）：handler/service 的 panic 此前沿 tokio 任务炸穿整条中间件链——客户端拿到连接重置而非结构化响应，observability 的 record 永不执行 ⇒ 5xx 指标对 panic 频发完全失明。`CatchPanicLayer` 挂 layer 链最内层（紧贴 handler），panic 转成 `transport_error(500)`（复用 `error.common.internal` 文案），回程穿过 monitoring/locale/security_headers：500 计入指标、带 trace_id 与安全头。回调提成具名函数供行为测试与 layer 共享；形状锁钉接线与层序（挪层即红）。变异实证三刀。
@@ -16,6 +18,10 @@
 ### 新增
 
 - **备份 at-rest 加密能力位**（b395）：备份 dump 此前明文落盘 `backups/`。`[backup] encryption = "aes256gcm"` 开启后 dump 产物整块 AES-256-GCM 加密（SBEN1 自描述格式——文件头内嵌 key_id，恢复/下载按魔数就地识别，新旧文件共存零迁移）；密钥 ≥32 随机字符（弱密钥启动期拒绝），轮换复用 k0/k1 双密钥读取期方法论（与 CONFIG_ENC_KEY 同源）。开启态必须真加密：加密失败按备份失败处理并清理明文产物（fail-closed）；恢复自动解密到临时文件（用后即删）、下载得到可用明文（密文本体保持加密）。默认 `off` = 现状行为逐字节等价。crypto 二进制族 6 测试 + 三处接线形状锁 + 变异三刀全命中。
+
+### 修复
+
+- **调度日志无限增长**（b397）：`sys_job_log` 此前只有管理端手动删除/清空，无自动保留期清理——高频任务（每分钟）一年约 52 万行无限增长（对比操作/登录/前端错误日志三类均有每日清理）。保留期清理轮（`cleanup_expired_logs`）新增第五类子清理：复用 `[sys_log].retention_days` 同一保留语义（不另开键），按 create_time 截断、平台视角全量、失败进 failures 折叠。真实 DB 行为测试 2 条（严格 lt 边界语义 + 租户过滤分支）+ 形状锁钉清理分支不回潮，变异命中。
 
 ### 修复（历史）
 
