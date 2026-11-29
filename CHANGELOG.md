@@ -13,6 +13,10 @@
 
 - **remote-method 输入流无防抖**（b393）：`useRemoteOptions.search` 直连 el-select 的 `:remote-method`，每字符发一个 DB 查询（SQLite 单写者连接串行排队放大）。组合子并排导出 `searchDebounced`（300ms 窗口合并、被合并调用静默 resolve、reset/组件卸载双点清理 pending），`search` 保持即时语义（`ensureReportOption` 的 await 时序依赖不被破坏）；全仓 5 处绑定换绑 + 新守卫钉"remote-method 必须绑 Debounced"。变异实证两刀。
 
+### 新增
+
+- **备份 at-rest 加密能力位**（b395）：备份 dump 此前明文落盘 `backups/`。`[backup] encryption = "aes256gcm"` 开启后 dump 产物整块 AES-256-GCM 加密（SBEN1 自描述格式——文件头内嵌 key_id，恢复/下载按魔数就地识别，新旧文件共存零迁移）；密钥 ≥32 随机字符（弱密钥启动期拒绝），轮换复用 k0/k1 双密钥读取期方法论（与 CONFIG_ENC_KEY 同源）。开启态必须真加密：加密失败按备份失败处理并清理明文产物（fail-closed）；恢复自动解密到临时文件（用后即删）、下载得到可用明文（密文本体保持加密）。默认 `off` = 现状行为逐字节等价。crypto 二进制族 6 测试 + 三处接线形状锁 + 变异三刀全命中。
+
 ### 修复（历史）
 
 - **SFC 扫描器 naive 开标签正则被 generic 属性值内的 `>` 掐断——首个泛型组件落地当轮实锤**（b391）：`sourceView` 等四处守卫副本用 `/<script[^>]*\bsetup\b[^>]*>/` 提取 script setup，`[^>]*` 不认识**属性值里的 `>`**——Vue 3.3+ 的 `generic="T extends Record<K, V>"` 值内合法含 `>` ⇒ 开标签在属性值中间被掐断、捕获区多出以 `"` 开头的属性残余 ⇒ 下游注释掩码的引号状态机从文件头错位、script 尾部整段被抹白——a11y/i18n/desensitize/fakeRequired 六把守卫的"刀口活性"测试（注入合成违规断言 +1）当场集体红（207 vs 208）。修复：`e2eSuiteScanKit` 新增**引号感知**提取 `scriptSetupRegion`/`scriptFirstRegion`（逐字符扫描开标签、引号字符串整段跳过），四守卫收敛单点；泛型属性是合法语言特性，修扫描器而非限制文件形状（b203 修 BOM 同哲学）。**教训**：naive 开标签正则是 SFC 文本切分工具的结构性盲区；"刀口活性"测试抓的是**扫描面被静默破坏**（采集面坏 ⇒ 判据恒绿 ⇔ 看不见），新语言特性落地时所有 SFC 文本工具都要重审。

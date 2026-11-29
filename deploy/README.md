@@ -291,8 +291,17 @@ Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`
 更旧的连同备份文件一并清理（含 canonicalize 路径校验）；`tenant_export` 租户数据包
 留档与 `restore` 恢复记录不参与轮转；轮转失败仅告警、不影响备份结果。
 
+**at-rest 加密**（b395 能力位，默认 `off`）：`[backup] encryption = "aes256gcm"`
+时 dump 产物整块 AES-256-GCM 加密（SBEN1 自描述格式，文件头内嵌 key_id）；
+`encryption_key` ≥32 随机字符（弱/占位密钥启动期拒绝），轮换走
+`encryption_key_previous`（k0/k1 双密钥读取期，与 `CONFIG_ENC_KEY` 同方法论）。
+开启态必须真加密：加密失败按备份失败处理并清理明文产物。恢复与下载按**文件头魔数**
+就地识别（新旧文件共存无需迁移）：恢复自动解密到临时文件（用后即删）；
+下载得到**可用明文**（与既有下载语义一致），密文本体在服务器盘保持加密。
+
 > 运维注意：容器部署时 `<工作目录>/backups/` 应挂载持久卷；轮转上限为代码常量
-> `RETAIN_SUCCESS_BACKUPS`（如需按部署调整请提 issue）。
+> `RETAIN_SUCCESS_BACKUPS`（如需按部署调整请提 issue）。加密密钥丢失 = 加密备份
+> 不可恢复（AES-256-GCM fail-closed，无后门）——密钥请与备份异地分开保管。
 
 ### 手动备份
 
