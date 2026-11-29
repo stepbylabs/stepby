@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **依赖公告双面收口**（b394）：① rustix 1.1.5→1.1.6（RUSTSEC-2026-0486 xattr unsound，经 tempfile/tar 两条链引入，有补丁即升）；② heapless 0.7.17 两条 unsound（RUSTSEC-2026-0581/0582）0.7 线无补丁，攻击面定性豁免登记 deny.toml（触发条件 u16::MAX 元素规模，电话号码解析中间态差三个数量级）；③ npm 侧三条（glob/minimatch 构建工具链 + quill HTML export XSS）定性豁免——quill 渲染侧 DOMPurify `sanitizeHtml` 防线实证在案，复评条件写入台账 b394。
+
 - **panic 请求逃逸 5xx 监控统计面**（b393）：handler/service 的 panic 此前沿 tokio 任务炸穿整条中间件链——客户端拿到连接重置而非结构化响应，observability 的 record 永不执行 ⇒ 5xx 指标对 panic 频发完全失明。`CatchPanicLayer` 挂 layer 链最内层（紧贴 handler），panic 转成 `transport_error(500)`（复用 `error.common.internal` 文案），回程穿过 monitoring/locale/security_headers：500 计入指标、带 trace_id 与安全头。回调提成具名函数供行为测试与 layer 共享；形状锁钉接线与层序（挪层即红）。变异实证三刀。
 
 - **remote-method 输入流无防抖**（b393）：`useRemoteOptions.search` 直连 el-select 的 `:remote-method`，每字符发一个 DB 查询（SQLite 单写者连接串行排队放大）。组合子并排导出 `searchDebounced`（300ms 窗口合并、被合并调用静默 resolve、reset/组件卸载双点清理 pending），`search` 保持即时语义（`ensureReportOption` 的 await 时序依赖不被破坏）；全仓 5 处绑定换绑 + 新守卫钉"remote-method 必须绑 Debounced"。变异实证两刀。
