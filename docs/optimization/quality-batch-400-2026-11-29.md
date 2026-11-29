@@ -35,7 +35,7 @@
 1. 新模块 `src/service/user_private_data.rs`：`Purged { table, entity, delegated_to }` 登记 12 张表（11 张有实体 + `ai_chat_history` 无实体转发），`EXEMPT_TABLES` 登记 4 张（含理由）；`purge(conn, ids)` 在调用方事务内逐表 `delete_many().filter(user_id is_in)`。
 2. `sys_user_service` 两条路径改为单行调用（并删除原 6 段/8 条本地清单与三个不再使用的 repo 克隆）。
 3. `ai_chat_history` 无 SeaORM 实体（表结构归 AI 模块裸 SQL 维护），删除语句收敛在 `ai::service::purge_user_history`（唯一构造点），`purge` 只转发——不在清理模块复制一份 DDL 知识。
-4. 擦除（`anonymize_user`）按**自己的契约**处理：只清 AI 查询历史（提问原文属可识别内容），**不**复用 `purge`——擦除的既有语义是「身份匿名化 + 停用 + 审计留痕保留」，其中 PAT 停用态（`status='1'` 且行仍在）由 `user_erasure.rs:238` 的可证伪断言钉住，全量 purge 会把契约改成"凭据消失"。
+4. 擦除（`anonymize_user`）按**自己的契约**处理：只清 AI 查询历史（提问原文属可识别内容），**不**复用 `purge`——擦除的既有语义是「身份匿名化 + 停用 + 审计留痕保留」，其中 PAT 停用态（`status='1'` 且行仍在）由 `integration_tests::user_erasure` 中"匿名化应即时吊销该用户全部 PAT"这条可证伪断言钉住，全量 purge 会把契约改成"凭据消失"。
 5. 仓储层 `SysUserRepository::soft_delete` 补文档：只改 `del_flag`、不碰私有数据，用户删除必须走 service（该方法是零调用者的原语，留着是为了不让下一个人"顺手"用它删人）。
 
 ## 三、b400-2：文本长度单位守卫的既有红（b395 漏登记）
