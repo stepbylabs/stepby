@@ -115,6 +115,36 @@
 - eslint 新增/修改文件 **0 error**
 - vite build 成功（27.9s），产物含列宽持久化逻辑（`stepby:colwidth` 消毒逻辑与 onHeaderDragend 处理在 chunk 中）；components.d.ts 的 ElTable 指向 StepTable default 导出
 
+## 三点五、b392（同日追加轮）：b391 功能的运行时链路实测与横向排查
+
+### 扫描（新角度，延续 b391 未覆盖面）
+
+| # | 角度 | 判定 |
+|---|---|---|
+| 1 | 前后端错误消息对齐链路 | 健康：request 层直显后端已翻译 `msg`（后端按 Accept-Language 经 tr! 输出），无共享键空间、无对齐需求；ServiceError 码全集 400/401/403/404/409/500 + TOTP 1003（集成测试实证）在前端全部有归宿；前端 601 分支后端现无生产发送点（历史码表防御分支，保留成本低不立案） |
+| 2 | 表格 ref 访问非转发成员（$el 等） | 零命中 |
+| 3 | 权限指令挂 el-table-column | oauth/client:116 的 v-hasPermi 在列上——列是 EP 原生组件经默认插槽透传，包装无涟漪 |
+| 4 | b391 功能运行时验证缺口 | 见下（本轮主产出） |
+
+### b391 功能运行时链路实测（补验证闭环）
+
+b391 的列宽持久化此前有 9 条组件测试 + 12 条纯逻辑 + 6 条形状锁 + build 产物指纹，但无真实服务链路证据。本轮补齐（浏览器工具不可用，改用 HTTP 层 + 产物加载性）：
+
+| 步骤 | 结果 |
+|---|---|
+| 后端启动（SQLite 零配置档） | health 200（db/redis UP） |
+| 真实登录 admin | 200，JWT 293 字符 |
+| 受保护 API（/system/user/list + Bearer） | 200，admin 2 行数据 |
+| 无 token 访问受保护路由 | HTTP 401 |
+| 生产产物 `vite preview` | HTTP 200，HTML 16.2KB，JS 入口引用正常 |
+| StepTable 代码进产物 | `tableColumnWidths` 属性名指纹命中 settings chunk；旧独立键 `stepby:colwidth` 零命中（恰证独立键已根除） |
+
+**已知边界（如实记录）**：浏览器内真实拖拽（EP `header-dragend` 触发与 realWidth 同步）属 element-plus 自身契约面，本仓无浏览器 e2e 基建（Browser Use 工具本轮不可用），由 EP 自身测试保障 + 本仓单测覆盖业务逻辑。
+
+**附带观察（不立案，记录在案）**：开发库启动日志打印"管理员凭据已自定义"但 admin123 仍可登录——该库密码历史上被改回 admin123（Argon2 新哈希）。b386 的等值判据语义是"从未修改过"，如实报告了"已自定义"；弱口令是历史遗留数据而非代码缺陷（pwd_gate 弱口令黑名单已拦新设）。
+
+**运维观察（非应用缺陷）**：后台任务管理的进程在启动后恰好 30s 收到外部 shutdown 信号触发优雅停机（两次一致）——graceful shutdown + drain 超时兜底（b324 链路）工作正常；生产部署由 systemd/docker 托管不受影响。
+
 ## 四、遗留与边界（当轮闭环声明）
 
 - **列显隐 vs 列宽的页键体系**：列显隐是逐页手写常量（'system:user'，5 页）；列宽用 route.path 自动派生（67 页零配置）。两者域不同（两个记录分面），互不冲突；后续若列显隐迁移到 route.path 派生，属独立优化项。
