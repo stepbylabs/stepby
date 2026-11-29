@@ -7,6 +7,10 @@
 
 ### 修复
 
+- **备份解密失败的提示把占位符直接给用户看**（b400）：`error.backup.decrypt_failed` 文案写作「加密备份解密失败: %{err}（请检查 …）」，而两处调用用 `format!("{}: {}", tr!(...), e)` 拼接 —— 用户看到字面 `%{err}` 加一段重复原因。改为 `tr!(..., err = e.to_string())` 由 i18n 层填充（两处同修；`i18n_placeholders_match_tr_call_args` 锁住）。
+- **保留期清理失败臂计数锁停在 7（b397/b398 新增两类清理未同步）**（b400）：b397 加「调度日志」、b398 加「推送记录」后实际 `failures.push` 为 9 处，而 `cleanup_inner_every_err_arm_records_failure_and_folds_outcome` 仍断言 7 ⇒ 该锁自 b397 起恒红，直到本轮全量测试才被看到。计数改 9、文案逐类点名，测试文档写明"新增一类清理必须同批改计数锁"。
+- **删除用户的确认文案与"会删什么"不符**（b400，前端）：用户页删除用的是通用「是否确认删除编号 … 的数据项？」，而服务端在同一事务里清空该用户的令牌、偏好、AI 查询历史、SCIM 组成员关系与个人看板，且**不可恢复**。新增双语 `user.deleteConfirm` 明确列举清理范围并说明审计日志按合规保留，确认框改用它（`i18n-keys` / `prettier` / `eslint` 三绿）。
+
 - **用户删除留下的四张私属表孤儿：AI 提问原文、OAuth 授权同意、SCIM 组成员、个人看板**（b400）：删除用户是「软删 `sys_user` + 同事务物理清理私有数据」，而这份清单在单条 `delete_user` 与批量 `delete_users` 里**各写一遍**、没有任何判据钉住"同一集合"——`ai_chat_history`（提问原文 + 生成的 SQL，常含人名/订单号）、`sys_oauth_consent`（"用户已删、授权关系仍在"）、`sys_scim_group_member`、`sys_report_board`（v1 仅本人可读写）四张表两条路径都没清。其中 SCIM 组成员是**功能缺陷**：`GET /Groups` 按 `group_id` 展开成员（昵称批查不过滤 `del_flag`），而该成员的 `GET /Users/{id}` 经 `find_active` 过滤 `del_flag='2'` 恒 404 ⇒ IdP 成员列表挂着已删用户、资源却无法解析。修法取**单一事实源**：新增 `service::user_private_data`（`PURGED_TABLES` 12 条登记 + `purge()` 单点），两个删除入口各一行调用、原 6 段/8 条本地清单删除；无 SeaORM 实体的 `ai_chat_history` 删除语句收敛在 `ai::service::purge_user_history`。擦除（`anonymize_user`）按自身契约只清 AI 历史（提问原文属可识别内容），不复用全量 purge——PAT 停用态是既有可证伪契约。三条形状锁（实体 `user_id`/`owner_id` 集合对账、purge 体内逐表恰一次、入口唯一性且无本地清单）+ 两条真实 DB 行为测试（单条/批量；审计行必须保留）+ 四刀变异全命中。
 - **文本长度单位守卫的既有红：b395 备份加密密钥判据未登记字节档**（b400）：`src/config/settings.rs` 的 `key.len() < 32` 属字节预算（密钥熵按字节，与 `secret` / `config_enc_key` / `bt` 同档），但没进 `TEXT_BOUNDS`，于是 `text_length_unit_guard` 自 b395 起恒红——该批变化面没跑这条守卫，红点被推迟了四个批次。本轮按登记表补 `Unit::Bytes` + 理由（刻意不改成 `chars().count()`：那会让 32 个多字节字符通过，把"≥32 字符"的强度承诺变成空话）。
 - **b395–b399 的 rustfmt/clippy 漂移**（b400）：8 个文件未过 `cargo fmt --check`（门禁条目 `fmt` 在 HEAD 恒红），另有 1 条 clippy 警告（测试夹具字段给足后 `..Default::default()` 冗余）。本轮一并收口，clippy `--lib --tests` 零警告。
