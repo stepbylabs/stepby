@@ -119,6 +119,14 @@ QUALIFIED: dict[tuple[str, str], str] = {
         "ensure_backup_dir 同步 + ensure_backup_dir_async 以 spawn_blocking(ensure_backup_dir) 包裹",
     ("src/common/upload.rs", "std::fs::create_dir_all(fallback)"):
         "启动/配置期目录解析（生产调用点仅 initialize 与 resolve_upload_dir），失败已 warn（b72 留痕）",
+    ("src/common/log_file.rs", "std::fs::read_dir(&root)"):
+        "cleanup_expired_log_files 是同步清理体（b384 引入，b387 修复接线）：生产唯一"
+        "调用点 scheduler/mod.rs run_cleanup_expired_logs 第六类已包"
+        "spawn_blocking（与 :826 chunk_cleanup 同模式）；目录遍历+逐文件删除"
+        "是保留期清理的必要 IO",
+    ("src/common/log_file.rs", "std::fs::remove_file(entry.path())"):
+        "同上（cleanup_expired_log_files 同步体第二处）：调用方 spawn_blocking 内执行；"
+        "单文件失败计数不中断（NotFound 幂等）",
     ("src/handler/health_probes.rs", 'std::fs::write(&path, b"probe")'):
         "writable_probe 是**同步**探针函数，生产唯一调用点在 probe_storage 的 "
         "spawn_blocking(move || writable_probe(&base)) 内；写-删往返是判出『卷挂成只读』"
