@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **单发上传通道继承 30s 控制档超时 ⇒ 慢网 8MB 文件必在中途 abort**（b401）：浏览器 XHR 的 `timeout` 覆盖**「上传 + 服务端处理」全程**，而上传耗时由文件大小 × 上行带宽决定——`utils/request.ts` 实例默认 30s，后端单发上限 `common_max_size` 默认 10MB、文件页 ≤8MB 才走单发 ⇒ 2.2 Mbps 上行就撞墙。受影响：`uploadFile`（文件页 + Markdown 图片）、`uploadAvatar`、`uploadViaRequest`（全部 `el-upload` 组件：用户导入等）三个 api 站点**全部未显式设 timeout**；`blobTimeout` 守卫（b138）只扫 `responseType: 'blob'`，上传面不在刀口里——与 b99/b138（备份/下载被 30s abort）同族但漏网。修法取**单一构造点**：`timeouts.ts` 新增 `UPLOAD_TIMEOUT = 600_000`（与下载族同一量纲：传输时长由大小 × 链路决定、需有限上限防挂死），在拦截器 `isUploadPayload` 分支内按载荷形状注入，优先序判据 `config.timeout === CONTROL_REQUEST_TIMEOUT` 保证调用点显式值优先；逐站点补 `timeout` 是 b371/b144 同款多份副本形态（新增第 4 个上传端点必漏），按形状注入结构上不可能漏。判据：行为锁 4 条（真实实例 + 桩适配器：FormData/Blob 注入、JSON 仍 30s 不连带放宽、显式优先）+ 结构锁 3 条（常量单一事实源、三件套齐全且顺序正确、全文件仅一处 `config.timeout =` 赋值）。变异双向实证：删注入 ⇒ 四红；改成无条件注入（删优先序）⇒ 双红；`cp`+`touch` 还原复绿。请求/上传族 20 文件 173 用例全绿，vue-tsc 0 类型债。
+
 - **备份解密失败的提示把占位符直接给用户看**（b400）：`error.backup.decrypt_failed` 文案写作「加密备份解密失败: %{err}（请检查 …）」，而两处调用用 `format!("{}: {}", tr!(...), e)` 拼接 —— 用户看到字面 `%{err}` 加一段重复原因。改为 `tr!(..., err = e.to_string())` 由 i18n 层填充（两处同修；`i18n_placeholders_match_tr_call_args` 锁住）。
 - **保留期清理失败臂计数锁停在 7（b397/b398 新增两类清理未同步）**（b400）：b397 加「调度日志」、b398 加「推送记录」后实际 `failures.push` 为 9 处，而 `cleanup_inner_every_err_arm_records_failure_and_folds_outcome` 仍断言 7 ⇒ 该锁自 b397 起恒红，直到本轮全量测试才被看到。计数改 9、文案逐类点名，测试文档写明"新增一类清理必须同批改计数锁"。
 - **删除用户的确认文案与"会删什么"不符**（b400，前端）：用户页删除用的是通用「是否确认删除编号 … 的数据项？」，而服务端在同一事务里清空该用户的令牌、偏好、AI 查询历史、SCIM 组成员关系与个人看板，且**不可恢复**。新增双语 `user.deleteConfirm` 明确列举清理范围并说明审计日志按合规保留，确认框改用它（`i18n-keys` / `prettier` / `eslint` 三绿）。
