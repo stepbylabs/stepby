@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T09:03:27Z",
+  "generatedAt": "2026-11-29T10:57:33Z",
   "repos": {
     "": [
       {
@@ -436,6 +436,7 @@
         "f34b1f94cb8ffe2c4817e3f2f5ea3e279efba018",
         "f4473660cf88706e6d721a9d7640f37b59eecbaa",
         "f4f33929f31fb5d66ec4efb734758c1546ffc649",
+        "f6786c0fac589d03b916787e5f1095b37b144172",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
         "f71999f9e5ea2bcac120cbc41481fb2c20cef185",
         "f9c1d52af01a2b7e5c8ece62f9097bb930c0411d",
@@ -752,6 +753,7 @@
     "3e3e851ab4439e928968ac44cd8447348ac5f8f6": "b381 前端提交 a516004 时 lint-staged 留下的备份（WIP on main: b4d1813，即提交前 HEAD）。提交输出 Backing up original state (3e3e851) 为既知机制：eslint --fix/prettier --write 对 2 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 a516004 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（7b368c1）。",
     "83c6513fec99724d674eab753612c274ce1ca23e": "b382 前端提交 5e725c2 时 lint-staged 留下的备份（WIP on main: a516004，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 1 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 5e725c2 整树 diff 空输出。已并入 refs/archive/lint-staged-backups。",
     "f34b1f94cb8ffe2c4817e3f2f5ea3e279efba018": "b390 前端提交 7f1005c（依赖治理 49 文件）时 lint-staged 留下的备份（WIP on main: e20ec65，即提交前 HEAD）。既知机制：eslint --fix/prettier --write 对 46 个暂存文件跑完后正常提交，备份无独有内容。树哈希尺：对 7f1005c 整树 diff 空输出。已并入 refs/archive/lint-staged-backups（f60d688）。",
-    "65f8b9342272f7b55e5c9ea25c344b764d3e6da5": "b391 提交 c9a3e3b 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff 65f8b93 HEAD --stat = 5 文件 -43/+17，全部是 prettier/eslint --fix 的格式化效果（StepTable 三件 + tableColumnPersist 两件），内容已着落进 HEAD c9a3e3b；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip 3d3a13a01c376440c692b2e4f1cd739a2c3faec4，父链 f60d688 + 65f8b93）。"
+    "65f8b9342272f7b55e5c9ea25c344b764d3e6da5": "b391 提交 c9a3e3b 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff 65f8b93 HEAD --stat = 5 文件 -43/+17，全部是 prettier/eslint --fix 的格式化效果（StepTable 三件 + tableColumnPersist 两件），内容已着落进 HEAD c9a3e3b；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip 3d3a13a01c376440c692b2e4f1cd739a2c3faec4，父链 f60d688 + 65f8b93）。",
+    "f6786c0fac589d03b916787e5f1095b37b144172": "b393 提交 62583bf 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff f6786c0 HEAD --stat = 1 文件（remoteMethodDebounce.guard.test.ts，+3/-1），是 prettier --write 的格式化效果，内容已着落进 HEAD 62583bf；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip f32357a05546f3daa9e65e9e6e02d8daa10a0e7c，父链 3d3a13a + f6786c0）。"
   }
 }
