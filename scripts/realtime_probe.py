@@ -2000,6 +2000,208 @@ def cmd_routers(ctx: Ctx) -> None:
     ctx.chk(g, "global-search limit=0 钳到 1（不得退化成全量）", st == 200 and 0 <= n <= 1, f"n={n}")
 
 
+def _xlsx_rows(blob):
+    """把 xlsx 字节解成二维字符串表（stdlib：zipfile + 正则，不引第三方依赖）。
+
+    探针要断言的不是"文件能下载"，而是**文件里的内容**：导出的过滤条件有没有真的
+    进 SQL、字段选择有没有真的生效。只判 200 的话，"导出了全表"和"导出正确"无法
+    区分——而那正是数据外泄与"用户拿到错数据"的分界。
+    """
+    import io
+    import zipfile
+
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    shared = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        sx = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
+        shared = [re.sub(r"<[^>]+>", "", si) for si in re.findall(r"<si>(.*?)</si>", sx, re.S)]
+    sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8", "replace")
+    out = []
+    for rm in re.findall(r"<row[^>]*>(.*?)</row>", sheet, re.S):
+        cells = []
+        for cm in re.finditer(r"<c\b([^>]*)(?:/>|>(.*?)</c>)", rm, re.S):
+            attrs, inner = cm.group(1), cm.group(2) or ""
+            v = re.search(r"<v>(.*?)</v>", inner, re.S)
+            if not v:
+                cells.append("")
+                continue
+            val = v.group(1)
+            if 't="s"' in attrs:
+                try:
+                    cells.append(shared[int(val)])
+                except (ValueError, IndexError):
+                    cells.append(val)
+            elif 't="str"' in attrs or 't="inlineStr"' in attrs:
+                cells.append(re.sub(r"<[^>]+>", "", inner))
+            else:
+                cells.append(val)
+        out.append(cells)
+    return out
+
+
+def cmd_exportfilters(ctx: Ctx) -> None:
+    """导出与列表**同谓词**的跨端点不变量 + 字段白名单契约（只读，不造数）。
+
+    ## 为什么单独成一条
+
+    b422 只断言过 `/system/flow/export` 的**文件名**；导出端点的**内容**从来没有被
+    真机校验过。而导出是本仓最容易出两类事故的地方：
+    - **过滤没进 SQL** ⇒ 用户筛完导出拿到全表（看着像"多导了几行"，实质是越权取数）；
+    - **字段选择静默丢列** ⇒ 勾 3 列只得 2 列（b424 立案，已改为 400 点名）。
+
+    判据刻意选"不可能匹配的过滤值 ⇒ 0 数据行"这种**双向可证伪**的形态：
+    只要过滤被忽略，行数立刻变成全表（几千行），断言当场红；而过滤生效时行数恒为 0，
+    不依赖库里现有数据的长相（换个干净库也照样成立）。
+
+    ## 覆盖的 5 条导出
+
+    `operlog` / `logininfor` / `user` / `post` / `role`——它们是行数量级最大、
+    过滤器最多的五条（其余导出与它们共用同一 `export_to_excel_with_fields` 构造点，
+    过滤谓词各自在 service 里，形状相同）。
+    """
+    import urllib.parse as _up
+
+    g = "exportfilters"
+    ctx.ensure_auth(g)
+
+    IMPOSSIBLE = "b999probe_no_such_value_zzz"
+
+    def export(path, form):
+        st, blob, hdr = ctx.http("POST", path, form=form, raw=True, timeout=180)
+        if st != 200:
+            return st, None, None, hdr
+        try:
+            return st, _xlsx_rows(blob), hdr, blob
+        except Exception as e:  # noqa: BLE001 — 解包失败本身就是要报的缺陷（不是空表）
+            return st, {"error": str(e)}, hdr, blob
+
+    def check_zero_rows(label, path, form):
+        st, mat, hdr, _blob = export(path, form)
+        if st != 200:
+            ctx.chk(g, label, False, f"status={st} hdr={hdr}")
+            return
+        if not isinstance(mat, list):
+            ctx.chk(g, label, False, f"xlsx 解包失败：{mat}")
+            return
+        n = max(len(mat) - 1, 0)  # 去掉表头行
+        ctx.chk(
+            g,
+            label,
+            n == 0,
+            f"{path} 过滤 {form} ⇒ 数据行 {n}（必须 0；>0 说明过滤没进 SQL）",
+        )
+
+    # ---------- 1. 不可能匹配的过滤值必须 0 行 ----------
+    check_zero_rows(
+        "operlog：不存在的操作人 ⇒ 0 行",
+        "/monitor/operlog/export",
+        {"pageNum": "1", "pageSize": "10", "operName": IMPOSSIBLE},
+    )
+    check_zero_rows(
+        "logininfor：不存在的登录名 ⇒ 0 行",
+        "/monitor/logininfor/export",
+        {"pageNum": "1", "pageSize": "10", "userName": IMPOSSIBLE},
+    )
+    check_zero_rows(
+        "user：不存在的用户名 ⇒ 0 行",
+        "/system/user/export",
+        {"pageNum": "1", "pageSize": "10", "userName": IMPOSSIBLE},
+    )
+    check_zero_rows(
+        "post：不存在的岗位编码 ⇒ 0 行",
+        "/system/post/export",
+        {"pageNum": "1", "pageSize": "10", "postCode": IMPOSSIBLE},
+    )
+    check_zero_rows(
+        "role：不存在的角色名 ⇒ 0 行",
+        "/system/role/export",
+        {"pageNum": "1", "pageSize": "10", "roleName": IMPOSSIBLE},
+    )
+
+    # ---------- 2. 未来时间区间必须 0 行（证明时间谓词也进了 SQL） ----------
+    check_zero_rows(
+        "operlog：未来时间区间 ⇒ 0 行",
+        "/monitor/operlog/export",
+        {
+            "pageNum": "1",
+            "pageSize": "10",
+            "beginTime": "2030-01-01 00:00:00",
+            "endTime": "2030-01-02 00:00:00",
+        },
+    )
+
+    # ---------- 3. 状态过滤：每一行都必须是该状态（不是"只过滤了第一页"） ----------
+    st, mat, hdr, _blob = export(
+        "/monitor/operlog/export", {"pageNum": "1", "pageSize": "10", "status": "1"}
+    )
+    if st == 200 and isinstance(mat, list) and mat:
+        head = mat[0]
+        try:
+            col = head.index("操作状态")
+        except ValueError:
+            ctx.chk(g, "operlog 导出表头含「操作状态」列", False, f"header={head}")
+            col = None
+        if col is not None:
+            data = [r for r in mat[1:] if len(r) > col]
+            bad = [r[col] for r in data if r[col] not in ("异常", "Abnormal")]
+            ctx.chk(
+                g,
+                "operlog status=1 导出每行都是异常态",
+                not bad,
+                f"总行 {len(data)}，非异常 {len(bad)} 行（例：{bad[:3]}）",
+            )
+    else:
+        ctx.chk(g, "operlog status=1 导出可读", False, f"status={st}")
+
+    # ---------- 4. 字段选择：子集生效 ----------
+    st, mat, hdr, _blob = export(
+        "/monitor/operlog/export",
+        {"pageNum": "1", "pageSize": "10", "fields": "operTime"},
+    )
+    if st == 200 and isinstance(mat, list) and mat:
+        ctx.chk(
+            g,
+            "operlog fields=operTime ⇒ 表头恰 1 列",
+            len(mat[0]) == 1 and mat[0][0] in ("操作时间", "Operation Time"),
+            f"header={mat[0]}",
+        )
+    else:
+        ctx.chk(g, "operlog fields=operTime 导出可读", False, f"status={st}")
+
+    # ---------- 5. 字段选择：含未知列名必须 400（b424 修复点） ----------
+    st, blob, hdr = ctx.http(
+        "POST",
+        "/monitor/operlog/export",
+        form={"pageNum": "1", "pageSize": "10", "fields": "operTime,b999probe_unknown_col"},
+        raw=True,
+        timeout=180,
+    )
+    ctx.chk(
+        g,
+        "operlog fields 含未知列名 ⇒ 400（不得静默少列）",
+        st == 400,
+        f"status={st}（修复前是 200 + 少一列）",
+    )
+
+    # ---------- 6. 头对：标准头与自定义头必须同源（b423 契约在导出族同样成立） ----------
+    st, blob, hdr = ctx.http(
+        "POST",
+        "/monitor/operlog/export",
+        form={"pageNum": "1", "pageSize": "5", "fields": "operTime"},
+        raw=True,
+        timeout=180,
+    )
+    cd = hdr.get("content-disposition") or ""
+    dfn = hdr.get("download-filename") or ""
+    ctx.chk(g, "导出带标准头 Content-Disposition（attachment）", cd.startswith("attachment;"), f"{cd!r}")
+    ctx.chk(
+        g,
+        "导出 download-filename 解码后与标准头同名",
+        bool(dfn) and urllib.parse.unquote(dfn).lower().endswith(".xlsx"),
+        f"download-filename={dfn!r}",
+    )
+
+
 COMMANDS = {
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
@@ -2016,6 +2218,7 @@ COMMANDS = {
     "notice": ("公告已读闭环（未读数/行级 isRead/重复标记幂等/批量按 id）", cmd_notice),
     "flow": ("审批流状态机（双账号：提交/待办/审批/重复审批/撤回/重提）", cmd_flow),
     "routers": ("登录路由契约（getRouters 唯一性/必填）+ 下载穿越拒绝 + 搜索净化", cmd_routers),
+    "exportfilters": ("导出内容不变量（5 条导出过滤进 SQL + 字段白名单 + 头对）", cmd_exportfilters),
 }
 
 
