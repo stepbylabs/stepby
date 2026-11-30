@@ -38,4 +38,23 @@
 
 ## 五、提交
 
-（收口时填）
+- `stepby-axum` **7fb9aae**（3 文件，+49/-5）：字段部分未命中改 400 点名 + 双语文案 +
+  测试三处加强。
+- 根仓 **1837f42**（5 文件，+250/-2）：探针第 17 子命令 `exportfilters`、TESTING 16→17、
+  CHANGELOG、本台账。
+- `stepby-vue` 本轮无改动。
+- 悬挂：本轮 `stepby-vue` 无改动 ⇒ lint-staged 未触发；审计"合计 27 枚 = 基线、
+  无新增不可达提交"。
+
+## 六、本轮验证数字
+
+- 全量 libtest：**2968 passed / 0 failed / 1 ignored**（486.62s；与 b423 同数——
+  本轮是把既有用例改强，未新增用例）。
+- `cargo fmt -- --check` 0；`clippy --all-targets --all-features -- -D warnings` 0。
+- `common::excel::` 测试组 **22 passed**。
+- 真机探针 `all`（17 子命令）：**236 PASS / 0 FAIL**，`EXIT=0`（b423 为 225，+11）；
+  `exportfilters` 单跑 11/11，含修复后 `fields` 未知列名实测 **400**（修复前 200 + 少一列）。
+- 变化面静态门禁：**22 / 22 PASS**。
+- `test-data-audit`：**全部判据为 0**（残留清理 35 行后，等静默 12 分钟再判）。
+- 变异：`if !unknown.is_empty()` → `if false && …` ⇒ `build_xlsx_inner_field_selection_and_errors`
+  在「部分未命中必须拒绝而非静默少列」处转红（src\common\excel.rs:659）；还原后 1/1 绿。
