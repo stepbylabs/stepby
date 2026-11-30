@@ -442,6 +442,24 @@ def cmd_flows(ctx: Ctx) -> None:
     ctx.chk(g, "用户导出 200", st == 200, f"status={st}")
     ctx.chk(g, "导出为 Excel MIME", any(k in ctype for k in ("spreadsheet", "octet-stream", "excel")), ctype)
 
+    # ---------- 任务中心：导出任务的操作人必须是真实用户（b417） ----------
+    # 立案（真机）：导出把 `sys_task.operator` 写死成 "system"，而任务中心的
+    # "操作人"列与筛选框都读这一列 ⇒ 用户按自己用户名搜不到自己发起的导出，
+    # 列表里还把用户动作显示成系统任务（归因错误）。同一行的 operatorId 却是
+    # 当前用户 id —— 一列两义。
+    st, _, _ = ctx.http("POST", "/monitor/operlog/export",
+                        form={"pageNum": 1, "pageSize": 5, "fields": "title,operName"}, raw=True)
+    ctx.chk(g, "操作日志字段导出 200", st == 200, f"status={st}")
+    st, j, _ = ctx.http("GET", "/system/task/list?pageNum=1&pageSize=5&taskType=operlog_export")
+    rows = (j.get("rows") or []) if isinstance(j, dict) else []
+    newest = rows[0] if rows else {}
+    ctx.chk(g, "导出任务的操作人是真实用户", newest.get("operator") == DEFAULT_USER,
+            f"operator={newest.get('operator')!r} rows={len(rows)}")
+    # 清理本次导出任务（只删终态；未结束的行 API 会 400，属预期）
+    for r in rows:
+        if r.get("operator") == DEFAULT_USER and r.get("status") in ("success", "failed"):
+            ctx.http("DELETE", f"/system/task/{r['taskId']}")
+
     # ---------- 收尾 ----------
     if user_id:
         st, _, _ = ctx.http("DELETE", f"/system/user/{user_id}")
