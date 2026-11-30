@@ -144,6 +144,8 @@ tenant / probe / rusthyg / dialect` 全部 PASS → **PASS 20 / FAIL 0 / UNRUN 0
 - `stepby-vue` **1b55592**（1 文件，+8）：两处 `filePath` 类型注释。
 - 根仓 **fffceda**（10 文件，+529/-10）：探针扩面 + TESTING/CHANGELOG/台账 + 配置生成器形态 + 租户审计豁免。
 - 根仓 **a2bc1dc**：悬挂基线登记。
+- 根仓 **ccc2d15**：余量闸入账 + 台账收口（含行尾归一）。
+- 根仓 **5085d49**：租户审计登记 `find_excess_success_ids` 的第二个消费点（登记时踩到"`_doc` 里 ASCII 双引号让整表 JSON 解析失败 ⇒ 审计器降级成空表、一次报 142 条候选"的坑，已改中文引号并复核 `json.load`）。
 - 悬挂处置：`stepby-vue` 新增 1 枚 lint-staged WIP（`1a57c94`），树哈希 `bb071c4` = HEAD `1b55592` 整树、
   `git diff --stat` 空输出 ⇒ 内容已着落；`git commit-tree HEAD^{tree} -p e026f51 -p 1a57c94` 并入
   `refs/archive/lint-staged-backups`（链尾 **01c9eb1**），dispositions 写逐枚证据后 `--update-baseline`。
