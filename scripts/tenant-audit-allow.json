@@ -243,6 +243,8 @@
     "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pk_conn => stepby-axum/src/repository/sys_oauth_client.rs::find_by_pk",
     "stepby-axum/src/repository/sys_backup_log.rs::find_stale_running => stepby-axum/src/service/sys_backup_service.rs::reconcile_interrupted_backups",
     "stepby-axum/src/repository/sys_backup_log.rs::find_excess_success_ids => stepby-axum/src/service/sys_backup_service.rs::cleanup_excess_backups",
+    "_doc: 'b420：`find_excess_success_ids` 的第二个消费点（磁盘余量估计）。R9 判的是「仓库函数有没有被跨租户写面的服务调用」——`latest_backup_size_hint` 只用它的倒序第一枚 id 去读那一条备份的体积，把值当「本次产物大小的估计」喂给 `common::disk_space`，既不回给客户端也不参与任何租户可见性判定；跨租户在这里是设计语义（备份目录是整机资源，与哪条数据属于哪个租户无关）。同源登记见上一行（cleanup_excess_backups）'",
+    "stepby-axum/src/repository/sys_backup_log.rs::find_excess_success_ids => stepby-axum/src/service/sys_backup_service.rs::latest_backup_size_hint",
     "stepby-axum/src/repository/sys_backup_log.rs::find_excess_tenant_export_ids => stepby-axum/src/service/sys_backup_service.rs::prune_tenant_exports_to",
     "stepby-axum/src/repository/flow_demo_doc.rs::find_statuses_by_ids => stepby-axum/src/service/sys_flow_service.rs::inspect_consistency",
     "stepby-axum/src/repository/sys_flow_task.rs::find_pending_biz_ids => stepby-axum/src/service/sys_flow_service.rs::inspect_consistency",
