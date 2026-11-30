@@ -16,6 +16,7 @@ Windows 下 `/tmp` 解析成盘符路径 ⇒ 读空日志假通过、`pageSize` 
     python scripts/realtime_probe.py flows job lockout fuzz endpoints
     python scripts/realtime_probe.py all --json-out /tmp/probe.json
     python scripts/realtime_probe.py alert --db stepby-axum/data/stepby.db
+    python scripts/realtime_probe.py notice flow
     python scripts/realtime_probe.py soak --soak-rounds 25 --pid 12345
 
 ## 约定（都是踩过的坑，别改）
@@ -23,6 +24,11 @@ Windows 下 `/tmp` 解析成盘符路径 ⇒ 读空日志假通过、`pageSize` 
 - **造数前缀固定 `b999probe`**（`--tag` 可改）：`b999` 不是真实轮次号，它命中
   `stepby-vue/tests/e2e/residue-cleanup.mjs` 的形状清理谓词
   （`b[0-9][0-9][0-9]*` + `%probe%`），遗留数据下一轮 `testdata` 能自动收口。
+  **两个条件缺一不可**：只满足前缀、标题里没有 `probe`/`smoke` 的造数，形状清理
+  与 `testdata` 的信号判据会**一致地看不见它**（不是漏报，是双方口径都不认为它是
+  测试数据）⇒ 永久残留。`flow` 子命令为此在收尾专门断言造数标题同时满足两个条件。
+- 没有产品 `DELETE` 端点的资源（如 `flow_demo_doc` / `sys_flow_task`）**只能**靠形状
+  清理回收，所以这类子命令的造数命名尤其不能脱离 `probe` 信号词。
 - 每个子命令**自己造数、自己清理**；清理走产品 `DELETE` 接口（顺带验证删除链路），
   不用 SQL 直删。**注意"清理"是产品语义**：本仓业务表是软删（`del_flag='2'`），
   所以探针跑完库里仍会有这些行——它们由 `stepby-vue/tests/e2e/residue-cleanup.mjs`
@@ -1486,6 +1492,285 @@ def cmd_backup(ctx: Ctx) -> None:
             ctx.chk(g, "删除后列表不再出现", bool(gone), f"backupId={new_id}")
 
 
+def _top_unread(ctx: Ctx) -> tuple[int, int, list]:
+    """`/system/notice/listTop` 的（未读数, 可见总数, 行）。
+
+    三个值**同一次请求**取，避免"未读数与列表来自两次快照"这种自己制造的矛盾
+    （b154 的教训：铃铛数字与列表 isRead 必须同源，否则用户会看到"计数是 1 但列表全已读"）。
+    """
+    st, j, _ = ctx.http("GET", "/system/notice/listTop")
+    if st != 200 or not isinstance(j, dict):
+        return -1, -1, []
+    return int(j.get("unreadCount") or 0), int(j.get("totalCount") or 0), (j.get("data") or [])
+
+
+def cmd_notice(ctx: Ctx) -> None:
+    """公告已读闭环：未读数 / isRead / 批量已读 / 幂等 必须四面对得上。
+
+    为什么单独成一条：`listTop` 的 `unreadCount` 是**全用户级**的派生值，而
+    `isRead` 是行级派生值；两者算错任何一侧都会让铃铛红点与列表自相矛盾
+    （b154 记过的形态）。此前探针只在 `flows` 里做了"新建→标记已读→readUsers 可查"，
+    **没有任何一条断言看过计数**——所以"标记已读但红点不灭"这类缺陷在真机上永远绿。
+
+    刻意**不测** `markAllUnreadRead`：它按 `unread_filter` 把当前用户**所有**未读
+    （包括真实告警公告）一次标掉，属不可逆的状态破坏；观测价值不足以抵。
+    批量面用 `markReadAll?ids=`（按 id 收敛）覆盖。
+    """
+    g = "notice"
+    ctx.ensure_auth(g)
+    p = ctx.tag
+    title = f"{p}-notice"
+
+    # 上一轮残留清理（title 是模糊匹配，客户端再按精确值收紧）
+    for r in ctx.rows(f"/system/notice/list?pageNum=1&pageSize=50&noticeTitle={title}"):
+        if r.get("noticeTitle") == title:
+            ctx.http("DELETE", f"/system/notice/{r['noticeId']}")
+
+    u0, t0, _ = _top_unread(ctx)
+    ctx.chk(g, "listTop 基线可读", u0 >= 0 and t0 >= 0, f"unread={u0} total={t0}")
+
+    st, j, _ = ctx.http("POST", "/system/notice", {
+        "noticeTitle": title, "noticeType": "1",
+        "noticeContent": "<p>probe</p>", "status": "0",
+    })
+    ctx.chk(g, "公告新增", st == 200, f"status={st} {str(j)[:140]}")
+    hit = [r for r in ctx.rows(f"/system/notice/list?pageNum=1&pageSize=50&noticeTitle={title}")
+           if r.get("noticeTitle") == title]
+    nid = int(hit[0]["noticeId"]) if hit else 0
+    ctx.chk(g, "公告可查（按标题精确收敛）", nid > 0, f"hits={len(hit)}")
+    if not nid:
+        return
+
+    u1, t1, _ = _top_unread(ctx)
+    ctx.chk(g, "未读数 +1（新建公告即未读）", u1 == u0 + 1, f"{u0} -> {u1}")
+    ctx.chk(g, "可见总数 +1", t1 == t0 + 1, f"{t0} -> {t1}")
+
+    st, j, _ = ctx.http("GET", f"/system/notice/{nid}")
+    ctx.chk(g, "详情可读", st == 200 and (j.get("data") or {}).get("noticeId") == nid,
+            f"status={st}")
+
+    st, _, _ = ctx.http("POST", f"/system/notice/markRead?noticeId={nid}")
+    ctx.chk(g, "标记已读", st == 200, f"status={st}")
+    u2, _, _ = _top_unread(ctx)
+    ctx.chk(g, "未读数 -1", u2 == u0, f"{u1} -> {u2}（基线 {u0}）")
+
+    # 幂等：重复标记不得二次扣减（扣成负数就是"红点消失但永远不回来"的形态）
+    st, _, _ = ctx.http("POST", f"/system/notice/markRead?noticeId={nid}")
+    u3, _, top = _top_unread(ctx)
+    ctx.chk(g, "重复标记已读不重复扣减", st == 200 and u3 == u2, f"status={st} {u2} -> {u3}")
+    row = [r for r in top if int(r.get("noticeId") or 0) == nid]
+    if row:
+        ctx.chk(g, "listTop 行 isRead 与计数一致", row[0].get("isRead") is True,
+                f"isRead={row[0].get('isRead')!r}")
+    else:
+        # 公告不在 top-N 内属正常（top 只取最近若干条），不算缺陷但要如实记账
+        print(f"  [INFO] {title} 不在 listTop 窗口内（top 只取最近若干条），行级判据跳过")
+
+    lst = [r for r in ctx.rows(f"/system/notice/list?pageNum=1&pageSize=50&noticeTitle={title}")
+           if int(r.get("noticeId") or 0) == nid]
+    ctx.chk(g, "列表 isRead 与计数一致", bool(lst) and lst[0].get("isRead") is True,
+            f"isRead={lst[0].get('isRead') if lst else None!r}")
+
+    # 批量按 id 标记（页面"全部已读"的收敛路径）
+    st, _, _ = ctx.http("POST", f"/system/notice/markReadAll?ids={nid}")
+    ctx.chk(g, "按 id 批量标记已读", st == 200, f"status={st}")
+    u4, _, _ = _top_unread(ctx)
+    ctx.chk(g, "批量标记后未读数不变（已读过）", u4 == u3, f"{u3} -> {u4}")
+
+    st, j, _ = ctx.http("POST", "/system/notice/markReadAll?ids=abc")
+    ctx.chk(g, "坏 id 列表必须 400", st == 400, f"status={st} {str(j)[:120]}")
+    st, j, _ = ctx.http("POST", "/system/notice/markRead?noticeId=999999999")
+    ctx.chk(g, "不存在公告必须 4xx", 400 <= st < 500, f"status={st} {str(j)[:120]}")
+
+    st, _, _ = ctx.http("DELETE", f"/system/notice/{nid}")
+    ctx.chk(g, "公告删除", st == 200, f"status={st}")
+    u5, t5, _ = _top_unread(ctx)
+    ctx.chk(g, "删除后未读数与总数回到基线", u5 == u0 and t5 == t0,
+            f"unread={u5}(基线{u0}) total={t5}(基线{t0})")
+
+
+def cmd_flow(ctx: Ctx) -> None:
+    """审批流状态机：提交 → 待办 → 审批 → 已办 → 撤回 → 重提（双账号）。
+
+    为什么必须双账号：单账号提交会被服务端"禁止全链自审"挡下（这条防线本身是
+    正确行为，不是环境问题）。所以本命令**自建临时用户**当提交人、用当前令牌当审批人，
+    并在收尾删掉临时用户。
+
+    造数命名约束（**硬要求**）：`flow_demo_doc` / `sys_flow_task` 没有产品侧 DELETE
+    端点，残留只能靠 `residue-cleanup` 的形状清理回收，而那条谓词是
+    `(b[0-9][0-9][0-9]* 前缀) AND (含 probe|smoke)` 两个条件**同时**成立。
+    标题取 `{tag}-flow-*` ⇒ tag 默认 `b999probe` 同时满足两条。改标题必须回头核
+    `probeFamilyWhere`，否则每跑一次留一条永久残留（`testdata` 也看不见它：
+    它的信号判据同样要求 probe 字样，两侧一致地"看不见"= 永久假绿）。
+    """
+    g = "flow"
+    ctx.ensure_auth(g)
+    p = ctx.tag
+    uname = f"{p}flow"
+    upass = "Probe#2026x"
+
+    # 上一轮残留用户（软删后同名可再建，但先清掉更稳：避免 userId 漂移）
+    for r in ctx.rows(f"/system/user/list?pageNum=1&pageSize=10&userName={uname}"):
+        if r.get("userName") == uname:
+            ctx.http("DELETE", f"/system/user/{r['userId']}")
+
+    st, j, _ = ctx.http("GET", "/system/user/profile")
+    adm_dept = int(((j.get("data") or {}) if isinstance(j, dict) else {}).get("deptId") or 0)
+    ctx.chk(g, "审批人部门可读（决定临时用户挂在哪个部门）", adm_dept > 0, f"deptId={adm_dept}")
+
+    st, j, _ = ctx.http("POST", "/system/user", {
+        "userName": uname, "nickName": uname, "password": upass,
+        "deptId": adm_dept, "status": "0", "roleIds": [], "postIds": [],
+    })
+    ctx.chk(g, "临时提交人创建", st == 200, f"status={st} {str(j)[:140]}")
+    uid = 0
+    for r in ctx.rows(f"/system/user/list?pageNum=1&pageSize=10&userName={uname}"):
+        if r.get("userName") == uname:
+            uid = int(r["userId"])
+    ctx.chk(g, "临时提交人可查", uid > 0, f"userId={uid}")
+    if not uid:
+        return
+
+    st, usr = ctx.login(uname, upass, tok_holder=False)
+    ctx.chk(g, "临时提交人可登录", st == 200 and bool(usr), f"status={st}")
+    if not usr:
+        ctx.http("DELETE", f"/system/user/{uid}")
+        return
+
+    def _mine(tok: str) -> list:
+        return ctx.rows("/system/flow/mine?pageNum=1&pageSize=20") if tok == ctx.token else [
+            r for r in (ctx.http("GET", "/system/flow/mine?pageNum=1&pageSize=20", tok=tok)[1]
+                        .get("rows") or [])]
+
+    def _todo(tok: str) -> list:
+        return (ctx.http("GET", "/system/flow/todo?pageNum=1&pageSize=50", tok=tok)[1]
+                .get("rows") or [])
+
+    title = f"{p}-flow-main"
+    st, j, _ = ctx.http("POST", "/system/flow/demo/submit", {
+        "title": title, "leaveType": "annual", "days": 2,
+        "reason": "probe", "flowMode": "single",
+    }, tok=usr)
+    doc = (j.get("data") or {}) if isinstance(j, dict) else {}
+    doc_id = int(doc.get("docId") or 0)
+    ctx.chk(g, "提交请假单", st == 200 and doc_id > 0,
+            f"status={st} docId={doc_id} {str(j)[:140]}")
+    ctx.chk(g, "初始状态 pending 且在第 1 轮第 1 节点",
+            doc.get("status") == "pending" and int(doc.get("currentRound") or 0) == 1,
+            f"status={doc.get('status')} round={doc.get('currentRound')} seq={doc.get('currentNodeSeq')}")
+    if not doc_id:
+        ctx.http("DELETE", f"/system/user/{uid}")
+        return
+
+    mine = [r for r in _mine(usr) if int(r.get("docId") or 0) == doc_id]
+    ctx.chk(g, "我发起的命中该单", len(mine) == 1, f"hits={len(mine)}")
+
+    usr_todo = [r for r in _todo(usr) if int(r.get("bizId") or 0) == doc_id]
+    ctx.chk(g, "提交人自己不是审批人（不进自己待办）", not usr_todo, f"hits={len(usr_todo)}")
+
+    adm_todo = [r for r in _todo(ctx.token) if int(r.get("bizId") or 0) == doc_id]
+    ctx.chk(g, "审批人待办命中该单", len(adm_todo) == 1, f"hits={len(adm_todo)}")
+    task_id = int(adm_todo[0]["taskId"]) if adm_todo else 0
+    ctx.chk(g, "待办行带 nodeName 与 dueAt",
+            bool(adm_todo) and bool(adm_todo[0].get("nodeName")) and bool(adm_todo[0].get("dueAt")),
+            f"node={adm_todo[0].get('nodeName') if adm_todo else None!r}")
+
+    if task_id:
+        st, j, _ = ctx.http("GET", f"/system/flow/task/{task_id}")
+        det = (j.get("data") or {}) if isinstance(j, dict) else {}
+        ctx.chk(g, "任务详情含单据与任务两段", st == 200 and "doc" in det and "task" in det,
+                f"status={st} keys={sorted(det.keys())[:6]}")
+        ctx.chk(g, "详情时间线非空", bool(det.get("timeline") or det.get("logs")),
+                f"timeline={len(det.get('timeline') or det.get('logs') or [])}")
+
+        st, j, _ = ctx.http("POST", f"/system/flow/task/{task_id}/action", {"action": "bogus"})
+        ctx.chk(g, "非法审批动作必须 400", st == 400, f"status={st} {str(j)[:120]}")
+
+        st, j, _ = ctx.http("POST", f"/system/flow/task/{task_id}/countersign-add",
+                            {"toUserId": 999999999})
+        ctx.chk(g, "加签给不存在的用户必须 4xx", 400 <= st < 500, f"status={st} {str(j)[:120]}")
+
+        st, j, _ = ctx.http("POST", f"/system/flow/task/{task_id}/action",
+                            {"action": "approve", "comment": "probe ok"})
+        task = (j.get("data") or {}) if isinstance(j, dict) else {}
+        ctx.chk(g, "审批通过", st == 200 and task.get("status") == "approved",
+                f"status={st} taskStatus={task.get('status')}")
+
+        st, j, _ = ctx.http("POST", f"/system/flow/task/{task_id}/action",
+                            {"action": "approve", "comment": "again"})
+        ctx.chk(g, "重复审批必须被拒（不得二次推进）", st == 400, f"status={st} {str(j)[:120]}")
+
+        done = [r for r in (ctx.http("GET", "/system/flow/done?pageNum=1&pageSize=50")[1]
+                            .get("rows") or []) if int(r.get("bizId") or 0) == doc_id]
+        ctx.chk(g, "已办命中该单", bool(done), f"hits={len(done)}")
+
+        # 单据推进到第 2 节点后发起人仍可撤回（撤回按"单据当前轮的 pending 任务"收敛）
+        st, j, _ = ctx.http("POST", f"/system/flow/demo/{doc_id}/withdraw", tok=usr)
+        ctx.chk(g, "推进中的单据发起人可撤回", st == 200, f"status={st} {str(j)[:120]}")
+
+    # ---------- 第二单：提交 → 撤回 → 重提 ----------
+    t2 = f"{p}-flow-withdraw"
+    st, j, _ = ctx.http("POST", "/system/flow/demo/submit", {
+        "title": t2, "leaveType": "sick", "days": 1,
+        "reason": "probe", "flowMode": "single",
+    }, tok=usr)
+    d2 = int(((j.get("data") or {}) if isinstance(j, dict) else {}).get("docId") or 0)
+    ctx.chk(g, "第二单提交", st == 200 and d2 > 0, f"status={st} docId={d2}")
+
+    if d2:
+        st, j, _ = ctx.http("POST", f"/system/flow/demo/{d2}/withdraw", tok=usr)
+        tk = (j.get("data") or {}) if isinstance(j, dict) else {}
+        # b421 修复后：撤回**响应体**必须是动作后状态（任务行转 cancelled）。
+        # 修复前这里回的是事务前快照 `pending`——判据就钉在"不得回显动作前状态"上。
+        ctx.chk(g, "撤回答单且响应体为动作后状态", st == 200 and tk.get("status") == "cancelled",
+                f"status={st} taskStatus={tk.get('status')!r}（修复前恒为 pending）")
+        m2 = [r for r in _mine(usr) if int(r.get("docId") or 0) == d2]
+        ctx.chk(g, "撤回后单据状态为 withdrawn",
+                bool(m2) and m2[0].get("status") == "withdrawn",
+                f"status={m2[0].get('status') if m2 else None!r}")
+        adm2 = [r for r in _todo(ctx.token) if int(r.get("bizId") or 0) == d2]
+        ctx.chk(g, "撤回后审批人待办清空", not adm2, f"hits={len(adm2)}")
+
+        st, j, _ = ctx.http("POST", f"/system/flow/demo/{d2}/resubmit", tok=usr)
+        ctx.chk(g, "撤回后可重新提交", st == 200, f"status={st} {str(j)[:120]}")
+        m3 = [r for r in _mine(usr) if int(r.get("docId") or 0) == d2]
+        ctx.chk(g, "重提后轮次 +1 且回到 pending",
+                bool(m3) and int(m3[0].get("currentRound") or 0) == 2
+                and m3[0].get("status") == "pending",
+                f"round={m3[0].get('currentRound') if m3 else None} "
+                f"status={m3[0].get('status') if m3 else None!r}")
+        adm3 = [r for r in _todo(ctx.token) if int(r.get("bizId") or 0) == d2]
+        ctx.chk(g, "重提后待办重新出现在审批人", len(adm3) == 1, f"hits={len(adm3)}")
+
+    # ---------- 管理视图导出：真实 xlsx 字节 + 文件名响应头 ----------
+    # 这条端点在"导出族资源闸"的接线面内（18 条 /export 路由由路由源码派生），
+    # 但它此前既不在任何子命令里、也不在 endpoints 的 GET 扫描面内（导出是 POST）——
+    # 即"闸接没接上、字节是不是 xlsx"从来没被真机验证过。
+    st, body, hdr = ctx.http("POST", "/system/flow/export", form={"status": ""}, raw=True)
+    ctx.chk(g, "审批单导出 200", st == 200, f"status={st}")
+    magic = body[:2] if isinstance(body, (bytes, bytearray)) else b""
+    ctx.chk(g, "导出体是真实 xlsx（PK 魔数）", magic == b"PK",
+            f"magic={magic!r} len={len(body) if isinstance(body, (bytes, bytearray)) else '?'}")
+    cd = hdr.get("content-disposition") or ""
+    dfn = hdr.get("download-filename") or ""
+    # b421：基名必须补扩展名——16 条 xlsx 导出的调用方传的都是基名（`flow_doc`），
+    # 修复前回 `filename="flow_doc"`，按该头落盘的客户端拿到的是无扩展名文件。
+    ctx.chk(g, "Content-Disposition 文件名带 .xlsx",
+            cd.lower().rstrip().endswith('.xlsx"'), f"Content-Disposition={cd!r}")
+    ctx.chk(g, "download-filename 与之一致且带 .xlsx",
+            dfn.lower().endswith(".xlsx"), f"download-filename={dfn!r}")
+
+    # 收尾：删临时用户（单据本身无产品删除端点，靠形状清理按 probe 命名族回收）
+    st, _, _ = ctx.http("DELETE", f"/system/user/{uid}")
+    ctx.chk(g, "清理临时提交人", st == 200, f"status={st}")
+    # 形状锁：造数标题必须同时满"b### 前缀"与"含 probe"，否则残留永不被回收
+    import re as _re
+    for t in (title, t2):
+        ctx.chk(g, f"造数标题可被形状清理认领：{t}",
+                bool(_re.match(r"^b[0-9][0-9][0-9]", t)) and "probe" in t.lower(),
+                f"title={t!r}（须命中 probeFamilyWhere：b###* 且含 probe/smoke）")
+
+
 # ============================================================================
 # 入口
 # ============================================================================
@@ -1503,6 +1788,8 @@ COMMANDS = {
     "gen": ("代码生成（导入表/预览三类产物/打包 ZIP/删除）", cmd_gen),
     "report": ("报表数据集 + 大屏（试跑真实执行/坏 SQL 拒收不落库）", cmd_report),
     "backup": ("备份链路（列表/详情/创建/按 id 下载 + 路径脱敏）", cmd_backup),
+    "notice": ("公告已读闭环（未读数/行级 isRead/重复标记幂等/批量按 id）", cmd_notice),
+    "flow": ("审批流状态机（双账号：提交/待办/审批/重复审批/撤回/重提）", cmd_flow),
 }
 
 

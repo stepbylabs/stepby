@@ -7,6 +7,23 @@
 
 ### 修复
 
+- **xlsx 导出的响应头文件名没有扩展名（`filename="flow_doc"`）**（b421）：16 条导出统一走 `common::excel::export_to_excel_with_fields`，调用方传的是**基名**（`oper_log` / `flow_doc` / `ai_chat_history`），扩展名从来没人补；SPA 因 `useCrudTable.handleExport` 自己拼了 `_时间戳.xlsx` 而看不出问题，但任何按 `Content-Disposition` 落盘或只读 `download-filename` 的客户端（curl / 第三方集成 / fork 出去的后台）拿到的是**无扩展名文件**——Windows 双击打不开、Excel 不认。现 `common::http_download` 新增 `ensure_extension`，在 `apply_download_headers` 内**先补扩展名再用同一个最终名生成两个头**（只补一处会让两个头互相矛盾）：仅当 `Path::extension()` 为 `None` 且兜底名带扩展名时才补 ⇒ 已带扩展名的调用点（`.sql` / `.zip` / `.csv` / 模板 `.xlsx`）零行为变化。判据：`apply_download_headers_inherits_extension_from_fallback`（基名补全 + 两头一致 + 幂等 + 尾部点号不拼出 `x..xlsx` + 兜底名无扩展名时不臆造）+ 探针 `flow` 子命令三条真机断言（导出 200 / 响应体 `PK` 魔数 / 两头都以 `.xlsx` 结尾）。
+
+- **审批流"撤回"的响应体回显动作前状态：撤回成功却回 `status: "pending"`，而该轮待办已是 `cancelled`、单据已是 `withdrawn`**（b421）：`withdraw()` 把事务**前** `task_by_id` 取到的 `task` 原样拼进 `FlowActOutcome`，而 handler 直接把它当 `data` 回给客户端（`POST /system/flow/demo/{docId}/withdraw` 的契约是 `AjaxResult<SysFlowTaskModel>`）⇒ 调用方拿到的状态与库里的既成事实相反。同文件另外四处构造点（`transfer` / `delegate` / `countersign_del` 提交后重载、`approve/reject` 与 `countersign_add` 用 `outcome.task = self.task_by_id(...)`）都是对的——同一件事五处实现、四处对一处错。现撤回分支改为提交后重载，五个构造点全部回载动作后状态。判据：`flow::test_flow_withdraw` 新增响应体断言（`data.status == "cancelled"`）+ 形状锁 `act_outcomes_return_post_action_task_not_pre_action_snapshot`（生产视图里每个 `Ok(FlowActOutcome {` 之后必须出现重载，锁的是**构造形态**而非"withdraw 这个词"，新加动作自动受约束；采集面下限 4 个构造点防止锚点失配导致恒真）。变异验证：把撤回改回快照 ⇒ 形状锁与集成测试同时转红。
+
+### 变更
+
+- **`tenant-audit.mjs` 白名单损坏不再"按空处理"**（b421）：此前 `scripts/tenant-audit-allow.json` 解析失败只打印一行 `[warn]` 然后按空表继续，于是每条已登记豁免都重新变成候选——b420 实测一次报出 142 条"新增"（其中 133 条是假缺陷），把"判据源坏了"报成"代码里冒出 133 条新问题"。现改为 `EXIT 2` + `UNRUN` 措辞，与同文件 `baselineVerdict` 的"基线缺失 ⇒ 本轮不作数"统一，并在报错里点名常见坑（说明文字里用了 ASCII 双引号）。判据：向白名单注入语法错误后 `--full --gate` 必须 `EXIT 2`；还原后仍 `PASS`。
+
+### 测试
+
+- **真机探针扩到 14 个子命令，补上两条此前零覆盖的核心链路**（b421）：
+  - `notice`（17 条断言）：公告已读闭环——`listTop` 的 `unreadCount` 与行级 `isRead` 必须**同源**（新建 +1、标记已读 -1、**重复标记不重复扣减**、按 id 批量已读后不变、删除后回到基线、坏 id 400、不存在 id 4xx）。刻意不测 `markAllUnreadRead`：它会把当前用户全部未读（含真实告警公告）一次标掉，属不可逆状态破坏。
+  - `flow`（30 条断言，双账号）：审批流状态机——自建临时提交人（单账号提交会被"禁止全链自审"正确挡下）、提交 → 提交人 `mine` 命中而自己不进待办 → 审批人 `todo` 按 `bizId` 命中 → 非法 action 400 → 加签不存在用户 404 → 审批通过 → **重复审批必拒** → 已办命中 → 撤回（响应体为 `cancelled`）→ 重提轮次 +1 回到 `pending` → 收尾删临时用户。
+  - 脚本头注释补"造数命名两个条件缺一不可"：`flow_demo_doc`/`sys_flow_task` **没有产品 DELETE**，只能靠形状清理（`b###` 前缀 **且** 含 `probe`/`smoke`）回收；只满足一半的造数会被清理谓词与 `testdata` 信号判据**一致地看不见**（口径自洽 ≠ 没残留）⇒ 永久残留。`flow` 子命令收尾自断言标题同时满足两个条件。
+
+### 修复（b420）
+
 - **备份响应体把服务器绝对路径交给客户端（list / info / create 三条出口）**（b420）：`entity::sys_backup_log::Model` 直接序列化，`filePath` 回传 `\\?\D:\Projects\stepby\stepby-axum\backups\2026….db`——盘符、部署目录、Windows 扩展长度前缀全暴露；而前端只用 `backupId` 下载/恢复（`filePath` 在 `.vue` 视图层零引用）。现 `common::redact` 新增 `file_name_only` / `serialize_file_name_only`，两个字段（Model 的 `file_path` 与独立的 `BackupCreateVo.file_path`）各挂 `serialize_with`——挂在字段上而非逐个 handler 改值，新增出口自动继承；反序列化面不变，`delete_backups`/`restore` 内部仍用 DB 真值。判据：`path_redaction_tests` 四测（两条出口各一条序列化断言 + 一条"两处都必须声明属性"的形状锁 + `file_name_only` 边界），真机探针 `backup` 子命令逐条断言 `filePath` 不含目录分隔符。
 
 - **备份写盘前没有磁盘余量检查：一个 3 GB dump 落到剩 500 MB 的盘上就是 ENOSPC（全站 500）**（b420）：既有防抖只有"同一人 60 秒一次" + 全局许可 1，与"还剩多少空间"完全无关。现新增 `common::disk_space`（`required_bytes = max(估计 × 1.25, 256 MB)`、`headroom_is_sufficient = free > required`、`free_bytes_for` 按**最长挂载点前缀**匹配、`human_bytes`），并在两个落盘入口接线：整库备份用"最近一次成功备份体积"当估计，租户数据包导出走保底余量；两处都排在插入 `running` 占位行**之前**（否则被拒的那次会留一条永不终结的任务行）。**取不到可用空间一律 fail-open**（容器 bind mount 与路径前缀常常对不上，拒绝会让那台机器永远备份不了——比写满盘更确定的事故），失败时 400 文案点名"可用多少 / 需要多少"。判据：`disk_space::tests` 4 条（含"恰好等于余量必须拒"与"极大估计不得回绕成够"）+ `disk_headroom_wiring_tests` 2 条（两入口都过闸且早于 `insert`；正控：两条入口取到的不是同一段函数体）。

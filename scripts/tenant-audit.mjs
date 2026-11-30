@@ -329,8 +329,25 @@ let allow = {
   callSites: [], notes: [],
 }
 if (fs.existsSync(ALLOW)) {
-  try { allow = { ...allow, ...JSON.parse(fs.readFileSync(ALLOW, 'utf8')) } } catch (e) {
-    console.error(`[warn] 白名单解析失败，按空处理: ${e.message}`)
+  // b421：白名单是**判据源**，解析失败不得降级成"按空处理"。
+  //
+  // 立案（b420 实测）：给 `_doc` 说明里写了 ASCII 双引号 ⇒ 整表 JSON 解析失败 ⇒
+  // 旧实现打印一行 `[warn]` 后按空表继续 ⇒ 每条已登记豁免都重新变成"候选"，
+  // 一次报出 142 条（其中 133 条是"新增"）。那天只是**碰巧**因为数字离谱才被看出来：
+  // 失败方向虽然是"变红不是变绿"，但**归因是错的**——它把"判据源坏了"报成
+  // "代码里冒出 133 条新缺陷"，运维会去逐个排查根本不存在的缺陷。
+  //
+  // 与 `baselineVerdict` 的 UNRUN 同一条口径：判据源缺失/损坏 ⇒ 本轮**不作数**（EXIT 2），
+  // 与"扫出问题"（EXIT 1）必须用退出码分开，否则 CI 侧无法区分"要修代码"还是"要修白名单"。
+  try {
+    allow = { ...allow, ...JSON.parse(fs.readFileSync(ALLOW, 'utf8')) }
+  } catch (e) {
+    console.error('[gate] UNRUN：白名单解析失败 ⇒ 判据源损坏，本轮不作数（EXIT 2）。')
+    console.error(`  文件：${ALLOW}`)
+    console.error(`  原因：${e.message}`)
+    console.error('  处置：修好 JSON（常见坑：说明文字里用了 ASCII 双引号，请改用中文引号')
+    console.error('        或 \\u0022 转义），再重跑 `node scripts/tenant-audit.mjs --full --gate`。')
+    process.exit(2)
   }
 }
 const allowSet = (kind) => new Set(allow[kind] || [])
