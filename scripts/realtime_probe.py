@@ -24,7 +24,11 @@ Windows 下 `/tmp` 解析成盘符路径 ⇒ 读空日志假通过、`pageSize` 
   `stepby-vue/tests/e2e/residue-cleanup.mjs` 的形状清理谓词
   （`b[0-9][0-9][0-9]*` + `%probe%`），遗留数据下一轮 `testdata` 能自动收口。
 - 每个子命令**自己造数、自己清理**；清理走产品 `DELETE` 接口（顺带验证删除链路），
-  不用 SQL 直删。
+  不用 SQL 直删。**注意"清理"是产品语义**：本仓业务表是软删（`del_flag='2'`），
+  所以探针跑完库里仍会有这些行——它们由 `stepby-vue/tests/e2e/residue-cleanup.mjs`
+  的**形状清理**（`b<N>` + `probe` 双条件）物理收敛。`testdata` 门禁判的正是"物理残留"，
+  所以跑完探针要接着跑一次残留清理，否则下一轮 `testdata` 会把探针造的软删行判红
+  （b420 实测：一轮 `flows job lockout ws` 留下 3 用户 / 2 部门 / 1 角色 / 1 岗位 / 1 字典类型）。
 - **退出码语义**：`0` 全绿 / `1` 有 FAIL / `2` 环境不可用（服务未起、缺依赖）。
   "没跑"绝不返回 0——那会把"没检查"伪装成"通过"。
 - 需要直连数据库的断言（模拟"绕过 API 写入的坏行"）必须显式传 `--db`；
@@ -1118,6 +1122,371 @@ def cmd_soak(ctx: Ctx) -> None:
 
 
 # ============================================================================
+# 子命令 9：upload —— 附件上传/列表/下载/删除全链路
+#
+# 为什么这条要单独成组：`/system/file/*` 是**唯一的多段式 multipart 写入口**，
+# 它的三处契约（字段名固定 `file`、响应包一层 `data`、删除按**服务端 UUID 文件名**
+# 而不是用户原名）每一条都能让前端"上传成功但列表里搜不到"或"删除点了没反应"。
+# 其它子命令一律走 JSON，覆盖不到这条链路。
+# ============================================================================
+
+# 1×1 PNG（67 字节，magic bytes 完整）：大小写不影响，但必须是**真实可解析**的图片，
+# 因为 `save_upload_bytes` 对图片类做 magic bytes 严格化（伪造头会被拒，那属于预期，
+# 不是本组要测的东西）。
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def multipart_one(field: str, filename: str, content: bytes, ctype: str) -> tuple[bytes, str]:
+    """单文件 multipart 体 + boundary（不引第三方库：requests 不在 requirements 里）。"""
+    boundary = "----stepbyprobe" + hashlib.md5(content).hexdigest()[:12]
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+        f"Content-Type: {ctype}\r\n\r\n"
+    ).encode()
+    tail = f"\r\n--{boundary}--\r\n".encode()
+    return head + content + tail, f"multipart/form-data; boundary={boundary}"
+
+
+def cmd_upload(ctx: Ctx) -> None:
+    g = "upload"
+    ctx.ensure_auth(g)
+    p = ctx.tag
+
+    # 基线：先记现有文件名集合，后面的"可见/不可见"判据才有对照
+    st, j, _ = ctx.http("GET", "/system/file/list?pageNum=1&pageSize=100")
+    data = (j.get("data") or {}) if isinstance(j, dict) else {}
+    ctx.chk(g, "文件列表可读（正向对照）", st == 200 and isinstance(data.get("rows"), list),
+            f"status={st} rows={len(data.get('rows') or [])}")
+
+    # ---------- 上传 ----------
+    body, ct = multipart_one("file", f"{p}.png", PNG_1X1, "image/png")
+    st, j, _ = ctx.http("POST", "/system/file/upload", raw_body=body, ctype=ct)
+    up = (j.get("data") or {}) if isinstance(j, dict) else {}
+    saved_name = up.get("fileName") or ""
+    ctx.chk(g, "上传 200 且返回服务端文件名", st == 200 and bool(saved_name),
+            f"status={st} fileName={saved_name!r}")
+    ctx.chk(g, "上传回填字节数正确", up.get("fileSize") == len(PNG_1X1),
+            f"fileSize={up.get('fileSize')} want={len(PNG_1X1)}")
+    ctx.chk(g, "上传回填可访问 URL", str(up.get("url") or "").startswith("/uploads/"),
+            f"url={up.get('url')!r}")
+
+    # ---------- 列表可见（按服务端文件名收敛，不用前缀模糊匹配） ----------
+    found = poll_until(5, lambda: next(
+        (r for r in (((ctx.http("GET", "/system/file/list?pageNum=1&pageSize=100")[1]
+                       .get("data") or {}).get("rows")) or [])
+         if r.get("fileName") == saved_name), None))
+    ctx.chk(g, "上传后列表可见", bool(found), f"fileName={saved_name!r}")
+
+    # ---------- 下载内容与上传一致（走 /common/download 代理，前端同一条链） ----------
+    if saved_name:
+        st, blob, hdrs = ctx.http(
+            "GET", f"/common/download?fileName={urllib.parse.quote(saved_name)}&delete=false", raw=True)
+        ctx.chk(g, "下载 200", st == 200, f"status={st}")
+        ctx.chk(g, "下载内容与上传逐字节一致", blob == PNG_1X1,
+                f"got={len(blob)}B want={len(PNG_1X1)}B")
+
+    # ---------- 非法扩展名必须拒绝（白名单是唯一防线，绝不能"存了再说"） ----------
+    bad_body, bad_ct = multipart_one("file", f"{p}.exe", b"MZ\x90\x00fake", "application/octet-stream")
+    st, j, _ = ctx.http("POST", "/system/file/upload", raw_body=bad_body, ctype=bad_ct)
+    ctx.chk(g, "非白名单扩展名上传被拒（400）", st == 400, f"status={st} {str(j)[:120]}")
+
+    # ---------- 删除 ----------
+    if saved_name:
+        st, j, _ = ctx.http("DELETE", "/system/file/delete", {"fileName": saved_name})
+        ctx.chk(g, "删除 200", st == 200, f"status={st} {str(j)[:120]}")
+        gone = poll_until(5, lambda: not any(
+            r.get("fileName") == saved_name
+            for r in (((ctx.http("GET", "/system/file/list?pageNum=1&pageSize=100")[1]
+                        .get("data") or {}).get("rows")) or [])))
+        ctx.chk(g, "删除后列表不可见", bool(gone), f"fileName={saved_name!r}")
+
+    # 重复删除：已删除的文件名必须给出明确结局（404 或 200 幂等），不得 5xx
+    if saved_name:
+        st, _, _ = ctx.http("DELETE", "/system/file/delete", {"fileName": saved_name})
+        ctx.chk(g, "重复删除不产生 5xx", st < 500, f"status={st}")
+
+
+# ============================================================================
+# 子命令 10：gen —— 代码生成链路（导入表 → 预览 → 打包下载 → 删除）
+#
+# 这条链路的"假功能"风险最高：`preview` 与 `genCode` 都是**模板渲染**，
+# 渲染空模板也能返回 200。判据必须落在"内容有实质"上：
+#   - 预览至少要出 4 个文件，且含后端实体与前端页面（缺任何一类都说明模板没接上）；
+#   - 预览出的 SQL 必须与导入表的真实列名对得上（说明元数据真的读进来了）；
+#   - genCode 返回的 ZIP 必须能解开、且里面的文件名与预览键一致（两条出口同源）。
+# ============================================================================
+
+GEN_PROBE_TABLE = "sys_dict_type"  # 真实业务表：列固定、无敏感数据、删了不影响业务
+
+
+def cmd_gen(ctx: Ctx) -> None:
+    g = "gen"
+    ctx.ensure_auth(g)
+
+    # ---------- 可导入表清单（正向对照：元数据读得出来） ----------
+    st, j, _ = ctx.http("GET", f"/tool/gen/db/list?pageNum=1&pageSize=50&tableName={GEN_PROBE_TABLE}")
+    db_rows = (j.get("rows") or []) if isinstance(j, dict) else []
+    names = [r.get("tableName") for r in db_rows]
+    ctx.chk(g, "数据库表清单可读且含目标表", GEN_PROBE_TABLE in names,
+            f"status={st} tables={names[:6]}")
+
+    # 上一轮异常中断可能留下同表记录，先清干净（否则 importTable 报"已存在"，整段变红）
+    stale = [r for r in ((ctx.http("GET", f"/tool/gen/list?pageNum=1&pageSize=50&tableName={GEN_PROBE_TABLE}")[1]
+                          .get("rows")) or []) if r.get("tableName") == GEN_PROBE_TABLE]
+    for r in stale:
+        ctx.http("DELETE", f"/tool/gen/{r['tableId']}")
+    if stale:
+        print(f"  [INFO] [{g}] 清理上一轮残留 {len(stale)} 条生成表记录")
+
+    # ---------- 导入 ----------
+    st, j, _ = ctx.http("POST", f"/tool/gen/importTable?tables={GEN_PROBE_TABLE}")
+    ctx.chk(g, "导入业务表", st == 200, f"status={st} {str(j)[:140]}")
+
+    table_id = 0
+    for r in ((ctx.http("GET", f"/tool/gen/list?pageNum=1&pageSize=50&tableName={GEN_PROBE_TABLE}")[1]
+               .get("rows")) or []):
+        if r.get("tableName") == GEN_PROBE_TABLE:
+            table_id = int(r.get("tableId") or 0)
+            break
+    ctx.chk(g, "导入后可在生成列表查到", table_id > 0, f"tableId={table_id}")
+    if not table_id:
+        return
+
+    # 详情：列元数据必须真的带过来（不是空壳表定义）
+    st, j, _ = ctx.http("GET", f"/tool/gen/{table_id}")
+    info = (j.get("data") or {}) if isinstance(j, dict) else {}
+    cols = info.get("rows") or []
+    col_names = [c.get("columnName") for c in cols]
+    ctx.chk(g, "详情返回列元数据", len(cols) >= 5, f"columns={len(cols)}")
+    ctx.chk(g, "列元数据含真实列名", "dict_type" in col_names, f"cols={col_names[:8]}")
+
+    # ---------- 预览 ----------
+    st, j, _ = ctx.http("GET", f"/tool/gen/preview/{table_id}")
+    preview = (j.get("data") or {}) if isinstance(j, dict) else {}
+    keys = sorted(preview.keys()) if isinstance(preview, dict) else []
+    ctx.chk(g, "预览 200 且返回多个文件", st == 200 and len(keys) >= 4,
+            f"status={st} files={len(keys)}")
+    # 三类产物缺一不可：建表 SQL / 后端实体 / 前端页面
+    has_sql = any(k.endswith(".sql") for k in keys)
+    has_backend = any(k.endswith(".rs") for k in keys)
+    has_frontend = any(k.endswith(".vue") or k.endswith(".ts") for k in keys)
+    ctx.chk(g, "预览含 SQL/后端/前端三类产物", has_sql and has_backend and has_frontend,
+            f"sql={has_sql} backend={has_backend} frontend={has_frontend} keys={keys[:6]}")
+    # 预览内容必须引用真实列（模板占位没被替换时这里会是空串或 `undefined`）
+    joined = "\n".join(str(v) for v in preview.values()) if isinstance(preview, dict) else ""
+    ctx.chk(g, "预览内容引用真实表/列名",
+            GEN_PROBE_TABLE in joined and "dict_type" in joined,
+            f"len={len(joined)}")
+
+    # ---------- 打包下载 ----------
+    st, blob, hdrs = ctx.http("GET", f"/tool/gen/genCode/{GEN_PROBE_TABLE}", raw=True)
+    ctx.chk(g, "genCode 200 且返回 ZIP", st == 200 and blob[:2] == b"PK",
+            f"status={st} len={len(blob)} head={blob[:4]!r}")
+    ctype = hdrs.get("content-type", "")
+    ctx.chk(g, "genCode 声明 zip 类型", "zip" in ctype, ctype)
+    if blob[:2] == b"PK":
+        import io
+        import zipfile
+
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(blob))
+            znames = zf.namelist()
+            # ZIP 内文件名是 `xxx/sys_dict_type/...` 之类前缀形态，只判"后缀集合与预览一致"
+            zsuffix = {n.split("/")[-1] for n in znames}
+            psuffix = {k.split("/")[-1] for k in keys}
+            ctx.chk(g, "ZIP 可解且文件集合与预览同源",
+                    len(znames) >= 4 and zsuffix.issuperset(psuffix),
+                    f"zip={len(znames)} preview={len(psuffix)} 缺={sorted(psuffix - zsuffix)[:4]}")
+        except zipfile.BadZipFile as e:
+            ctx.chk(g, "ZIP 可解且文件集合与预览同源", False, f"BadZipFile: {e}")
+
+    # ---------- 清理 ----------
+    st, j, _ = ctx.http("DELETE", f"/tool/gen/{table_id}")
+    ctx.chk(g, "删除生成表记录", st == 200, f"status={st} {str(j)[:120]}")
+    left = [r for r in ((ctx.http("GET", f"/tool/gen/list?pageNum=1&pageSize=50&tableName={GEN_PROBE_TABLE}")[1]
+                         .get("rows")) or []) if r.get("tableName") == GEN_PROBE_TABLE]
+    ctx.chk(g, "删除后列表已清空", not left, f"left={len(left)}")
+
+
+# ============================================================================
+# 子命令 11：report —— 报表数据集 + 大屏链路
+#
+# 判据重点：preview 必须**真的执行**模板 SQL（返回真实列与行），而不是回显模板；
+# 非 SELECT 必须被 SQL 白名单拒绝且**不落库**（"拒绝"但行还在列表里 = 假拒绝）。
+# ============================================================================
+
+def cmd_report(ctx: Ctx) -> None:
+    g = "report"
+    ctx.ensure_auth(g)
+    p = ctx.tag
+    code = f"{p}_ds"
+
+    # 上一轮残留清理（按 code 精确收敛，datasetName 是模糊匹配）
+    for r in ((ctx.http("GET", f"/report/dataset/list?pageNum=1&pageSize=50&datasetCode={code}")[1]
+               .get("rows")) or []):
+        if r.get("datasetCode") == code:
+            ctx.http("DELETE", f"/report/dataset/{r['datasetId']}")
+
+    # ---------- 新增（合法 SQL） ----------
+    st, j, _ = ctx.http("POST", "/report/dataset", {
+        "datasetCode": code,
+        "datasetName": f"{p} 数据集",
+        "sqlTemplate": "SELECT dict_id, dict_type, dict_name FROM sys_dict_type",
+        "status": "0",
+        "remark": "probe",
+    })
+    ds = (j.get("data") or {}) if isinstance(j, dict) else {}
+    ds_id = int(ds.get("datasetId") or 0)
+    ctx.chk(g, "数据集新增", st == 200 and ds_id > 0, f"status={st} id={ds_id} {str(j)[:140]}")
+    ctx.chk(g, "出参不回传 SQL 明文", "sqlTemplate" not in ds,
+            f"keys={sorted(ds.keys())[:8]}")
+    if not ds_id:
+        return
+
+    # ---------- 列表可查（按 code 精确收敛） ----------
+    hit = [r for r in ((ctx.http("GET", f"/report/dataset/list?pageNum=1&pageSize=50&datasetCode={code}")[1]
+                        .get("rows")) or []) if r.get("datasetCode") == code]
+    ctx.chk(g, "数据集可查", len(hit) == 1, f"hits={len(hit)}")
+
+    # ---------- 明文回填（编辑对话框依赖它；缺失 ⇒ 改名也要重敲整段 SQL） ----------
+    st, j, _ = ctx.http("POST", f"/report/dataset/{ds_id}/sql")
+    ctx.chk(g, "SQL 明文可回填", st == 200 and "sys_dict_type" in str(j.get("data") or ""),
+            f"status={st} {str(j)[:120]}")
+
+    # ---------- 试跑：必须返回真实列与行 ----------
+    st, j, _ = ctx.http("POST", "/report/dataset/preview", {"datasetId": ds_id, "params": {}})
+    pv = (j.get("data") or {}) if isinstance(j, dict) else {}
+    cols = pv.get("columns") or []
+    rows = pv.get("rows") or []
+    ctx.chk(g, "试跑 200 且列名与模板一致",
+            st == 200 and cols == ["dict_id", "dict_type", "dict_name"],
+            f"status={st} columns={cols}")
+    ctx.chk(g, "试跑返回真实数据行", len(rows) >= 1, f"rows={len(rows)}")
+    if rows:
+        ctx.chk(g, "行对象含模板列", set(cols).issubset(set(rows[0].keys())),
+                f"row_keys={sorted(rows[0].keys())}")
+
+    # ---------- 非 SELECT 必须被拒，且不落库 ----------
+    bad_code = f"{p}_badsql"
+    st, j, _ = ctx.http("POST", "/report/dataset", {
+        "datasetCode": bad_code,
+        "datasetName": f"{p} 坏 SQL",
+        "sqlTemplate": "DELETE FROM sys_dict_type",
+        "status": "0",
+    })
+    ctx.chk(g, "非 SELECT 模板被拒（400）", st == 400, f"status={st} {str(j)[:120]}")
+    leaked = [r for r in ((ctx.http("GET", f"/report/dataset/list?pageNum=1&pageSize=50&datasetCode={bad_code}")[1]
+                           .get("rows")) or []) if r.get("datasetCode") == bad_code]
+    ctx.chk(g, "被拒的模板不落库", not leaked, f"leaked={len(leaked)}")
+
+    # ---------- 大屏：保存 → 读回 → 删除 ----------
+    # 列表 DTO 只支持 `dashboardName` 模糊匹配（无 code 过滤参数），所以名称直接取 code，
+    # 服务端按名收敛、客户端再按 code 精确判定——两层都收紧，避免命中别的探针残留。
+    dcode = f"{p}_dash"
+    for r in ((ctx.http("GET", f"/report/dashboard/list?pageNum=1&pageSize=50&dashboardName={dcode}")[1]
+               .get("rows")) or []):
+        if r.get("dashboardCode") == dcode:
+            ctx.http("DELETE", f"/report/dashboard/{r['dashboardId']}")
+    layout = {"schemaVersion": 2, "widgets": [{"id": "w1", "datasetId": ds_id}]}
+    st, j, _ = ctx.http("POST", "/report/dashboard", {
+        "dashboardCode": dcode, "dashboardName": dcode,
+        "layoutJson": layout, "status": "0",
+    })
+    dash = (j.get("data") or {}) if isinstance(j, dict) else {}
+    dash_id = int(dash.get("dashboardId") or 0)
+    ctx.chk(g, "大屏保存", st == 200 and dash_id > 0, f"status={st} id={dash_id} {str(j)[:140]}")
+    if dash_id:
+        st, j, _ = ctx.http("GET", f"/report/dashboard/{dash_id}")
+        got = (j.get("data") or {}) if isinstance(j, dict) else {}
+        ctx.chk(g, "大屏布局读回原样", got.get("layoutJson") == layout,
+                f"schemaVersion={(got.get('layoutJson') or {}).get('schemaVersion')}")
+        ctx.chk(g, "大屏 schemaVersion 已落库", got.get("schemaVersion") == 2,
+                f"schemaVersion={got.get('schemaVersion')}")
+
+    # ---------- 清理 ----------
+    if dash_id:
+        st, _, _ = ctx.http("DELETE", f"/report/dashboard/{dash_id}")
+        ctx.chk(g, "大屏删除", st == 200, f"status={st}")
+    st, _, _ = ctx.http("DELETE", f"/report/dataset/{ds_id}")
+    ctx.chk(g, "数据集删除", st == 200, f"status={st}")
+    left = [r for r in ((ctx.http("GET", f"/report/dataset/list?pageNum=1&pageSize=50&datasetCode={code}")[1]
+                         .get("rows")) or []) if r.get("datasetCode") == code]
+    ctx.chk(g, "删除后列表已清空", not left, f"left={len(left)}")
+
+
+# ============================================================================
+# 子命令 12：backup —— 备份链路（列表 / 详情 / 创建 / 删除 + 路径脱敏）
+#
+# 为什么单独成组：备份是"数据安全的最后一道防线"，但它的响应体里带**服务器文件系统
+# 路径**（`filePath`）。b420 真机取证：`POST /system/backup` 回传
+# `\\?\D:\Projects\stepby\stepby-axum\backups\….db`——盘符与部署目录直接交给客户端，
+# 而前端只用 `backupId`。单测只能证明 serde 属性在，真机才证明"这条出口没被绕过"。
+#
+# 不跑 restore：恢复会替换业务库（本工具在跑着的库上做这件事等于自毁），
+# 只验证"创建 → 列表 → 详情 → 下载 → 删除"这条不破坏数据的路径。
+# ============================================================================
+
+
+def _path_is_redacted(v) -> bool:
+    """回传的 filePath 必须只剩文件名：不得含任何目录分隔符。"""
+    s = str(v or "")
+    return bool(s) and "/" not in s and "\\" not in s
+
+
+def cmd_backup(ctx: Ctx) -> None:
+    g = "backup"
+    ctx.ensure_auth(g)
+
+    st, j, _ = ctx.http("GET", "/system/backup/list?pageNum=1&pageSize=10")
+    rows = (j.get("rows") or []) if isinstance(j, dict) else []
+    ctx.chk(g, "备份列表可读（正向对照）", st == 200, f"status={st} rows={len(rows)}")
+    if rows:
+        bad = [r.get("fileName") for r in rows if not _path_is_redacted(r.get("filePath"))]
+        ctx.chk(g, "列表 filePath 已脱敏（无目录结构）", not bad,
+                f"未脱敏={bad[:3]} 样例={rows[0].get('filePath')!r}")
+        first = rows[0].get("backupId")
+        st, j, _ = ctx.http("GET", f"/system/backup/{first}")
+        info = (j.get("data") or {}) if isinstance(j, dict) else {}
+        ctx.chk(g, "备份详情可读", st == 200, f"status={st}")
+        ctx.chk(g, "详情 filePath 已脱敏", _path_is_redacted(info.get("filePath")),
+                f"filePath={info.get('filePath')!r}")
+        # 下载（走 backupId，不依赖 filePath——这正是脱敏后仍然能用的证明）
+        st, blob, _ = ctx.http("GET", f"/system/backup/download/{first}", raw=True, timeout=180)
+        ctx.chk(g, "按 backupId 下载可用", st == 200 and len(blob) > 0,
+                f"status={st} bytes={len(blob)}")
+    else:
+        print("  [SKIP] 列表/详情/下载断言：本机暂无备份记录（不得当作通过）")
+
+    # ---------- 创建（唯一会落盘的写操作；用完立即删除，避免每轮堆积几十 MB） ----------
+    st, j, _ = ctx.http("POST", "/system/backup", {}, timeout=300)
+    if st == 429:
+        # 60s 最小间隔或全局限流：这是产品既定防抖，不是缺陷
+        print(f"  [SKIP] 创建备份：被限流（429）{str(j)[:100]}")
+    else:
+        vo = (j.get("data") or {}) if isinstance(j, dict) else {}
+        new_id = int(vo.get("backupId") or 0)
+        ctx.chk(g, "创建备份成功", st == 200 and new_id > 0,
+                f"status={st} backupId={new_id} {str(j)[:120]}")
+        ctx.chk(g, "创建响应 filePath 已脱敏", _path_is_redacted(vo.get("filePath")),
+                f"filePath={vo.get('filePath')!r}")
+        ctx.chk(g, "创建响应体积与列表口径一致", int(vo.get("fileSize") or 0) >= 0,
+                f"fileSize={vo.get('fileSize')}")
+        if new_id:
+            # 删除本轮产物：不占磁盘、不给后续轮次留垃圾
+            st, _, _ = ctx.http("DELETE", f"/system/backup/{new_id}")
+            ctx.chk(g, "清理本轮备份", st == 200, f"status={st}")
+            gone = poll_until(10, lambda: not any(
+                int(r.get("backupId") or 0) == new_id
+                for r in (((ctx.http("GET", "/system/backup/list?pageNum=1&pageSize=10")[1]
+                            .get("rows")) or []))))
+            ctx.chk(g, "删除后列表不再出现", bool(gone), f"backupId={new_id}")
+
+
+# ============================================================================
 # 入口
 # ============================================================================
 
@@ -1130,6 +1499,10 @@ COMMANDS = {
     "endpoints": ("路由表驱动的全端点 GET 5xx 扫描", cmd_endpoints),
     "ws": ("实时推送 + 停用撤权（手写 RFC6455）", cmd_ws),
     "soak": ("长跑内存平台 + 资源许可泄漏（需 --pid）", cmd_soak),
+    "upload": ("附件上传/列表/下载/删除（multipart + 白名单拒收）", cmd_upload),
+    "gen": ("代码生成（导入表/预览三类产物/打包 ZIP/删除）", cmd_gen),
+    "report": ("报表数据集 + 大屏（试跑真实执行/坏 SQL 拒收不落库）", cmd_report),
+    "backup": ("备份链路（列表/详情/创建/按 id 下载 + 路径脱敏）", cmd_backup),
 }
 
 

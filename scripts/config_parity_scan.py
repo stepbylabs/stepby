@@ -699,10 +699,20 @@ def schema_text(known: dict[str, str], opens: set[str]) -> str:
     lines.append("// 键集**开放**的前缀：这些位置接受任意子键（map 形字段 / serde(transparent) 新类型，")
     lines.append("// 如 `[features]` 的能力位）。运行时判据整支跳过，否则每个能力位都会被报成拼错的键")
     lines.append("// ——那会把真信号淹成噪声（同 b69 oper_log 的教训）。")
-    lines.append("pub const OPEN_CONFIG_PREFIXES: &[&str] = &[")
-    for p in sorted(opens):
-        lines.append(f'    "{p}",')
-    lines.append("];")
+    # 形态对齐 rustfmt（b420）：生成物会被 `cargo fmt --check` 扫到，而 rustfmt 对
+    # "单行放得下"的数组一律折成一行（`&["features"]`）。旧实现无条件写多行 ⇒
+    # 每次 `--emit-schema` 之后 `cargo fmt --check` 必红，下一个人只能再跑一次 fmt，
+    # 然后下一次生成又把它写回去（判据与工具互相打脸）。此处按 rustfmt 的同一规则
+    # 选择形态：单行长度（含 `pub const … = ` 前缀）不超过 100 列就单行。
+    open_items = ", ".join(f'"{p}"' for p in sorted(opens))
+    open_one_line = f"pub const OPEN_CONFIG_PREFIXES: &[&str] = &[{open_items}];"
+    if len(open_one_line) <= 100:
+        lines.append(open_one_line)
+    else:
+        lines.append("pub const OPEN_CONFIG_PREFIXES: &[&str] = &[")
+        for p in sorted(opens):
+            lines.append(f'    "{p}",')
+        lines.append("];")
     return NL.join(lines) + NL
 
 
