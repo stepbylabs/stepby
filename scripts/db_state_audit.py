@@ -500,7 +500,10 @@ class Audit:
                         if str(st).lower() in {"0", "running", "processing", "pending", "queued"} and v and v < horizon:
                             stale += 1
                     if stale:
-                        self.note("WARN", f"sys_task: {stale} 行非终态滞留超 30 分钟（超时/重试范式缺口）")
+                        # b418 起：非 replay 类型的孤儿行由 SysTaskService::reconcile_stale_open_tasks
+                        # （启动期 + 每 5 分钟）收敛成 failed；这条 WARN 仍在说明"回收器没跑到/收不动"，
+                        # 不是"没有回收通道"。陈旧线 30 分钟与本处判据同源（改一处必须改另一处）。
+                        self.note("WARN", f"sys_task: {stale} 行非终态滞留超 30 分钟（孤儿收敛器未生效或回收失败）")
         if "sys_web_hook_log" in self.rows:
             cols = columns(self.con, "sys_web_hook_log")
             if "status" in cols:

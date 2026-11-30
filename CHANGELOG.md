@@ -7,6 +7,20 @@
 
 ### 修复
 
+- **`sys_task` 的孤儿 `pending/running` 行没有收敛通道：任务永久「进行中」、永不清理、也不可删除**（b418）：b407 的注释声称"各自链路负责"，实际只有录制回放域有回收器（`op_recording_replay::reclaim_stale_run`）——导出、备份、告警评估等类型的行一旦创建方进程被杀，就永久停在未终态。三重后果同源：任务中心永远转圈（前端不给重试入口）、保留期清理按"未终态"跳过、批量删除只收终态。现新增仓储原子单点 `settle_stale_open_tasks`（`Status IN OPEN_STATUSES AND create_time < cutoff AND task_type NOT IN 域内豁免` 的单条 UPDATE，`result_msg` 过 `text_limit` 钳制，`progress/current` 保留原值不伪造进度，`create_time IS NULL` 保守不动），启动期兜底（`initialize` 4.2c-b，失败不阻断启动）+ 每 5 分钟周期回收器（`run_tracked`，`MissedTickBehavior::Delay` 不补拍）；阈值 30 分钟与 `scripts/db_state_audit.py` 的非终态判据同源，并由 `stale_line_matches_the_audit_horizon` **运行时读该脚本解析分钟数**对账。类型归属改由 `every_task_type_declares_an_orphan_policy` 钉死：`TASK_TYPES` 每个成员必须"域内自管（`DOMAIN_SETTLED_TASK_TYPES`）或归通用线"，豁免项不得悬空、收敛入口必须传常量、仓储不得硬编码类型名。真机：植入 2 小时前 / 1 分钟前的两行 `running` 后重启，前者转 `failed` 并带"请重新发起"，后者保持不动。
+
+- **未知 `report_type` 静默产出 null 快照：订阅推一张空报表、还标成功并推进 `last_run_time`**（b418）：`generate_snapshot` 的 `match` 兜底 `_ => Value::Null`，而白名单只在写侧校验——任何绕过 API 的坏行（直接改库、导入/恢复、旧版本遗留）都会让订阅链**永久静默**（不报错、不重试、界面上"已推送"）。与 b414「未知比较器 ⇒ 静默永不触发」同族。现生成前先过 `validate_report_type`（与写侧同一白名单）⇒ 400 点名类型；兜底分支改 `other =>` 并留 `tracing::error`（防御纵深）。判据 `unknown_report_type_is_never_folded_into_an_empty_snapshot` 双向：白名单调用必须在 `match` 之前、match body 不得含 `Value::Null`。
+
+- **WebHook 导出忽略「事件类型」筛选：筛了类型、导出仍是全量**（b418）：页面搜索表单里的 `searchEventTypes` 是独立 `ref`，而 `useCrudTable` 的导出只拼 `queryParams`（b372 已修 config/dict/role 三页，这是第四页）。现补 `exportParams` 把事件类型并入导出参数；守卫从"只认 `dateRange`"泛化为"搜索表单内一切非 `queryParams` 的绑定状态"（`searchFormBindings()` 解析 `<el-form :model="queryParams">` 区间，排除纯 UI 状态），登记面 4 页 + WebHook 双向夹具 + "对话框 v-model 不算搜索状态"用例。
+
+- **任务中心 `pending` 状态不轮询**（b418）：`hasRunningTask` 判据是 `status === 'running'`，而后端 `OPEN_STATUSES = ["pending","running"]` ⇒ 任务创建后到首次上报进度之间列表不刷新，用户看到"刚发起的任务不见了"。现前端改用同一集合 `OPEN_TASK_STATUSES`。
+
+- **WS 鉴权保留 `?token=` 兼容面（未上线，直接移除）**（b418）：query token 会落访问日志 / Referer / 浏览器历史，且"两条入口终有一条没人测"——本轮真机探针即证实：改成子协议后旧探针只摸到死分支。现 token **只**从 `Sec-WebSocket-Protocol: bearer.<jwt>` 取，缺失即 401；集成测试新增"**合法** token 仅放 query 也必须 401"，`scripts/realtime_probe.py` 握手同步改子协议（探针与真实前端走同一条路径）。
+
+- **两处死兼容代码清理（未上线，无迁移负担）**（b418）：`OnlineQueryDto` 的 `#[serde(alias = "userName"/"tenantId")]` 与 `rename_all = "camelCase"` 生成的主名**逐字相同**，永远不生效，只会误导读者以为两种拼写都支持（已删并留注释）；前端 `/user → /index` 的兼容重定向既不在菜单也无后端契约，属假路由（已删）。
+
+- **真机探针 `ws` 段三处缺陷（探针自身，非被测系统）**（b418）：① `st, user_token = ctx.http(...)` 按两元组解包，而 `http()` 自 b415 入库起返回三元组 ⇒ 每轮都在登录处抛 `too many values to unpack`，**WS 段全部断言从未执行**；② 缺"先清同名残留"（其它子命令都有），上一轮中断留下的用户直接让"新增"撞 400；③ 推送判据取"首个业务帧"，而升级成功服务端立刻推 `type=system/kind=connected` ⇒ "收到推送"恒绿（notice 帧到没到从未验证），紧随其后的"不回传正文"又在搜 `"probe"`、命中自己造的标题 `b999probe-ws-notice` ⇒ 恒红。现改为 `ctx.login(..., tok_holder=False)` 取令牌、造数前按精确名清残留、只认 `type=="notice"` 且断言 `action=="published"`、正文改用独立哨兵 `SECRET-BODY-b418-DO-NOT-ECHO` 并断言 `noticeContent` 键不存在。修后真机 `ws` **12 PASS / 0 FAIL**。
+
 - **导出任务的操作人被写成 `system`，任务中心按"操作人"筛不到自己的任务**（b417）：`POST /monitor/operlog/export`（带 `fields`）创建 `sys_task` 时把 `operator` 硬编码为 `"system"`，而同一行的 `operatorId` 是当前用户——一列两义。任务中心的"操作人"列与筛选框都读这一列，于是用户动作被显示成系统任务、按用户名 like 筛选恒空；同族另一条建任务链路（录制回放）一直传真实 operator，两条链路两个口径。现改为 `operator.username()`，并由 `export_task_operator_is_the_real_username` 双向钉住（合规写法必须在、`"system"` 字面必须不在），真机探针 `flows` 新增同名断言。
 
 - **`VARCHAR(1000)` 的失败原因列写入无钳制，MySQL 严格模式 / PostgreSQL 上会让"失败留痕"本身失败**（b417）：`sys_task.result_msg`、`sys_msg_send_log.last_error`、`sys_web_hook_log.error_msg`、`sys_backup_log.error_msg` 四列宽度都是 1000，而写入值来自 `format!("{e}")`、SMTP/网关错误链、CLI stderr——长度不受控。SQLite 不校验 `VARCHAR(n)`，所以本仓测试环境一直看不见；在 MySQL 严格模式（1406）与 PG（value too long）上会拒绝写入，后果是任务**永久停在 running**、失败留痕与重试队列少一行、投递行卡在"投递中"、恢复记录丢掉失败结论。现新增 `common::text_limit`（按字符截断、省略号计入上限 ⇒ 结果恒 ≤ 列宽），在四个 repository 写入单点接线（task 终态 `settle_if_open`、msg_log 的 `insert`/`update`、webhook 的 `finish_log`、backup_log 的 `insert`/`update`），并由两条锁钉住（`every_bounded_text_writer_goes_through_the_clamp` / `constants_never_exceed_column_widths` 直接读 migration 源核对列宽）。

@@ -61,6 +61,8 @@ if hasattr(sys.stdout, "reconfigure"):
 DEFAULT_BASE = "http://127.0.0.1:8080"
 DEFAULT_USER = "admin"
 DEFAULT_PASS = "admin123"
+# WS 推送载荷的正文哨兵：故意与造数前缀无关，避免"搜自己标题"的自我命中。
+BODY_SENTINEL = "SECRET-BODY-b418-DO-NOT-ECHO"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -829,14 +831,16 @@ def _ws_handshake(base: str, token: str, timeout: float = 10.0):
     port = u.port or (443 if u.scheme == "https" else 80)
     sock = socket.create_connection((host, port), timeout=timeout)
     key = base64.b64encode(os.urandom(16)).decode()
+    # b418：token 只走 Sec-WebSocket-Protocol 子协议（后端已移除 ?token= 兼容面）。
+    # 探针与真实前端（utils/websocket.ts）必须走同一条路径，否则"探针绿"只证明了死分支。
     req = (
-        f"GET /ws?token={token} HTTP/1.1\r\n"
+        "GET /ws HTTP/1.1\r\n"
         f"Host: {host}:{port}\r\n"
         "Upgrade: websocket\r\n"
         "Connection: Upgrade\r\n"
         f"Sec-WebSocket-Key: {key}\r\n"
         "Sec-WebSocket-Version: 13\r\n"
-        "Sec-WebSocket-Protocol: stepby\r\n\r\n"
+        f"Sec-WebSocket-Protocol: bearer.{token}\r\n\r\n"
     )
     sock.sendall(req.encode())
     buf = b""
@@ -927,6 +931,13 @@ def cmd_ws(ctx: Ctx) -> None:
     user_name = f"{tag}ws"
     password = "Probe#2026ws"
 
+    # 清掉上次中断留下的同名用户（tag 是固定前缀，`userName` 查询是 LIKE，用精确名二次过滤）。
+    # b418 实测：上一轮在"登录"处异常中断后残留同名用户，本轮"新增"直接被
+    # 「用户名不能重复」挡下，ws 段整段退化成 FAIL——清理不是洁癖，是幂等前提。
+    for row in ctx.rows(f"/system/user/list?pageNum=1&pageSize=50&userName={user_name}"):
+        if row.get("userName") == user_name:
+            ctx.http("DELETE", f"/system/user/{row['userId']}")
+
     # 造一个受限用户（WS 只需要合法 token）
     st, j, _ = ctx.http("POST", "/system/user",
                         {"userName": user_name, "nickName": f"{tag}-ws",
@@ -937,7 +948,11 @@ def cmd_ws(ctx: Ctx) -> None:
     if not uid:
         ctx.chk(g, "WS 测试用户可查", False, "无法继续推送断言")
         return
-    st, user_token = ctx.http("POST", "/login", {"username": user_name, "password": password})
+    # 用受限用户自己的令牌建连：走 `ctx.login(..., tok_holder=False)`，
+    # 不污染管理员令牌（早前这里按 `st, user_token = ctx.http(...)` 两元组解包，
+    # `http()` 早已改为返回三元组 ⇒ 每次都抛 "too many values to unpack"，
+    # 真机 WS 段从来没跑过断言，只有异常文本"看起来像环境问题"）。
+    st, user_token = ctx.login(user_name, password, tok_holder=False)
     ctx.chk(g, "造数：受限用户登录", st == 200 and bool(user_token), f"status={st}")
 
     notice_title = f"{tag}-ws-notice"
@@ -946,13 +961,18 @@ def cmd_ws(ctx: Ctx) -> None:
         sock, rest = _ws_handshake(ctx.base, user_token)
         ctx.chk(g, "WS 握手升级成功", True)
 
-        # 发一条公告 → 该用户应收到推送帧
+        # 发一条公告 → 该用户应收到 `notice` 帧。
+        # b418 实测：旧判据取「首个业务帧」，而升级成功后服务端立刻推一条
+        # `type=system / kind=connected` 的伪造帧 ⇒ "收到推送"恒绿，真正的
+        # notice 帧到没到从未被验证（随后那条"不回传正文"断言正是被 connected
+        # 帧撞红的——判据红了，但红的原因说明它一直在看错帧）。这里只认 `type=notice`。
         st, j, _ = ctx.http("POST", "/system/notice",
                             {"noticeTitle": notice_title, "noticeType": "1",
-                             "noticeContent": "probe", "status": "0"})
+                             "noticeContent": BODY_SENTINEL, "status": "0"})
         ctx.chk(g, "造数：发布公告", st == 200, f"status={st}")
         deadline = time.time() + 15
         got = None
+        seen_types = []
         while time.time() < deadline and got is None:
             op, payload, rest = _ws_read_frame(sock, rest, deadline)
             if op is None:
@@ -961,9 +981,28 @@ def cmd_ws(ctx: Ctx) -> None:
                 _ws_send_text(sock, "")
                 continue
             if op in (0x1, 0x2):
-                got = payload.decode("utf-8", "ignore")
-        ctx.chk(g, "公告发布后收到 WS 推送", got is not None, (got or "")[:160])
-        ctx.chk(g, "推送载荷不回传公告正文", got is not None and "probe" not in (got or ""),
+                body = payload.decode("utf-8", "ignore")
+                try:
+                    frame = json.loads(body)
+                except json.JSONDecodeError:
+                    frame = {}
+                ftype = frame.get("type") if isinstance(frame, dict) else None
+                seen_types.append(ftype)
+                if ftype == "notice":
+                    got = body
+        ctx.chk(g, "公告发布后收到 notice 推送", got is not None,
+                f"seen_types={seen_types}")
+        # 契约（b100）：payload 只带 action/noticeId/title/noticeType，**不含正文**。
+        # 断言 `action` 而不只看 type，才能区分"下架/刷新铃铛"与"新公告入通知中心"。
+        action = ""
+        if got:
+            action = str((json.loads(got) or {}).get("data", {}).get("action", ""))
+        ctx.chk(g, "notice 推送 action=published",
+                action == "published", f"action={action!r} {(got or '')[:120]}")
+        # 正文哨兵必须是**标题里不会出现的独立串**：b418 实测旧判据搜 "probe"，
+        # 而标题 `b999probe-ws-notice` 自己就含这三个字母 ⇒ 判据恒红，红的是自己造的标题。
+        ctx.chk(g, "推送载荷不回传公告正文",
+                got is not None and BODY_SENTINEL not in got and "noticeContent" not in got,
                 (got or "")[:160])
 
         # 停用该用户 → 应在**一个心跳拍**内被断开（b413）
@@ -988,7 +1027,7 @@ def cmd_ws(ctx: Ctx) -> None:
                 if "sessionExpired" in body:
                     reason_frame = body
                 continue
-        ctx.chk(g, "停用后一个心跳拍内关闭连接", closed, "等待 45s 未收到 Close")
+        ctx.chk(g, "停用后一个心跳拍内关闭连接", closed, f"closed={closed}（45s 内未见 Close）")
         ctx.chk(g, "关闭前带 sessionExpired 原因帧", reason_frame is not None,
                 (reason_frame or "")[:120])
     except Exception as e:  # noqa: BLE001
