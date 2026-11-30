@@ -62,4 +62,7 @@
 
 ## 六、提交
 
-（收口时填 hash）
+- `stepby-axum` **75dd250**（3 文件，+146/-3）：撤回响应体回载 + 形状锁 + 集成断言 + 导出文件名补扩展名与其单测。
+- 根仓 **5c49473**：探针 notice/flow 两子命令、脚本头命名约定、TESTING 12→14、`tenant-audit.mjs` 白名单硬失败、
+  CHANGELOG 三条修复 + 一条变更、本台账。
+- `stepby-vue` 本轮无改动（前端 `withdrawFlowDemo` 丢弃返回值属正确兜底，无需改）。
