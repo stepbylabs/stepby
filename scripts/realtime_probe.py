@@ -114,10 +114,13 @@ class Ctx:
 
     # ---------- HTTP ----------
     def http(self, method, path, body=None, tok=None, form=None, raw_body=None,
-             ctype=None, timeout=90, raw=False):
-        """返回 (status, payload, headers)。payload 默认解析 JSON，`raw=True` 返回 bytes。"""
+             ctype=None, timeout=90, raw=False, extra_headers=None):
+        """返回 (status, payload, headers)。payload 默认解析 JSON，`raw=True` 返回 bytes。
+
+        `extra_headers` 用于需要额外请求头的断言（如 `Accept-Language` 验证 locale 链路）。
+        """
         data = None
-        headers = {}
+        headers = dict(extra_headers or {})
         if raw_body is not None:
             data = raw_body
             headers["Content-Type"] = ctype or "application/json"
@@ -259,6 +262,30 @@ def poll_until(deadline_secs: float, fn, interval: float = 1.0):
             return got
         time.sleep(interval)
     return None
+
+
+def delete_tolerating_throttle(ctx: "Ctx", path: str, deadline_secs: float = 120.0) -> int:
+    """DELETE 并在**全局限流**（429）时轮询重试，返回最后一次的状态码。
+
+    立案（b422 实测）：整轮探针跑完后紧接的收尾 `DELETE` 撞上全局令牌桶
+    （`{"code":429,"msg":"请求过于频繁"}`）⇒ 本轮备份/公告/临时用户**留着没删**，
+    而"造数不清理"会变成下一轮的 `testdata` 残留判红。清理动作是**幂等**的
+    （再删一次得到 404 而不是重复副作用），所以这里可以安全重试；业务写入不许这样重试
+    （可能重复建单），这也是本 helper 只用于 DELETE 的原因。
+
+    取 `404` 也算"目标已不存在"，与 200 一样视为清理成功（调用方要区分可自行判定）。
+    """
+    end = time.time() + deadline_secs
+    st = -1
+    while True:
+        st, _, _ = ctx.http("DELETE", path, timeout=60)
+        if st != 429:
+            return st
+        if time.time() >= end:
+            print(f"  [WARN] 清理被限流且等待超时：DELETE {path} 仍 429（本轮可能留下残留）")
+            return st
+        # 限流窗口通常按分钟计：轮询 3s 一次，够久才放弃
+        time.sleep(3)
 
 
 def run(cmd: list[str], timeout: int = 300) -> tuple[int, str]:
@@ -1483,8 +1510,8 @@ def cmd_backup(ctx: Ctx) -> None:
                 f"fileSize={vo.get('fileSize')}")
         if new_id:
             # 删除本轮产物：不占磁盘、不给后续轮次留垃圾
-            st, _, _ = ctx.http("DELETE", f"/system/backup/{new_id}")
-            ctx.chk(g, "清理本轮备份", st == 200, f"status={st}")
+            st = delete_tolerating_throttle(ctx, f"/system/backup/{new_id}")
+            ctx.chk(g, "清理本轮备份", st in (200, 404), f"status={st}（429 已轮询重试）")
             gone = poll_until(10, lambda: not any(
                 int(r.get("backupId") or 0) == new_id
                 for r in (((ctx.http("GET", "/system/backup/list?pageNum=1&pageSize=10")[1]
@@ -1582,8 +1609,8 @@ def cmd_notice(ctx: Ctx) -> None:
     st, j, _ = ctx.http("POST", "/system/notice/markRead?noticeId=999999999")
     ctx.chk(g, "不存在公告必须 4xx", 400 <= st < 500, f"status={st} {str(j)[:120]}")
 
-    st, _, _ = ctx.http("DELETE", f"/system/notice/{nid}")
-    ctx.chk(g, "公告删除", st == 200, f"status={st}")
+    st = delete_tolerating_throttle(ctx, f"/system/notice/{nid}")
+    ctx.chk(g, "公告删除", st in (200, 404), f"status={st}")
     u5, t5, _ = _top_unread(ctx)
     ctx.chk(g, "删除后未读数与总数回到基线", u5 == u0 and t5 == t0,
             f"unread={u5}(基线{u0}) total={t5}(基线{t0})")
@@ -1751,18 +1778,29 @@ def cmd_flow(ctx: Ctx) -> None:
     magic = body[:2] if isinstance(body, (bytes, bytearray)) else b""
     ctx.chk(g, "导出体是真实 xlsx（PK 魔数）", magic == b"PK",
             f"magic={magic!r} len={len(body) if isinstance(body, (bytes, bytearray)) else '?'}")
+    # 英文环境：文件名必须跟着 locale 走（证明 i18n 的 task-local 在 spawn_blocking
+    # 前后没丢——导出是唯一跨阻塞任务边界取文案的链路）。
+    st2, body2, hdr2 = ctx.http("POST", "/system/flow/export", form={"status": ""}, raw=True,
+                                extra_headers={"Accept-Language": "en-US"})
+    en_name = urllib.parse.unquote(hdr2.get("download-filename") or "")
+    ctx.chk(g, "英文环境导出文件名随 locale 切换", st2 == 200 and en_name == "Approval Documents.xlsx",
+            f"status={st2} name={en_name!r}")
+
     cd = hdr.get("content-disposition") or ""
     dfn = hdr.get("download-filename") or ""
-    # b421：基名必须补扩展名——16 条 xlsx 导出的调用方传的都是基名（`flow_doc`），
-    # 修复前回 `filename="flow_doc"`，按该头落盘的客户端拿到的是无扩展名文件。
-    ctx.chk(g, "Content-Disposition 文件名带 .xlsx",
-            cd.lower().rstrip().endswith('.xlsx"'), f"Content-Disposition={cd!r}")
-    ctx.chk(g, "download-filename 与之一致且带 .xlsx",
-            dfn.lower().endswith(".xlsx"), f"download-filename={dfn!r}")
+    # b421：基名必须补扩展名（修复前 `filename="flow_doc"`，客户端拿到无扩展名文件）。
+    # b422：文件名必须与**工作表名同源**——中文环境应回 RFC5987 的「审批单据.xlsx」，
+    # 而不是 ASCII 的 `flow_doc.xlsx`（下载后文件名与打开后的工作表名对不上）。
+    decoded = urllib.parse.unquote(dfn)
+    ctx.chk(g, "Content-Disposition 带 RFC5987 文件名且带 .xlsx",
+            "filename*=utf-8''" in cd.lower() and ".xlsx" in cd.lower(),
+            f"Content-Disposition={cd!r}")
+    ctx.chk(g, "download-filename 解码后与工作表名同源（审批单据.xlsx）",
+            decoded == "审批单据.xlsx", f"decoded={decoded!r}")
 
     # 收尾：删临时用户（单据本身无产品删除端点，靠形状清理按 probe 命名族回收）
-    st, _, _ = ctx.http("DELETE", f"/system/user/{uid}")
-    ctx.chk(g, "清理临时提交人", st == 200, f"status={st}")
+    st = delete_tolerating_throttle(ctx, f"/system/user/{uid}")
+    ctx.chk(g, "清理临时提交人", st in (200, 404), f"status={st}")
     # 形状锁：造数标题必须同时满"b### 前缀"与"含 probe"，否则残留永不被回收
     import re as _re
     for t in (title, t2):
