@@ -7,6 +7,10 @@
 
 ### 修复
 
+- **归档录制的执行/绑定面三层失守（状态机一致性缺口）**（b406，专项链路轮）：`archived` 是用户显式退役标记（编辑面早已拒绝它的步骤修改），但执行面全线放行——`op_recording_replay::start` 只查租户可见性+空步骤（**归档录制照样逐步出网**）、命令绑定只查存在（**归档录制可绑成右键命令**）、前端对 `recordingStatus` 无感知（**点了才 400 是伪装可执行**）。落地三层收口：`replay::start` 拒归档（draft/ready 可跑——试跑草稿是正常工作流）；`ensure_recording_visible` 拒归档绑定；`names_by_ids` 升级 `(name,status)` 双列、`CommandVo` 带 `recordingStatus`，前端菜单项/工作台卡片禁点（aria-disabled + 灰化 + 归档提示行）+ `useCommandRun` 编排层再拦一道（store 缓存滞后兜底）。判据：集成 2 测（绑定面拒绝 + **先绑后归档的历史数据** execute 兜底——第二道校验的独立取证）+ 变异两向全红（摘执行拦截 ⇒ 归档录制照常启动回放被抓回；摘绑定拦截 ⇒ 绑定 200 成功被抓回）。
+
+- **快捷任务终态反馈断链——失败后逐步明细一步不可达 + 终态映射两份副本**（b406）：命令执行终态只弹 toast（菜单与工作台各一份逐行同款映射），`TaskProgress` 浮层不带跳转——查"哪一步失败、为什么"要手动走到录制页。落地：终态通知收敛进 `useCommandRun::notifyOutcome` **单源**（duplicate/startFailed/archived 启动阶段提示同批收敛，消费方零提示逻辑）；failed/timeout/error 改 `ElNotification` 整卡可点跳 `/tool/recording?recordingId=` 预填详情（逐步状态/失败原因/响应摘录一步可达），message 纯文本（`name` 用户输入禁 HTML 拼接）。判据：`useCommandRun` 3 测（archived 拦截不发 execute / 终态通知单源 / success 不走通知）+ vue-tsc/eslint 零债。
+
 - **备份加密窗口峰值 2×（b404-3 解密侧的对称面）+ 加密实现单源化**（b405）：`encrypt_bytes` 产出第二份密文 Vec——GB 级备份的加密窗口 RSS ≈ 2× 文件大小。落地 `encrypt_bytes_in_place`（签名收所有权 + `AeadInOut::encrypt_in_place` 原地加密 + tag 自动追加尾部，组合格式与 Standard 输出一致），备份加密钩子 move 明文进去（峰值 1×）；**copy 版重构为 in-place 版薄包装**——SBEN1 头部拼接从两份实现收敛为一份（双份格式实现是漂移温床），`encrypt_bytes_with_key_id` 生产零调用点收进 `#[cfg(test)]`。互通测试钉 in-place 产物可解 + 随机 nonce 密文必不同（相同 = Nonce 重用 GCM 灾难）+ 形状锁（实现单源/头部拼接计数/钩子 move 形态禁 `&plaintext`；采集面用 `prod_scan`——item 级 `#[cfg(test)]` 截断坑本轮自踩被锁当场抓出）。
 
 - **AI 历史存量窗口收敛缺失——写入裁剪对不再写入的用户是空头支票**（b405）：b404 的写入路径裁剪只在该用户下次写入时生效，离职/停用用户的存量历史永不清理。落地**每日清理轮第十类子清理** `trim_all_history_windows`：GROUP BY 找超窗组、逐组复用单源 `trim_history_window_for`（裁剪 SQL 从两份收敛为一份，形状锁钉计数恰 1），`group_cap=500` 防单轮拖爆、超出的组下轮渐进收敛，`[ai].history_max_per_user = 0` 时整类跳过（与窗口禁用同口径）；failures 计数锁同批 9→10（b400 教训延续）。行为 2 测（超窗组收敛 + 未超窗组零触碰 + 删除行数归因；cap 渐进 + 幂等）+ 形状锁扩展 + 变异两向全红（钩子退回 `&plaintext` ⇒ 锁红；摘 scheduler 接线 ⇒ 计数锁精确红）。**夹具教训入档**：用 `save_history` 插数据会让写入裁剪把夹具裁到窗口内 ⇒ `groups=0` 意外（行为正确、夹具错），存量测试必须直插 SQL。
