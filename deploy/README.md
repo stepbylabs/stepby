@@ -770,6 +770,13 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 | `[ai].history_max_per_user` | `500` | `0`（不裁剪）/ 正整数条 | `ai_chat_history`（AI 助手提问原文 + 生成的 SQL，**含人名/订单号等业务语义**）的每用户滑动窗口：`save_history` 写入成功后按 `(tenant_id, user_id)` 分片裁剪、保留最近 N 条（b404 新接入，此前只有用户自删与删除用户 purge、**无任何运行期清理**，高频使用一年数万行无限增长——b397/b398 同族最后一类漏网） | 取**写入后窗口裁剪**而非日期保留期：历史是"个人查询记录"语义，窗口封顶对任何用户都够用且预算可估（500 条 × ~2KB ≈ 1MB/用户）；日期清低频用户历史违背资产预期。裁剪失败仅日志不阻塞响应；并发写幂等收敛（下次写入再裁），无用户不可修复的副作用。**启动只读**（同 `[ai].max_concurrency` 口径，无 `sys.ai.*` 热键）；`0` 是逃生口（保留无限历史现状行为）。判据：行为 2 测（窗口保留最近 + 跨用户/跨租户零误删）+ 形状锁 `ai_history_window_trim_is_wired`（裁剪 SQL 三要素/逃生口/缺省单源） |
 | *（无新键）录制回放执行记录走 `[sys_log].retention_days`* | `90` | 同主键（`keep` 模式整轮跳过同样生效） | `sys_op_recording_run`（回放运行结论 + 逐步骤 `detail_json`，每次回放一行、单行上界数百 KB）与 `sys_task` 终态行（任务进度中心：replay / operlog_export 等每次任务一行）的保留期；每日清理轮按 `started_at` / `create_time` 删除超期行（b407 新接入，此前**两张表都只有管理端逐条删除、无任何调度清理**——b397/b398/b404 同族延续） | 口径跟随 job_log 先例：运维观测数据价值半衰期一致，**复用主键不新增配置面**；无防篡改链直接删。`sys_task` 只清终态（success/failed）：pending/running 可能还在跑，清理轮无权断言其结局——replay 域孤儿 running 由 b177 周期回收器先落成 failed、下一轮自然可清。run 的 `started_at` 非空、task 的 `create_time` 可空（NULL 恒不匹配 `lt` ⇒ 无时间的行保守不删，fail-safe）。**启动只读**；行为由 `repository::op_recording::tests::delete_runs_older_than_*`（严格 lt 边界 + 租户过滤）与 `repository::sys_task::tests::retention::*`（终态过滤 + 边界 + 租户）共 4 测，加 scheduler 计数锁（12 臂，run 与 task 可独立失败各占 1 处）钉住。录制本体（`sys_op_recording` + 步骤）是用户资产显式管理，**不在**本域；`sys_backup_log` 受备份轮转上限（`RETAIN_SUCCESS_BACKUPS`）约束有界，同样不在本域 |
 
+> **`[sys_log].*_retention_days` 取值契约（b419）**：必须是**正整数天**。`≤ 0` 视为非法配置，
+> 读取时 `WARN` 点名键名并回落到该键文档默认值——`0` 曾被当成"保留 0 天"，即
+> `cutoff = now`，每日 03:00 的清理轮会**物理删光整表**（操作日志/登录日志/调度日志/
+> 前端异常/变更留痕/消息记录/推送记录/回放记录/终态任务行）。禁用清理的唯一开关是
+> `[sys_log].retention_mode = "keep"`（模式而非裸 bool）；同一清理轮里的
+> `[log].file_retention_days = 0` 是文件轮的"禁用"，两者语义刻意不同，别互套。
+
 **重资源入口的进程内闸门（代码级，b89 项 E2 / b90 扩员，无配置键）**
 
 上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：17 个重资源入口的并发上限写在（b348 与 `HeavyEntry::ALL` 17 项对账）
