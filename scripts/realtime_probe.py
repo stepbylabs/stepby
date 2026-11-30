@@ -13,7 +13,7 @@ Windows 下 `/tmp` 解析成盘符路径 ⇒ 读空日志假通过、`pageSize` 
 ## 用法
 
     python scripts/realtime_probe.py --list
-    python scripts/realtime_probe.py flows job fuzz endpoints
+    python scripts/realtime_probe.py flows job lockout fuzz endpoints
     python scripts/realtime_probe.py all --json-out /tmp/probe.json
     python scripts/realtime_probe.py alert --db stepby-axum/data/stepby.db
     python scripts/realtime_probe.py soak --soak-rounds 25 --pid 12345
@@ -49,6 +49,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+# 本脚本所有断言文案都是中文——Windows 下输出被重定向时默认编码是本地代码页（GBK），
+# 不先切 UTF-8 时第一条中文 print 就抛 UnicodeEncodeError（b416 门禁 pcdisc 实测：
+# b415 入库本工具时漏了这段，整批输出会变成空串）。与 scripts/ 其余判据脚本同口径。
+if hasattr(sys.stdout, "reconfigure"):
+    from lib.stdio_utf8 import setup_stdio
+
+    setup_stdio()
 
 DEFAULT_BASE = "http://127.0.0.1:8080"
 DEFAULT_USER = "admin"
@@ -150,7 +158,30 @@ class Ctx:
         `captchaEnabled=true`），登录被验证码挡住。所有断言仍"绿"：因为 401/400 不在
         5xx 判据里，而"未知目标必须 4xx"恰好被 401 满足。**鉴权没建立起来时，任何
         4xx/无 5xx 判据都没有意义**，所以这里必须硬失败。
+
+        b416：同一 `Ctx` 内**复用令牌**。此前每个子命令都重登一次，批跑
+        `flows job lockout fuzz endpoints` 在第 6 次登录就被登录 IP 限流（20 次/分钟）
+        挡下，`endpoints` 整段退化成 EnvUnusable——**工具自己把后面的检查吃掉了**，
+        "没跑"伪装成环境问题（正是本函数开头那条反例的同族）。令牌在 Ctx 生命周期内
+        有效，复用前用 `/getInfo` 复核：只有确实失效（401/403）才重登，其它状态如实
+        报出（不把服务端 5xx 当成"令牌过期"而反复登录）。
         """
+        if self.token:
+            st, _, _ = self.http("GET", "/getInfo", timeout=10)
+            if st == 200:
+                return
+            if st == 429:
+                # 全局限流（与令牌有效性无关）：批跑 fuzz → endpoints 必然撞上。
+                # 把它当 EnvUnusable 会让后续采集面整段"没跑"；令牌继续用，
+                # 子命令自己的"正向对照必须 200"会如实暴露"全 429"（不制造假绿）。
+                print(f"  [INFO] [{group}] 全局限流中（429），跳过令牌复核继续")
+                return
+            if st not in (401, 403):
+                raise EnvUnusable(
+                    f"[{group}] 令牌复核失败（status={st}），无法确认鉴权状态"
+                )
+            print(f"  [INFO] [{group}] 既有令牌已失效（status={st}），重新登录")
+            self.token = ""
         st, token = self.login()
         if st != 200 or not token:
             hint = ""
@@ -168,6 +199,16 @@ class Ctx:
     def rows(self, path: str):
         st, j, _ = self.http("GET", path)
         return (j.get("rows") if isinstance(j, dict) else None) or []
+
+    def data_rows(self, path: str):
+        """`{data: [...]}` 形状的列表（部门树这类**非分页**端点；`rows` 只用于分页端点）。
+
+        b416 实测：`/system/dept/list` 返回 `data`，旧代码用 `rows` 取值 ⇒ `first_id`
+        恒为 0，"部门可查"恒红、其后的子部门/拒删/清理整段被跳过，每轮还留下一条
+        `b999probe-dept` 残留（当轮已累积 3 条）。两种形状必须分开取，不能靠 truthy 兜底。
+        """
+        st, j, _ = self.http("GET", path)
+        return (j.get("data") if isinstance(j, dict) else None) or []
 
     def first_id(self, path: str, key: str) -> int:
         rows = self.rows(path)
@@ -312,15 +353,27 @@ def cmd_flows(ctx: Ctx) -> None:
     st, j, _ = ctx.http("POST", "/system/dept",
                         {"parentId": 100, "deptName": f"{p}-dept", "orderNum": 99, "status": "0"})
     ctx.chk(g, "部门新增", st == 200, str(j)[:140])
-    dept_id = ctx.first_id(f"/system/dept/list?deptName={p}-dept", "deptId")
-    ctx.chk(g, "部门可查", dept_id > 0)
+    # b416：`/system/dept/list` 是**非分页树端点**，返回 `{data:[...]}` 而不是
+    # `{rows:[...]}`。旧代码用 `first_id`（读 rows）⇒ 恒为 0："部门可查"恒红，其后的
+    # 子部门/拒删/清理整段被跳过，且每轮留下一条 `b999probe-dept` 残留（实测当轮已累积
+    # 3 条）。按 deptName 精确二次过滤（list 的 deptName 参数是模糊匹配）。
+    dept_id = 0
+    for row in ctx.data_rows(f"/system/dept/list?deptName={p}-dept"):
+        if row.get("deptName") == f"{p}-dept":
+            dept_id = int(row.get("deptId") or 0)
+            break
+    ctx.chk(g, "部门可查", dept_id > 0, f"deptId={dept_id}")
     child_id = 0
     if dept_id:
         st, j, _ = ctx.http("POST", "/system/dept",
                             {"parentId": dept_id, "deptName": f"{p}-dept-child",
                              "orderNum": 99, "status": "0"})
         ctx.chk(g, "子部门新增", st == 200, str(j)[:140])
-        child_id = ctx.first_id(f"/system/dept/list?deptName={p}-dept-child", "deptId")
+        for row in ctx.data_rows(f"/system/dept/list?deptName={p}-dept-child"):
+            if row.get("deptName") == f"{p}-dept-child":
+                child_id = int(row.get("deptId") or 0)
+                break
+        ctx.chk(g, "子部门可查", child_id > 0, f"childId={child_id}")
         st, j, _ = ctx.http("DELETE", f"/system/dept/{dept_id}")
         ctx.chk(g, "删有子部门的父部门被拒", st == 400, f"status={st} {str(j)[:120]}")
         if child_id:
@@ -553,7 +606,79 @@ def cmd_alert(ctx: Ctx) -> None:
 
 
 # ============================================================================
-# 子命令 4：fuzz —— 输入边界 5xx 扫描
+# 子命令 4：lockout —— 账号锁定键的"写入 / 解锁 / 立即生效"闭环（b416）
+# ============================================================================
+
+
+def cmd_lockout(ctx: Ctx) -> None:
+    """账号锁定生命周期：5 次失败 → **变体名**解锁 → 正确口令必须立刻能登录。
+
+    为什么必须真机跑：缺陷形态是"接口返回成功但状态没变"。单测只能锁"键怎么拼"，
+    锁不住"管理员点了解锁之后账号到底还锁不锁"——b416 的根因正是解锁口自己拼键，
+    与登录链不是同一个字符串（MySQL 默认 `*_ci` 下 `Admin`/`admin` 同账号，
+    日志行保留用户输入的大小写）。判据取"解锁后能否登录"，而不是"解锁接口是否 200"。
+    """
+    g = "lockout"
+    ctx.ensure_auth(g)
+    user = f"{ctx.tag}lk"
+    password = "Probe#2026x"
+
+    # 清掉上次中断留下的同名用户（userName 查询是 LIKE，用精确名二次过滤）
+    for row in ctx.rows(f"/system/user/list?pageNum=1&pageSize=50&userName={user}"):
+        if row.get("userName") == user:
+            ctx.http("DELETE", f"/system/user/{row['userId']}")
+
+    st, j, _ = ctx.http("POST", "/system/user",
+                        {"userName": user, "nickName": f"{ctx.tag}-lockout",
+                         "password": password, "deptId": 100, "status": "0",
+                         "roleIds": [], "postIds": []})
+    ctx.chk(g, "造锁定用户", st == 200, f"status={st} {str(j)[:160]}")
+    uid = ctx.first_id(f"/system/user/list?pageNum=1&pageSize=50&userName={user}", "userId")
+    ctx.chk(g, "用户可查", uid > 0)
+    if not uid:
+        return
+
+    # 5 次错误口令。用**精确名**：SQLite 大小写敏感，变体名查不到用户就不会计数
+    # （计数发生在用户存在之后），那样后面的断言测的就不是锁定了。
+    for _ in range(5):
+        ctx.http("POST", "/login", {"username": user, "password": "WrongPass#1"})
+    st, j, _ = ctx.http("POST", "/login", {"username": user, "password": password})
+    msg = str((j or {}).get("msg", ""))
+    ctx.chk(g, "5 次失败后正确口令被锁定（429）", st == 429, f"status={st} {msg[:120]}")
+    # 两个 429 必须区分：IP 限流（login_ip:*）与账号锁定（login_fail:*）。混在一起时
+    # "锁定生效"会被一条限流命中伪装成通过。
+    ctx.chk(g, "锁定原因是账号计数（不是 IP 限流）", "密码" in msg, msg[:120])
+
+    # 用**变体名**解锁：管理员照着日志行点解锁，而日志行保留的是用户输入的原始大小写。
+    st, j, _ = ctx.http("POST", f"/monitor/logininfor/unlock/{user.upper()}", None)
+    ctx.chk(g, "变体名解锁接口 200", st == 200, f"status={st} {str(j)[:120]}")
+
+    st, j, _ = ctx.http("POST", "/login", {"username": user, "password": password})
+    msg = str((j or {}).get("msg", ""))
+    ctx.chk(g, "解锁后必须立刻能登录（键归一化单源）", st == 200,
+            f"status={st} {msg[:140]}")
+
+    # 收尾：先删该用户的登录日志（解锁只删失败行，成功行还在），再删用户
+    rows = [r for r in ctx.rows(f"/monitor/logininfor/list?pageNum=1&pageSize=100&userName={user}")
+            if r.get("userName") == user]
+    ids = [str(r["infoId"]) for r in rows if r.get("infoId")]
+    if ids:
+        st, _, _ = ctx.http("DELETE", f"/monitor/logininfor/{','.join(ids)}")
+        ctx.chk(g, "清理探针登录日志", st == 200, f"status={st} n={len(ids)}")
+    else:
+        # b413：清理探针必须断言"取到了 id"，否则"清理成功"与"根本没清理"同形。
+        ctx.chk(g, "清理探针登录日志", False,
+                "没有取到任何 infoId（探针残留会累积，下一轮的形状清理也扫不到）")
+
+    st, _, _ = ctx.http("DELETE", f"/system/user/{uid}")
+    ctx.chk(g, "清理探针用户", st == 200, f"status={st}")
+    left = [r for r in ctx.rows(f"/system/user/list?pageNum=1&pageSize=50&userName={user}")
+            if r.get("userName") == user]
+    ctx.chk(g, "用户已删除", len(left) == 0, f"rows={len(left)}")
+
+
+# ============================================================================
+# 子命令 5：fuzz —— 输入边界 5xx 扫描
 # ============================================================================
 
 
@@ -623,7 +748,7 @@ def cmd_fuzz(ctx: Ctx) -> None:
 
 
 # ============================================================================
-# 子命令 5：endpoints —— 路由表驱动的 GET 扫描（5xx 采集面）
+# 子命令 6：endpoints —— 路由表驱动的 GET 扫描（5xx 采集面）
 # ============================================================================
 
 
@@ -647,19 +772,35 @@ def cmd_endpoints(ctx: Ctx) -> None:
     ctx.chk(g, "正向对照：业务端点可读（200）", st == 200, f"status={st}")
 
     bad = 0
+    throttled = 0
     for p in sorted(paths):
         url = re.sub(r"\{[^}]+\}", "1", p)
         if "pageNum" not in url and ("/list" in url or "/page" in url):
             url += "?pageNum=1&pageSize=10"
-        st, j, _ = ctx.http("GET", url)
+        st, j, hdrs = ctx.http("GET", url)
+        if st == 429:
+            # b416：429 不是 5xx，旧实现在这里直接放过 ⇒ 限流把采集面吞掉一半而判据照绿。
+            # 全局限流桶默认 capacity=100 / refill=10/s（`middleware/rate_limit.rs`），
+            # 200+ 条端点连发必然越界。按服务端 `Retry-After` 退避重试一次；仍 429 就
+            # 计入 throttled，由下面的覆盖率断言决定是红还是绿（不再"没扫到也算通过"）。
+            wait = min(float(hdrs.get("retry-after") or 1), 3.0)
+            time.sleep(wait)
+            st, j, _ = ctx.http("GET", url)
+            if st == 429:
+                throttled += 1
+                continue
         if st >= 500 and st != 503:
             bad += 1
             ctx.chk(g, f"GET {url}", False, f"status={st} {str(j)[:120]}")
     ctx.chk(g, "全端点 GET 无 5xx", bad == 0, f"5xx={bad}")
+    # 覆盖率：被限流吞掉的端点必须少到不影响结论（≤5%，至少放过 1 条）
+    allowed = max(1, len(paths) // 20)
+    ctx.chk(g, "扫描面未被限流吞掉", throttled <= allowed,
+            f"throttled={throttled}/{len(paths)}（允许 ≤{allowed}）")
 
 
 # ============================================================================
-# 子命令 6：ws —— 实时推送 + 撤权（手写 RFC6455 客户端，无需第三方库）
+# 子命令 7：ws —— 实时推送 + 撤权（手写 RFC6455 客户端，无需第三方库）
 # ============================================================================
 
 
@@ -849,7 +990,7 @@ def cmd_ws(ctx: Ctx) -> None:
 
 
 # ============================================================================
-# 子命令 7：soak —— 长跑内存平台 + 资源许可泄漏
+# 子命令 8：soak —— 长跑内存平台 + 资源许可泄漏
 # ============================================================================
 
 
@@ -927,6 +1068,7 @@ COMMANDS = {
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),
+    "lockout": ("账号锁定闭环（5 次失败/变体名解锁/解锁后必须能登录）", cmd_lockout),
     "fuzz": ("输入边界 5xx 扫描（列表参数/详情 id/畸形请求体）", cmd_fuzz),
     "endpoints": ("路由表驱动的全端点 GET 5xx 扫描", cmd_endpoints),
     "ws": ("实时推送 + 停用撤权（手写 RFC6455）", cmd_ws),

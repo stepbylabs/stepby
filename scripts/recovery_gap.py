@@ -153,6 +153,12 @@ SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uplo
                 # 这一支必须同时在 SKIP 里，否则 `prefix_health` 会把"日志输出目录没登记"
                 # 报成缺陷，而正确动作是把它的产物身份签下来。
                 "_logs",
+                # b416：后端 `[log].file_path` 的默认落点就是仓根 `logs/`（tracing_appender
+                # 按日轮转出 app.log.YYYY-MM-DD）。它是**运行期产物**、被 .gitignore 的
+                # `*.log` 覆盖（实测 0 个跟踪文件），与上面 `_logs` 同一类"产物目录"：
+                # 只要有人起过一次后端它就会出现，登记进排除表会被"登记未命中"打红
+                # （干净克隆上它不存在）——正确动作是在 SKIP 里签名它的产物身份。
+                "logs",
                 "playwright-report", "graphify-out"}
 TEXT_EXT = {".md", ".mjs", ".cjs", ".js", ".ts", ".vue", ".rs", ".py", ".sh", ".yml", ".yaml",
             ".toml", ".json", ".tera", ".html", ".css", ".ps1", ".bat"}
