@@ -84,9 +84,9 @@
 |---|---|
 | stepby-axum | `95f7b4d` fix(task,report,ws,b418)：孤儿任务行收敛 + 未知报表类型点名 + WS 只走子协议（9 文件，+600/−38） |
 | stepby-vue | `a10964d` fix(frontend,b418)：导出补事件类型 + 任务页 pending 轮询 + 删假路由（5 文件，+140/−30） |
-| 根仓 | `__ROOT__`（本文件 + CHANGELOG + 基线同步） |
+| 根仓 | `29c7fe6` docs(quality,b418)：台账 + CHANGELOG + 基线同步 + 探针修复 + 子仓指针（11 文件，+181/−21） |
 
-- **悬挂提交**：`dangling_audit.py` 复审结果见 §八（提交后填）。
+- **悬挂提交**：vue 提交时 lint-staged 留下 **3 枚**备份（两次 commitlint 失败 + 一次成功提交各 1 枚，三枚 `^{tree}` 均 = `7cd4f74` = HEAD `a10964d` 整树、`git diff` 空输出）——已按 b86 顺序「先归档、再登记」并入 `refs/archive/lint-staged-backups`（链尾 `e581fd0`），逐枚证据写入 baseline `dispositions`；`--update-baseline` 后复审 **27 枚 = 基线，无新增**。
 - **运行期资源**：本轮启动的后端进程已停止（8080 无监听）；`/tmp` 下的日志不入库。
 - **基线同步**：`AGENTS.md` / `TESTING.md` / `docs/optimization/current-baselines.json` 同批更新为 **2938**。
 - **CHANGELOG**：按既有惯例只在**根仓** `CHANGELOG.md` 增补（子仓 CHANGELOG 只在发版时汇总；b416/b417 同样未改子仓）。

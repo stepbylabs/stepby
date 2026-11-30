@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T12:17:49Z",
+  "generatedAt": "2026-11-30T15:16:15Z",
   "repos": {
     "": [
       {
@@ -259,6 +259,7 @@
         "3b0be55004654e4e686466fd2a2a10f85bfbf830",
         "3b9fe36c874446d71effeb907c4139dbf7faea27",
         "3bc758f7b9dadaa5472b9fd66e72562581ff5ba7",
+        "3c4d9dcf3d7f04c8b08861600ae322617b70d962",
         "3cc7d8bed464206a8e30a571836df8a2219ba055",
         "3db68c923a18d5901810edf9ae4224f82c10d496",
         "3e3e851ab4439e928968ac44cd8447348ac5f8f6",
@@ -297,6 +298,7 @@
         "61e64fa40387caaca26fa0f6417d45bbcb000951",
         "620773b73768d5ae9e09cdc7e7db95db4ea6d82f",
         "62fbe2141448501d832277904f7ee0f71e7ffcaa",
+        "62fedab5ebf0d54110cbff3cc6501ebd0855864e",
         "63f5e81d4848e78f9155a7fb536ecb55ef95fdde",
         "641dc379570be066c28c2f28fa7e09566051a5a4",
         "652b4dd983023fb104931811c9f6d25acd865822",
@@ -327,6 +329,7 @@
         "7c28437b15d3844b00b081c0d74ef369d63ede60",
         "7d27dcb6797ade37e9e349bcfd516c85a2f4913f",
         "7d7f7eb00b466955440542337913c76ef5aa0b71",
+        "7e35c5270a73eb33a9b5c3a070941e03d9a6005b",
         "7f8664c8f65bdab295c08150dc4f103316ab6459",
         "804084a614748d69d89cb00cb2bd8e9829022f2b",
         "8123d1395d734b110dc221e1bb3162710bc6e1fb",
@@ -767,6 +770,9 @@
     "9866030205502bbb8aa9f8e2a599b3f13b7f9af1": "b414 提交 37afecc（vue）时 lint-staged 留下的备份提交（仅 src/views/monitor/alert/index.vue 3+/2-）。git rev-parse 9866030^{tree} = HEAD(37afecc)^{tree} = 4c722f90eee0c89a9889c5ccb7caaddfbe9a162b（逐字符相同），git diff 9866030^{tree} HEAD^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已以旧归档 tip 与本枚为父生成归档包装 3708a5a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "95d7ee227e8be41f73ca94c367cd6202b8a1fe3e": "b415 提交 3f47dee（vue）时 lint-staged 留下的备份提交。当时工作树同时含 job 结局消费与 WS 抖动两组改动，stash create 快照整树 ⇒ git rev-parse 95d7ee2^{tree} = 35eab4b16214ab94ee081a92cd593d4d76c51c02 = 最终提交 c43df85^{tree}（逐字符相同），git diff 95d7ee2^{tree} c43df85^{tree} 空输出 ⇒ 备份内容已被后续提交完整覆盖，无独有内容缺失。已以旧归档 tip 708a5a6 与本枚、157d5c3 为父生成归档包装 10e9326d（tree=c43df85^{tree}），refs/archive/lint-staged-backups 前移。",
     "157d5c3f581ea9dc2c419d85a0ea17ed37caf6c4": "b415 提交 c43df85（vue）时 lint-staged 留下的备份提交（仅 websocket.ts/websocket.test.ts）。git rev-parse 157d5c3^{tree} = 35eab4b16214ab94ee081a92cd593d4d76c51c02 = c43df85^{tree}（逐字符相同），git diff 157d5c3^{tree} c43df85^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已并入归档包装 10e9326d（与 95d7ee2 同批，备份为最后父）。",
-    "c1c1664122ede187fd3f2c8a43f62f5a065f1696": "b416 提交 4fedebe 时 lint-staged 留下的备份。git rev-parse c1c1664^{tree} 与 HEAD(4fedebe)^{tree} 均为 551a77f62d415241cc7d535dbad8dd40752ae198（逐字符相同），git diff --name-only c1c1664 HEAD 为 0 文件 ⇒ 备份未携带任何未提交内容（本轮前端改动已完整落地）。已以旧归档 tip 10e9326 与本枚为父生成归档包装 a653167（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
+    "c1c1664122ede187fd3f2c8a43f62f5a065f1696": "b416 提交 4fedebe 时 lint-staged 留下的备份。git rev-parse c1c1664^{tree} 与 HEAD(4fedebe)^{tree} 均为 551a77f62d415241cc7d535dbad8dd40752ae198（逐字符相同），git diff --name-only c1c1664 HEAD 为 0 文件 ⇒ 备份未携带任何未提交内容（本轮前端改动已完整落地）。已以旧归档 tip 10e9326 与本枚为父生成归档包装 a653167（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
+    "3c4d9dcf3d7f04c8b08861600ae322617b70d962": "b418 提交 a10964d 时 lint-staged 留下的备份（commitlint 首次失败（subject/type 空））。树哈希尺：git rev-parse 3c4d9dc^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 3c4d9dc HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。",
+    "7e35c5270a73eb33a9b5c3a070941e03d9a6005b": "b418 提交 a10964d 时 lint-staged 留下的备份（commitlint 第二次失败（subject-case））。树哈希尺：git rev-parse 7e35c52^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 7e35c52 HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。",
+    "62fedab5ebf0d54110cbff3cc6501ebd0855864e": "b418 提交 a10964d 时 lint-staged 留下的备份（提交成功 a10964d）。树哈希尺：git rev-parse 62fedab^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 62fedab HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。"
   }
 }
