@@ -66,4 +66,7 @@
 
 ## 七、提交
 
-（收口时填 hash）
+- `stepby-axum` **8f63b77**（15 文件，+126/-16）：16 处导出文件名与工作表名同源 + 形状锁（括号配平取参、采集面下限 16）。
+- `stepby-vue` **269e08a**（4 文件，+87/-9）：拦截器挂 `_filename` + `download()` 的 `preferServerName` + `handleExport` 区分显式/兜底名 + 两组测试。
+- 根仓 **5ab4de8**：探针 `extra_headers` / 英文 locale 断言 / `delete_tolerating_throttle`、TESTING、CHANGELOG、本台账。
+- 悬挂处置：lint-staged 产生 WIP stash `d6ca04e`（tree == HEAD 整树、diff 空）⇒ 并入归档链（链尾 `85706aa`）、逐枚证据写入 dispositions、基线已更新；复跑 27 枚 = 基线。
