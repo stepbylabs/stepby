@@ -115,8 +115,13 @@ QUALIFIED: dict[tuple[str, str], str] = {
         "from_file 为同步加载入口；ip_location_service.rs:310 起明确在 spawn_blocking 内整读 xdb",
     ("src/service/ip_location_service.rs", "std::fs::metadata(path)"):
         "file_info 的 3 个生产调用点（:284/:287/:344）全部在 spawn_blocking 内",
-    ("src/service/sys_backup_service.rs", "std::fs::create_dir_all(&dir)"):
-        "ensure_backup_dir 同步 + ensure_backup_dir_async 以 spawn_blocking(ensure_backup_dir) 包裹",
+    # b409 退役：`("src/service/sys_backup_service.rs", "std::fs::create_dir_all(&dir)")` 已删。
+    # b402 把建目录收紧为 0700 的实现搬进 `common::atomic_write::ensure_private_dir`，
+    # 备份服务的生产码里**一行 `std::fs::create_dir_all(&dir)` 都不剩**（只剩三处测试夹具
+    # 的 `.expect("建夹具目录失败")`）。锚点在真码中零命中 ⇒ 条目恒"未命中"报红，且留着等于
+    # 给未来同类裸写留后门（与 b326 退役 ws_handler 裸 send 同一条纪律）。
+    # 契约本身未变：`ensure_backup_dir` 仍是同步函数，唯一生产调用点是
+    # `ensure_backup_dir_async` 里的 `spawn_blocking(ensure_backup_dir)`（sys_backup_service.rs:438）。
     ("src/common/upload.rs", "std::fs::create_dir_all(fallback)"):
         "启动/配置期目录解析（生产调用点仅 initialize 与 resolve_upload_dir），失败已 warn（b72 留痕）",
     ("src/common/log_file.rs", "std::fs::read_dir(&root)"):
