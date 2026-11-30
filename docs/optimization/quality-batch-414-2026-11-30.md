@@ -126,7 +126,7 @@
 |---|---|---|
 | 受影响单测 | `cargo test --lib sys_alert_service` | **11 passed / 0 failed** |
 | 全量 libtest（改共享类型 + 文案） | `cargo test -j 4 --workspace --lib`（门禁 `libtest`） | **2913 passed / 0 failed / 1 ignored**（359.40s） |
-| 受影响门禁 | `run-gates.py --only eol --only fmt --only clippy` | **PASS 5 / FAIL 0**（clippy 首轮红：`needless_borrow` `&src`；改后复跑绿；另首轮有 `assert_eq!(…, true)` 被 `clippy::bool_assert_comparison` 抓出，一并改 `assert!`） |
+| 受影响门禁 | `run-gates.py --only eol --only fmt --only clippy` | **PASS 4 / FAIL 0**（clippy 首轮红两处：`assert_eq!(…, true)` 的 `bool_assert_comparison`、`fn_body(&src, …)` 的 `needless_borrow`——`include_str!` 已是 `&str`；改后复跑绿） |
 | 文档面门禁 | `--only doc --only md --only link --only prettier --only eslint` | PASS（同批 19/1/1，唯一 FAIL 即上述 clippy，UNRUN `docdelta` 为提交前判据、设计内） |
 | 行尾 | `python scripts/eol_discipline.py` | `[OK] 三仓工作树/索引行尾全部等于 .gitattributes 声明`（编辑工具把 5 个文件整篇写成 CRLF，已按声明归一） |
 | 探针残留 | `sys_alert_rule` 中 `b414probe%` | **0 条**（规则 383/384 经产品 `DELETE /monitor/alert/{id}` 物理删除，非 SQL 直删） |
