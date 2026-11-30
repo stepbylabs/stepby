@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T05:29:02Z",
+  "generatedAt": "2026-11-30T09:21:34Z",
   "repos": {
     "": [
       {
@@ -352,6 +352,7 @@
         "9610e5511884f0237e133bbdb135d956133af32f",
         "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
         "975dc1f46d5bd67af0c143e51eb12edd70179526",
+        "9866030205502bbb8aa9f8e2a599b3f13b7f9af1",
         "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
         "9a6a1c2457714020816aaa723de3af822123be5c",
@@ -760,6 +761,7 @@
     "f6786c0fac589d03b916787e5f1095b37b144172": "b393 提交 62583bf 时 lint-staged 留下的 pre-commit 备份（stash 同形两父）。git diff f6786c0 HEAD --stat = 1 文件（remoteMethodDebounce.guard.test.ts，+3/-1），是 prettier --write 的格式化效果，内容已着落进 HEAD 62583bf；备份本体已 git commit-tree 并入 refs/archive/lint-staged-backups（新 tip f32357a05546f3daa9e65e9e6e02d8daa10a0e7c，父链 3d3a13a + f6786c0）。",
     "0e53e25644d94c33809f21a934f376057ef245e7": "b401 vue 提交 5087e5a 时 lint-staged 留下的备份（WIP on main: d9bfce8，即提交前 HEAD）。git rev-parse 0e53e25^{tree} = HEAD(5087e5a)^{tree} = ec2d517a0bc8dbd2b2673557d03f8cdcb13ea314（逐字符相同），git diff --name-only 0e53e25 HEAD 输出 0 文件 ⇒ 备份内容与已落地提交完全一致，无独有内容缺失。已以旧归档 tip f32357a0 与本枚为父生成归档包装 f819ee57（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 f819ee57，git merge-base --is-ancestor 0e53e25 f819ee57 通过（可达）。",
     "916c170c15fcc34b20fef9485649081c29e4111a": "b410 提交 e31a62a（vue）时 lint-staged 留下的备份提交。git rev-parse 916c170^{tree} = HEAD(e31a62a)^{tree} = 7256c95e15fee46a807e24f5883c05db84ca43f1（逐字符相同），git diff 916c170^{tree} HEAD^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已以旧归档 tip cb8d3aa 与本枚为父生成归档包装 39e7e20（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
-    "652b4dd983023fb104931811c9f6d25acd865822": "b410 提交 bdd1c79（vue）时 lint-staged 留下的备份提交。git rev-parse 652b4dd^{tree} = HEAD(bdd1c79)^{tree} = eced01a69a44691855ab1cf11a0703ab3a49342e（逐字符相同），git diff 652b4dd^{tree} HEAD^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已以旧归档 tip 39e7e20 与本枚为父生成归档包装（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
+    "652b4dd983023fb104931811c9f6d25acd865822": "b410 提交 bdd1c79（vue）时 lint-staged 留下的备份提交。git rev-parse 652b4dd^{tree} = HEAD(bdd1c79)^{tree} = eced01a69a44691855ab1cf11a0703ab3a49342e（逐字符相同），git diff 652b4dd^{tree} HEAD^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已以旧归档 tip 39e7e20 与本枚为父生成归档包装（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
+    "9866030205502bbb8aa9f8e2a599b3f13b7f9af1": "b414 提交 37afecc（vue）时 lint-staged 留下的备份提交（仅 src/views/monitor/alert/index.vue 3+/2-）。git rev-parse 9866030^{tree} = HEAD(37afecc)^{tree} = 4c722f90eee0c89a9889c5ccb7caaddfbe9a162b（逐字符相同），git diff 9866030^{tree} HEAD^{tree} 空输出 ⇒ 备份内容已被提交完整覆盖，无独有内容缺失。已以旧归档 tip 与本枚为父生成归档包装 3708a5a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
   }
 }
