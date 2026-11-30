@@ -60,7 +60,15 @@
 
 ## 六、落地与收口
 
-（提交后补记三仓 hash）
+| 仓 | 提交 |
+|---|---|
+| stepby-axum | `01fa434` fix(task,log,b417)：导出任务归属真实用户 + 有界文本列写入钳制单源化（9 文件，+540/−21） |
+| 根仓 | `ce96cdc` docs(quality,b417)：台账/CHANGELOG/探针断言/基线同步/子仓指针（9 文件） |
+| stepby-vue | 本轮无前端改动（保持 `4fedebe`） |
+
+- **悬挂提交**：本轮三仓提交后 `dangling_audit.py` 复审 **27 枚全在基线内、无新增**（lint-staged 未产生新备份）。
+- **运行期资源**：本轮启动的后端进程已停止，8080 无监听；`_scratch/` 下的临时探针脚本不入库（gitignored）。
+- **基线同步**：`AGENTS.md` / `TESTING.md` / `docs/optimization/current-baselines.json` 同批更新为 **2931**（`doc_num_guard` 与文档门禁复核通过）。
 
 ## 七、挂账
 
