@@ -64,6 +64,7 @@
 
 | 项 | 结果 |
 |---|---|
+| 全量 `cargo test --lib` | 首轮 2899 passed / **1 failed**（`ai_history_http` 的 snake 键用例断言 400，而提取器现按 `JsonDataError` 保留 422）→ 见 §六一致性取舍，用例改为 422；复跑 **2900 passed / 0 failed / 1 ignored** |
 | 变化面测试族（http_contract / extract / oper_log / http_status / upload / file_common / api_contract / error） | **203 passed / 0 failed** |
 | 新增集成测试 `it_validated_json_rejections_keep_http_status_semantics` | 三条腿：带 Content-Length 413、无 Content-Length（chunked）413、畸形 JSON 仍 400 |
 | 新增单测 | 映射保留状态语义（413/415/400/422）、形状锁（提取器与中间件共用映射、无第二份 match）、字面量状态码自映射 |
@@ -71,7 +72,21 @@
 | **真机复验**（重建二进制） | 带 Content-Length → **413**；chunked → **413**；11MB 头像上传 → **413「文件大小不能超过 5MB」**；三种形态 body 与状态行一致 |
 | clippy / fmt | `clippy --lib --tests` 0 警告；`cargo fmt --all -- --check` 通过 |
 
-## 六、遗留与边界（当轮闭环声明）
+## 六、一致性取舍：JSON 数据错误从 400 改为 422
+
+提取器保留拒绝自身状态后，`JsonDataError`（未知字段 / 类型不符 / 缺必填）由 400 变为 **422**。
+这不是副作用而是**消除第二处分裂**：裸 `Json`（`/login` 等）经边界中间件对同一类拒绝一直是 422
+（`extractor_contract` 的受理状态集合本就是 400/413/415/422），而 `ValidatedJson` 过去把所有拒绝
+折叠成 400 —— 同一种"JSON 合法但语义不符"在两条提取路径上给出两种状态码。
+
+- 前端无需改动：`request.ts` 已覆盖 422 分支（后端 msg 优先），错误文案仍统一为
+  `error.common.parse_failed`（**不回显字段名/字段路径**，C.9 口径不变）。
+- 全量测试里唯一断言"该场景必须 400"的是 `ai_history_http` 的 snake 键用例（它要判的是
+  "未知字段被拒"，状态码是顺带写的），已改为 422 并注明原因。
+- 兼容性边界：`legacy` 档的"未归类业务码回落 200"只针对**未登记**的码；400/413/415/422
+  都是标准 HTTP 语义，两档一致。
+
+## 七、遗留与边界（当轮闭环声明）
 
 - **无挂账**。`413` 进已知码只影响 `AppError::new(413, …)` 的发声面（此前无生产调用点，
   唯一字面量来自本轮 upload 改造），`restful` 档语义不变（400..=599 取自身）。
