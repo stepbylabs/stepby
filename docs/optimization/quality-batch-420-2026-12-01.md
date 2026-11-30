@@ -35,6 +35,10 @@
 | 2 | `scripts/tenant-audit-allow.json` | 登记 `find_excess_tenant_export_ids` + 调用点，理由（类 C 后台任务 + 类 4 平台专属）：收敛目标是**整机磁盘**、返回值只在服务内部转成删除 id、从不回给客户端；多租户读侧走既有的 `find_page_filtered` + `ensure_backup_visible` |
 | 3 | `scripts/realtime_probe.py` 头注释 + `TESTING.md` | 写明"清理 = 产品语义的软删"，物理残留由 `residue-cleanup.mjs` 的形状判据收敛，并给出可执行收尾命令 |
 | 4 | `scripts/config_parity_scan.py --emit-schema` | 重生成 `config/config_schema.rs`（已知路径 156 / 开放前缀 1）；`config.toml.example` 补 `[backup].tenant_export_retain_count` 说明（含与整库轮转的区别） |
+| 5 | `common/disk_space.rs`（新模块） | 落盘前的磁盘余量判据：`required_bytes(hint) = max(hint × 1.25, 256MB)`、`headroom_is_sufficient(free, hint) = free > required`（**严格大于**）、`free_bytes_for(path)`（sysinfo `Disks` 按**最长挂载点前缀**匹配，容器里 `/` 与 `/data` 必须选后者）、`human_bytes`（文案用）。三条设计取舍写进模块文档：**取不到可用空间一律 fail-open**（容器 bind mount 与路径前缀对不上，拒绝会让那台机器永远备份不了——比写满盘更确定的事故）、**估不出来用保底余量兜底**（不因为没历史就跳过检查）、**判据是纯函数**（否则只能在"恰好快满"的机器上验证） |
+| 5 | `service/sys_backup_service.rs` | `ensure_disk_headroom(hint)`：取不到 ⇒ WARN + 放行；不够 ⇒ 400 + 文案点名"可用多少 / 需要多少"（两处数值都由 `disk_space::required_bytes` 算，文案与判定同源）。**整库备份**用"最近一次成功备份体积"当估计（`find_excess_success_ids(0)` + `find_by_id`，两处都已登记）；**租户数据包导出**传 `None` 走保底余量（体积与租户数据量成正比、拿不出估计）。两处都排在插入 `running` 占位行**之前**——否则被拒的那次会留一条永不终结的任务行（b418 的孤儿形态） |
+| 5 | `locales/zh-CN.yml` / `en-US.yml` | `error.backup.insufficient_disk`（双语言，`%{free}` / `%{need}` 占位） |
+| 5 | 判据 | `disk_space::tests` 4 条（判据边界含"恰好等于余量必须拒"与"极大估计不得回绕成够"、`free_bytes_for(cwd)` 必须可观测、缺路径不 panic、`human_bytes`）+ `disk_headroom_wiring_tests` 2 条（两个入口都必须过闸且早于 `insert`；正控：两条入口取到的不是同一段函数体） |
 
 ### 探针扩面（本轮新增 4 个子命令，真机 49 条断言）
 
@@ -64,16 +68,16 @@
 | 搜索不重置页码（第 N 页搜索得空列表） | **证伪：共享 composable 已重置** | 扫全仓"有 `el-pagination` + 有 `pageNum` + 未用 `useCrudTable`"的页面：`useCrudTable.handleQuery` 首行即 `queryParams.value.pageNum = 1`；手写页 `handleQuery` 全部命中 `pageNum = 1`（脚本 `_scratch/_b420_pagenum.py` 实测可疑 0 个）；`dept`/`menu`/`mySession` 是树/不分页 |
 | `/system/file/list` 响应包 `data` 导致前端列表恒空 | **证伪：前端已双形状兼容** | `views/system/file/index.vue:242` 同时读 `r.data?.rows` 与 `r.rows`（b70 双轨漂移修复时已收口，有守卫测试 `api/system/file.test.ts`） |
 | 代码生成把 `datetime_text` 这种非法类型写进 DDL | **证伪：是 SQLite 的真实列类型** | 库内 `sys_dict_type` 的 DDL 就是 `create_time datetime_text`（SeaORM 在 SQLite 上的 `DateTimeWithTimeZone` 映射）；预览里的 SQL 是 SQLite 方言、且标注"仅供参考"；MySQL/PG 部署下 `db_list` 读 `information_schema`，类型正常 |
-| 备份创建未做磁盘余量检查（写满盘会让全站 500） | **本轮不作为缺陷**（已在候选清单，需产品口径） | 现有防抖是"同一人 60s 一次" + 全局许可 1；估"需要多少空间"必须依赖 DB 文件大小或上次备份大小，两种估计都会在多副本/加密/压缩下偏小，误判成"拒绝备份"比"写满盘"更危险。**登记为后续项**：若做，判据必须是"取不到可用空间时 fail-open" |
+| 备份创建未做磁盘余量检查（写满盘会让全站 500） | **确认成立，本轮已落地**（从候选表移入 §二） | 见 §二 第 5 行：`common::disk_space` + 两个落盘入口接线 + 顺序锁 |
 
 ## 五、验证
 
 **后端静态**：`cargo check --all-targets --all-features` EXIT=0（2m23s）；`cargo fmt -- --check` FMT=0；
 `cargo clippy --all-targets --all-features -- -D warnings` **EXIT=0**（58s，无警告输出）。
 
-**后端测试**：**全量 libtest 2954 passed / 0 failed / 1 ignored**（374.77s；b419 为 2947，本轮 +7 = 脱敏 4 + 保留 3）。
+**后端测试**：**全量 libtest 2962 passed / 0 failed / 1 ignored**（490.81s；b419 为 2947，本轮 +15 = 脱敏 4 + 保留 3 + 余量闸 6 + 接线 2）。
 分组：`path_redaction_tests` 4/4；`tenant_export_retention_tests` 3/3（其中库级用例在真实迁移库上跑，8.1s）；
-`service::sys_backup_service::` 全组 **25 passed / 0 failed**（含既有 restore 契约与租户可见性）。
+`service::sys_backup_service::` 全组 **27 passed / 0 failed**（含既有 restore 契约与租户可见性）；`common::disk_space::` 6/6。
 
 **变异三刀（一次编译验四把锁，全部转红）**：
 
@@ -85,6 +89,17 @@
 
 还原方式：`cp` 备份覆盖 + `touch` 三个文件（不用 `git checkout --`，也不用 `mv`——`mv` 会把 mtime 带回变异前，cargo 复用变异产物）。
 还原后复跑同组 **25 passed**。
+
+**余量闸的两刀（分开跑，因为两个入口在同一测试里顺序判定，第一刀会遮住第二刀）**：
+
+| 变异 | 结果 |
+|---|---|
+| `create_backup` 的闸搬到 `insert` 之后 | 红：`当前顺序相反（gate=1723 insert=1619）` |
+| 删掉 `export_tenant_package` 的闸（其余不变） | 红：`没接磁盘余量闸 ⇒ 该入口仍可能把盘写满（全站 500）` |
+
+两刀都被单独抓到 ⇒ 这条判据同时覆盖"接没接"与"接在哪"，不是纯存在性检查。
+`common::disk_space` 自己的 6 条测试里，有两条是**首版就踩中的真坑**被测试当场抓出
+（Windows `\\?\` 前缀让挂载点匹配恒假；`u64` 里的 `saturating_mul` 让极大估计反而要求更少空间）。
 
 **同批修正的既有锁（本轮真实回归）**：第一次全量 libtest 红在
 `scheduler::tests::cleanup_inner_every_err_arm_records_failure_and_folds_outcome`——它数清理轮里
@@ -121,4 +136,18 @@ tenant / probe / rusthyg / dialect` 全部 PASS → **PASS 20 / FAIL 0 / UNRUN 0
 | `cleanup_inner_every_err_arm_records_failure_and_folds_outcome`（13 臂） | `scheduler/mod.rs` | **任何**往清理轮加一类子清理时同批改计数 |
 | `realtime_probe.py upload/gen/report/backup` | `scripts/realtime_probe.py` | 改文件上传 / 代码生成 / 报表数据集 / 备份链路后 |
 | 探针收尾清理语义 | 探针头注释 + `TESTING.md` | 跑完探针必接 `residue-cleanup`（否则 `testdata` 红） |
+
+## 七、提交与收口
+
+- `stepby-axum` **51bacf7**（8 文件，+393/-8）：路径脱敏 + 数据包保留 + 清理轮臂数锁 12→13。
+- `stepby-axum` **a386f22**（5 文件，+343）：磁盘余量闸 `common::disk_space` + 两个落盘入口接线（本轮从"候选排除"翻成立案的第 4 项）。
+- `stepby-vue` **1b55592**（1 文件，+8）：两处 `filePath` 类型注释。
+- 根仓 **fffceda**（10 文件，+529/-10）：探针扩面 + TESTING/CHANGELOG/台账 + 配置生成器形态 + 租户审计豁免。
+- 根仓 **a2bc1dc**：悬挂基线登记。
+- 悬挂处置：`stepby-vue` 新增 1 枚 lint-staged WIP（`1a57c94`），树哈希 `bb071c4` = HEAD `1b55592` 整树、
+  `git diff --stat` 空输出 ⇒ 内容已着落；`git commit-tree HEAD^{tree} -p e026f51 -p 1a57c94` 并入
+  `refs/archive/lint-staged-backups`（链尾 **01c9eb1**），dispositions 写逐枚证据后 `--update-baseline`。
+  复跑：合计 **27 枚** / 归档覆盖 **260 枚** / 无新增不可达提交。
+- 三仓工作树收口后 `git status --short` 均为空。
+
 
