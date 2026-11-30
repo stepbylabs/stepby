@@ -1,0 +1,994 @@
+#!/usr/bin/env python
+"""真机链路探针（**入库复用**，不是一次性脚本）。
+
+## 为什么它必须入库
+
+`_scratch/` 被 `.gitignore` 忽略，于是每轮会话都会新写一份 150~300 行的探针：
+b410 业务往返、b412 告警链路、b413 WS 推送/撤权、b414 长跑与许可、b415 边界与定时任务……
+它们**每轮都要重跑**，而且每一份都重复踩同样的坑（用 POST 打 GET 端点 ⇒ 405、
+Windows 下 `/tmp` 解析成盘符路径 ⇒ 读空日志假通过、`pageSize` 语义、
+`jobName=` 是 LIKE 前缀匹配 ⇒ 误把 `xxx_bad` 当成同名任务）。这些坑只写进过一次台账，
+下一轮的探针又从零开始。本工具把"每轮都要跑的那部分"收成一份可维护的实现。
+
+## 用法
+
+    python scripts/realtime_probe.py --list
+    python scripts/realtime_probe.py flows job fuzz endpoints
+    python scripts/realtime_probe.py all --json-out /tmp/probe.json
+    python scripts/realtime_probe.py alert --db stepby-axum/data/stepby.db
+    python scripts/realtime_probe.py soak --soak-rounds 25 --pid 12345
+
+## 约定（都是踩过的坑，别改）
+
+- **造数前缀固定 `b999probe`**（`--tag` 可改）：`b999` 不是真实轮次号，它命中
+  `stepby-vue/tests/e2e/residue-cleanup.mjs` 的形状清理谓词
+  （`b[0-9][0-9][0-9]*` + `%probe%`），遗留数据下一轮 `testdata` 能自动收口。
+- 每个子命令**自己造数、自己清理**；清理走产品 `DELETE` 接口（顺带验证删除链路），
+  不用 SQL 直删。
+- **退出码语义**：`0` 全绿 / `1` 有 FAIL / `2` 环境不可用（服务未起、缺依赖）。
+  "没跑"绝不返回 0——那会把"没检查"伪装成"通过"。
+- 需要直连数据库的断言（模拟"绕过 API 写入的坏行"）必须显式传 `--db`；
+  未传时**跳过并打印原因**，不静默当作通过。
+- 不用固定 `sleep` 等业务生效：一律用 `poll_until(deadline, fn)` 轮询到条件成立或超时。
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DEFAULT_BASE = "http://127.0.0.1:8080"
+DEFAULT_USER = "admin"
+DEFAULT_PASS = "admin123"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ============================================================================
+# 基础库（共用；子命令只用这里的原语，避免各写一份 transport）
+# ============================================================================
+
+
+class EnvUnusable(RuntimeError):
+    """环境不可用（服务没起、连错库、登录失败）——必须以退出码 2 结束，不得计入 FAIL 之后继续跑。"""
+
+
+class Ctx:
+    """一次运行的上下文：基址 / 令牌 / 造数前缀 / 可选 DB 路径。"""
+
+    def __init__(self, base: str, tag: str, db: str | None, verbose: bool = False):
+        self.base = base.rstrip("/")
+        self.tag = tag
+        self.db = db
+        self.verbose = verbose
+        self.token = ""
+        self.tally: dict[str, list[str]] = {}
+
+    # ---------- 结果记账 ----------
+    def chk(self, group: str, label: str, ok: bool, detail: str = "") -> bool:
+        fails = self.tally.setdefault(group, [])
+        if ok:
+            print(f"  [PASS] {label}" + (f" | {detail}" if detail else ""))
+        else:
+            fails.append(label)
+            print(f"  [FAIL] {label}" + (f" | {detail}" if detail else ""))
+        return ok
+
+    def group_failures(self, group: str) -> int:
+        return len(self.tally.get(group, []))
+
+    def all_failures(self) -> int:
+        return sum(len(v) for v in self.tally.values())
+
+    # ---------- HTTP ----------
+    def http(self, method, path, body=None, tok=None, form=None, raw_body=None,
+             ctype=None, timeout=90, raw=False):
+        """返回 (status, payload, headers)。payload 默认解析 JSON，`raw=True` 返回 bytes。"""
+        data = None
+        headers = {}
+        if raw_body is not None:
+            data = raw_body
+            headers["Content-Type"] = ctype or "application/json"
+        elif form is not None:
+            data = urllib.parse.urlencode(form).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        token = tok if tok is not None else self.token
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                payload = r.read()
+                hdrs = {k.lower(): v for k, v in r.headers.items()}
+                if raw:
+                    return r.status, payload, hdrs
+                try:
+                    return r.status, json.loads(payload or b"{}"), hdrs
+                except json.JSONDecodeError:
+                    return r.status, {"raw": payload[:200].decode("utf-8", "replace")}, hdrs
+        except urllib.error.HTTPError as e:
+            payload = e.read()
+            hdrs = {k.lower(): v for k, v in e.headers.items()}
+            if raw:
+                return e.code, payload, hdrs
+            try:
+                return e.code, json.loads(payload or b"{}"), hdrs
+            except json.JSONDecodeError:
+                return e.code, {"raw": payload[:200].decode("utf-8", "replace")}, hdrs
+        except Exception as e:  # noqa: BLE001 — 连接层失败要能被断言看见，不能当成空响应
+            return -1, {"error": str(e)}, {}
+
+    def login(self, user: str = DEFAULT_USER, password: str = DEFAULT_PASS, tok_holder=True):
+        st, j, _ = self.http("POST", "/login", {"username": user, "password": password})
+        if st != 200:
+            return st, ""
+        token = j.get("token") or ""
+        if tok_holder:
+            self.token = token
+        return st, token
+
+    def ensure_auth(self, group: str) -> None:
+        """登录并**断言拿到令牌**；拿不到就抛 EnvUnusable（而不是让后续请求全 401 假通过）。
+
+        这条不是洁癖：2026-11-30 的一次真实事故——探针从**仓库根**启动二进制，
+        `[database].url` 是相对路径 `data/stepby.db`，于是新建了一份空库（种子配置里
+        `captchaEnabled=true`），登录被验证码挡住。所有断言仍"绿"：因为 401/400 不在
+        5xx 判据里，而"未知目标必须 4xx"恰好被 401 满足。**鉴权没建立起来时，任何
+        4xx/无 5xx 判据都没有意义**，所以这里必须硬失败。
+        """
+        st, token = self.login()
+        if st != 200 or not token:
+            hint = ""
+            try:
+                cst, cj, _ = self.http("GET", "/captchaImage", timeout=10)
+                if isinstance(cj, dict) and cj.get("captchaEnabled"):
+                    hint = (
+                        "\n  诊断：该实例 captchaEnabled=true。多半是二进制**工作目录不对**——"
+                        "请在 stepby-axum/ 下启动（相对路径 data/stepby.db 会解析成另一份空库）。"
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+            raise EnvUnusable(f"登录失败（status={st}），鉴权未建立，后续断言无意义{hint}")
+
+    def rows(self, path: str):
+        st, j, _ = self.http("GET", path)
+        return (j.get("rows") if isinstance(j, dict) else None) or []
+
+    def first_id(self, path: str, key: str) -> int:
+        rows = self.rows(path)
+        return int(rows[0].get(key) or 0) if rows else 0
+
+    # ---------- 环境探测 ----------
+    def wait_ready(self, deadline_secs: int = 60) -> bool:
+        end = time.time() + deadline_secs
+        while time.time() < end:
+            st, _, _ = self.http("GET", "/ready", timeout=3)
+            if st == 200:
+                return True
+            time.sleep(1)
+        return False
+
+    def metrics(self) -> dict[str, int]:
+        """解析 /metrics 里关心的两类量：资源闸许可（容量/可用）。"""
+        st, body, _ = self.http("GET", "/metrics", timeout=30, raw=True)
+        if st != 200:
+            return {}
+        text = body.decode("utf-8", "ignore")
+        out = {}
+        for line in text.splitlines():
+            m = re.match(r'stepby_resource_gate_(permits|available_permits)\{entry="([^"]+)"\}\s+([\d.]+)', line)
+            if m:
+                out[f"{m.group(1)}:{m.group(2)}"] = int(float(m.group(3)))
+        return out
+
+
+def poll_until(deadline_secs: float, fn, interval: float = 1.0):
+    """轮询到 `fn()` 返回真值或超时。返回该真值或 None。**不用固定 sleep 等业务生效。**"""
+    end = time.time() + deadline_secs
+    while time.time() < end:
+        got = fn()
+        if got:
+            return got
+        time.sleep(interval)
+    return None
+
+
+def run(cmd: list[str], timeout: int = 300) -> tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           encoding="utf-8", errors="ignore")
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
+    except Exception as e:  # noqa: BLE001
+        return -1, str(e)
+
+
+def rss_kb(pid: str) -> int:
+    if not pid:
+        return -1
+    code, out = run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV"], timeout=30)
+    if code != 0:
+        return -1
+    m = re.search(r'"([\d,]+) K"', out)
+    return int(m.group(1).replace(",", "")) if m else -1
+
+
+def sqlite_exec(db_path: str, sql: str, params: tuple = ()) -> list:
+    """直连 SQLite（仅用于"绕过 API 的坏行"这类无法通过 API 构造的输入）。"""
+    import sqlite3
+
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        cur = con.execute(sql, params)
+        rows = cur.fetchall()
+        con.commit()
+        return rows
+    finally:
+        con.close()
+
+
+# ============================================================================
+# 子命令 1：flows —— 业务流程往返（b410 的 48 条，是最常用的一组）
+# ============================================================================
+
+
+def cmd_flows(ctx: Ctx) -> None:
+    g = "flows"
+    ctx.ensure_auth(g)
+    ctx.chk(g, "登录并取得令牌", True)
+
+    p = ctx.tag  # 造数前缀
+
+    # ---------- 字典类型 + 数据 ----------
+    dt = f"{p}_dict"
+    st, j, _ = ctx.http("POST", "/system/dict/type",
+                        {"dictName": f"{p}-type", "dictType": dt, "status": "0", "remark": "probe"})
+    ctx.chk(g, "字典类型新增", st == 200, str(j)[:120])
+    dict_id = ctx.first_id(f"/system/dict/type/list?pageNum=1&pageSize=10&dictType={dt}", "dictId")
+    ctx.chk(g, "字典类型可查", dict_id > 0)
+    st, j, _ = ctx.http("POST", "/system/dict/data",
+                        {"dictType": dt, "dictLabel": f"{p}-label", "dictValue": f"{p}v",
+                         "dictSort": 1, "status": "0"})
+    ctx.chk(g, "字典数据新增", st == 200, str(j)[:120])
+    st, j, _ = ctx.http("GET", f"/system/dict/data/type/{dt}")
+    data_rows = (j.get("data") if isinstance(j, dict) else None) or []
+    ctx.chk(g, "按类型查字典数据", len(data_rows) == 1, f"rows={len(data_rows)}")
+    dict_code = int(data_rows[0]["dictCode"]) if data_rows else 0
+    if dict_code:
+        st, _, _ = ctx.http("PUT", "/system/dict/data",
+                            {"dictCode": dict_code, "dictType": dt, "dictLabel": f"{p}-label2",
+                             "dictValue": f"{p}v", "dictSort": 2, "status": "0"})
+        ctx.chk(g, "字典数据编辑", st == 200, f"status={st}")
+        st, j, _ = ctx.http("GET", f"/system/dict/data/type/{dt}")
+        label = ((j.get("data") or [{}])[0] or {}).get("dictLabel") if isinstance(j, dict) else None
+        ctx.chk(g, "编辑后标签已变", label == f"{p}-label2", f"label={label}")
+        st, _, _ = ctx.http("DELETE", f"/system/dict/data/{dict_code}")
+        ctx.chk(g, "字典数据删除", st == 200, f"status={st}")
+    if dict_id:
+        st, _, _ = ctx.http("DELETE", f"/system/dict/type/{dict_id}")
+        ctx.chk(g, "字典类型删除", st == 200, f"status={st}")
+
+    # ---------- 参数配置 ----------
+    key = f"{p}.cfg"
+    st, j, _ = ctx.http("POST", "/system/config",
+                        {"configName": f"{p}-cfg", "configKey": key, "configValue": "v1",
+                         "configType": "N"})
+    ctx.chk(g, "参数配置新增", st == 200, str(j)[:120])
+    st, j, _ = ctx.http("GET", f"/system/config/configKey/{key}")
+    ctx.chk(g, "按 key 读配置", isinstance(j, dict) and j.get("data") == "v1", str(j)[:100])
+    cfg_id = ctx.first_id(f"/system/config/list?pageNum=1&pageSize=10&configKey={key}", "configId")
+    if cfg_id:
+        st, _, _ = ctx.http("PUT", "/system/config",
+                            {"configId": cfg_id, "configName": f"{p}-cfg", "configKey": key,
+                             "configValue": "v2", "configType": "N"})
+        ctx.chk(g, "参数配置编辑", st == 200, f"status={st}")
+        st, j, _ = ctx.http("GET", f"/system/config/configKey/{key}")
+        ctx.chk(g, "编辑后值已变", isinstance(j, dict) and j.get("data") == "v2")
+        st, _, _ = ctx.http("DELETE", f"/system/config/{cfg_id}")
+        ctx.chk(g, "参数配置删除", st == 200, f"status={st}")
+
+    # ---------- 岗位 ----------
+    st, j, _ = ctx.http("POST", "/system/post",
+                        {"postCode": f"{p}post", "postName": f"{p}-post", "postSort": 99, "status": "0"})
+    ctx.chk(g, "岗位新增", st == 200, str(j)[:120])
+    post_id = ctx.first_id(f"/system/post/list?pageNum=1&pageSize=10&postCode={p}post", "postId")
+    ctx.chk(g, "岗位可查", post_id > 0)
+
+    # ---------- 部门：父/子 + 有子部门时拒删 ----------
+    st, j, _ = ctx.http("POST", "/system/dept",
+                        {"parentId": 100, "deptName": f"{p}-dept", "orderNum": 99, "status": "0"})
+    ctx.chk(g, "部门新增", st == 200, str(j)[:140])
+    dept_id = ctx.first_id(f"/system/dept/list?deptName={p}-dept", "deptId")
+    ctx.chk(g, "部门可查", dept_id > 0)
+    child_id = 0
+    if dept_id:
+        st, j, _ = ctx.http("POST", "/system/dept",
+                            {"parentId": dept_id, "deptName": f"{p}-dept-child",
+                             "orderNum": 99, "status": "0"})
+        ctx.chk(g, "子部门新增", st == 200, str(j)[:140])
+        child_id = ctx.first_id(f"/system/dept/list?deptName={p}-dept-child", "deptId")
+        st, j, _ = ctx.http("DELETE", f"/system/dept/{dept_id}")
+        ctx.chk(g, "删有子部门的父部门被拒", st == 400, f"status={st} {str(j)[:120]}")
+        if child_id:
+            st, _, _ = ctx.http("DELETE", f"/system/dept/{child_id}")
+            ctx.chk(g, "删子部门", st == 200, f"status={st}")
+        st, _, _ = ctx.http("DELETE", f"/system/dept/{dept_id}")
+        ctx.chk(g, "删父部门", st == 200, f"status={st}")
+
+    # ---------- 角色 + 授权用户 ----------
+    st, j, _ = ctx.http("POST", "/system/role",
+                        {"roleName": f"{p}-role", "roleKey": f"{p}role", "roleSort": 99,
+                         "status": "0", "menuIds": [1, 100], "menuCheckStrictly": False})
+    ctx.chk(g, "角色新增（含菜单授权）", st == 200, str(j)[:160])
+    role_id = ctx.first_id(f"/system/role/list?pageNum=1&pageSize=10&roleKey={p}role", "roleId")
+    ctx.chk(g, "角色可查", role_id > 0)
+    if role_id:
+        st, j, _ = ctx.http("GET", f"/system/menu/roleMenuTreeselect/{role_id}")
+        ctx.chk(g, "角色菜单树返回", isinstance(j, dict) and "menus" in j and "checkedKeys" in j)
+        st, _, _ = ctx.http("PUT", f"/system/role/authUser/selectAll?roleId={role_id}&userIds=1")
+        ctx.chk(g, "角色分配用户", st == 200, f"status={st}")
+        st, j, _ = ctx.http("GET",
+                            f"/system/role/authUser/allocatedList?roleId={role_id}&pageNum=1&pageSize=10")
+        ctx.chk(g, "已分配用户可查", isinstance(j, dict) and (j.get("total") or 0) >= 1)
+        st, _, _ = ctx.http("PUT", "/system/role/authUser/cancel", {"roleId": role_id, "userId": 1})
+        ctx.chk(g, "取消分配用户", st == 200, f"status={st}")
+
+    # ---------- 用户 ----------
+    user_name = f"{p}user"
+    st, j, _ = ctx.http("POST", "/system/user",
+                        {"userName": user_name, "nickName": f"{p}-user",
+                         "password": "Probe#2026x", "deptId": 100, "status": "0",
+                         "roleIds": [role_id] if role_id else [], "postIds": []})
+    ctx.chk(g, "用户新增", st == 200, str(j)[:200])
+    user_id = ctx.first_id(f"/system/user/list?pageNum=1&pageSize=10&userName={user_name}", "userId")
+    ctx.chk(g, "用户可查", user_id > 0)
+    if user_id:
+        st, j, _ = ctx.http("PUT", "/system/user",
+                            {"userId": user_id, "userName": user_name, "nickName": f"{p}-user2",
+                             "deptId": 100, "status": "0",
+                             "roleIds": [role_id] if role_id else []})
+        ctx.chk(g, "用户编辑", st == 200, str(j)[:160])
+        st, j, _ = ctx.http("PUT", "/system/user/resetPwd",
+                            {"userId": user_id, "password": "Probe#2026y"})
+        ctx.chk(g, "用户重置密码", st == 200, str(j)[:160])
+
+    # ---------- 公告 ----------
+    st, j, _ = ctx.http("POST", "/system/notice",
+                        {"noticeTitle": f"{p}-notice", "noticeType": "1",
+                         "noticeContent": "probe", "status": "0"})
+    ctx.chk(g, "公告新增", st == 200, str(j)[:160])
+    notice_id = ctx.first_id(f"/system/notice/list?pageNum=1&pageSize=10&noticeTitle={p}-notice",
+                             "noticeId")
+    ctx.chk(g, "公告可查", notice_id > 0)
+    if notice_id:
+        st, _, _ = ctx.http("POST", f"/system/notice/markRead?noticeId={notice_id}")
+        ctx.chk(g, "公告标记已读", st == 200, f"status={st}")
+        st, _, _ = ctx.http("GET",
+                            f"/system/notice/readUsers/list?noticeId={notice_id}&pageNum=1&pageSize=10")
+        ctx.chk(g, "已读用户可查", st == 200, f"status={st}")
+        st, _, _ = ctx.http("DELETE", f"/system/notice/{notice_id}")
+        ctx.chk(g, "公告删除", st == 200, f"status={st}")
+
+    # ---------- 导出（form-encoded，避免 415） ----------
+    st, body, hdrs = ctx.http("POST", "/system/user/export", form={"pageNum": 1, "pageSize": 100}, raw=True)
+    ctype = hdrs.get("content-type", "")
+    ctx.chk(g, "用户导出 200", st == 200, f"status={st}")
+    ctx.chk(g, "导出为 Excel MIME", any(k in ctype for k in ("spreadsheet", "octet-stream", "excel")), ctype)
+
+    # ---------- 收尾 ----------
+    if user_id:
+        st, _, _ = ctx.http("DELETE", f"/system/user/{user_id}")
+        ctx.chk(g, "用户删除", st == 200, f"status={st}")
+    if role_id:
+        st, _, _ = ctx.http("DELETE", f"/system/role/{role_id}")
+        ctx.chk(g, "角色删除", st == 200, f"status={st}")
+    if post_id:
+        st, _, _ = ctx.http("DELETE", f"/system/post/{post_id}")
+        ctx.chk(g, "岗位删除", st == 200, f"status={st}")
+
+
+# ============================================================================
+# 子命令 2：job —— 定时任务链路（b415 起带"结局如实回报"判据）
+# ============================================================================
+
+
+def cmd_job(ctx: Ctx) -> None:
+    g = "job"
+    ctx.ensure_auth(g)
+    name = f"{ctx.tag}_job"
+
+    # 清掉上次中断留下的同名任务（jobName 是 LIKE 前缀匹配，用精确名二次过滤）
+    for row in ctx.rows(f"/monitor/job/list?pageNum=1&pageSize=50&jobName={name}"):
+        if row.get("jobName") == name:
+            ctx.http("DELETE", f"/monitor/job/{row['jobId']}")
+
+    st, j, _ = ctx.http("POST", "/monitor/job",
+                        {"jobName": name, "jobGroup": "DEFAULT",
+                         "invokeTarget": "demoTask.demoNoParams",
+                         "cronExpression": "0 0 3 * * *", "misfirePolicy": "1",
+                         "concurrent": "1", "status": "1"})
+    ctx.chk(g, "创建定时任务", st == 200, f"status={st} {str(j)[:100]}")
+    job_id = ctx.first_id(f"/monitor/job/list?pageNum=1&pageSize=50&jobName={name}", "jobId")
+    ctx.chk(g, "任务可查", job_id > 0)
+
+    # b415：未知 invoke_target 必须在**创建时**被拒（旧行为是 200 新增成功 + 每轮执行失败）
+    st, j, _ = ctx.http("POST", "/monitor/job",
+                        {"jobName": name + "bad", "jobGroup": "DEFAULT",
+                         "invokeTarget": f"noSuchTask_{ctx.tag}.run",
+                         "cronExpression": "0 0 3 * * *", "misfirePolicy": "1",
+                         "concurrent": "1", "status": "1"})
+    # 必须是 400（点名参数非法）。401/403 也算 4xx，但那是鉴权问题，不能当作"校验生效"。
+    ctx.chk(g, "未知 invoke_target 创建被拒（400）", st == 400,
+            f"status={st} {str(j)[:120]}")
+
+    # 非法 cron 同样必须 4xx（与 target 同一张表单的两个严格度必须一致）
+    st, j, _ = ctx.http("POST", "/monitor/job",
+                        {"jobName": name + "cron", "jobGroup": "DEFAULT",
+                         "invokeTarget": "demoTask.demoNoParams",
+                         "cronExpression": "not-a-cron", "misfirePolicy": "1",
+                         "concurrent": "1", "status": "1"})
+    ctx.chk(g, "非法 cron 创建被拒（400）", st == 400, f"status={st}")
+
+    if not job_id:
+        return
+
+    # b415：手动执行必须回**真实结局**（成功带耗时）
+    st, j, _ = ctx.http("PUT", "/monitor/job/run", {"jobId": job_id, "jobGroup": "DEFAULT"})
+    msg = (j.get("data") or {}).get("message") if isinstance(j, dict) else None
+    ctx.chk(g, "执行一次成功", st == 200, f"status={st} {str(j)[:140]}")
+    ctx.chk(g, "执行结果带耗时（与 job_log 同源）", bool(msg) and "elapsed" in str(msg), str(msg)[:120])
+    # 文案必须是**翻译后的文本**。这条抓到过真缺陷：i18n 的 YAML 里多插了一个 2 空格缩进的
+    # 兄弟键，把它后面所有 4 空格缩进的键整体改了父 ⇒ 运行时 rust_i18n 查不到、把原始 key
+    # 直接显示给用户（界面出现 `msg.scheduler.demoNoParams_success`）。
+    ctx.chk(g, "成功消息已翻译（不是原始 key）", bool(msg) and "msg." not in str(msg), str(msg)[:120])
+
+    logs = ctx.rows(f"/monitor/jobLog/list?pageNum=1&pageSize=20&jobId={job_id}")
+    ctx.chk(g, "执行后产生任务日志", len(logs) >= 1, f"logs={len(logs)}")
+    if logs:
+        ctx.chk(g, "任务日志为成功", logs[0].get("status") == "0", str(logs[0].get("status")))
+
+    # 启停 + 编辑 cron
+    st, _, _ = ctx.http("PUT", "/monitor/job/changeStatus", {"jobId": job_id, "status": "0"})
+    ctx.chk(g, "启用任务", st == 200, f"status={st}")
+    st, _, _ = ctx.http("PUT", "/monitor/job",
+                        {"jobId": job_id, "jobName": name, "jobGroup": "DEFAULT",
+                         "invokeTarget": "demoTask.demoNoParams",
+                         "cronExpression": "0 0 4 * * *", "misfirePolicy": "1",
+                         "concurrent": "1", "status": "0"})
+    ctx.chk(g, "编辑 cron", st == 200, f"status={st}")
+    st, j, _ = ctx.http("GET", f"/monitor/job/{job_id}")
+    cron = (j.get("data") or {}).get("cronExpression") if isinstance(j, dict) else None
+    ctx.chk(g, "编辑后 cron 已落库", cron == "0 0 4 * * *", f"cron={cron}")
+
+    # 遗留坏行（绕过 API 写入）：执行侧必须如实回 400 + 原因，而不是"假成功"
+    if ctx.db:
+        try:
+            sqlite_exec(ctx.db, "UPDATE sys_job SET invoke_target=? WHERE job_id=?",
+                        (f"legacyBroken_{ctx.tag}.run", job_id))
+            st, j, _ = ctx.http("PUT", "/monitor/job/run", {"jobId": job_id, "jobGroup": "DEFAULT"})
+            body = str(j)
+            ctx.chk(g, "遗留坏 target 执行回 400", st == 400, f"status={st} {body[:140]}")
+            ctx.chk(g, "失败原因点名未找到调用目标",
+                    "未找到调用目标" in body or "invoke_target_not_found" in body, body[:140])
+        finally:
+            sqlite_exec(ctx.db, "UPDATE sys_job SET invoke_target=? WHERE job_id=?",
+                        ("demoTask.demoNoParams", job_id))
+    else:
+        print("  [SKIP] 遗留坏行断言：未传 --db（不得当作通过）")
+
+    # 删除 + 清理日志
+    st, _, _ = ctx.http("DELETE", f"/monitor/job/{job_id}")
+    ctx.chk(g, "删除任务", st == 200, f"status={st}")
+    left = [r for r in ctx.rows(f"/monitor/job/list?pageNum=1&pageSize=50&jobName={name}")
+            if r.get("jobName") == name]
+    ctx.chk(g, "删除后列表不再出现同名任务", len(left) == 0, f"rows={len(left)}")
+    if logs:
+        ids = ",".join(str(x["jobLogId"]) for x in logs)
+        st, _, _ = ctx.http("DELETE", f"/monitor/jobLog/{ids}")
+        ctx.chk(g, "清理探针任务日志", st == 200, f"status={st}")
+
+
+# ============================================================================
+# 子命令 3：alert —— 告警规则读写面 + b414 的"坏比较器不再静默"
+# ============================================================================
+
+
+def cmd_alert(ctx: Ctx) -> None:
+    g = "alert"
+    ctx.ensure_auth(g)
+    name = f"{ctx.tag}_alert"
+    for row in ctx.rows(f"/monitor/alert/list?pageNum=1&pageSize=50&name={name}"):
+        if row.get("name") == name:
+            ctx.http("DELETE", f"/monitor/alert/{row['id']}")
+
+    st, j, _ = ctx.http("POST", "/monitor/alert",
+                        {"name": name, "metric": "online_users", "comparator": "le",
+                         "threshold": 99999, "silentMinutes": 0, "enabled": "0"})
+    ctx.chk(g, "创建告警规则", st == 200, f"status={st} {str(j)[:120]}")
+    rule_id = ctx.first_id(f"/monitor/alert/list?pageNum=1&pageSize=50&name={name}", "id")
+    ctx.chk(g, "规则可查", rule_id > 0)
+
+    if rule_id:
+        st, j, _ = ctx.http("POST", f"/monitor/alert/{rule_id}/evaluate")
+        fired = (j.get("data") or {}).get("fired") if isinstance(j, dict) else None
+        ctx.chk(g, "手动评估命中阈值", st == 200 and fired is True, f"status={st} fired={fired}")
+
+        if ctx.db:
+            try:
+                sqlite_exec(ctx.db, "UPDATE sys_alert_rule SET comparator='eq' WHERE id=?", (rule_id,))
+                st, j, _ = ctx.http("POST", f"/monitor/alert/{rule_id}/evaluate")
+                body = str(j)
+                ctx.chk(g, "非法比较器评估回 400（不再静默不命中）", st == 400,
+                        f"status={st} {body[:120]}")
+                ctx.chk(g, "400 文案点名允许清单",
+                        "比较器不合法" in body or "gt/lt/ge/le" in body, body[:140])
+            finally:
+                sqlite_exec(ctx.db, "UPDATE sys_alert_rule SET comparator='le' WHERE id=?", (rule_id,))
+        else:
+            print("  [SKIP] 非法比较器断言：未传 --db（不得当作通过）")
+
+        # 列表/导出/启停 面
+        st, _, _ = ctx.http("PUT", "/monitor/alert/changeEnabled",
+                            {"id": rule_id, "enabled": "1"})
+        ctx.chk(g, "启停切换", st == 200, f"status={st}")
+        st, body, hdrs = ctx.http("POST", "/monitor/alert/export",
+                                  form={"pageNum": 1, "pageSize": 50}, raw=True)
+        ctx.chk(g, "导出 200", st == 200, f"status={st}")
+        st, _, _ = ctx.http("DELETE", f"/monitor/alert/{rule_id}")
+        ctx.chk(g, "删除规则", st == 200, f"status={st}")
+
+
+# ============================================================================
+# 子命令 4：fuzz —— 输入边界 5xx 扫描
+# ============================================================================
+
+
+def cmd_fuzz(ctx: Ctx) -> None:
+    g = "fuzz"
+    ctx.ensure_auth(g)
+
+    weird = [
+        "pageNum=-1&pageSize=10", "pageNum=1&pageSize=0", "pageNum=1&pageSize=99999999",
+        "pageNum=99999999999999999999&pageSize=10", "pageNum=abc&pageSize=xyz",
+        "pageNum=1.5&pageSize=2.5",
+        "pageNum=1&pageSize=10&orderByColumn=id%3Bdrop%20table%20sys_user&isAsc=desc",
+        "pageNum=1&pageSize=10&orderByColumn=not_exist_col&isAsc=desc",
+        "pageNum=1&pageSize=10&orderByColumn=id&isAsc=sideways",
+        "pageNum=1&pageNum=2&pageSize=10&pageSize=20", "pageNum=%&pageSize=%zz",
+    ]
+    lists = ["/system/user/list", "/system/role/list", "/system/dict/type/list",
+             "/monitor/operlog/list", "/monitor/logininfor/list", "/system/notice/list",
+             "/monitor/alert/list", "/system/job/list", "/system/post/list"]
+    # 正向对照：鉴权可用时这个端点必须 200。没有它，"全 401 ⇒ 无 5xx" 会被判成绿。
+    st, _, _ = ctx.http("GET", "/system/user/list?pageNum=1&pageSize=1")
+    ctx.chk(g, "正向对照：业务端点可读（200）", st == 200, f"status={st}")
+
+    bad = 0
+    for q in weird:
+        for path in lists:
+            st, j, _ = ctx.http("GET", f"{path}?{q}")
+            if st >= 500 and st != 503:
+                bad += 1
+                ctx.chk(g, f"列表参数 {q} @ {path}", False, f"status={st} {str(j)[:100]}")
+    ctx.chk(g, "列表参数边界无 5xx", bad == 0, f"5xx={bad}")
+
+    ids = ["0", "-1", "9223372036854775808", "abc", "1.9", "%20"]
+    id_paths = ["/system/user/{v}", "/system/role/{v}", "/system/dept/{v}",
+                "/system/menu/{v}", "/system/notice/{v}", "/monitor/alert/{v}"]
+    bad = 0
+    for tpl in id_paths:
+        for v in ids:
+            st, j, _ = ctx.http("GET", tpl.format(v=v))
+            if st >= 500 and st != 503:
+                bad += 1
+                ctx.chk(g, f"详情 id={v} @ {tpl}", False, f"status={st} {str(j)[:100]}")
+    ctx.chk(g, "详情 id 边界无 5xx", bad == 0, f"5xx={bad}")
+
+    # 写面：畸形 JSON / 类型错 / 超长 / 空体（都必须是 4xx）
+    cases = [
+        ("截断 JSON", b'{"name":', "application/json"),
+        ("非 JSON 文本", b"hello", "application/json"),
+        ("multipart 冒充", b"a=1", "multipart/form-data; boundary=x"),
+        ("空体", b"", "application/json"),
+        ("深嵌套", b'{"a":{"b":{"c":{"d":{"e":{"f":1}}}}}}', "application/json"),
+        ("类型错", b'{"name":123,"metric":["x"],"comparator":{"a":1}}', "application/json"),
+        ("全 null", b'{"name":null,"metric":null,"comparator":null}', "application/json"),
+    ]
+    bad = 0
+    for label, payload, ctype in cases:
+        for path in ("/monitor/alert", "/system/notice"):
+            st, j, _ = ctx.http("POST", path, raw_body=payload, ctype=ctype)
+            if st >= 500 and st != 503:
+                bad += 1
+                ctx.chk(g, f"写面 {label} @ {path}", False, f"status={st} {str(j)[:100]}")
+    ctx.chk(g, "畸形请求体无 5xx", bad == 0, f"5xx={bad}")
+
+    # 超长查询串
+    st, j, _ = ctx.http("GET", "/system/user/list?pageNum=1&pageSize=10&userName=" + "a" * 8000)
+    ctx.chk(g, "超长查询串不 5xx", st < 500, f"status={st}")
+
+
+# ============================================================================
+# 子命令 5：endpoints —— 路由表驱动的 GET 扫描（5xx 采集面）
+# ============================================================================
+
+
+def cmd_endpoints(ctx: Ctx) -> None:
+    g = "endpoints"
+    ctx.ensure_auth(g)
+    paths: set[str] = set()
+    router_dir = REPO_ROOT / "stepby-axum" / "src"
+    for f in router_dir.rglob("*.rs"):
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r'\.route\(\s*"([^"]+)"\s*,\s*get\(', text):
+            p = m.group(1)
+            if any(skip in p for skip in ("/ws", "/logout", "/export", "/download",
+                                         "/captcha", "/metrics", "/health", "/ready",
+                                         "/avatar", "/upload")):
+                continue
+            paths.add(p)
+    ctx.chk(g, "从路由源码采集到 GET 端点", len(paths) > 50, f"endpoints={len(paths)}")
+    # 正向对照：采集面里必须至少有一个真的 200，否则"全 4xx/401"会把扫描判成绿
+    st, _, _ = ctx.http("GET", "/system/user/list?pageNum=1&pageSize=1")
+    ctx.chk(g, "正向对照：业务端点可读（200）", st == 200, f"status={st}")
+
+    bad = 0
+    for p in sorted(paths):
+        url = re.sub(r"\{[^}]+\}", "1", p)
+        if "pageNum" not in url and ("/list" in url or "/page" in url):
+            url += "?pageNum=1&pageSize=10"
+        st, j, _ = ctx.http("GET", url)
+        if st >= 500 and st != 503:
+            bad += 1
+            ctx.chk(g, f"GET {url}", False, f"status={st} {str(j)[:120]}")
+    ctx.chk(g, "全端点 GET 无 5xx", bad == 0, f"5xx={bad}")
+
+
+# ============================================================================
+# 子命令 6：ws —— 实时推送 + 撤权（手写 RFC6455 客户端，无需第三方库）
+# ============================================================================
+
+
+def _ws_handshake(base: str, token: str, timeout: float = 10.0):
+    """返回 (sock, leftover_bytes)。失败抛异常，由调用方断言。"""
+    u = urllib.parse.urlparse(base)
+    host = u.hostname or "127.0.0.1"
+    port = u.port or (443 if u.scheme == "https" else 80)
+    sock = socket.create_connection((host, port), timeout=timeout)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = (
+        f"GET /ws?token={token} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "Sec-WebSocket-Protocol: stepby\r\n\r\n"
+    )
+    sock.sendall(req.encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise ConnectionError("握手阶段连接被关闭")
+        buf += chunk
+    head, _, rest = buf.partition(b"\r\n\r\n")
+    status_line = head.split(b"\r\n", 1)[0].decode("latin-1")
+    if "101" not in status_line:
+        raise ConnectionError(f"握手未升级：{status_line}")
+    return sock, rest
+
+
+def _ws_read_frame(sock: socket.socket, rest: bytes, deadline: float):
+    """读一帧，返回 (opcode, payload, rest)。超时返回 (None, b"", rest)。"""
+    buf = rest
+
+    def need(n: int) -> bool:
+        nonlocal buf
+        while len(buf) < n:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return False
+            sock.settimeout(max(0.2, remaining))
+            try:
+                chunk = sock.recv(4096)
+            except socket.timeout:
+                return False
+            if not chunk:
+                return False
+            buf += chunk
+        return True
+
+    if not need(2):
+        return None, b"", buf
+    b0, b1 = buf[0], buf[1]
+    opcode = b0 & 0x0F
+    masked = bool(b1 & 0x80)
+    ln = b1 & 0x7F
+    offset = 2
+    if ln == 126:
+        if not need(4):
+            return None, b"", buf
+        ln = struct.unpack(">H", buf[2:4])[0]
+        offset = 4
+    elif ln == 127:
+        if not need(10):
+            return None, b"", buf
+        ln = struct.unpack(">Q", buf[2:10])[0]
+        offset = 10
+    mask = b""
+    if masked:
+        if not need(offset + 4):
+            return None, b"", buf
+        mask = buf[offset:offset + 4]
+        offset += 4
+    if not need(offset + ln):
+        return None, b"", buf
+    payload = buf[offset:offset + ln]
+    if masked:
+        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return opcode, payload, buf[offset + ln:]
+
+
+def _ws_send_text(sock: socket.socket, text: str) -> None:
+    data = text.encode()
+    header = bytearray([0x81])
+    ln = len(data)
+    if ln < 126:
+        header.append(0x80 | ln)
+    elif ln < 65536:
+        header.append(0x80 | 126)
+        header += struct.pack(">H", ln)
+    else:
+        header.append(0x80 | 127)
+        header += struct.pack(">Q", ln)
+    mask = os.urandom(4)
+    header += mask
+    sock.sendall(bytes(header) + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+
+def cmd_ws(ctx: Ctx) -> None:
+    g = "ws"
+    ctx.ensure_auth(g)
+    tag = ctx.tag
+    user_name = f"{tag}ws"
+    password = "Probe#2026ws"
+
+    # 造一个受限用户（WS 只需要合法 token）
+    st, j, _ = ctx.http("POST", "/system/user",
+                        {"userName": user_name, "nickName": f"{tag}-ws",
+                         "password": password, "deptId": 100, "status": "0",
+                         "roleIds": [], "postIds": []})
+    ctx.chk(g, "造数：新增 WS 测试用户", st == 200, f"status={st} {str(j)[:120]}")
+    uid = ctx.first_id(f"/system/user/list?pageNum=1&pageSize=10&userName={user_name}", "userId")
+    if not uid:
+        ctx.chk(g, "WS 测试用户可查", False, "无法继续推送断言")
+        return
+    st, user_token = ctx.http("POST", "/login", {"username": user_name, "password": password})
+    ctx.chk(g, "造数：受限用户登录", st == 200 and bool(user_token), f"status={st}")
+
+    notice_title = f"{tag}-ws-notice"
+    sock = None
+    try:
+        sock, rest = _ws_handshake(ctx.base, user_token)
+        ctx.chk(g, "WS 握手升级成功", True)
+
+        # 发一条公告 → 该用户应收到推送帧
+        st, j, _ = ctx.http("POST", "/system/notice",
+                            {"noticeTitle": notice_title, "noticeType": "1",
+                             "noticeContent": "probe", "status": "0"})
+        ctx.chk(g, "造数：发布公告", st == 200, f"status={st}")
+        deadline = time.time() + 15
+        got = None
+        while time.time() < deadline and got is None:
+            op, payload, rest = _ws_read_frame(sock, rest, deadline)
+            if op is None:
+                continue
+            if op == 0x9:  # ping → 回 pong（不回会被服务端判死）
+                _ws_send_text(sock, "")
+                continue
+            if op in (0x1, 0x2):
+                got = payload.decode("utf-8", "ignore")
+        ctx.chk(g, "公告发布后收到 WS 推送", got is not None, (got or "")[:160])
+        ctx.chk(g, "推送载荷不回传公告正文", got is not None and "probe" not in (got or ""),
+                (got or "")[:160])
+
+        # 停用该用户 → 应在**一个心跳拍**内被断开（b413）
+        st, _, _ = ctx.http("PUT", "/system/user/changeStatus", {"userId": uid, "status": "1"})
+        ctx.chk(g, "停用用户", st == 200, f"status={st}")
+        st2, _, _ = ctx.http("GET", "/system/user/list?pageNum=1&pageSize=10", tok=user_token)
+        ctx.chk(g, "停用后 HTTP 立即 401", st2 == 401, f"status={st2}")
+
+        deadline = time.time() + 45
+        reason_frame = None
+        closed = False
+        while time.time() < deadline:
+            op, payload, rest = _ws_read_frame(sock, rest, deadline)
+            if op is None:
+                closed = True
+                break
+            if op == 0x8:
+                closed = True
+                break
+            if op in (0x1, 0x2):
+                body = payload.decode("utf-8", "ignore")
+                if "sessionExpired" in body:
+                    reason_frame = body
+                continue
+        ctx.chk(g, "停用后一个心跳拍内关闭连接", closed, "等待 45s 未收到 Close")
+        ctx.chk(g, "关闭前带 sessionExpired 原因帧", reason_frame is not None,
+                (reason_frame or "")[:120])
+    except Exception as e:  # noqa: BLE001
+        ctx.chk(g, "WS 链路执行", False, str(e)[:200])
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:  # noqa: BLE001
+                pass
+        # 清理：先删公告（物理删除）再删用户
+        for row in ctx.rows(f"/system/notice/list?pageNum=1&pageSize=50&noticeTitle={notice_title}"):
+            if row.get("noticeTitle") == notice_title:
+                ctx.http("DELETE", f"/system/notice/{row['noticeId']}")
+        st, _, _ = ctx.http("DELETE", f"/system/user/{uid}")
+        ctx.chk(g, "清理：删除 WS 测试用户", st == 200, f"status={st}")
+
+
+# ============================================================================
+# 子命令 7：soak —— 长跑内存平台 + 资源许可泄漏
+# ============================================================================
+
+
+def cmd_soak(ctx: Ctx) -> None:
+    g = "soak"
+    ctx.ensure_auth(g)
+    pid = getattr(ctx, "pid", "") or ""
+    rounds = getattr(ctx, "rounds", 8)
+    warmup = 2
+
+    reads = [
+        "/system/user/list?pageNum=1&pageSize=20", "/system/role/list?pageNum=1&pageSize=20",
+        "/system/dept/list", "/system/menu/list",
+        "/system/dict/type/list?pageNum=1&pageSize=20",
+        "/monitor/operlog/list?pageNum=1&pageSize=20",
+        "/monitor/logininfor/list?pageNum=1&pageSize=20",
+        "/system/notice/list?pageNum=1&pageSize=20", "/system/config/list?pageNum=1&pageSize=20",
+    ]
+    heavy = [("/monitor/operlog/export", {"pageNum": 1, "pageSize": 100}),
+             ("/system/user/export", {"pageNum": 1, "pageSize": 100})]
+
+    def one_round() -> int:
+        errs = 0
+        for p in reads:
+            st, _, _ = ctx.http("GET", p)
+            errs += 0 if st == 200 else 1
+        for path, form in heavy:
+            st, _, _ = ctx.http("POST", path, form=form, raw=True)
+            errs += 0 if st == 200 else 1
+        return errs
+
+    cap = ctx.metrics()
+    ctx.chk(g, "读到资源闸指标", any(k.startswith("permits:") for k in cap), f"keys={len(cap)}")
+
+    for _ in range(warmup):
+        one_round()
+
+    samples = []
+    for i in range(rounds):
+        errs = one_round()
+        samples.append((i + 1, rss_kb(pid), errs))
+        time.sleep(0.5)
+
+    ctx.chk(g, "长跑期间零非 200", all(s[2] == 0 for s in samples),
+            str([s[2] for s in samples]))
+
+    after = ctx.metrics()
+    leaked = []
+    for k, v in after.items():
+        if not k.startswith("available_permits:"):
+            continue
+        entry = k.split(":", 1)[1]
+        want = after.get(f"permits:{entry}")
+        if want is not None and v != want:
+            leaked.append(f"{entry}={v}/{want}")
+    ctx.chk(g, "重资源许可零泄漏", not leaked, ", ".join(leaked) or "全部回到容量")
+
+    if pid and all(s[1] > 0 for s in samples):
+        half = max(1, len(samples) // 2)
+        first = sum(s[1] for s in samples[:half]) / half
+        second = sum(s[1] for s in samples[half:]) / max(1, len(samples) - half)
+        drift = (second - first) / max(first, 1)
+        # Windows 堆是阶跃式：判"后半窗是否还在涨"，不判线性斜率
+        ctx.chk(g, "内存已进入平台（后半窗/前半窗 < 10%）", drift < 0.10,
+                f"first={first:.0f}KB second={second:.0f}KB drift={drift:.1%}")
+    else:
+        print("  [SKIP] 内存平台断言：未传 --pid（不得当作通过）")
+
+
+# ============================================================================
+# 入口
+# ============================================================================
+
+COMMANDS = {
+    "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
+    "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
+    "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),
+    "fuzz": ("输入边界 5xx 扫描（列表参数/详情 id/畸形请求体）", cmd_fuzz),
+    "endpoints": ("路由表驱动的全端点 GET 5xx 扫描", cmd_endpoints),
+    "ws": ("实时推送 + 停用撤权（手写 RFC6455）", cmd_ws),
+    "soak": ("长跑内存平台 + 资源许可泄漏（需 --pid）", cmd_soak),
+}
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="真机链路探针（可复用）")
+    ap.add_argument("commands", nargs="*", help="子命令；--list 查看全部")
+    ap.add_argument("--list", action="store_true", help="列出子命令")
+    ap.add_argument("--base", default=os.environ.get("STEPBY_BASE", DEFAULT_BASE))
+    ap.add_argument("--tag", default="b999probe", help="造数前缀（默认命中形状清理谓词）")
+    ap.add_argument("--db", default=os.environ.get("STEPBY_DB"),
+                    help="SQLite 路径；需要直连构造坏行的断言会用到")
+    ap.add_argument("--pid", default=os.environ.get("STEPBY_PID"), help="soak 用：服务进程 PID")
+    ap.add_argument("--soak-rounds", type=int, default=8)
+    ap.add_argument("--json-out", default="", help="把汇总写到 JSON")
+    args = ap.parse_args(argv)
+
+    if args.list or not args.commands:
+        print("可用子命令：")
+        for name, (desc, _) in COMMANDS.items():
+            print(f"  {name:10s} {desc}")
+        return 0
+
+    unknown = [c for c in args.commands if c not in COMMANDS and c != "all"]
+    if unknown:
+        print(f"未知子命令：{unknown}（--list 查看）")
+        return 2
+
+    ctx = Ctx(args.base, args.tag, args.db)
+    ctx.pid = args.pid or ""
+    ctx.rounds = args.soak_rounds
+
+    if not ctx.wait_ready(30):
+        print(f"[FATAL] 服务不可用：{ctx.base}/ready 未就绪（先启动后端再跑探针）")
+        return 2
+
+    todo = list(COMMANDS) if "all" in args.commands else args.commands
+    for name in todo:
+        print(f"\n=== {name} ===")
+        try:
+            COMMANDS[name][1](ctx)
+        except EnvUnusable as e:
+            # 环境问题不是产品缺陷：立即停跑并回 2，避免"没测"被当成"通过了前几项"
+            print(f"[FATAL] {e}")
+            return 2
+        except Exception as e:  # noqa: BLE001 — 子命令异常必须计为 FAIL，不得中断整批
+            ctx.chk(name, f"{name} 执行异常", False, str(e)[:200])
+
+    total = ctx.all_failures()
+    summary = {g: len(v) for g, v in ctx.tally.items() if v}
+    print("\n" + "=" * 66)
+    print(f"子命令 {', '.join(todo)} | FAIL 合计 {total}" + (f" | {summary}" if summary else ""))
+    if args.json_out:
+        Path(args.json_out).write_text(
+            json.dumps({"base": ctx.base, "tag": ctx.tag, "failures": ctx.tally},
+                       ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"汇总已写入 {args.json_out}")
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

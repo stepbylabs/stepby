@@ -144,3 +144,6 @@ graphify-out/
 # 证据链以台账里的哈希/结论为准，这些临时 stdout 不是交付物；统一忽略以保工作区干净。
 /_b[0-9]*
 docs/optimization/tenant-audit.incremental.*
+
+# 服务在仓库根误启动时写出的运行日志（axum 子仓已忽略同名目录）
+logs/
