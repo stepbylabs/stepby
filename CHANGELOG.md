@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **录制回放执行记录无限增长——`sys_op_recording_run` 与 `sys_task` 均无任何运行期清理**（b407，专项链路轮）：回放运行行每次执行一条（含逐步骤 `detail_json`，单行上界 ≈ 200 步 × 响应摘录截断 = 数百 KB），任务进度中心行每次任务一条，两者此前**只有管理端逐条删除**、无任何调度清理——高频回放一年数十万行无限增长（b397 调度日志 / b398 推送记录 / b404 AI 历史同族延续，一次接两张表）。落地：每日清理轮第十一类子清理，口径跟随 job_log 先例复用 `[sys_log].retention_days`（不新增配置面、无防篡改链直接删）；run 按 `started_at` 删（running 行也可清——b177 回收器每 5 分钟先把陈旧 running 落成 failed，能活到保留期的 running 只可能是 DB 异常态）；`sys_task` 只清**终态**行（pending/running 可能还在跑，清理轮无权断言其结局；`create_time` 可空列对 `lt` 恒不匹配 ⇒ 无时间行保守不删）。判据：行为 4 测（严格 lt 边界 + 租户过滤 + **在跑行必须保住** + 过期 running 可清）+ 计数锁同批 10→12（run/task 两删除器可独立失败各占 1 处）。变异两向全红：摘 task 终态过滤 ⇒ 在跑任务被误删当场抓回（4≠2）；摘 run 接线 ⇒ 计数锁精确命中。
+
 - **归档录制的执行/绑定面三层失守（状态机一致性缺口）**（b406，专项链路轮）：`archived` 是用户显式退役标记（编辑面早已拒绝它的步骤修改），但执行面全线放行——`op_recording_replay::start` 只查租户可见性+空步骤（**归档录制照样逐步出网**）、命令绑定只查存在（**归档录制可绑成右键命令**）、前端对 `recordingStatus` 无感知（**点了才 400 是伪装可执行**）。落地三层收口：`replay::start` 拒归档（draft/ready 可跑——试跑草稿是正常工作流）；`ensure_recording_visible` 拒归档绑定；`names_by_ids` 升级 `(name,status)` 双列、`CommandVo` 带 `recordingStatus`，前端菜单项/工作台卡片禁点（aria-disabled + 灰化 + 归档提示行）+ `useCommandRun` 编排层再拦一道（store 缓存滞后兜底）。判据：集成 2 测（绑定面拒绝 + **先绑后归档的历史数据** execute 兜底——第二道校验的独立取证）+ 变异两向全红（摘执行拦截 ⇒ 归档录制照常启动回放被抓回；摘绑定拦截 ⇒ 绑定 200 成功被抓回）。
 
 - **快捷任务终态反馈断链——失败后逐步明细一步不可达 + 终态映射两份副本**（b406）：命令执行终态只弹 toast（菜单与工作台各一份逐行同款映射），`TaskProgress` 浮层不带跳转——查"哪一步失败、为什么"要手动走到录制页。落地：终态通知收敛进 `useCommandRun::notifyOutcome` **单源**（duplicate/startFailed/archived 启动阶段提示同批收敛，消费方零提示逻辑）；failed/timeout/error 改 `ElNotification` 整卡可点跳 `/tool/recording?recordingId=` 预填详情（逐步状态/失败原因/响应摘录一步可达），message 纯文本（`name` 用户输入禁 HTML 拼接）。判据：`useCommandRun` 3 测（archived 拦截不发 execute / 终态通知单源 / success 不走通知）+ vue-tsc/eslint 零债。
