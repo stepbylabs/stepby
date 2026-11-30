@@ -90,9 +90,16 @@ WS 只看 `is_some()`；同时把**租户运行时**也并入推送面判定（�
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 全量 libtest（改鉴权中间件 + 共享态 + WS） | `cargo test -j 4 --workspace --lib` | **2910 passed / 0 failed / 1 ignored**（335.47s；较 b412 的 2907 增加 3 条新判据） |
-| 受影响门禁 | `fmt / clippy / eol / iflet / hyg / doc / md / link` | 见 §六 |
+| 受影响门禁 | `doc / md / link / eol / fmt`（含 `docnum`/`docdelta` 合成夹具） | **PASS 16 / FAIL 0 / UNRUN 0** |
 | 真机 | 见 §二/§三 | 12/12 + 9/9 + 48/48 |
-| 探针残留 | `sys_user` / `sys_notice` / `sys_alert_rule` 中 `b413probe%` | 0 条 |
+| 探针残留（初检） | `sys_user` / `sys_notice` / `sys_alert_rule` 中 `b413probe%` | **9 条公告 + 4 个软删用户**（不是 0——见下） |
+| 探针残留（形状清理后） | `probeSweepSteps` + 复检 | 删 29 行（含往轮残余：dict 4 / pat 2 / post 2 / role 2 / user 6 / notice 9），**复检 0 条** |
+
+> **探针自身的教训（比残留本身更值得记）**：`POST /system/notice` 的响应体是
+> `{"code":200,"msg":"新增成功"}`——**不带 `noticeId`**。探针按 `data.noticeId` 取 id，取不到就
+> `if nid:` 静默跳过清理，"清理成功"与"根本没清理"在输出上完全同形（本轮 5 次运行累积 9 条）。
+> 产品侧删除接口本身正常（实测 `DELETE → 200` 且行确实消失）。已改为**创建后经 list 查询取 id 并断言非空**；
+> 同理，任何探针"取不到 id"都应当场失败，而不是把清理跳过当成通过。
 
 - **挂账：无**。
 - 遗留说明（非挂账）：`sys_user` 的 `status` 变更走 `revoke_credentials`（b104 收口），**所有**撤权入口
