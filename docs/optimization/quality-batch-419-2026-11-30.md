@@ -67,12 +67,12 @@
 
 | 仓 | hash | 内容 |
 |---|---|---|
-| stepby-axum | （提交后回填） | 保留期非法值收敛 + 清理区间判据单源 + 集成测/形状锁（16 文件） |
-| stepby-vue | （提交后回填） | 三页清理按时间范围 + 共享参数判据 + 守卫（10 文件） |
-| 根仓 | （提交后回填） | 台账 + CHANGELOG + 部署文档/示例配置 + 基线 2947 + 子仓指针 + 租户审计快照 |
+| stepby-axum | `1e69465` | 保留期非法值收敛 + 清理区间判据单源 + 集成测/形状锁（16 文件） |
+| stepby-vue | `8702f0a` | 三页清理按时间范围 + 共享参数判据 + 守卫（10 文件） |
+| 根仓 | `3996afb` + `0eb25e3` | 台账 + CHANGELOG + 部署文档/示例配置 + 基线 2947 + 子仓指针 + 租户审计快照 |
 
 - **变异三刀（全部当场红，`cp` 还原 + `touch` 复绿）**：① `effective_retention_days` 的 `value > 0` 改成 `>= 0` ⇒ `sys_log_retention_days_never_resolve_to_non_positive` 红；② `sys_frontend_error_handler` 的区间判据回退成 `begin_time.is_some() || …` ⇒ HTTP 集成测红（空白串被 400 拒绝，而非回落 7 天保留期）；③ operlog 页改回 `cleanOperlog()` ⇒ `cleanRangeWiring` 红。
-- **悬挂提交**：提交后按 `dangling_audit.py` 复审并处置 lint-staged 备份（见 §六补记）。
+- **悬挂提交**：vue 提交时 lint-staged 留下 1 枚备份 `b615688`（tree=`1b8274a` = HEAD `8702f0a` 整树、`git diff` 空输出）——按「先归档、再登记」并入 `refs/archive/lint-staged-backups`（链尾 `e026f51`），`dispositions` 写入逐枚证据；`--update-baseline` 后复审 **27 枚 = 基线，无新增**。
 - **基线同步**：`AGENTS.md` / `TESTING.md` / `docs/optimization/current-baselines.json` 同批更新为 **2947**；`tenant-audit.json/report.md` 为门禁重扫产物（601→602 文件，无新增候选）。
 
 ## 七、挂账
