@@ -76,6 +76,7 @@
 | 前端 | `vue-tsc` 通过；prettier / eslint 干净；受影响测试集（导出守卫 + `useCrudTable` ×2 + `TaskProgress`）**112 passed / 0 failed** |
 | 静态 | `cargo check` 通过；`cargo fmt --check` FMT=0；`cargo clippy --workspace --all-targets` CLIPPY=0（首跑 101 是 `assertions_on_constants`，见 §八） |
 | 文档/卫生门禁 | `doc / heading / mdtable / nclaim / dupdoc / docnum / eol / docdelta / hyg / sensit / console / rusthyg / iflet / pcd / recover` 两批 **27 PASS / 0 FAIL / 0 UNRUN**（`/tmp/b418_gates_docs.log`） |
+| 全量门禁电池（127 把） | **PASS 119 / FAIL 0 / UNRUN 8**，与开轮基线逐项一致（无回归），1374s，`/tmp/b418_gates_baseline.log`（仓根 `_b418_baseline.*` 已 gitignore）。8 项 UNRUN 均为设计内：`docdelta`（提交前判据，提交后无差异对象）、`actsynth/actgate/perfthrottle/backendlog/operlog/endpcov/clickfail`（需 e2e/后端运行窗口）。电池在**代码终态**上整跑；此后仅文档增量（台账回填 + 基线数字），文档族门禁已在提交前（18 PASS）与提交后（10 PASS / docdelta UNRUN）各复跑一次 |
 | 探针残留 | 按形状谓词（`realtime_probe.exec` 调 `residue-cleanup.mjs` 的 `probeSweepSteps`）实删 **11 行 / 6 表**（users 5、depts 2、role 1、post 1、dict_type 1、dict_data 1），来源是 b415–b417 期间中断的探针轮次 |
 
 ## 六、落地与收口
