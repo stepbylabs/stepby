@@ -9,7 +9,7 @@
 
 | 腿 | 做法 | 结论 |
 |---|---|---|
-| ① 静态判据 | 整副门禁电池（`scripts/run-gates.py`，127 把 / 1105s） | **PASS 119 / FAIL 0 / UNRUN 8**（UNRUN 全部为设计内：`docdelta` 提交前判据、`actsynth`/`actgate`/`perfthrottle`/`clickfail` 需浏览器、`backendlog`/`operlog`/`endpcov` 需在线服务） |
+| ① 静态判据 | 整副门禁电池（`scripts/run-gates.py`，127 把） | 改动前 **PASS 119 / FAIL 0 / UNRUN 8**（1105s）；收尾复跑 **PASS 120 / FAIL 0 / UNRUN 7**（1215s，`docdelta` 由 UNRUN 转 PASS）。UNRUN 全部设计内：`actsynth`/`actgate`/`perfthrottle`/`clickfail` 需浏览器、`backendlog`/`operlog`/`endpcov` 需在线服务 |
 | ② 真机链路 | 起真实二进制（SQLite + local 共享态），全端点打一遍 + 业务流程往返 | **134 个 GET 端点 0 个 5xx**；48 条业务断言全绿；唯一发现是**测试造数的清理面**（见 b410-1） |
 
 真机腿的覆盖面：登录 / getInfo / getRouters / 186 条 GET 端点（跳过 69 条需路径参数或会改状态的）/
@@ -55,15 +55,27 @@ sys_pat.name             族="bN-probe-pat"    值="b410-probe-pat"
 4. **公告成对**不变式由推导保证：`sys_notice` 的步骤前自动插入 `sys_notice_read` 子查询删除
    （直连 SQL 绕过产品侧的级联事务，这是 `findUnpairedNoticeCleanup` 已经钉住的规则）。
 
+### 补强（同轮自审发现）：父表按形状删时必须先清子表
+
+第一版只处理了 `sys_notice` 这一对（因为成对判据会红）。但**其余父表**（`sys_user` / `sys_role` /
+`sys_post` / `sys_dept` / `sys_tenant` / `flow_demo_doc`）按形状删掉父行后，子行会成永久孤儿——
+产品侧是**事务级联**，直连 SQL 绕过它。本轮造数恰好先经 API 软删（静态步骤已清链），所以没暴露；
+换个轮次留下**活跃**探针用户（不软删直接删）就会让「跨表孤儿」判据下一轮红。
+
+落法：显式登记 `PROBE_SWEEP_CHILD_REFS`（**只登记已有孤儿判据的那几对**，与 `ORPHAN_CHECKS` 同步扩），
+按父表主键推导 `DELETE FROM <child> WHERE <col> IN (SELECT <pk> FROM <parent> WHERE <形状>)`，
+并排在父表步骤**之前**。
+
 ### 判据（可证伪，双向）
 
-`test-data-audit --selftest` 由 98 条增至 **107 条**，新增 9 条：
+`test-data-audit --selftest` 由 98 条增至 **109 条**，新增 11 条：
 
 | 判据 | 方向 |
 |---|---|
 | 形状清理覆盖非豁免表（`sys_user`）、且**不得**出现 `sys_oper_log` | 正向 + 证据表保护 |
 | 命中 `b410probe_deleted_1` / `b410-probe-pat` / `b410_smoke_x` | 三种真实分隔符形态 |
 | 不命中 `backup-probe`（无轮次前缀）/ `b410sales`（无信号词） | 反向（不许误删） |
+| `sys_user_role` **序位**先于 `sys_user`；`sys_notice_read` 序位先于 `sys_notice` | 顺序（只判"有没有"会让顺序反了的实现照样绿） |
 | 同一行在**不含**形状清理的判据面下必被判盲区 | 证明判据可证伪（否则恒绿） |
 | 同一行在**含**形状清理的判据面下不再报 | 证明修复真的生效 |
 
@@ -127,13 +139,20 @@ sys_pat.name             族="bN-probe-pat"    值="b410-probe-pat"
 | 全门禁电池（改动前） | `python scripts/run-gates.py --quiet` | `PASS 119 / FAIL 0 / UNRUN 8`，1105s |
 | 数据面（改动后） | `--only testdata --only dbstate` | 3/3 PASS |
 | 受改动影响面（改动后） | `--only fmt --only clippy --only iflet --only hyg --only testdata --only dbstate --only prodsynth` | 11/11 PASS（clippy 41.1s，`-D warnings` 零债） |
-| 审计自检（改动后） | `node tests/e2e/test-data-audit.mjs --selftest` | `SYNTH_OK 107 条双向` |
+| 审计自检（改动后） | `node tests/e2e/test-data-audit.mjs --selftest` | `SYNTH_OK 109 条双向` |
 | 数据审计（改动后，停库） | `node tests/e2e/test-data-audit.mjs --gate` | `✅ 全部判据为 0` |
-| 后端全量单测（改共享工具必跑） | `cargo test -j 4 --workspace --lib` | 见 §七 |
+| 后端全量单测（改共享工具必跑） | `cargo test -j 4 --workspace --lib` | **2901 passed / 0 failed / 1 ignored**（339s） |
+| 行尾纪律（编辑工具写回 CRLF 后归一） | `python scripts/eol_discipline.py` | `[OK] 三仓工作树/索引行尾全部等于 .gitattributes 声明` |
+| 悬挂提交（两次 vue 提交各留 1 枚 lint-staged WIP） | `python scripts/dangling_audit.py` | 两枚备份 `916c170` / `652b4dd` 的 `^{tree}` 均 **逐字符等于** 当次 HEAD 的 tree ⇒ 内容已被提交完整覆盖；归档包装 `39e7e20` / `b616694` 并入 `refs/archive/lint-staged-backups`，dispositions 双条登记 ⇒ `✅ 无新增不可达提交` |
 | 真机冒烟 | `_scratch/b410_api_probe.py` + `b410_flows.sh` | 134 端点 0×5xx；48/48 断言 |
 | 格式 | `npx prettier --check`（两个改动 JS） | 通过 |
 
 ## 七、收尾
 
 - **挂账：无**。两条立案均已落地并附可证伪判据；六条"看起来像缺陷"的现象逐条回码定性为契约/口径。
-- 全量 libtest 结果：`cargo test --workspace --lib` 见本轮提交说明与 CHANGELOG 附注。
+- 全量 libtest：`cargo test -j 4 --workspace --lib` ⇒ **2901 passed / 0 failed / 1 ignored**（339.28s）。
+- 提交：`stepby-axum e14c2ae`（抢锁单源）/ `stepby-vue e31a62a` + `bdd1c79`（形状清理 + 级联）/ 根仓
+  `61b2aaf` / `c3d18f8` / `f4854bd`（台账、CHANGELOG、指针、悬挂基线）。
+- 收尾复跑全门禁电池作为本轮证书：**PASS 120 / FAIL 0 / UNRUN 7**（1215s），UNRUN 7 条全部为
+  浏览器/在线服务依赖（`actsynth` / `actgate` / `perfthrottle` / `clickfail` / `backendlog` /
+  `operlog` / `endpcov`），与改动前那轮（119/0/8）相比 `docdelta` 由 UNRUN 转 PASS。
