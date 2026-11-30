@@ -45,6 +45,18 @@
 | 开轮全量电池 | PASS 119 / FAIL 1（tsexport，④ 已修）/ UNRUN 7（需在线服务或提交前判据）；eolsynth/eolcheck 本轮 PASS |
 | ts-rs 导出审计 | 88/88 逐字比对通过 |
 
-## 五、挂账
+## 五、落地与收口
+
+| 仓 | 提交 |
+|---|------|
+| stepby-axum | `09bded5` fix(scheduler,b415)：结局回传 + 存在性闸 + registry::has + locales 重编触发 |
+| stepby-vue | `3f47dee` feat(monitor)：执行一次按结局分弹窗；`c43df85` fix(ws)：重连抖动 |
+| 根仓 | `b30c3a7` 探针入库+台账；`abdfd47` submodule bump + 悬挂基线 |
+
+- lint-staged 留下 2 枚 WIP（95d7ee2/157d5c3）：树哈希尺取证（tree=35eab4b = c43df85 整树，diff 空输出）→ 归档包装 `10e9326d` 并入 `refs/archive/lint-staged-backups` → dispositions 逐枚证据 → 基线更新。
+- 悬挂复审：**无新增**（vue 存量 23 枚均在基线内）。
+- 三仓工作树干净；无残留服务进程。
+
+## 六、挂账
 
 无。
