@@ -13,7 +13,7 @@
 |---|------|------|------|
 | 1 | **`[sys_log].*_retention_days` 配 0 会在每日清理轮清空整表** | 回码：`cleanup_expired_logs_inner` 把 `config.sys_log.retention_days` 直接代入 `now - Duration::days(n)` 作物理删除 cutoff；`n = 0` ⇒ cutoff = 此刻 ⇒ `delete_older_than(now)` 删光。同一函数里 `[log].file_retention_days = 0` 却是"显式禁用"（`cleanup_expired_log_files` 返回 `Ok(None)`）——**同一清理轮、同名族、相反语义** | 五个 `*_retention_days` 只有 `frontend_vital_retention_days` 做了 `>0` 校验（其注释已写明"`Duration::days(0)` 等于把整表埋点删光。一个笔误的负数造成数据销毁"），其余五个键**没有同一道防线**——同一族判据只写了一处。CI/单测看不见：SQLite 不校验任何东西，删除是合法 SQL |
 | 2 | **清理入口"是否按区间"判据有三份，空白串会退化成全表删除** | 回码：`sys_logininfor_handler:239` / `sys_frontend_error_handler:178` 用 `begin_time.is_some() \|\| end_time.is_some()`；service 又把空白解析成 `None`，最终 `delete_by_time_range(None, None, scope)` ⇒ 删本租户全部行。`sys_oper_log_handler:155` 已是修过的版本（trim + 两侧齐备 + 倒置 400），并在注释里记录了旧缺陷 | b221 修 operlog 时没有横向检索到另外两个同类入口；三个 service 的严格度也不同（operlog 两侧齐备，另两个允许单侧/全空）。operlog 的注释本身就是"这个形状会清空全部"的实证 |
-| 3 | **三页"清空"按钮都不带时间范围，用户筛了日期也删全部** | 回码：`views/monitor/operlog/index.vue:709` `cleanOperlog()`、`logininfor/index.vue:447` `cleanLogininfor()`、`frontendError/index.vue:486` 只在前端拼日期（后来者），后端三个端点**都支持** `beginTime/endTime` 却无人调用——能力死面 + 危险默认（登录日志无参分支是整表清空，operlog 保留 30 天、frontendError 保留 7 天） | 后端能力先落地（b221），前端只接了"无参清空"；三页的确认文案又都写着"清空所有"，把"筛完再清空"的预期固化成全删 |
+| 3 | **三页"清空"按钮都不带时间范围，用户筛了日期也删全部** | 回码：`views/monitor/operlog/index.vue:709` `cleanOperlog()`、`logininfor/index.vue:447` `cleanLogininfor()`、`frontendError/index.vue:486` 只在前端拼日期（后来者），后端三个端点**都支持** `beginTime/endTime` 却无人调用——能力死面 + 危险默认（登录日志无参分支是整表清空，operlog 保留 30 天、frontendError 保留 30 天） | 后端能力先落地（b221），前端只接了"无参清空"；三页的确认文案又都写着"清空所有"，把"筛完再清空"的预期固化成全删 |
 
 ## 二、修法（全部真实现，无占位）
 
@@ -67,11 +67,11 @@
 
 | 仓 | hash | 内容 |
 |---|---|---|
-| stepby-axum | `1e69465` | 保留期非法值收敛 + 清理区间判据单源 + 集成测/形状锁（16 文件） |
+| stepby-axum | `1e69465` + `5504944` | 保留期非法值收敛 + 清理区间判据单源 + 集成测/形状锁（16 文件） |
 | stepby-vue | `8702f0a` | 三页清理按时间范围 + 共享参数判据 + 守卫（10 文件） |
 | 根仓 | `3996afb` + `0eb25e3` | 台账 + CHANGELOG + 部署文档/示例配置 + 基线 2947 + 子仓指针 + 租户审计快照 |
 
-- **变异三刀（全部当场红，`cp` 还原 + `touch` 复绿）**：① `effective_retention_days` 的 `value > 0` 改成 `>= 0` ⇒ `sys_log_retention_days_never_resolve_to_non_positive` 红；② `sys_frontend_error_handler` 的区间判据回退成 `begin_time.is_some() || …` ⇒ HTTP 集成测红（空白串被 400 拒绝，而非回落 7 天保留期）；③ operlog 页改回 `cleanOperlog()` ⇒ `cleanRangeWiring` 红。
+- **变异三刀（全部当场红，`cp` 还原 + `touch` 复绿）**：① `effective_retention_days` 的 `value > 0` 改成 `>= 0` ⇒ `sys_log_retention_days_never_resolve_to_non_positive` 红；② `sys_frontend_error_handler` 的区间判据回退成 `begin_time.is_some() || …` ⇒ HTTP 集成测红（空白串被 400 拒绝，而非回落 30 天保留期）；③ operlog 页改回 `cleanOperlog()` ⇒ `cleanRangeWiring` 红。
 - **悬挂提交**：vue 提交时 lint-staged 留下 1 枚备份 `b615688`（tree=`1b8274a` = HEAD `8702f0a` 整树、`git diff` 空输出）——按「先归档、再登记」并入 `refs/archive/lint-staged-backups`（链尾 `e026f51`），`dispositions` 写入逐枚证据；`--update-baseline` 后复审 **27 枚 = 基线，无新增**。
 - **基线同步**：`AGENTS.md` / `TESTING.md` / `docs/optimization/current-baselines.json` 同批更新为 **2947**；`tenant-audit.json/report.md` 为门禁重扫产物（601→602 文件，无新增候选）。
 
