@@ -10,7 +10,8 @@
 | 立案 | **2 条**（同一根因的两面）：未知比较器静默永不触发 / 告警清单四处副本且无判据 |
 | 落法 | 指标与比较器改**枚举 + 穷尽匹配**（编译期保证实现完整）+ 评估期显式失败 + 失败数进摘要 + 跨端契约锁 |
 | 真机 before/after | 同一条坏规则：改前 `200 {fired:false,"未命中条件（eq 99999）"}`（无声）→ 改后 `400 比较器不合法（仅允许 gt/lt/ge/le）` |
-| 全量 libtest | **2913 passed / 0 failed / 1 ignored**（较上轮 2910：+4 新判据 −1 被替代） |
+| 开轮全电池（扫描器） | **PASS 118 / FAIL 2 / UNRUN 7**（127 把，1658s）；2 条 FAIL 是编辑期 CRLF，最终字节复跑 `eol/fmt/clippy` **PASS 4 / FAIL 0** |
+| 全量 libtest（**最终字节上**复跑） | **2913 passed / 0 failed / 1 ignored**（358.16s；较上轮 2910：+4 新判据 −1 被替代） |
 | 挂账 | 无 |
 
 ## 二、立案 b414-1：未知比较器 = 静默永不触发（同一条坏行，两条路径两个严格度）
@@ -125,7 +126,7 @@
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 受影响单测 | `cargo test --lib sys_alert_service` | **11 passed / 0 failed** |
-| 全量 libtest（改共享类型 + 文案） | `cargo test -j 4 --workspace --lib`（门禁 `libtest`） | **2913 passed / 0 failed / 1 ignored**（359.40s） |
+| 全量 libtest（改共享类型 + 文案） | `cargo test -j 4 --workspace --lib`（门禁 `libtest`） | **2913 passed / 0 failed / 1 ignored**（359.40s）；提交前在**最终字节**上再跑一次：**2913/0/1**（358.16s） |
 | 受影响门禁 | `run-gates.py --only eol --only fmt --only clippy` | **PASS 4 / FAIL 0**（clippy 首轮红两处：`assert_eq!(…, true)` 的 `bool_assert_comparison`、`fn_body(&src, …)` 的 `needless_borrow`——`include_str!` 已是 `&str`；改后复跑绿） |
 | 文档面门禁 | `--only doc --only md --only link --only prettier --only eslint` | PASS（同批 19/1/1，唯一 FAIL 即上述 clippy，UNRUN `docdelta` 为提交前判据、设计内） |
 | 行尾 | `python scripts/eol_discipline.py` | `[OK] 三仓工作树/索引行尾全部等于 .gitattributes 声明`（编辑工具把 5 个文件整篇写成 CRLF，已按声明归一） |
@@ -137,7 +138,8 @@
 |---|---|---|
 | `/metrics` 无 token 可访问 | `GET /metrics` → 200；`config_schema.rs:89` 有 `monitor.metrics_token`，`health.rs:300` 仅在配置非空时校验 `Authorization`，文档写明"生产建议配置 token 或反代限源" | **设计内**（可选鉴权 + 部署侧收口），非缺陷 |
 | 打 200 条不存在路径后 `/metrics` 行数 +24（非 +200） | 指标里 `grep -c nonexistent` = **0** | **非缺陷**：未匹配路径归一到固定标签，基数不随路径值增长 |
-| 长跑 RSS 从 78MB 阶跃到 116MB 后空闲 60s 不回落 | **决定性实验**：同一进程再跑 25 轮同负载（累计 50 轮 ≈ 700 请求、75 次导出 + 50 次链校验），RSS `116.5MB → 107.4MB（**−7.8%**）`，全程在 104~107MB 平台内震荡；`available_permits` 始终等于声明容量；`/metrics` 基数不增长；50 轮**零非 200** | **非泄漏**：Windows 堆是阶跃式（arena 不够时一次性向 OS 要一大块），线性斜率会把"一次阶跃"误判成"持续泄漏"——判据已改为"后半窗均值相对前半窗 < 10%" |
+| 长跑 RSS 从 78MB 阶跃到 116MB 后空闲 60s 不回落 | **两个独立进程窗口**：<br>① 30 轮窗口：`74.6 → 77.8 → 79.1 →(阶跃) 117.0 → 121.7 → 83.8MB`——到第 30 轮**自己回落到 83.8MB**（峰值 121.7MB，极差 45.9MB，非单调）；<br>② 50 轮窗口（同进程续跑）：`116.5MB → 107.4MB（−7.8%）`，104~107MB 平台震荡；<br>两窗口全程 `available_permits` == 声明容量、`/metrics` 基数不增长、**零非 200** | **非泄漏**：Windows 堆是阶跃式（arena 不够时一次性向 OS 要一大块，也可能整体归还），线性斜率会把"阶跃 + 回落"误判成"持续泄漏"——判据已改为"后半窗均值相对前半窗 < 10%"（`_scratch/b414_soak2.py`） |
+| 开轮全电池有 2 条 FAIL（`eolsynth`/`eolcheck`） | 电池 1658s 跑到行尾门禁时，本轮正在用编辑工具写文件（整篇 CRLF）；最终字节上 `run-gates.py --only eol --only fmt --only clippy` → **PASS 4 / FAIL 0** | **非缺陷**：编辑期中间态，最终字节已归一（`eol_discipline.py` `[OK]`） |
 | 探针首版报「每轮 1 个非 200」 | 逐端点复测：`POST /monitor/operlog/verify-chain` → **405** | 探针方法错（该路由是 GET），非产品缺陷；探针已改 GET 后 0 非 200 |
 | 首版长跑判据判 FAIL（增长 32% / 斜率 2029KB/轮） | 基线取在"刚登录、还没预热"的时刻，且用线性斜率判阶跃 | 判据口径错（预热被当成泄漏、阶跃被当成线性），已改为"预热 5 轮丢弃 + 后半窗漂移" |
 
