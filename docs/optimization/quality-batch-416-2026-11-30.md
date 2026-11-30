@@ -79,7 +79,14 @@
 
 ## 六、落地与收口
 
-（提交后补记三仓 hash）
+| 仓 | 提交 |
+|---|------|
+| stepby-axum | `8c87cd5` fix(auth,b416)：锁定计数键单源化 + 解锁/重置/停用真清零 + 判据字符边界（8 文件，+473/−120） |
+| stepby-vue | `4fedebe` fix(monitor,b416)：解锁成功后刷新 + 只收有用户名行 + 文案澄清（3 文件） |
+| 根仓 | `69b2324` docs(quality,b416)：台账/CHANGELOG/探针与采集面修复/子仓指针（6 文件） |
+
+- **悬挂提交**：vue 提交时 lint-staged 留下 `c1c1664`——树哈希尺 `c1c1664^{tree}` = `HEAD(4fedebe)^{tree}` = `551a77f6…`，`git diff --name-only` 0 文件 ⇒ 无独有内容；以旧归档 tip `10e9326` 与本枚为父生成包装 `a653167`（tree=HEAD^{tree}）并入 `refs/archive/lint-staged-backups`，dispositions 逐枚证据（40 位 sha）写入基线，`--update-baseline` 后复审 **0 新增**（27 枚均在基线内）。
+- 运行期资源：本轮启动的后端进程已停止；三仓工作树干净。
 
 ## 七、挂账
 
