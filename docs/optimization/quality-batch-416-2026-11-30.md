@@ -87,6 +87,7 @@
 
 - **悬挂提交**：vue 提交时 lint-staged 留下 `c1c1664`——树哈希尺 `c1c1664^{tree}` = `HEAD(4fedebe)^{tree}` = `551a77f6…`，`git diff --name-only` 0 文件 ⇒ 无独有内容；以旧归档 tip `10e9326` 与本枚为父生成包装 `a653167`（tree=HEAD^{tree}）并入 `refs/archive/lint-staged-backups`，dispositions 逐枚证据（40 位 sha）写入基线，`--update-baseline` 后复审 **0 新增**（27 枚均在基线内）。
 - 运行期资源：本轮启动的后端进程已停止；三仓工作树干净。
+- 基线同步：`AGENTS.md` / `TESTING.md` / `docs/optimization/current-baselines.json` 的 libtest 基线同批更新为 **2921**（`doc_num_guard` 双向核对：文档 = JSON = 实测；只改一处会红，本轮实测先红后绿）。
 
 ## 七、挂账
 
