@@ -7,6 +7,8 @@
 
 ### 修复
 
+- **`GET /common/download` 与 `/common/download/resource` 只发自定义头 `download-filename`，不发标准头 `Content-Disposition`**（b423）：两个端点共用 `handler::common_handler::build_download_response`，而它只插自定义头。SPA 读自定义头 ⇒ 界面上完全看不出来；但 `Content-Disposition` 才是文件名的标准载体，`wget -OJ` / `curl -OJ` / 第三方集成读 `headers` 拿到的是空文件名，只能从 URL 猜——而这条链带 `delete=true` 时是**边下边删**，猜错就再也取不回来。成因是 b365 立的"下载响应头必须成对、一律走 `apply_download_headers`"只把**编码**收编到单一实现、没把**响应头对**收编到单一构造点，于是它自己点名的第一个站点反而漏了。现改为调用 `http_download::apply_download_headers`（两个头由同一处生成、指向同一个最终名；扩展名继承沿用 b421 的窄口径 ⇒ 已带扩展名的调用点零行为变化），并把该文件补进既有形状锁的活性正控，另新增形状锁 `download_filename_header_is_paired_with_content_disposition`（生产面出现 `from_static("download-filename")` 时必须同时有 `apply_download_headers(` 或 `.expose_headers(`；并断言"出现该头的文件集合恰好是 CORS 暴露清单"——集合塌陷或冒出第二处都判红）。判据：`download_header_tests` 两测（中文名走 RFC5987 变体且两头同源 / ASCII 名不臆造扩展名）+ 探针 `upload` 子命令两条真机断言。变异：回退为只插自定义头 ⇒ 三条判据同时红，而**既有的"只能由单一模块构造"锁保持绿**——证明"只插一半"确实不在那把旧锁的视野内。
+
 - **前端下载通道此前丢掉了服务端的本地化文件名**（b422）：后端 b365 起就在写 `download-filename`（percent-encoded），但 `utils/request.download()` 只用调用方自己拼的 `operlog_<时间戳>.xlsx`——"写了没接线"断在前端这一侧。现响应拦截器把该头解码后挂到 Blob 的 `_filename` 上，`download()` 新增 `preferServerName` 选项：**仅在调用方没指定名字时**采用服务端名（`useCrudTable.handleExport` 据此传 `!explicitName`），页面显式覆写文件名的契约保持不变（`handleExport('x.xlsx')` 仍存成 `x.xlsx`）。判据：`request.download.test.ts` 两条（开启时存成「操作日志.xlsx」/ 不开启时仍存 `my.xlsx`）+ `useCrudTable.test.ts` 三处断言补上第四实参。
 
 - **16 条 xlsx 导出的下载文件名与工作表名不同源：中文用户下载到 `oper_log.xlsx`，打开后工作表却叫「操作日志」**（b422）：b421 补了缺失的 `.xlsx` 后缀，但两个名字仍各自一份（文件名是 ASCII 基名、工作表名是 `crate::tr!("excel.sheet.*")`）。现第二实参改为与第一实参**同一个** `tr!` 表达式（复用既有键，不新增 i18n 键）⇒ 文件名、工作表名、`Content-Disposition` 三者恒等，中文环境回 RFC5987 的 `filename*=UTF-8''%E5%AE%A1…`、英文环境回 `Approval Documents.xlsx`。判据：形状锁 `export_filename_is_the_same_localized_text_as_sheet_name`（逐调用点比对两个实参，括号配平取参；采集面下限 16 个调用点）+ 真机断言（zh 解码后 == 审批单据.xlsx、en == Approval Documents.xlsx）。变异：任一处改回 ASCII 基名 ⇒ 锁红并点名该文件。
@@ -16,6 +18,8 @@
 - **审批流"撤回"的响应体回显动作前状态：撤回成功却回 `status: "pending"`，而该轮待办已是 `cancelled`、单据已是 `withdrawn`**（b421）：`withdraw()` 把事务**前** `task_by_id` 取到的 `task` 原样拼进 `FlowActOutcome`，而 handler 直接把它当 `data` 回给客户端（`POST /system/flow/demo/{docId}/withdraw` 的契约是 `AjaxResult<SysFlowTaskModel>`）⇒ 调用方拿到的状态与库里的既成事实相反。同文件另外四处构造点（`transfer` / `delegate` / `countersign_del` 提交后重载、`approve/reject` 与 `countersign_add` 用 `outcome.task = self.task_by_id(...)`）都是对的——同一件事五处实现、四处对一处错。现撤回分支改为提交后重载，五个构造点全部回载动作后状态。判据：`flow::test_flow_withdraw` 新增响应体断言（`data.status == "cancelled"`）+ 形状锁 `act_outcomes_return_post_action_task_not_pre_action_snapshot`（生产视图里每个 `Ok(FlowActOutcome {` 之后必须出现重载，锁的是**构造形态**而非"withdraw 这个词"，新加动作自动受约束；采集面下限 4 个构造点防止锚点失配导致恒真）。变异验证：把撤回改回快照 ⇒ 形状锁与集成测试同时转红。
 
 ### 变更
+
+- **前端 i18n 补"双语命名占位符集合必须对等"判据**（b423）：后端 `common/i18n.rs` 的 `placeholder_problems` 早已把"双语占位符集合不等 ⇒ 中文正常、英文带字面量（或反之），只在切换语言时暴露"列为硬判据，前端这边只有**键集对等**与**禁位置占位**，缺第三条。缺口是真实的：`t('k', { count })` 只要一侧写成 `{total}` 或漏写，另一侧就渲染出少一个数字的句子——键在、值也在、vue-i18n 不报警，只有切到那个语言的人看得见。口径两条：`{'...'}` 字面量消息豁免（里面的 `{{variable}}` 是给人看的占位示例，如 `msg.template.var.hint`，不豁免会把它判成"英文多一个占位符"），双语共有键数下限 1000（语言包 import 塌成 `{}` 时不得把"零处不一致"读成通过）。变异：给 `common.confirm` 追加 `{n}` ⇒ 判据红并点名 `common.confirm  zh:[n]  en:[]`。
 
 - **`tenant-audit.mjs` 白名单损坏不再"按空处理"**（b421）：此前 `scripts/tenant-audit-allow.json` 解析失败只打印一行 `[warn]` 然后按空表继续，于是每条已登记豁免都重新变成候选——b420 实测一次报出 142 条"新增"（其中 133 条是假缺陷），把"判据源坏了"报成"代码里冒出 133 条新问题"。现改为 `EXIT 2` + `UNRUN` 措辞，与同文件 `baselineVerdict` 的"基线缺失 ⇒ 本轮不作数"统一，并在报错里点名常见坑（说明文字里用了 ASCII 双引号）。判据：向白名单注入语法错误后 `--full --gate` 必须 `EXIT 2`；还原后仍 `PASS`。
 

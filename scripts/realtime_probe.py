@@ -1221,6 +1221,17 @@ def cmd_upload(ctx: Ctx) -> None:
         ctx.chk(g, "下载 200", st == 200, f"status={st}")
         ctx.chk(g, "下载内容与上传逐字节一致", blob == PNG_1X1,
                 f"got={len(blob)}B want={len(PNG_1X1)}B")
+        # b423：下载响应必须是**头对**——`Content-Disposition` 给标准客户端
+        # （wget -OJ / curl -OJ / 第三方集成读 headers），`download-filename` 给 SPA。
+        # 此前这里只发自定义头，SPA 看不出问题、标准客户端拿不到文件名；而
+        # `/common/download?delete=true` 是**边下边删**，名字猜错就再也取不回来。
+        cd = hdrs.get("content-disposition") or ""
+        dfn = hdrs.get("download-filename") or ""
+        ctx.chk(g, "下载带标准头 Content-Disposition（attachment）",
+                cd.startswith("attachment;"), f"Content-Disposition={cd!r}")
+        ctx.chk(g, "download-filename 解码后等于服务端文件名（与标准头同源）",
+                bool(dfn) and urllib.parse.unquote(dfn) == saved_name,
+                f"download-filename={dfn!r} saved={saved_name!r}")
 
     # ---------- 非法扩展名必须拒绝（白名单是唯一防线，绝不能"存了再说"） ----------
     bad_body, bad_ct = multipart_one("file", f"{p}.exe", b"MZ\x90\x00fake", "application/octet-stream")
@@ -1813,6 +1824,182 @@ def cmd_flow(ctx: Ctx) -> None:
 # 入口
 # ============================================================================
 
+def cmd_routers(ctx: Ctx) -> None:
+    """登录态路由契约 + 三条**零覆盖**链路的拒绝面。
+
+    为什么单独成一条：`GET /getRouters` 是**每次登录、每次刷新页面都要打**的端点
+    （前端拿它注册 vue-router 并渲染侧边栏），而它此前从未被任何子命令触达。
+    它吐的是**派生结构**：任一前提被菜单数据破坏，前端表现是"菜单点得动但内容区空白"
+    或"侧边栏多出一个没有标题的空项"，而服务端永远 200 —— HTTP 层抓不到。
+
+    另两条同样零覆盖且属安全面：
+    - `GET /common/download` 与 `/common/download/resource` 的**路径穿越拒绝**
+      （`fileName` 带 `..`/分隔符必须 400）。它们是"能把服务器任意文件读出来"的入口，
+      判据此前只存在于单测里，真机从未验证过这两条路由挂在哪个中间件之后；
+    - `GET /common/global-search` 的**通配符净化**（`%`/`_` 净化后为空必须不打 DB，
+      否则 `q=%%` 就是一次全表 LIKE）。同样只有单测、真机零断言。
+
+    本节刻意**只读不写**：三条链路都不造数，跑完无需清理（不触碰 testdata 判据）。
+    """
+    import urllib.parse as _up
+
+    g = "routers"
+    ctx.ensure_auth(g)
+
+    # ---------- A. /getRouters：前端路由注册的全部前提 ----------
+    st, j, _ = ctx.http("GET", "/getRouters")
+    nodes = j.get("data") if isinstance(j, dict) else None
+    if not ctx.chk(
+        g,
+        "getRouters 200 且返回数组",
+        st == 200 and isinstance(nodes, list),
+        f"status={st} type={type(nodes).__name__}",
+    ):
+        return
+    ctx.chk(g, "路由树非空（采集面活性）", len(nodes) > 0, f"顶层 {len(nodes)} 个")
+
+    flat = []
+
+    def walk(items, depth=0, parent=""):
+        for n in items or []:
+            flat.append((depth, parent, n))
+            walk(n.get("children") or [], depth + 1, n.get("path"))
+
+    walk(nodes)
+
+    names = [n.get("name") for _d, _p, n in flat]
+    dup = sorted({x for x in names if x and names.count(x) > 1})
+    ctx.chk(
+        g,
+        "route name 全局唯一（重名会让 Vue Router 静默丢弃后注册的那条）",
+        not dup,
+        f"重名 {dup[:5]}",
+    )
+
+    no_name = [n.get("path") for _d, _p, n in flat if not n.get("name")]
+    ctx.chk(g, "每个节点都有 name（keep-alive 与多页签依赖）", not no_name, f"缺 {no_name[:5]}")
+
+    no_path = [n.get("name") for _d, _p, n in flat if not n.get("path")]
+    ctx.chk(g, "每个节点都有 path", not no_path, f"缺 {no_path[:5]}")
+
+    no_title = [
+        n.get("path") for _d, _p, n in flat if not (n.get("meta") or {}).get("title")
+    ]
+    ctx.chk(
+        g,
+        "每个节点都有 meta.title（空标题 = 侧边栏空白项）",
+        not no_title,
+        f"缺 {no_title[:5]}",
+    )
+
+    no_comp = [
+        n.get("path")
+        for _d, _p, n in flat
+        if not (n.get("children") or []) and n.get("component") in (None, "")
+    ]
+    ctx.chk(g, "叶子路由都有 component", not no_comp, f"缺 {no_comp[:5]}")
+
+    # 按钮型菜单只该进 perms（后端 `/getInfo`），不该出现在路由树里
+    with_perms = [n.get("path") for _d, _p, n in flat if n.get("perms")]
+    ctx.chk(
+        g,
+        "路由节点不得携带 perms（按钮权限不该进路由树）",
+        not with_perms,
+        f"命中 {with_perms[:5]}",
+    )
+
+    # 顶级 C 菜单必须被包装成 Layout + 单 child，否则整页替换渲染、脱离侧边栏与多页签
+    bad_top = [
+        n.get("path")
+        for n in nodes
+        if n.get("component") != "Layout" and not (n.get("children") or [])
+    ]
+    ctx.chk(
+        g,
+        "顶层路由要么是 Layout，要么是包装过的（有 children）",
+        not bad_top,
+        f"未包装 {bad_top[:5]}",
+    )
+
+    # ---------- B. /common/download 路径穿越拒绝 ----------
+    for bad, why in [
+        ("../config/config.toml", "上跳"),
+        ("a/b.txt", "正斜杠"),
+        ("a\\b.txt", "反斜杠"),
+        ("", "空名"),
+    ]:
+        st, j2, _ = ctx.http(
+            "GET", "/common/download?fileName=" + _up.quote(bad, safe="")
+        )
+        ctx.chk(
+            g,
+            f"download 拒收{why}（必须 400，不得 200/500）",
+            st == 400,
+            f"fileName={bad!r} status={st} msg={j2.get('msg')}",
+        )
+    # 已编码形态：不能被"解码前不含分隔符"糊过去
+    st, j2, _ = ctx.http("GET", "/common/download?fileName=..%2Fconfig%2Fconfig.toml")
+    ctx.chk(
+        g,
+        "download 拒收 URL 已编码的上跳",
+        st == 400,
+        f"status={st} msg={j2.get('msg')}",
+    )
+    st, j2, _ = ctx.http("GET", "/common/download?fileName=b999probe-not-exist.bin")
+    ctx.chk(
+        g,
+        "download 合法但不存在 → 404（不是 500/200）",
+        st == 404,
+        f"status={st} msg={j2.get('msg')}",
+    )
+
+    # ---------- C. /common/download/resource 前缀与段内穿越 ----------
+    for bad, why in [
+        ("config/config.toml", "非 uploads/ 前缀"),
+        ("uploads/../etc/passwd", "上跳"),
+        ("uploads/0/file/../x", "段内上跳"),
+    ]:
+        st, j2, _ = ctx.http(
+            "GET", "/common/download/resource?resource=" + _up.quote(bad, safe="")
+        )
+        ctx.chk(
+            g,
+            f"download/resource 拒收{why}",
+            st == 400,
+            f"resource={bad!r} status={st} msg={j2.get('msg')}",
+        )
+    st, j2, _ = ctx.http(
+        "GET",
+        "/common/download/resource?resource="
+        + _up.quote("uploads/0/file/b999probe-none.png", safe=""),
+    )
+    ctx.chk(
+        g,
+        "download/resource 不存在 → 404",
+        st == 404,
+        f"status={st} msg={j2.get('msg')}",
+    )
+
+    # ---------- D. /common/global-search 通配符净化与 limit 钳制 ----------
+    for q, why in [("a", "单字符"), ("%", "纯通配"), ("___", "纯下划线"), ("%_%", "混合通配")]:
+        st, j2, _ = ctx.http(
+            "GET", "/common/global-search?q=" + _up.quote(q) + "&limit=5"
+        )
+        n = len(j2.get("data") or []) if isinstance(j2, dict) else -1
+        ctx.chk(
+            g,
+            f"global-search {why} → 200 且 0 条（净化后必须不打 DB）",
+            st == 200 and n == 0,
+            f"q={q!r} status={st} n={n}",
+        )
+    st, j2, _ = ctx.http("GET", "/common/global-search?q=admin&limit=9999")
+    n = len(j2.get("data") or []) if isinstance(j2, dict) else -1
+    ctx.chk(g, "global-search limit 上限钳到 20", st == 200 and 0 <= n <= 20, f"n={n}")
+    st, j2, _ = ctx.http("GET", "/common/global-search?q=admin&limit=0")
+    n = len(j2.get("data") or []) if isinstance(j2, dict) else -1
+    ctx.chk(g, "global-search limit=0 钳到 1（不得退化成全量）", st == 200 and 0 <= n <= 1, f"n={n}")
+
+
 COMMANDS = {
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
@@ -1828,6 +2015,7 @@ COMMANDS = {
     "backup": ("备份链路（列表/详情/创建/按 id 下载 + 路径脱敏）", cmd_backup),
     "notice": ("公告已读闭环（未读数/行级 isRead/重复标记幂等/批量按 id）", cmd_notice),
     "flow": ("审批流状态机（双账号：提交/待办/审批/重复审批/撤回/重提）", cmd_flow),
+    "routers": ("登录路由契约（getRouters 唯一性/必填）+ 下载穿越拒绝 + 搜索净化", cmd_routers),
 }
 
 
