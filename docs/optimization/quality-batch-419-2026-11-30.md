@@ -58,7 +58,7 @@
 - 后端 `cargo check --all-targets --all-features` EXIT=0；`cargo fmt -- --check` FMT=0；`cargo clippy --all-targets --all-features -- -D warnings` **CLIPPY=0**（3m40s）。
 - 单测：`cleanup_range` 6/6；`sys_log_retention_days_never_resolve_to_non_positive` 1/1；`production_reads_retention_days_through_accessors` 1/1；`range_cleanup` 5/5。
 - 集成测：`it_clean_partial_or_blank_range_never_wipes_table` 1/1；`it_retention_cleanup_is_mutually_exclusive` 1/1（改为"造旧两行（3/2 天前）+ 保留 1 天"，0 值语义已废）。
-- **全量 libtest**（改了共享 `config` 读取面，按纪律跑全量）：`cargo test -j 4 --workspace --lib` EXIT=0，**2947 passed / 0 failed / 1 ignored**，367.55s；governance 24 / migration 16 独立二进制另计。相对 b418 的 2938 增 9 = `cleanup_range` 6 + `settings` 2 + `sys_log_clean_export` 1。
+- **全量 libtest**（改了共享 `config` 读取面，按纪律跑全量）：`cargo test -j 4 --workspace --lib` EXIT=0，**2947 passed / 0 failed / 1 ignored**，335.77s；governance 24 / migration 16 独立二进制另计。相对 b418 的 2938 增 9 = `cleanup_range` 6 + `settings` 2 + `sys_log_clean_export` 1。
 - 前端：`cleanRangeWiring.guard.test.ts` 4/4；`stepby.time.test.ts` 40/40；受影响 6 文件 **68 passed**；`vue-tsc --noEmit` 无输出；`eslint` 改动文件无输出；`prettier --check` 通过。
 - 变化面门禁：**PASS 49 / FAIL 0 / UNRUN 0**（242s，含 prettier 本体与合成、doc 族、heading、mdtable、nclaim、dupdoc、docnum、eol、rusthyg、iflet、placeholder、prodsynth、recover、tenant、sensit、cfgstruct、dialect、pgscan、cicheckout、pcdisc、tz、console、viewreach）。
 - `doc_baseline_check --gate` / `doc_delta_guard` 均 0；基线同步为 **2947**（AGENTS/TESTING/current-baselines.json 三处）。
