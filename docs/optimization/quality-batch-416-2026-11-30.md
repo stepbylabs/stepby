@@ -75,7 +75,7 @@
 | 真机探针 `flows job lockout fuzz endpoints` | **76 PASS / 0 FAIL / RC=0**（含 `lockout` 9 条；`job` 的"遗留坏行"1 条按设计 SKIP——未传 `--db`，不当作通过）。首跑暴露并当轮修掉两处探针缺陷：登录限流挡死 `endpoints`（→ 令牌复用）、部门树 `{data:[]}` 形状用 `rows` 读取导致恒红 + 每轮残留（→ `data_rows` + 精确取 id）；库内 3 条历史 `b999probe-dept` 已清 0 |
 | 登录锁定响应头 | 真机实测：5 次失败后用**正确口令**请求 → `429 密码错误次数过多` + `Retry-After: 299`（`Retry-After` 存在性证伪见 §四） |
 | 测试数据态 | 探针按设计走产品 `DELETE`（顺带验证删除链路）⇒ 软删行由标准形状清理收口：`cleanupE2eResidue` 实删 **293 行**（users 15 / depts 7 / roles 5 / posts 5 / dict_data 5 / dict_type 5 / job 9 / 过期共享态 242），随后 `testdata` 门禁 **PASS 2 / FAIL 0** |
-| 变化面门禁 | `recover/pcd/eol/rusthyg/iflet` 子集 **PASS 10 / FAIL 0 / UNRUN 1**（UNRUN = docdelta，需未提交 .md 差异，提交前单独跑） |
+| 门禁 | 开轮全量电池 **115 PASS / 4 FAIL / 8 UNRUN**（4 红全修，见 §一·7）；收尾按变化面分批复跑：`recover/pcd/eol/rusthyg/iflet/doc*` **22/0/0**、`doc*` **18/0/0** 与 **15/0/0**、`prod/dialect/pg/tsexport/cfg` **12/0/1**（UNRUN=`endpcov`：基线窗口与数据集自证窗口不一致，设计内）、`hyg/sensit/console` **6/0/0**、`testdata` **2/0/0**；门禁总数仍 **127** 把 |
 
 ## 六、落地与收口
 
