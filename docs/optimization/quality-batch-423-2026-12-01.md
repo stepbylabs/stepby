@@ -49,4 +49,22 @@
 
 ## 五、提交
 
-（收口时填 hash）
+- `stepby-axum` **28e8a3d**（2 文件，+178/-9）：`build_download_response` 改走
+  `apply_download_headers` + 既有锁补活性正控 + 新形状锁 + `download_header_tests` 两测。
+- `stepby-vue` **02702a0**（1 文件，+48）：双语命名占位符对等判据。
+- 根仓 **a77cf48**（6 文件，+247/-3）：探针第 16 子命令 `routers`（25 条）+ `upload`
+  补头对断言、TESTING 14→15、CHANGELOG、本台账。
+- 悬挂处置：lint-staged 产生 WIP stash `03228f3`（tree == HEAD 整树、diff 空输出）
+  ⇒ 并入归档链（链尾 `9cf16ec`，双亲 `85706aa` + `03228f3`）、逐枚证据写入 `dispositions`、
+  基线已更新；复跑"合计 27 枚 = 基线、无新增不可达提交"。
+
+## 六、本轮验证数字
+
+- 后端全量 libtest：**2968 passed / 0 failed / 1 ignored**（439.02s；b422 为 2965，
+  +3 = `download_header_tests` 2 + 新形状锁 1）。
+- `cargo fmt -- --check` 0；`clippy --all-targets --all-features -- -D warnings` 0。
+- 真机探针 `all`（16 子命令）：**225 PASS / 0 FAIL**，`EXIT=0`（b422 为 198，+27 =
+  `routers` 25 + `upload` 头对 2）。
+- 变化面静态门禁：**22 / 22 PASS**（含 docnum / cfgparity / tenant / dang / probe）。
+- `test-data-audit`：**全部判据为 0**（残留清理 274 行后，等 2 分钟静默再判）。
+- 前端：`prettier --check` / `eslint` / `vitest i18n-keys`（5 tests）全绿。
