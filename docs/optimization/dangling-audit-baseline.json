@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T15:16:15Z",
+  "generatedAt": "2026-11-30T16:33:17Z",
   "repos": {
     "": [
       {
@@ -383,6 +383,7 @@
         "b428a87908d18435a03907955eb9c0da8ba300c5",
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "b5b113045261db12a1ee3897339a736ff2953cc8",
+        "b61568833f7b19f63d7e828c4d28aafe73a59def",
         "baa7e18c2d3f48a9f589a6ce84eb520428044022",
         "bb5092ddd4efe007875ba43677ae73e64c527a04",
         "bb578a98df819e86ab1eda896114e0c672784526",
@@ -773,6 +774,7 @@
     "c1c1664122ede187fd3f2c8a43f62f5a065f1696": "b416 提交 4fedebe 时 lint-staged 留下的备份。git rev-parse c1c1664^{tree} 与 HEAD(4fedebe)^{tree} 均为 551a77f62d415241cc7d535dbad8dd40752ae198（逐字符相同），git diff --name-only c1c1664 HEAD 为 0 文件 ⇒ 备份未携带任何未提交内容（本轮前端改动已完整落地）。已以旧归档 tip 10e9326 与本枚为父生成归档包装 a653167（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "3c4d9dcf3d7f04c8b08861600ae322617b70d962": "b418 提交 a10964d 时 lint-staged 留下的备份（commitlint 首次失败（subject/type 空））。树哈希尺：git rev-parse 3c4d9dc^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 3c4d9dc HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。",
     "7e35c5270a73eb33a9b5c3a070941e03d9a6005b": "b418 提交 a10964d 时 lint-staged 留下的备份（commitlint 第二次失败（subject-case））。树哈希尺：git rev-parse 7e35c52^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 7e35c52 HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。",
-    "62fedab5ebf0d54110cbff3cc6501ebd0855864e": "b418 提交 a10964d 时 lint-staged 留下的备份（提交成功 a10964d）。树哈希尺：git rev-parse 62fedab^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 62fedab HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。"
+    "62fedab5ebf0d54110cbff3cc6501ebd0855864e": "b418 提交 a10964d 时 lint-staged 留下的备份（提交成功 a10964d）。树哈希尺：git rev-parse 62fedab^{tree} = 7cd4f74 = HEAD(a10964d)^{tree} 逐字符相同，git diff 62fedab HEAD 空输出 ⇒ 内容全部已随 a10964d 落地，无内容缺失。已归档进 refs/archive/lint-staged-backups。",
+    "b61568833f7b19f63d7e828c4d28aafe73a59def": "b419 lint-staged 备份：tree=1b8274a = HEAD 8702f0a（本次提交）整树，git diff 空输出；已并入 refs/archive/lint-staged-backups（链尾 e026f51），不携带任何未提交内容。"
   }
 }
