@@ -39,4 +39,24 @@
 
 ## 五、提交
 
-（收口时填）
+- `stepby-axum` **bfcd985**（4 文件，+212）：三个查询 DTO 统一 camelCase 主名 +
+  snake_case 别名；`api_contract_guard` 新增判据 6（含白名单活性校验与合成双向）。
+- 根仓 **0ec0d0d**（5 文件，+320/-2）：探针第 18 子命令 `auditops`、TESTING 17→18、
+  CHANGELOG、本台账。
+- `stepby-vue` 本轮无改动（三处 DTO 都靠 `alias` 兼容，前端零改动）。
+- 悬挂：`stepby-vue` 无改动 ⇒ lint-staged 未触发；审计"合计 27 枚 = 基线、无新增不可达提交"。
+
+## 六、本轮验证数字
+
+- 全量 libtest：**2969 passed / 0 failed / 1 ignored**（455.60s；b424 为 2968，+1 新锁）。
+- `cargo fmt -- --check` 0；`clippy --all-targets --all-features -- -D warnings` 0。
+- `api_contract_guard` 全组 **22 passed**（改格式后复跑）。
+- 真机探针 `all`（18 子命令）：**262 PASS / 0 FAIL**，`EXIT=0`（b424 为 236，+26）；
+  `auditops` 单跑 23/23，含 `/monitor/log/tail?fileName=…` 修复后实测 200
+  （修复前恒 400「请求参数解析失败」）与 `../` 穿越实测 400「无效的日志文件名」。
+- 变化面静态门禁：**22 / 22 PASS**。
+- `test-data-audit`：**全部判据为 0**（残留清理 34 行含 `probe_shape:sys_pat=1` 后，
+  等静默 10 分钟再判）。
+- 变异：去掉 `LogTailQuery` 的 `rename_all` ⇒
+  `query_dtos_use_camel_case_params` 红并点名
+  `src/handler/monitor_log_handler.rs::LogTailQuery  下划线字段=["file_name"]`；还原后绿。
