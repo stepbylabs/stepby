@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T23:14:27Z",
+  "generatedAt": "2026-12-01T01:31:16Z",
   "repos": {
     "": [
       {
@@ -343,6 +343,7 @@
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "861e4598307cebd3a89e90eff8d3ce4ddd73aabb",
         "882652ca22aa0abd969b0201b7c6614955806c16",
+        "8a9cf4ec234e998899288590b5b944ca49736435",
         "8af3bd0d6aac806ed3b835a43b5c7ba34b74e08e",
         "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23",
         "8d32f4828e84d2bbc76b545f9a864e8a67379a47",
@@ -781,6 +782,7 @@
     "b61568833f7b19f63d7e828c4d28aafe73a59def": "b419 lint-staged 备份：tree=1b8274a = HEAD 8702f0a（本次提交）整树，git diff 空输出；已并入 refs/archive/lint-staged-backups（链尾 e026f51），不携带任何未提交内容。",
     "1a57c9408b6816a9272f0cb36f3570a8dd615c3c": "b420：stepby-vue 在 `git commit` 期间 lint-staged 产生的 WIP stash。树哈希逐字节相等（tree=bb071c4 = HEAD 1b55592 整树；`git diff --stat 1a57c94 HEAD` 空输出）⇒ 内容已全部着落，不是未合并的改动。已并入归档链 refs/archive/lint-staged-backups（链尾 01c9eb1，双亲 e026f51 + 1a57c94）。",
     "d6ca04e035f3db141be13f1e630509e4f15be89b": "b422：stepby-vue 在 git commit 期间 lint-staged 产生的 WIP stash。树哈希逐字节相等（tree=f9fd7b2 = HEAD 269e08a 整树；`git diff --stat d6ca04e HEAD` 空输出）⇒ 内容已全部着落，不是未合并的改动。已并入归档链 refs/archive/lint-staged-backups（链尾 85706aa，双亲 01c9eb1 + d6ca04e）。",
-    "03228f3d50f0891677abb52717f13ac0e873cf43": "b423：stepby-vue 在 `git commit` 期间 lint-staged 产生的 WIP stash。树哈希逐字节相等（tree=779aaf6 = HEAD 02702a0 整树；`git diff --stat 03228f3 HEAD` 空输出） ⇒ 内容已全部着落，不是未合并的改动。已并入归档链 refs/archive/lint-staged-backups（链尾 9cf16ec，双亲 85706aa + 03228f3）。"
+    "03228f3d50f0891677abb52717f13ac0e873cf43": "b423：stepby-vue 在 `git commit` 期间 lint-staged 产生的 WIP stash。树哈希逐字节相等（tree=779aaf6 = HEAD 02702a0 整树；`git diff --stat 03228f3 HEAD` 空输出） ⇒ 内容已全部着落，不是未合并的改动。已并入归档链 refs/archive/lint-staged-backups（链尾 9cf16ec，双亲 85706aa + 03228f3）。",
+    "8a9cf4ec234e998899288590b5b944ca49736435": "b426 提交 c155c22 时 lint-staged 留下的备份。树哈希尺：`git rev-parse 8a9cf4e^{tree}` = 54fe55d8e86064a22decfd8445ba5452bc038399 = `HEAD^{tree}`（c155c22），`git diff --stat 8a9cf4e HEAD` 空输出 ⇒ 内容全部落地，无独有内容缺失。已以旧归档 tip 9cf16ec 与本枚为父生成归档包装 0d4f4f3c（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，`git merge-base --is-ancestor` 核对可达。"
   }
 }
