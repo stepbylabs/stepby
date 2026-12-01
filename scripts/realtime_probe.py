@@ -2535,7 +2535,155 @@ def cmd_auditops(ctx: Ctx) -> None:
         ctx.chk(g, "PAT scope 选项可读（否则本段无法造数）", False, f"scopes={scopes}")
 
 
+def cmd_queryvalues(ctx: Ctx) -> None:
+    """查询参数的「空值 / 下限 / 区间」三态契约（b431，只读，不造数）。
+
+    ## 为什么单独成一条
+
+    这不是"某个接口写错了"，而是**同一份用户输入在服务端有三种结论**：
+    清空筛选后 `?deptId=` 回 400、`?status=` 回 200 但恒空、`?pageSize=` 回 400；
+    把日期选反回 200 空列表。四条形态各自都"能跑通"，所以任何只看状态码的探针都发现不了。
+
+    ## 判据的形状（双向可证伪）
+
+    - **空值 ≡ 未提交**：与"不带该参数"的 `total` **必须相等**。这条同时挡住两个方向：
+      过滤没被忽略（total 变小 ⇒ 红）与请求被拒（非 200 ⇒ 红）。
+    - **真值仍生效**：用一个不可能匹配的值 `b999probe_no_such_value_zzz` 必须 0 行，
+      否则说明"归一"过度（把真条件也吞了）。
+    - **pageSize=0 下限 1**：`total > 0` 时 `rows` 必须非空——`total>0 且 rows=[]` 是
+      自相矛盾的响应（改造前实测就是这个形态）。
+    - **倒置区间 400 且文案点名两端**：只判 400 不够，"参数解析失败"这种含糊文案
+      也让用户不知道是自己把日期选反了。
+    - **表单体同源**：导出走 `application/x-www-form-urlencoded`，与查询串是两条载体，
+      必须各自通过（改造前 `deptId=` 在这里回 422、`status=` 回 200 空表）。
+    """
+    g = "queryvalues"
+    ctx.ensure_auth(g)
+
+    base = "/system/user/list?pageNum=1&pageSize=10"
+    st, j, _ = ctx.http("GET", base)
+    base_total = int(j.get("total") or 0) if isinstance(j, dict) else -1
+    if not ctx.chk(
+        g,
+        "基线：无筛选的列表可读（否则本段全部断言无意义）",
+        st == 200 and base_total > 0,
+        f"status={st} total={base_total}",
+    ):
+        return
+
+    # 1) 空值 ⇒ 未提交（三种载体各一条：Option<i64> / Option<String> / u64 分页）
+    for label, path in [
+        ("空 deptId（Option<i64>）等同未提交", f"{base}&deptId="),
+        ("空 tenantId（Option<i64>）等同未提交", f"{base}&tenantId="),
+        ("空 status（Option<String>）不得把结果滤成恒空", f"{base}&status="),
+        ("空白 status（%20）不得把结果滤成恒空", f"{base}&status=%20"),
+        ("空 user_name（LIKE）等同未提交", f"{base}&userName=%20"),
+        ("空 pageNum/pageSize 回退默认值", "/system/user/list?pageNum=&pageSize="),
+        ("只有空 pageSize 时仍返回数据", "/system/user/list?pageSize="),
+    ]:
+        st, j, _ = ctx.http("GET", path)
+        total = int(j.get("total") or 0) if isinstance(j, dict) else -1
+        ctx.chk(
+            g,
+            label,
+            st == 200 and total == base_total,
+            f"{path} ⇒ status={st} total={total}（基线 {base_total}）",
+        )
+
+    # 2) 真值不得被归一吞掉
+    impossible = "b999probe_no_such_value_zzz"
+    for label, path in [
+        ("真 user_name 仍生效（不可能值 ⇒ 0 行）", f"{base}&userName={impossible}"),
+        ("真 status 仍生效（不可能值 ⇒ 0 行）", f"{base}&status=9"),
+        ("真 deptId 仍生效（不可能值 ⇒ 0 行）", f"{base}&deptId=987654321"),
+        (
+            "真条件 + 空条件并存：真条件生效、空条件被忽略",
+            f"{base}&userName={impossible}&status=",
+        ),
+    ]:
+        st, j, _ = ctx.http("GET", path)
+        total = int(j.get("total") or 0) if isinstance(j, dict) else -1
+        ctx.chk(g, label, st == 200 and total == 0, f"status={st} total={total}")
+
+    # 3) pageSize 下限 1：total>0 时 rows 不得为空（改造前是 LIMIT 0 + total>0）
+    for path in [f"/system/user/list?pageNum=1&pageSize=0", f"/system/user/list?pageNum=0&pageSize=0"]:
+        st, j, _ = ctx.http("GET", path)
+        total = int(j.get("total") or 0) if isinstance(j, dict) else -1
+        rows = (j.get("rows") if isinstance(j, dict) else None) or []
+        ctx.chk(
+            g,
+            f"pageSize=0 必须钳到下限 1（不得 total>0 而 rows=[]）：{path}",
+            st == 200 and (total == 0 or len(rows) == 1),
+            f"status={st} total={total} rows={len(rows)}",
+        )
+
+    # 4) 倒置区间：400 且文案点名两端（列表与导出两条载体）
+    inv = "beginTime=2026-12-01&endTime=2026-01-01"
+    for path in [
+        f"/monitor/operlog/list?pageNum=1&pageSize=10&{inv}",
+        f"/system/user/list?pageNum=1&pageSize=10&{inv}",
+        f"/system/config/list?pageNum=1&pageSize=10&{inv}",
+    ]:
+        st, j, _ = ctx.http("GET", path)
+        msg = str((j or {}).get("msg") or "") if isinstance(j, dict) else ""
+        ctx.chk(
+            g,
+            f"倒置区间必须 400 且点名两端：{path.split('?')[0]}",
+            st == 400 and "2026-12-01" in msg and "2026-01-01" in msg,
+            f"status={st} msg={msg}",
+        )
+
+    # 5) 空白区间端 = 未提供（改造前 `%20` 会进解析器 ⇒ 400「时间格式不正确:  」）
+    st, j, _ = ctx.http("GET", f"/monitor/operlog/list?pageNum=1&pageSize=10&beginTime=%20&endTime=")
+    ctx.chk(
+        g,
+        "空白 beginTime 等同未提供（不得 400「时间格式不正确」）",
+        st == 200,
+        f"status={st} msg={(j or {}).get('msg') if isinstance(j, dict) else ''}",
+    )
+
+    # 6) 表单体（导出）与查询串同源
+    for label, form in [
+        ("导出表单体：空 deptId 不得 422", {"pageNum": "1", "pageSize": "10", "deptId": ""}),
+        ("导出表单体：空 status 不得导成空表", {"pageNum": "1", "pageSize": "10", "status": ""}),
+        ("导出表单体：空分页参数回退默认", {"pageNum": "", "pageSize": ""}),
+    ]:
+        st, blob, hdr = ctx.http("POST", "/system/user/export", form=form, raw=True, timeout=180)
+        rows = -1
+        if st == 200:
+            try:
+                rows = max(len(_xlsx_rows(blob)) - 1, 0)
+            except Exception as e:  # noqa: BLE001 — 解包失败本身就是要报的缺陷
+                rows = -2
+                print(f"    [WARN] xlsx 解包失败：{e}")
+        ctx.chk(
+            g,
+            label,
+            st == 200 and rows > 0,
+            f"status={st} 数据行={rows}（必须 >0：空值参数应当被忽略而不是过滤成空表）",
+        )
+
+    st, blob, _hdr = ctx.http(
+        "POST",
+        "/system/user/export",
+        form={"pageNum": "1", "pageSize": "10", "beginTime": "2026-12-01", "endTime": "2026-01-01"},
+        raw=True,
+        timeout=180,
+    )
+    try:
+        msg = json.loads(blob.decode("utf-8", "replace")).get("msg", "")
+    except Exception:  # noqa: BLE001 — 非 JSON 说明没被拦（是 xlsx）
+        msg = ""
+    ctx.chk(
+        g,
+        "导出表单体同样拦倒置区间（400 且点名两端）",
+        st == 400 and "2026-12-01" in msg,
+        f"status={st} msg={msg}",
+    )
+
+
 COMMANDS = {
+    "queryvalues": ("查询参数三态契约（空值=未提交 / pageSize=0 下限 / 倒置区间 400 / 表单体同源）", cmd_queryvalues),
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),

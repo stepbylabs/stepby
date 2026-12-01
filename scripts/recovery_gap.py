@@ -177,6 +177,12 @@ SELF_SOURCE_SKIP = {
     # 不是运行时依赖（同一理由见上面五把）。测试文件里真断掉的 import 由 vitest 当场失败，不靠这一路。
     "scripts/py_console_discipline.py",
     "stepby-vue/src/utils/e2eBrowserBoundary.guard.test.ts",
+    # b431：`perm_key_audit.py`（b426 新增）的自检里写着 6 条合成样本路径
+    # （`migration/src/migrations/m_x.rs`、`views/a.vue`…），用来证伪"撤销清单识别器"
+    # 的四条腿。它们是夹具字符串，不是运行时依赖——扫到自己就稳定造出 6 条未定性。
+    # 同族判据工具一律走这张表，不逐条塞 allow：夹具会随判据演进增删，
+    # 逐条登记等于让每次改自检都要改 allow（下一轮就会有人选择"不跑 --strict-docs"）。
+    "scripts/perm_key_audit.py",
 }
 
 # 「哪些名字算仓库内路径」在两张表上各写了一遍，就是本模块原先的洞：
