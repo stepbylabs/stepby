@@ -2896,6 +2896,26 @@ def cmd_recycle(ctx: Ctx) -> None:
             created.append(rid)
         return rid
 
+    def purge(table: str, ids: list[int]):
+        """彻底删除调用（**尊重敏感档位**）。
+
+        `/system/recycle/purge` 是敏感写面（容量 10 / 补充 1 个 per 20s，b435 从 3/50s 放宽）。
+        一次"逐分类清理"会话本就可能连发数次，而 `Ctx.http` 的内建重试只等 ≤3s ⇒ 探针会把
+        **自己的调用节奏**报成业务失败（b432 已吃过同形假红）。这里按 `Retry-After` 真等，
+        上限 60s、最多 5 次；仍然 429 就如实返回（那是档位真的不够，不是探针的问题）。
+        """
+        st, j, hdrs = 0, {}, {}
+        for _ in range(5):
+            st, j, hdrs = ctx.http(
+                "POST", "/system/recycle/purge", {"table": table, "ids": ids}
+            )
+            if st != 429:
+                return st, j
+            wait = min(float(hdrs.get("retry-after") or 5), 60.0)
+            print(f"  [INFO] purge 撞敏感档位，按 Retry-After 等 {wait:.0f}s")
+            time.sleep(wait)
+        return st, j
+
     # ---------- 1. 分类清单 ----------
     st, j, _h = ctx.http("GET", "/system/recycle/tables")
     cats = (j.get("data") if isinstance(j, dict) else None) or []
@@ -2964,12 +2984,10 @@ def cmd_recycle(ctx: Ctx) -> None:
             ctx.http("DELETE", f"/system/role/{rid2}")
 
     # ---------- 5. 彻底删除只作用于软删行 ----------
-    st, j, _h = ctx.http(
-        "POST", "/system/recycle/purge", {"table": "sys_role", "ids": [rid]}
-    )
+    st, j = purge("sys_role", [rid])
     ctx.chk(g, "彻底删除软删行返回 1", st == 200 and (j.get("data") if isinstance(j, dict) else None) == 1,
             f"status={st} body={str(j)[:160]}")
-    st, _j, _h = ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": [rid]})
+    st, _j = purge("sys_role", [rid])
     ctx.chk(g, "重复彻底删除返回 0（幂等，不报错）",
             st == 200 and (_j.get("data") if isinstance(_j, dict) else None) == 0,
             f"status={st} body={str(_j)[:120]}")
@@ -3070,13 +3088,100 @@ def cmd_recycle(ctx: Ctx) -> None:
             ids = [int(r.get("id") or 0)
                    for r in ((_j.get("rows") if isinstance(_j, dict) else None) or [])]
             if ids:
-                ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": ids})
+                purge("sys_role", ids)
     else:
         why = "配置 off（一行都不删是正确行为）" if mode != "on" else "未提供 --db，无法构造远古软删行"
         print(f"  [SKIP] 到期自动彻底删除的真删验证 | {why}；"
               f"复现：`[recycle].auto_purge_mode = \"on\"` 后重启后端，并加 `--db <sqlite 路径>`")
 
+    # ---------- 6b. b435：有文本外键子行时，彻底删除父行必须被拒 ----------
+    #
+    # 立案：`sys_dict_data.dict_type` 是**文本**外键，`sys_dict_type` 被清掉而数据还在
+    # ⇒ 那批数据"选不到父类型、删不掉、也没人知道它为什么在"（真机出现过 `b432deldt`）。
+    # 判据双向：有引用 ⇒ 400 且父行仍在；引用清掉 ⇒ 200。
+    tag3 = f"{tag}dict"
+    st, _j, _h = ctx.http(
+        "POST", "/system/dict/type",
+        {"dictName": f"{tag3}类型", "dictType": tag3, "status": "0"},
+    )
+    ctx.chk(g, "造数：字典类型创建成功", st == 200, f"status={st}")
+    st, jt, _h = ctx.http("GET", f"/system/dict/type/list?pageNum=1&pageSize=50&dictType={tag3}")
+    tid = 0
+    for r in ((jt.get("rows") if isinstance(jt, dict) else None) or []):
+        if (r.get("dictType") or "") == tag3:
+            tid = int(r.get("dictId") or 0)
+    ctx.chk(g, "造数：拿得到 dictId", tid > 0, f"dictId={tid}")
+    if tid:
+        st, _j, _h = ctx.http(
+            "POST", "/system/dict/data",
+            {"dictType": tag3, "dictLabel": f"{tag3}标签", "dictValue": "1", "dictSort": 1},
+        )
+        ctx.chk(g, "造数：字典数据创建成功", st == 200, f"status={st}")
+        # 先记下子行主键：类型软删之后 `?dictType=` 过滤会查不到它（列表按在用类型 join），
+        # 那时再想去清子行就只能靠猜——这一步的顺序本身就是判据的一部分。
+        st, jd0, _h = ctx.http(
+            "GET", f"/system/dict/data/list?pageNum=1&pageSize=50&dictType={tag3}"
+        )
+        child_ids = [int(r.get("dictCode") or 0)
+                     for r in ((jd0.get("rows") if isinstance(jd0, dict) else None) or [])]
+        ctx.chk(g, "造数：拿得到子行主键（清理顺序的前提）", len(child_ids) > 0,
+                f"ids={child_ids}")
+        # 软删类型（数据行保持引用）
+        st, _j, _h = ctx.http("DELETE", f"/system/dict/type/{tid}")
+        ctx.chk(g, "软删字典类型成功", st == 200, f"status={st}")
+        st, jb = purge("sys_dict_type", [tid])
+        msg = str((jb or {}).get("msg") or "")
+        ctx.chk(g, "有子行引用 ⇒ 彻底删除必须被拒（400）并点名子表",
+                st == 400 and "sys_dict_data" in msg,
+                f"status={st} msg={msg[:120]}")
+        st, jt2, _h = ctx.http(
+            "GET", f"/system/recycle/list?table=sys_dict_type&pageNum=1&pageSize=50&keyword={tag3}"
+        )
+        gone = [r for r in ((jt2.get("rows") if isinstance(jt2, dict) else None) or [])
+                if int(r.get("id") or 0) == tid]
+        ctx.chk(g, "被拒时父行必须仍在回收站（拒绝 ≠ 删了再报错）", bool(gone), f"rows={len(gone)}")
+
+        # 先清子行（数据也走软删 → 回收站 → 彻底删除），再删类型 ⇒ 必须成功。
+        # ⚠ 必须从**回收站**取子行集合：`?dictType=` 列表只返回在用行，而**历次运行留下的
+        # 软删子行**同样"引用"着这个类型（守卫按值计数，含已软删的行——它们一旦变成孤儿
+        # 就再也清不掉了）。只用儿童列表清，会让父行永远被那批历史行挡住。
+        for did in child_ids:
+            ctx.http("DELETE", f"/system/dict/data/{did}")
+        st, jr, _h = ctx.http(
+            "GET", f"/system/recycle/list?table=sys_dict_data&pageNum=1&pageSize=50&keyword={tag3}"
+        )
+        recycle_children = [int(r.get("id") or 0)
+                            for r in ((jr.get("rows") if isinstance(jr, dict) else None) or [])]
+        if recycle_children:
+            st_d, j_d = purge("sys_dict_data", recycle_children)
+            ctx.chk(g, "子行（含软删的）都能从回收站彻底删除",
+                    st_d == 200 and (j_d.get("data") or 0) >= 1,
+                    f"status={st_d} data={(j_d or {}).get('data')}")
+        st, _j = purge("sys_dict_type", [tid])
+        ctx.chk(g, "子行清掉后 ⇒ 父行可以彻底删除（拒绝是暂时的，不是拉黑）",
+                st == 200, f"status={st}")
+
     # ---------- 7. 收尾：把本探针造的角色（含同名那个）全部清掉 ----------
+    #
+    # b435：**探针必须清自己造过的每一张表**。此前只清 sys_role，于是 6b 段里"被阻断的字典类型"
+    # 在失败运行时留在库里（软删行），下一轮 testdata 审计报"软删残留"——而残留来自探针自己。
+    # 顺序照旧：子表（dict_data）先于父表（dict_type），否则父行被引用守卫挡住。
+    def sweep(table: str, keyword: str) -> int:
+        st, j, _h = ctx.http(
+            "GET",
+            f"/system/recycle/list?table={table}&pageNum=1&pageSize=100&keyword={keyword}",
+        )
+        ids = [int(r.get("id") or 0)
+               for r in ((j.get("rows") if isinstance(j, dict) else None) or [])]
+        if not ids:
+            return 0
+        st2, _j = purge(table, ids)
+        return len(ids) if st2 == 200 else 0
+
+    for tbl in ("sys_dict_data", "sys_dict_type"):
+        n = sweep(tbl, tag3)
+        if n:
+            print(f"  [INFO] 收尾：{tbl} 清掉 {n} 行探针造数")
     for kw in (key, f"{tag}key"):
         for _ in range(5):
             st, j, _h = ctx.http(
@@ -3085,7 +3190,7 @@ def cmd_recycle(ctx: Ctx) -> None:
             ids = [int(r.get("id") or 0) for r in ((j.get("rows") if isinstance(j, dict) else None) or [])]
             if not ids:
                 break
-            ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": ids})
+            purge("sys_role", ids)
     st, _j, _h = ctx.http(
         "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag}"
     )
@@ -3097,7 +3202,7 @@ def cmd_recycle(ctx: Ctx) -> None:
 COMMANDS = {
     "queryvalues": ("查询参数三态契约（空值=未提交 / pageSize=0 下限 / 倒置区间 400 / 表单体同源）", cmd_queryvalues),
     "paging": ("分页契约（深翻页钳制可见化 / 边界页不误报 / 头值与数据同源）", cmd_paging),
-    "recycle": ("回收站闭环（删→可见→恢复反解→冲突逐条说明→彻底删除→到期自动清理→自清理）", cmd_recycle),
+    "recycle": ("回收站闭环（删→可见→恢复反解→冲突逐条说明→彻底删除→到期自动清理→文本外键阻断→自清理）", cmd_recycle),
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),

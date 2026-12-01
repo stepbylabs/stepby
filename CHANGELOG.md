@@ -21,6 +21,14 @@
 
 - **到期清理的时间比较绑字符串：只有 Postgres 会炸**（b434）：`COALESCE(update_time, create_time) < ?` 的占位符若绑格式化字符串，SQLite/MySQL 能比较，Postgres 的 `timestamp` 与 `text` 之间没有隐式转换 ⇒ 类型错误，且只在凌晨清理轮里发生（界面只表现为「自动清理一直失败」）。新增 `Binder::bind_datetime` 绑 `NaiveDateTime`。
 
+- **彻底删除父行后，子行变成「选不到父类型」的孤儿（字典数据）**（b435）：`sys_dict_data.dict_type` 是**文本**外键，b433 刻意不按值级联删（同名父行可能已重建），但也**没有任何阻断** ⇒ 真机 `POST /system/recycle/purge {sys_dict_type}` 返回 200、父行被物理删除，而 `sys_dict_data` 里同值的数据行还在（当时库里已积 4 条这种孤儿，来自前面批次的测试残留）。修法：登记表新增 `text_children: [(子表, 子列, 本表列)]`，物理删除前按**{当前值, 反解原名}**两个候选值数子行（软删会把父列改名成 `原名_deleted_<id>`，子行引用的却是原名——只看当前值等于守卫恒放行）；有引用 ⇒ 手动彻底删除 **400 点名子表**（整批回滚，不再静默返回 0），自动清理**跳过并逐表计数**。判据：`purge_is_blocked_while_text_children_reference_the_parent`（双向 + 引用清掉后能删）、`auto_purge_skips_parent_still_referenced_and_reports_it`、探针 `recycle` 新增 6b 段真机闭环。
+
+- **新手引导在用户操作时自动弹出并挡住页面**（b435）：布局挂载后 `setTimeout(…, 1000)` **无条件**弹 Tour，全屏 mask（`pointer-events-auto`）吞掉页面所有点击——真机截图：登录进来正在回收站里操作，浮层压在列表上，必须先点「跳过引导」。改为「静候 6 秒且期间无任何交互才弹」（`composables/idleTourTrigger`：已看过不注册监听、`pointerdown/keydown/wheel/touchstart` 任一交互即取消、`mousemove` 刻意不算、到点页面在后台则顺延到可见、`dispose` 后不再触发）；`?tour=1` 作为手动重看入口（布局 `watch(route.query.tour)`，结束/跳过用 `router.replace` 摘参，否则刷新又弹），帮助中心「快速上手」加了按钮。
+
+- **回收站「只清不可恢复」的表落在清理面之外**（b435）：b434 的到期清理建在 `RECYCLE_TABLES` 上，而 `EXEMPT` 是**恢复面**的登记。`sys_tenant_menu`（Revive：删除保留原名，重建同 `ref_menu_id` 时复活）的软删行会一直积累却没有任何回收路径。新增 `PURGE_ONLY` 采集面（`auto_purge` 遍历 `RECYCLE_TABLES ∪ PURGE_ONLY`）+ 判据 `purge_only_tables_are_exempt_and_cleanable`（必须同时进 `EXEMPT`、真实 schema 有 `del_flag` 与两个时间列、不得与回收站面重复）。
+
+- **`/system/recycle/purge` 的敏感限流与真实运维不匹配**（b435）：原 `3 个令牌 / 补充 1 个 per 50s`，而该端点是**按分类**调用的（回收站 22 类）⇒ 第 4 个分类就 429、补充要等 50 秒。真机取证：一次正常的 5 次调用清理会话被限流 3 次。调整为 `10 / 0.05`（仍远严于全局 100/10），并让探针按 `Retry-After` 真等，不用「探针打得太快」掩盖档位问题。
+
 ### 新增
 
 - **回收站补上「到期自动彻底删除」：软删行不再是永久占盘**（b434）：b433 交付的回收站只有**手动**彻底删除，软删行一旦产生就永久留在库里（26 张带 `del_flag` 的表，删除即改名释放唯一键、数据仍在），真实部署没人会定期登进去点按钮。新增 `[recycle]` 段三键：`auto_purge_mode`（`off`（**默认**）/`dry_run`/`on`）、`auto_purge_retention_days`（默认 30，`≤0` 非法 ⇒ WARN 回落）、`auto_purge_batch_limit`（默认 200，夹取 `1..=1000`）。`on` 档在每日 03:00 的 `cleanup_expired_logs` 清理轮里按 `COALESCE(update_time, create_time) < cutoff` 逐表物理删除，并级联清理 `purge_children` 登记的关联行；`dry_run` 只统计不动数据（上线前评估容量）。**非法档位回落 `off`**——方向与 `[sys_log].retention_mode`（回落 `delete`）相反，因为这里的现状是「不删」，回落 `on` 等于一个字母的笔误开始物理删除用户数据；删除天数 `0` 也不是「禁用」而是「cutoff = 现在 ⇒ 清空全部软删行」，禁用只有 `off` 一条路。删除实现**单源**（复用 `recycle_service::auto_purge` / `purge_one` / `DELETED_AT_EXPR`），清理轮里不得内联 DELETE；两列时间都为空的行**永不自动删除**（宁可留僵尸行）。新增 `GET /system/recycle/policy` 把档位与保留天数下发给前端（三档文案语义各不相同，统一写「会自动清理」在 `off` 档下是假承诺）。
