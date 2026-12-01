@@ -17,6 +17,14 @@
 
 - **管理端用户表单与个人中心对同一字段有两套输入契约**（b430）：`UserFormDialog` 写死 `maxlength=11` + `/^1[3-9]\d{9}$/`，而 `profile/userInfo.vue` 与后端都支持国际号码 ⇒ API/个人中心建的国际号码用户在管理端**永远存不回去**（一保存就被 CN 正则拒）。修法：管理端改为与个人中心同口径（区号选择器 + `isValidPhoneByRegion` + `maxlength=20` + 提交前 `normalizePhoneNumber`），VO 回填的 `countryCode` 若是历史脏值（`86`）或 null 则落回 `CN`。
 
+- **彻底删除的级联按「整批 ids」清关联：被恢复的用户/角色静默丢授权**（b434）：旧实现先 `DELETE ... WHERE pk IN (ids) AND del_flag <> '0'` 再 `if removed > 0 { 按全部 ids 删 purge_children }`，而 `rows_affected` 只说「删了几行」、无法回答「删的是哪几行」。同一批里混着「刚被别人恢复的行」时（`del_flag <> '0'` 把它排除在删除之外，但它仍在 ids 列表里），它的 `sys_role_menu` / `sys_user_role` 会被一起清掉——行还在、授权没了、无日志无归因。改为逐条 `purge_one`：**只有父行真的被删掉才动它的关联**（批上限 100/200，语句开销可忽略）。真机复验：同批提交一条软删 + 一条在用，在用行的授权与绑定完整保留。
+
+- **到期清理的时间比较绑字符串：只有 Postgres 会炸**（b434）：`COALESCE(update_time, create_time) < ?` 的占位符若绑格式化字符串，SQLite/MySQL 能比较，Postgres 的 `timestamp` 与 `text` 之间没有隐式转换 ⇒ 类型错误，且只在凌晨清理轮里发生（界面只表现为「自动清理一直失败」）。新增 `Binder::bind_datetime` 绑 `NaiveDateTime`。
+
+### 新增
+
+- **回收站补上「到期自动彻底删除」：软删行不再是永久占盘**（b434）：b433 交付的回收站只有**手动**彻底删除，软删行一旦产生就永久留在库里（26 张带 `del_flag` 的表，删除即改名释放唯一键、数据仍在），真实部署没人会定期登进去点按钮。新增 `[recycle]` 段三键：`auto_purge_mode`（`off`（**默认**）/`dry_run`/`on`）、`auto_purge_retention_days`（默认 30，`≤0` 非法 ⇒ WARN 回落）、`auto_purge_batch_limit`（默认 200，夹取 `1..=1000`）。`on` 档在每日 03:00 的 `cleanup_expired_logs` 清理轮里按 `COALESCE(update_time, create_time) < cutoff` 逐表物理删除，并级联清理 `purge_children` 登记的关联行；`dry_run` 只统计不动数据（上线前评估容量）。**非法档位回落 `off`**——方向与 `[sys_log].retention_mode`（回落 `delete`）相反，因为这里的现状是「不删」，回落 `on` 等于一个字母的笔误开始物理删除用户数据；删除天数 `0` 也不是「禁用」而是「cutoff = 现在 ⇒ 清空全部软删行」，禁用只有 `off` 一条路。删除实现**单源**（复用 `recycle_service::auto_purge` / `purge_one` / `DELETED_AT_EXPR`），清理轮里不得内联 DELETE；两列时间都为空的行**永不自动删除**（宁可留僵尸行）。新增 `GET /system/recycle/policy` 把档位与保留天数下发给前端（三档文案语义各不相同，统一写「会自动清理」在 `off` 档下是假承诺）。
+
 ### 变更
 
 - **新增棘轮锁：数据迁移必须有启动兜底**（b430）。本仓架构约定「存量库启动不跑 `Migrator::up`」，于是 DDL 迁移漏兜底会被 `schema_equivalence_lock_tests` 抓住，而**数据迁移漏兜底没有任何判据会红**——全新库跑迁移、老部署静默不执行，脏数据永远留着。b430 就这样撞上过一次（迁移写完、编译通过、单测全绿，真机启动却打印"跳过 Migrator::up"）。新锁 `data_migration_fallback_lock_tests` 约束 `m20261201_000001` 之后新增的、含 `UPDATE`/`DELETE FROM` 的迁移：要么登记启动兜底函数名（并断言 `initialize::mod.rs` 的 `run()` 里真的调用了它），要么显式声明为纯迁移并写理由。自检含"SQL 抽到 helper 也必须被采集"——这正是本轮踩到的形态（`up()` 体里只有一句 `for sql in backfill_statements()`）。

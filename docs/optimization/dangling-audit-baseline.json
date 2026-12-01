@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T14:05:15Z",
+  "generatedAt": "2026-12-01T15:53:55Z",
   "repos": {
     "": [
       {
@@ -206,6 +206,7 @@
         "03228f3d50f0891677abb52717f13ac0e873cf43",
         "039da4b93ec1ff4709ac4c3d29ca8b5dbe72388c",
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
+        "03ef308c88894c8ca6907e34966df2f812ed460c",
         "070be813a646f295c9389429e7c8f8b76641c28d",
         "074ac153f95eef64ea344b6a8de5159d2e9f44bd",
         "098054a4ed39144e839f9dd04ae0cea2277adc8e",
@@ -797,6 +798,7 @@
     "f175104b38e106a04bd148183cdb42c20045848e": "b431 提交 feebf7a 时 lint-staged 留下的 WIP 备份（WIP on main: 2a06d06）。树哈希尺：git rev-parse f175104^{tree} = HEAD(feebf7a)^{tree} = f02366a5a3766271beb2f543bf00dfedc5a923ba（逐字符相同），且 git diff f175104 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，无任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive 提交 b710117，父为 d690d89 与 f175104）。清理不可逆，按 b86 N-5 保留不 prune。",
     "5b45c45466371171ae90b74a2c180fbe90b31c23": "b431 提交 fe462ab 时 lint-staged 留下的 WIP 备份（WIP on main: feebf7a）。树哈希尺：git rev-parse 5b45c45^{tree} = HEAD(fe462ab)^{tree} = 84b83ebb56c9e709d68ce5eecf15d545d1fdc848（逐字符相同），git diff 5b45c45 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致。已并入 refs/archive/lint-staged-backups（archive 4e3abba）。",
     "d3d42c8c47926a56b4a80d4f508e79e10fa45713": "b432 提交 c3aa1e8 时 lint-staged 留下的 WIP 备份（WIP on main: fe462ab）。树哈希尺：git rev-parse d3d42c8^{tree} = HEAD(c3aa1e8)^{tree} = cc48493a6ac02c680e515d66d725d3d4dd804e34（逐字符相同），且 git diff d3d42c8 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，无任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive f3fdd3f，父为旧归档与 d3d42c8）。清理不可逆，按 b86 N-5 保留不 prune。",
-    "f5140614dc781d80fa94ca33670754119a9d3939": "b433 提交 89b0b77 时 lint-staged 留下的 WIP 备份（WIP on main: c3aa1e8）。树哈希尺：git rev-parse f514061^{tree} = HEAD(89b0b77)^{tree} = e5ef34275d594c0e9cf2a5492bf4e674cbdef80e（逐字符相同），git diff f514061 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，没有任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive 5eaa0ea，父为旧归档 + f514061）。清理不可逆，按 b86 N-5 保留不 prune。"
+    "f5140614dc781d80fa94ca33670754119a9d3939": "b433 提交 89b0b77 时 lint-staged 留下的 WIP 备份（WIP on main: c3aa1e8）。树哈希尺：git rev-parse f514061^{tree} = HEAD(89b0b77)^{tree} = e5ef34275d594c0e9cf2a5492bf4e674cbdef80e（逐字符相同），git diff f514061 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，没有任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive 5eaa0ea，父为旧归档 + f514061）。清理不可逆，按 b86 N-5 保留不 prune。",
+    "03ef308c88894c8ca6907e34966df2f812ed460c": "b434 提交 c015f9e（回收站自动清理前端）时 lint-staged 留下的备份。树哈希尺：WIP tree 35d712da1d29a21aa9830c0220caf83fa32dde24 与 HEAD(c015f9e) 整树 35d712da1d29a21aa9830c0220caf83fa32dde24 逐字符相同，`git diff 03ef308 HEAD` 为 0 行 ⇒ 无独有内容缺失（格式化后的最终形态已随 c015f9e 落地）。已以旧归档 tip 5eaa0ea935e05701da3a5551849dc11f6afc4b73 与本枚为父生成归档包装 226607323f548146b29579dfacfed106bf95a23a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至该枚，`git merge-base --is-ancestor 03ef308 refs/archive/lint-staged-backups` 通过（逐枚可达）。"
   }
 }

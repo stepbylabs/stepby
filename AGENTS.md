@@ -75,6 +75,13 @@
    - **恢复必须反解删除时改的名字**，且反解出的主键要等于本行主键（否则不猜）；目标值被在用行占用/同批撞车/上级仍在回收站 ⇒ **逐条跳过并点名原因**，不得让唯一索引抛 500，也不得静默成功。删除态的判定一律 `del_flag <> '0'`（`sys_*` 用 `'2'`、`flow_*`/`report_dataset` 用 `'1'`，写死任一个都有一半表恒空）。
    - **读侧与写侧共用同一租户谓词，且 purge 的写入条件自带 `del_flag <> '0'`**：与 `common::write_guard` 同口径——判断与写必须是同一个原子决定，否则并发下"刚被别人恢复的行"会被物理删掉。展示列若本身是被改名释放的唯一键，列表要反解回原名（否则界面显示 `张三_deleted_5428`，使用者认不出自己删的是哪条）。
 
+16. **软删行的保留期是"必须存在"的，且自动清理只允许有一个删除实现（b434）**：回收站只给手动彻底删除等于把"业务表无限增长"挪个位置——软删行只增不减，磁盘问题一天没解决。三条强制规则：
+   - **`[recycle].auto_purge_mode` 三档 `off|dry_run|on`，默认 `off`**（存量部署升级零行为变化 = 一行都不删）。**非法取值一律回落 `off`**——注意这与 `[sys_log].retention_mode` 的方向**相反**：那边的现状是"删"，所以非法值回落 `delete`；这边的现状是"不删"，回落 `delete`/`on` 等于一个字母的笔误就开始物理删除用户数据。保留天数 `<= 0` 是**非法**（= cutoff 现在 = 清空全部软删行），WARN 后回落默认 30，禁用请用 `off`（与 b419 的 `*_retention_days` 同口径）。
+   - **必须复用 `recycle_service::auto_purge`，不得在清理轮里内联 DELETE**：级联关联行（`purge_children`）、`del_flag <> '0'` 原子条件、租户谓词、删除时间表达式 `DELETED_AT_EXPR` 四件事只有一份实现；两处各写一份必然出现"手动删会清关联、自动删留孤儿"或"列表按 update_time 算、清理按 create_time 算"的分裂。删除时间一律取 `COALESCE(update_time, create_time)`：**两列都为空 ⇒ 永不自动删除**（时间不可知时宁可留僵尸行）。
+   - **级联只允许对"真的被删掉的行"生效**：批量 `DELETE ... IN (ids)` 的 `rows_affected` 无法回答"删的是哪几行"，同一批里混着刚被恢复的行时，按整批 ids 清关联 = 被恢复的用户/角色丢掉岗位/菜单绑定（数据还在、授权没了、无从归因）。判据 `purge_cascade_only_touches_rows_it_actually_deleted`。
+   - **清理轮里的位置是不变量**：自动清理必须排在 `retention_mode=keep` 早退**之前**（keep 只管日志；写在它之后等于为合规留日志的部署把回收站永久冻结，而管理端开关仍显示已开启）。由 `cleanup_inner_every_err_arm_records_failure_and_folds_outcome` 的臂数（14）与调用点序（`auto_purge` 早于 `LogRetentionMode::Keep`）双钉。
+   - **界面必须从服务端拿保留期**（`GET /system/recycle/policy`），不得写死文案：三档文案语义各不相同（off = 一直留着、dry_run = 只统计、on = 留 N 天后真删），统一写成"系统会自动清理"在 off 档下是假承诺。
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

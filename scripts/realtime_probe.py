@@ -2857,6 +2857,12 @@ def cmd_recycle(ctx: Ctx) -> None:
       （不得让唯一索引抛 500，也不得静默成功）；
     - 彻底删除只清软删行，且**在用行点名也删不掉**；
     - 未登记的表名必须 404（不得被前缀/模糊命中）。
+
+    ## b434：到期自动彻底删除
+
+    `off` 档下"不删"是正确行为，"判成 PASS"等于给空转实现盖章、"判成 FAIL"是误报，
+    所以分三路：policy 形状任何档位都判；`on` 档 + `--db` 才跑真删断言（远古行必须被清、
+    保留期内必须留下、级联与对照）；其余打印 `[SKIP]` 并写明复现条件。
     """
     g = "recycle"
     ctx.ensure_auth(g)
@@ -2968,7 +2974,109 @@ def cmd_recycle(ctx: Ctx) -> None:
             st == 200 and (_j.get("data") if isinstance(_j, dict) else None) == 0,
             f"status={st} body={str(_j)[:120]}")
 
-    # ---------- 6. 收尾：把本探针造的角色（含同名那个）全部清掉 ----------
+    # ---------- 6. b434：到期自动彻底删除（真机） ----------
+    #
+    # 这一段**依赖运行配置**（`[recycle].auto_purge_mode`）：`off` 档下"不删"是正确行为，
+    # 若把它判成 PASS 就是自欺（空转实现也绿），判成 FAIL 又是误报。故分三路：
+    # ① policy 三键的**形状**永远可判（任何档位都必须给对类型与下限）；
+    # ② `on` 档 + 拿到 `--db` ⇒ 造一条远古软删行，手动触发清理轮，断言"远古的没了、
+    #    刚删的还在、关联行跟着清掉"；
+    # ③ 其余（`off`/`dry_run`/未给 `--db`）⇒ 打印 `[SKIP]` 并写明原因与复现条件，
+    #    既不算 PASS 也不算 FAIL。
+    st, j, _h = ctx.http("GET", "/system/recycle/policy")
+    pol = (j.get("data") if isinstance(j, dict) else None) or {}
+    mode = str(pol.get("autoPurgeMode") or "")
+    days = pol.get("retentionDays")
+    limit = pol.get("batchLimit")
+    ctx.chk(g, "策略端点三键齐全（档位/保留天数/批量上限）",
+            st == 200 and mode in {"off", "dry_run", "on"}
+            and isinstance(days, int) and days >= 1
+            and isinstance(limit, int) and limit >= 1,
+            f"status={st} mode={mode!r} days={days!r} limit={limit!r}")
+
+    if mode == "on" and ctx.db:
+        tag2 = f"{tag}auto"
+        # 两条软删行：远古的（应被清）与刚删的（应留下）
+        old_id = create_role(f"{tag2}远古", f"{tag2}old")
+        new_id = create_role(f"{tag2}刚删", f"{tag2}new")
+        if old_id and new_id:
+            st, _j, _h = ctx.http("DELETE", f"/system/role/{old_id}")
+            ok_del = st == 200
+            st, _j, _h = ctx.http("DELETE", f"/system/role/{new_id}")
+            ok_del = ok_del and st == 200
+            ctx.chk(g, "造数：两条角色删除成功（软删）", ok_del, f"status={st}")
+            # 关联行：给远古那条挂一条菜单授权，用来验证级联
+            try:
+                sqlite_exec(ctx.db, "INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, 1)",
+                            (old_id,))
+                sqlite_exec(ctx.db, "INSERT INTO sys_role_menu (role_id, menu_id) VALUES (?, 1)",
+                            (new_id,))
+            except Exception as e:  # noqa: BLE001 — 造数失败要如实报，而不是让后面的断言空转
+                ctx.chk(g, "造数：角色-菜单关联行写入失败", False, str(e)[:160])
+            # 把远古那条的删除时间改到 2000 年（API 只能造"刚删"的行）
+            sqlite_exec(
+                ctx.db,
+                "UPDATE sys_role SET update_time='2000-01-01 00:00:00', "
+                "create_time='2000-01-01 00:00:00' WHERE role_id=?",
+                (old_id,),
+            )
+            # 触发清理轮：建一个 invoke_target = cleanup_expired_logs 的任务并手动跑一次
+            job_name = f"b434probe自动清理{int(time.time()) % 100000}"
+            st, _j, _h = ctx.http(
+                "POST", "/monitor/job",
+                {"jobName": job_name, "jobGroup": "DEFAULT",
+                 "invokeTarget": "cleanup_expired_logs",
+                 "cronExpression": "0 0 3 * * ?", "status": "1",
+                 "remark": "b434 真机验证临时任务（探针自清理）"},
+            )
+            job_id = 0
+            st2, jl, _h = ctx.http("GET", "/monitor/job/list?pageNum=1&pageSize=100")
+            for r in (jl.get("rows") if isinstance(jl, dict) else None) or []:
+                if (r.get("jobName") or "") == job_name:
+                    job_id = int(r.get("jobId") or 0)
+            ctx.chk(g, "触发载体：清理任务创建成功（拿得到 jobId）",
+                    st == 200 and job_id > 0, f"status={st} jobId={job_id}")
+            if job_id:
+                st, _j, _h = ctx.http(
+                    "PUT", "/monitor/job/run", {"jobId": job_id, "jobGroup": "DEFAULT"}
+                )
+                ctx.chk(g, "手动触发 cleanup_expired_logs 被受理", st == 200, f"status={st}")
+                # 轮询结果（清理轮是后台任务，最长等 90s；不空等固定 sleep）
+                deadline = time.time() + 90
+                old_left = new_left = -1
+                while time.time() < deadline:
+                    old_left = int(sqlite_exec(
+                        ctx.db, "SELECT COUNT(*) FROM sys_role WHERE role_id=?", (old_id,))[0][0])
+                    new_left = int(sqlite_exec(
+                        ctx.db, "SELECT COUNT(*) FROM sys_role WHERE role_id=?", (new_id,))[0][0])
+                    if old_left == 0:
+                        break
+                    time.sleep(2)
+                ctx.chk(g, "远古软删行必须被自动彻底删除",
+                        old_left == 0, f"剩余={old_left}（retentionDays={days}）")
+                ctx.chk(g, "保留期内的软删行必须留下（保留期不是空话）",
+                        new_left == 1, f"剩余={new_left}")
+                child = int(sqlite_exec(
+                    ctx.db, "SELECT COUNT(*) FROM sys_role_menu WHERE role_id=?", (old_id,))[0][0])
+                ctx.chk(g, "级联：被删父行的关联行一并清掉（不留孤儿）", child == 0, f"剩余={child}")
+                child2 = int(sqlite_exec(
+                    ctx.db, "SELECT COUNT(*) FROM sys_role_menu WHERE role_id=?", (new_id,))[0][0])
+                ctx.chk(g, "对照：未删父行的关联行必须保留", child2 >= 1, f"剩余={child2}")
+                ctx.http("DELETE", f"/monitor/job/{job_id}")
+            # 清掉刚删那条（它还在保留期内，自动清理不会碰它）
+            st, _j, _h = ctx.http(
+                "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag2}"
+            )
+            ids = [int(r.get("id") or 0)
+                   for r in ((_j.get("rows") if isinstance(_j, dict) else None) or [])]
+            if ids:
+                ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": ids})
+    else:
+        why = "配置 off（一行都不删是正确行为）" if mode != "on" else "未提供 --db，无法构造远古软删行"
+        print(f"  [SKIP] 到期自动彻底删除的真删验证 | {why}；"
+              f"复现：`[recycle].auto_purge_mode = \"on\"` 后重启后端，并加 `--db <sqlite 路径>`")
+
+    # ---------- 7. 收尾：把本探针造的角色（含同名那个）全部清掉 ----------
     for kw in (key, f"{tag}key"):
         for _ in range(5):
             st, j, _h = ctx.http(
@@ -2989,7 +3097,7 @@ def cmd_recycle(ctx: Ctx) -> None:
 COMMANDS = {
     "queryvalues": ("查询参数三态契约（空值=未提交 / pageSize=0 下限 / 倒置区间 400 / 表单体同源）", cmd_queryvalues),
     "paging": ("分页契约（深翻页钳制可见化 / 边界页不误报 / 头值与数据同源）", cmd_paging),
-    "recycle": ("回收站闭环（删→可见→恢复反解→冲突逐条说明→彻底删除→自清理）", cmd_recycle),
+    "recycle": ("回收站闭环（删→可见→恢复反解→冲突逐条说明→彻底删除→到期自动清理→自清理）", cmd_recycle),
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),
