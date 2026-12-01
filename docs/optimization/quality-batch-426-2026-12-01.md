@@ -181,15 +181,20 @@
 | 项 | 结果 |
 |---|---|
 | `cargo check --all-targets` | 0 error / 0 warning |
-| `cargo test --lib` 全量 | 见提交说明（b425 基线 2969 passed / 0 failed / 1 ignored，本轮 +2 用例） |
+| `cargo fmt --check` / `cargo clippy -D warnings` | 0 / 0 |
+| libtest **变化面**（本轮非全量轮） | `sys_logininfor` 10 passed、`middleware::permission` 56 passed、`api_contract` 22 passed、`i18n` 25 passed、`docs` 4 passed；全量基线仍为 b419 的 2969 passed / 0 failed / 1 ignored |
 | 新单测 | `owner_filter_is_exact_not_prefix_like`（eq vs like 对照）、`self_service_monitor_entries_are_login_only_and_not_in_rbac_table` |
 | 变异验证 | `eq`→`like` ⇒ 属主测试红；前端恢复 `monitor:session:list` ⇒ `perm_key_audit` 红 |
-| `openapi_route_audit` | 出口 321 / 声明 419 / 运行面 370 path；[A][B] **0**；[C] 95 条入基线 |
+| `openapi_route_audit` | 出口 324 / 声明 420 / 运行面 371 path；[A][B] **0**；[C] 93 条入基线（补 my-session 两条文档后从 95 缩到 93） |
 | `perm_key_audit` | 前端 174 键全部有当前有效发放点；撤销清单 2 条活性正常 |
 | `sensitive_route_audit` | 447 条路由 / 敏感面 69 / 缺口 0 |
+| `link-audit --gate` | routes 450 / apis 364 / L1=0 / L2=0（基线已刷新并记录原因） |
 | `realtime_probe endpoints` | 188 条 GET，5xx=0 |
-| `realtime_probe auditops` | 22 PASS / 0 FAIL（新增 my-session / my-login 各 2 条） |
-| 前端 `vue-tsc --noEmit` | 0 error |
+| `realtime_probe all`（17 子命令） | **FAIL 合计 0** |
+| OpenAPI 实跑 `/api-docs/openapi.json` | 287 paths；`clearCacheAll` 已消失；两条自助入口都在 |
+| 前端 `vue-tsc --noEmit` / eslint / `build:prod` | 0 error / 0 / 构建成功 |
 | 前端 vitest（3 个受影响守卫） | 19 passed |
+| `test-data-audit` / `cleanupE2eResidue` | 全部判据 0 / 清理 0 行 |
+| 悬挂提交 | 27 枚 = 基线（1 枚 lint-staged WIP 按树哈希尺归档） |
 
 **仍未覆盖**（与 b425 同）：`/oauth2/*`、`/sso/*`、`/scim/*` 需外部夹具。
