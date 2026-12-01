@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T18:13:44Z",
+  "generatedAt": "2026-12-01T19:19:02Z",
   "repos": {
     "": [
       {
@@ -346,6 +346,7 @@
         "841d571f7b6a560c1d4f82312e348719296acddd",
         "846907a4f5dc33f026765cabd55177a154adecc4",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
+        "86074b857f87926c02e9c4f3172ed43114290b0e",
         "861e4598307cebd3a89e90eff8d3ce4ddd73aabb",
         "882652ca22aa0abd969b0201b7c6614955806c16",
         "8a9cf4ec234e998899288590b5b944ca49736435",
@@ -801,6 +802,7 @@
     "d3d42c8c47926a56b4a80d4f508e79e10fa45713": "b432 提交 c3aa1e8 时 lint-staged 留下的 WIP 备份（WIP on main: fe462ab）。树哈希尺：git rev-parse d3d42c8^{tree} = HEAD(c3aa1e8)^{tree} = cc48493a6ac02c680e515d66d725d3d4dd804e34（逐字符相同），且 git diff d3d42c8 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，无任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive f3fdd3f，父为旧归档与 d3d42c8）。清理不可逆，按 b86 N-5 保留不 prune。",
     "f5140614dc781d80fa94ca33670754119a9d3939": "b433 提交 89b0b77 时 lint-staged 留下的 WIP 备份（WIP on main: c3aa1e8）。树哈希尺：git rev-parse f514061^{tree} = HEAD(89b0b77)^{tree} = e5ef34275d594c0e9cf2a5492bf4e674cbdef80e（逐字符相同），git diff f514061 HEAD 输出 0 行 ⇒ 备份内容与落地内容完全一致，没有任何改动只存在于备份里。已并入 refs/archive/lint-staged-backups（archive 5eaa0ea，父为旧归档 + f514061）。清理不可逆，按 b86 N-5 保留不 prune。",
     "03ef308c88894c8ca6907e34966df2f812ed460c": "b434 提交 c015f9e（回收站自动清理前端）时 lint-staged 留下的备份。树哈希尺：WIP tree 35d712da1d29a21aa9830c0220caf83fa32dde24 与 HEAD(c015f9e) 整树 35d712da1d29a21aa9830c0220caf83fa32dde24 逐字符相同，`git diff 03ef308 HEAD` 为 0 行 ⇒ 无独有内容缺失（格式化后的最终形态已随 c015f9e 落地）。已以旧归档 tip 5eaa0ea935e05701da3a5551849dc11f6afc4b73 与本枚为父生成归档包装 226607323f548146b29579dfacfed106bf95a23a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至该枚，`git merge-base --is-ancestor 03ef308 refs/archive/lint-staged-backups` 通过（逐枚可达）。",
-    "5951e35012a1af21a4b41b2b4abf9c7fbe789b40": "b435 提交 9f80b78（新手引导静候闸 + 帮助中心重看入口）时 lint-staged 留下的备份。树哈希尺：WIP tree daefa56d3109760d62d5ead6597dd60382b160cd 与 HEAD(9f80b78) 整树 daefa56d3109760d62d5ead6597dd60382b160cd 逐字符相同，`git diff 5951e35 HEAD` 为 0 行 ⇒ 无独有内容缺失（格式化后的最终形态已随 9f80b78 落地）。已以旧归档 tip 226607323f548146b29579dfacfed106bf95a23a 与本枚为父生成归档包装 069f4925804d991abece9b6d17c17ad4b3596deb（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至该枚，`git merge-base --is-ancestor 5951e35 refs/archive/lint-staged-backups` 通过（逐枚可达）。"
+    "5951e35012a1af21a4b41b2b4abf9c7fbe789b40": "b435 提交 9f80b78（新手引导静候闸 + 帮助中心重看入口）时 lint-staged 留下的备份。树哈希尺：WIP tree daefa56d3109760d62d5ead6597dd60382b160cd 与 HEAD(9f80b78) 整树 daefa56d3109760d62d5ead6597dd60382b160cd 逐字符相同，`git diff 5951e35 HEAD` 为 0 行 ⇒ 无独有内容缺失（格式化后的最终形态已随 9f80b78 落地）。已以旧归档 tip 226607323f548146b29579dfacfed106bf95a23a 与本枚为父生成归档包装 069f4925804d991abece9b6d17c17ad4b3596deb（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至该枚，`git merge-base --is-ancestor 5951e35 refs/archive/lint-staged-backups` 通过（逐枚可达）。",
+    "86074b857f87926c02e9c4f3172ed43114290b0e": "b436 提交 0add62e 时 lint-staged 留下的备份。git rev-parse 86074b8^{tree} = b62b206d3cc83a5a680d6ada0cf75f620a2fc106，与 0add62e（HEAD）整树逐字符相同；git diff 86074b8 HEAD 为 0 行 ⇒ 无独有内容缺失。已以旧归档 tip 069f4925 与本枚为父生成归档包装 71d2f527187a10cb968238532a6f7576265dcf23（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
   }
 }
