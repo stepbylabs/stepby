@@ -213,3 +213,17 @@ policy_default: {'autoPurgeMode': 'off', 'retentionDays': 30, 'batchLimit': 200}
 ## 九、挂账
 
 **无。**
+
+## 十、提交
+
+| 仓 | 提交 | 内容 |
+|---|---|---|
+| `stepby-axum` | `323e3bb` | `[recycle]` 三键 + `auto_purge` + `purge_one` 逐条级联 + `bind_datetime` + `/policy` + 10 条判据 |
+| `stepby-vue` | `c015f9e` | `getRecyclePolicy` + `utils/recyclePolicy.ts`（3 条单测）+ 页面提示条 + HeaderSearch 假红治本 |
+| 根仓 | `19f6ca4` | AGENTS 第 16 条 + deploy/README 配置矩阵 + CHANGELOG + 探针 b434 腿 + linkaudit/dangling 基线 + 本台账 |
+
+悬挂提交：lint-staged 在 `stepby-vue` 留下的 WIP `03ef308`（`tree=35d712d` = `c015f9e` 整树、
+`git diff` 0 行）⇒ 以旧归档 tip `5eaa0ea` 与本枚为父生成归档包装 `2266073`，
+`refs/archive/lint-staged-backups` 前移并在 `dispositions` 写逐枚证据（40 位 sha），
+`dangling_audit` 复跑 27 枚 = 基线。
+
