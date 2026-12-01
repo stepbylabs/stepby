@@ -64,6 +64,7 @@
 
 11. **性能基线**：新增 hot path（高 QPS 接口、核心算法）须附 `criterion` bench，登记到 `benches/hot_paths.rs`（**已是真实基准**，当前五组：`masking` / `ak_sign` / `sort` / `webhook_legacy_events` / `password_verify`（b74 B6：Argon2id 校验 17.7ms、旧 MD5 1.28µs、错误口令同耗时＝恒定时间比较的数值证据），覆盖面与**实测基线数字**见该文件顶部注释；**新增基准必须同时把实测耗时写进注释**——没有基线数字的 bench 只能看不能判，下次变慢 3 倍无人知晓。运行必须精确选中目标：`cargo bench --bench hot_paths`（裸 `cargo bench` 会把参数透传给 lib 单测而报 `Unrecognized option`，b70 实证）；快速一轮用 `-- --measurement-time 1`；报告在 `target/criterion/report/index.html`。发布前跑 `deploy/scripts/preflight-check.sh --strict` 并按 `deploy/README.md §7` 核对清单。
 12. **unsafe 最小化**：新增 `unsafe` 必须隔离在独立模块（如 FFI/底层 IO）+ 注释安全契约 + 单测，业务层禁止 unsafe；保持 rustls / 无原生 OpenSSL 依赖的构建姿态。
+13. **查询参数空值语义与时间区间（接口契约，b431）**：**参数值为空/纯空白 ⇒ 视同未提交**，由 `common/query_norm`（纯函数）+ 全局中间件 `middleware/query_normalize`（查询串）+ `common::extract::LenientForm`（表单体）三处共用一个判据落地。新增查询/导出端点**默认继承**，不得再自己写"空串过滤"或 `Some(v) if !v.is_empty()`（那正是 b431 之前三种分裂的来源：`?deptId=`→400、`?status=`→200 恒空、`?pageSize=`→400；导出表单体 `deptId=`→422）。三条不可省的边界：① **AK 签名请求跳过归一**（`?a=` 清成"无 query"会把 `ak_sign` 的 query fail-closed 变成放行）；② 归一后为空仍保留 `?` 占位（否则同一条 fail-closed 静默失效）；③ 空值判定必须在**编码前**做（解码再编码会让 `%2B` 与裸 `+` 互换语义）。时间区间一律走 `datetime::parse_query_range`（trim/空白即不限 + 倒置 400 点名两端），不得直连 `parse_query_date`/`parse_query_end`；`Source` 侧分页下限同源：`PageDomain::limit()` 与 `page_args_capped` 都是 `1..=MAX_PAGE_SIZE`（`pageSize=0` 曾返回 `{"total":2,"rows":[]}` 的自相矛盾响应）。
 
 ## graphify
 
