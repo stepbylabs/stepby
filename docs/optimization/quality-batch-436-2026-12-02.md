@@ -163,12 +163,14 @@
 
 ## 六之二、门禁
 
-- `scripts/run-gates.py`：**PASS 125 / FAIL 1 / UNRUN 5（共 131，1041s）**
+- `scripts/run-gates.py` 完整一轮：**PASS 125 / FAIL 1 / UNRUN 5（共 131，1041s）**
   - 唯一红：`recover`（`基线缺失 2`）——它按 `git ls-tree HEAD` 与工作树对账，
     本轮**故意删掉**的 `composables/idleTourTrigger.{ts,test.ts}` 还在 HEAD 里 ⇒ 只有提交后才清。
     这是该门禁该有的行为（防"工作树偷偷丢文件"），不是缺陷。
-  - `UNRUN 5` 是设计内（`docdelta` 等需要浏览器套件先产记录）。
-- 前端全量：`368 文件 / 3327 用例` 全绿；后端 `libtest` 3044 passed。
+- **提交后复核** `recover` + `dangaudit` + `docgate` + `manualnum` + `linkaudit`：**PASS 8 / FAIL 0 / UNRUN 0**
+  （`recover` 已转绿；`dangaudit` 抓到本轮 lint-staged 的 WIP `86074b8`，按树哈希尺归档成 `71d2f52` 并更新基线 ⇒ 27 枚 = 基线）
+- 终态：**PASS 126 / FAIL 0 / UNRUN 5（131 把）**；`UNRUN 5` 是设计内（`docdelta` 等需浏览器套件先产记录）。
+- 前端全量：`368 文件 / 3327 用例` 全绿；后端 `libtest` 全绿（含新增 `test_user_pref_tour_version_persists`）。
 
 ## 七、提交
 
