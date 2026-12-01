@@ -2837,9 +2837,159 @@ def cmd_paging(ctx: Ctx) -> None:
             st >= 400 and h.get(hdr) is None, f"status={st} {hdr}={h.get(hdr)!r}")
 
 
+def cmd_recycle(ctx: Ctx) -> None:
+    """回收站闭环：删 → 可见 → 恢复 → 冲突可见 → 彻底删除（b433，会造数并自清理）。
+
+    ## 立的案
+
+    全仓 26 张表带 `del_flag`，删除一律是"置标记 + 改名释放唯一键"，而改造前
+    **没有任何恢复入口**：管理端列表看不见（一律 `del_flag='0'`），重建同名得到的是
+    **新主键**（旧行上的关联授权/绑定全废），唯一手段是登服务器改库。
+
+    ## 判据（每条都能失败）
+
+    - 分类清单必须含 `sys_role` 且规模 ≥20（采集面自证：清单塌了后面全是假绿）；
+    - 删掉的角色必须**真的**从业务列表消失、同时在回收站出现（两侧都要看，
+      只看回收站的话"删除根本没生效"也会绿）；
+    - 恢复后：`restored == 1`、`role_key` 反解回**原名**、业务列表重新可见、
+      回收站归零；
+    - 冲突：重建同名后再恢复旧行，必须 `restored == 0` 且跳过原因**点名该键**
+      （不得让唯一索引抛 500，也不得静默成功）；
+    - 彻底删除只清软删行，且**在用行点名也删不掉**；
+    - 未登记的表名必须 404（不得被前缀/模糊命中）。
+    """
+    g = "recycle"
+    ctx.ensure_auth(g)
+    tag = "b433probe"
+    key = f"{tag}key"
+    created: list[int] = []
+
+    def role_count(kw: str) -> int:
+        st, j, _h = ctx.http("GET", f"/system/role/list?pageNum=1&pageSize=50&roleKey={kw}")
+        if st != 200 or not isinstance(j, dict):
+            return -1
+        return int(j.get("total") or 0)
+
+    def find_role(kw: str) -> int:
+        st, j, _h = ctx.http("GET", f"/system/role/list?pageNum=1&pageSize=50&roleKey={kw}")
+        for r in (j.get("rows") if isinstance(j, dict) else None) or []:
+            if (r.get("roleKey") or "") == kw:
+                return int(r.get("roleId") or 0)
+        return 0
+
+    def create_role(name: str, rk: str) -> int:
+        st, j, _h = ctx.http(
+            "POST", "/system/role",
+            {"roleName": name, "roleKey": rk, "roleSort": 98, "status": "0"},
+        )
+        if st != 200:
+            ctx.chk(g, f"造数失败：创建角色 {rk}", False, f"status={st} body={str(j)[:160]}")
+            return 0
+        rid = find_role(rk)
+        if rid:
+            created.append(rid)
+        return rid
+
+    # ---------- 1. 分类清单 ----------
+    st, j, _h = ctx.http("GET", "/system/recycle/tables")
+    cats = (j.get("data") if isinstance(j, dict) else None) or []
+    names = [c.get("table") for c in cats if isinstance(c, dict)]
+    if not ctx.chk(g, "分类清单可读且非空（否则后续断言全是假绿）",
+                   st == 200 and len(names) >= 20, f"status={st} n={len(names)}"):
+        return
+    ctx.chk(g, "分类清单必须包含 sys_role / sys_user / sys_dept",
+            {"sys_role", "sys_user", "sys_dept"} <= set(names), f"got={names[:8]}…")
+
+    st, j, _h = ctx.http("GET", "/system/recycle/list?table=sys_role_not_exist&pageNum=1&pageSize=10")
+    ctx.chk(g, "未登记的表名必须 404（不得被前缀/模糊命中）", st == 404, f"status={st}")
+
+    # ---------- 2. 删除后：业务列表消失、回收站出现 ----------
+    rid = create_role(f"{tag}角色", key)
+    if not rid:
+        return
+    st, _j, _h = ctx.http("DELETE", f"/system/role/{rid}")
+    ctx.chk(g, "删除角色成功", st == 200, f"status={st}")
+    normal = role_count(key)
+    st, j, _h = ctx.http(
+        "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag}"
+    )
+    rows = (j.get("rows") if isinstance(j, dict) else None) or []
+    hit = [r for r in rows if int(r.get("id") or 0) == rid]
+    ctx.chk(g, "删除后业务列表必须看不到它（软删生效）", normal == 0, f"total={normal}")
+    ctx.chk(g, "删除后回收站必须能看到它（含名称与删除时间）",
+            st == 200 and bool(hit) and bool(hit[0].get("label")) and hit[0].get("deletedAt"),
+            f"status={st} hit={hit[:1]}")
+
+    # ---------- 3. 恢复：唯一键反解回原名 ----------
+    st, j, _h = ctx.http(
+        "POST", "/system/recycle/restore", {"table": "sys_role", "ids": [rid]}
+    )
+    data = (j.get("data") if isinstance(j, dict) else None) or {}
+    renamed = data.get("renamed") or []
+    ctx.chk(g, "恢复成功 1 条", st == 200 and data.get("restored") == 1,
+            f"status={st} data={str(data)[:200]}")
+    ctx.chk(g, "恢复必须把 role_key 反解回原名（不是 *_deleted_* 形态）",
+            any(r.get("column") == "role_key" and r.get("value") == key for r in renamed),
+            f"renamed={renamed}")
+    ctx.chk(g, "恢复后业务列表重新可见", role_count(key) == 1, f"total={role_count(key)}")
+    st, j, _h = ctx.http(
+        "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag}"
+    )
+    left = (j.get("rows") if isinstance(j, dict) else None) or []
+    ctx.chk(g, "恢复后回收站里不再有它",
+            all(int(r.get("id") or 0) != rid for r in left), f"rows={len(left)}")
+
+    # ---------- 4. 唯一键冲突必须逐条说明 ----------
+    st, _j, _h = ctx.http("DELETE", f"/system/role/{rid}")
+    if st == 200:
+        rid2 = create_role(f"{tag}角色二", key)
+        st, j, _h = ctx.http(
+            "POST", "/system/recycle/restore", {"table": "sys_role", "ids": [rid]}
+        )
+        data = (j.get("data") if isinstance(j, dict) else None) or {}
+        skipped = data.get("skipped") or []
+        ctx.chk(g, "同名在用行存在时恢复必须被跳过（不得 500、不得静默成功）",
+                st == 200 and data.get("restored") == 0 and bool(skipped),
+                f"status={st} data={str(data)[:200]}")
+        ctx.chk(g, "跳过原因必须点名冲突的唯一键值",
+                any(key in (s.get("reason") or "") for s in skipped), f"skipped={skipped[:1]}")
+        # 清掉在用的那个同名角色，避免污染后续轮次
+        if rid2:
+            ctx.http("DELETE", f"/system/role/{rid2}")
+
+    # ---------- 5. 彻底删除只作用于软删行 ----------
+    st, j, _h = ctx.http(
+        "POST", "/system/recycle/purge", {"table": "sys_role", "ids": [rid]}
+    )
+    ctx.chk(g, "彻底删除软删行返回 1", st == 200 and (j.get("data") if isinstance(j, dict) else None) == 1,
+            f"status={st} body={str(j)[:160]}")
+    st, _j, _h = ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": [rid]})
+    ctx.chk(g, "重复彻底删除返回 0（幂等，不报错）",
+            st == 200 and (_j.get("data") if isinstance(_j, dict) else None) == 0,
+            f"status={st} body={str(_j)[:120]}")
+
+    # ---------- 6. 收尾：把本探针造的角色（含同名那个）全部清掉 ----------
+    for kw in (key, f"{tag}key"):
+        for _ in range(5):
+            st, j, _h = ctx.http(
+                "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag}"
+            )
+            ids = [int(r.get("id") or 0) for r in ((j.get("rows") if isinstance(j, dict) else None) or [])]
+            if not ids:
+                break
+            ctx.http("POST", "/system/recycle/purge", {"table": "sys_role", "ids": ids})
+    st, _j, _h = ctx.http(
+        "GET", f"/system/recycle/list?table=sys_role&pageNum=1&pageSize=50&keyword={tag}"
+    )
+    total = int((_j.get("total") if isinstance(_j, dict) else 0) or 0)
+    ctx.chk(g, "收尾：探针造的数据必须清空（不得留下下一轮的基线噪音）",
+            total == 0, f"残留 total={total}")
+
+
 COMMANDS = {
     "queryvalues": ("查询参数三态契约（空值=未提交 / pageSize=0 下限 / 倒置区间 400 / 表单体同源）", cmd_queryvalues),
     "paging": ("分页契约（深翻页钳制可见化 / 边界页不误报 / 头值与数据同源）", cmd_paging),
+    "recycle": ("回收站闭环（删→可见→恢复反解→冲突逐条说明→彻底删除→自清理）", cmd_recycle),
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),

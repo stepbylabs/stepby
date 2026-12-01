@@ -1,7 +1,7 @@
 # 多租户隔离审计报告（自动扫描候选）
 
-- 生成时间：2026-12-01T10:40:09.950Z
-- 扫描文件：607（跳过未变更 0）
+- 生成时间：2026-12-01T12:53:29.647Z
+- 扫描文件：611（跳过未变更 0）
 - 候选总计：9
 - 规则命中：R1=1，R6=1，R8=7
 - 白名单规模：queries 110 / writes 13 / callSites 86 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
@@ -35,7 +35,7 @@
 
 | 严重度 | 位置 | 符号 | 说明 |
 | --- | --- | --- | --- |
-| info | stepby-vue/src | frontend-census | 前端租户感知普查：api 目录 64 文件 tenant 字段=有；views 目录 134 文件 tenant 字段=有（windows=需人工判定各域列表页是否展示租户列/筛选） |
+| info | stepby-vue/src | frontend-census | 前端租户感知普查：api 目录 65 文件 tenant 字段=有；views 目录 135 文件 tenant 字段=有（windows=需人工判定各域列表页是否展示租户列/筛选） |
 
 ## R7 会话/令牌结构体缺租户标识（0）
 
