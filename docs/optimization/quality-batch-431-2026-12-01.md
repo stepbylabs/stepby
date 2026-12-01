@@ -1,4 +1,4 @@
-# 质量批次 b431：查询参数的「空值」与「区间」终于有了唯一事实源
+# 质量批次 b431：查询参数的「空值」与「区间」终于有了唯一事实源（含 5 项）
 
 - 日期：2026-12-01
 - 轮次性质：**变化面轮**（不跑全量；改动集中在 `common/{query_norm,extract,page,datetime}`、
@@ -8,7 +8,7 @@
 
 ---
 
-## 一、四项缺陷（真机取证 → 修复 → 复验）
+## 一、四项缺陷 + 一项判据缺口（真机取证 → 修复 → 复验）
 
 ### 1. 「清空筛选条件」有三种互不相同的服务端结论
 
@@ -174,6 +174,40 @@ RFC 6749 与第三方客户端决定，服务端改写凭据载体等于替协�
 
 ---
 
+## 四、判据缺口之二：`testdata` 判红后**没有任何处置通道**
+
+本轮跑真机探针（`realtime_probe.py flows`）后，`testdata` 判红 5 条：
+
+```
+✘ 软删残留：sys_user.user_name = 1   ← b999probeuser_deleted_5421
+✘ 软删残留：sys_dept.dept_name = 2   ← b999probe-dept / b999probe-dept-child
+✘ 软删残留：sys_role.role_name = 1
+✘ 软删残留：sys_post.post_code = 1
+✘ 软删残留：sys_dict_type.dict_type = 1
+```
+
+判据是对的（API 删除就是软删，探针造的这些行确实留在库里），但它给出的指令是
+"**需逐条回库定性**"——而**通道不存在**：`RESIDUE_STEPS` / `probeSweepSteps` 只在
+`main.mjs` / `deep-e2e.mjs` 的收尾里被调用，没有命令行入口。操作者面对这条红只有两条路：
+手写 `DELETE`（第二份谓词，b78 已经实测过它必然漂移）或放宽判据（审计文本自己写着禁止）。
+
+修法（同一份谓词 + 两个调用方，差别只在**失败怎么报**）：
+
+- 抽出 `applyResidueSteps(db, log)`（导出），`cleanupE2eResidue` 改为调用它——
+  收尾是旁路动作，失败继续静默跳过（不影响测试结果）；**不允许**再存在第二份"怎么执行这些谓词"。
+- 新增 CLI：`node tests/e2e/residue-cleanup.mjs [--dry-run] [--db <path>]`。
+  `--dry-run` 把每条谓词改写成 `SELECT COUNT(*)`（**数不出来即失败退出 1**，不读成 0 行）；
+  真清时任何一步失败也退出 1（"清了一半"不得当作已清理）。
+- 写进 `RUN-RECIPE.md`：判红后的正确动作是这两条命令，不得手写 DELETE、不得放宽判据。
+
+真机复验（本轮实际执行）：
+
+```
+--dry-run  -> users 1 / depts 2 / roles 1 / posts 1 / probe_shape:* 6 族，合计 21 行
+真清        -> 合计删除 16 行（静态清单先删掉软删行，形状腿随之归零）
+testdata    -> 清理盲区 0 / 数据终态全 0 / 全部判据为 0
+```
+
 ## 五、预存缺陷：跑门禁电池时浮出来的三处红（一并修掉）
 
 本轮不是为了它们改代码，是**电池第一次把它们照出来**。按"预先存在的问题也一并修"的要求全部闭环：
@@ -244,7 +278,7 @@ RFC 6749 与第三方客户端决定，服务端改写凭据载体等于替协�
 | `npx prettier --check` / `npx eslint`（4 个改动文件） | 通过 / 0 问题 |
 | 真机探针 `scripts/realtime_probe.py queryvalues`（**本轮新增子命令，22 条断言**） | 全 PASS |
 | 真机手工取证 | 见 §一 各条（含 AK 闸未被放宽：`/open/v1/profile?a=` 仍 401 query_not_covered） |
-| 门禁电池 131 把 | **PASS 121 / FAIL 0 / UNRUN 7**（修前 FAIL 3）。7 条 UNRUN 全是浏览器/e2e 依赖：`actsynth`/`testdata` 在给出 `STEPBY_TEST_USER/PASS` 后转 PASS（已复跑验证）；`actgate`/`backendlog`/`operlog`/`endpcov`/`clickfail` 需要 `tests/e2e/main.mjs` 那套 10~40 分钟的浏览器套件先产出记录，属被刻意排除在每轮批跑之外的层级 |
+| 门禁电池 131 把 | **PASS 125 / FAIL 0 / UNRUN 6**（修前 121/3/7）。6 条 UNRUN 里有 1 条是设计内（`docdelta` 是提交前判据，提交后跑即 UNRUN）；其余 5 条需要浏览器套件：`actgate`/`backendlog`/`operlog`/`endpcov`/`clickfail` 需要 `tests/e2e/main.mjs` 那套 10~40 分钟的浏览器套件先产出记录，属被刻意排除在每轮批跑之外的层级 |
 | `dangling_audit` | 27 枚不可达 = 基线，无新增 |
 
 ---
