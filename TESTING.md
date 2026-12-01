@@ -62,6 +62,15 @@ cargo bench --bench hot_paths -- --sample-size 20   # 快速跑一轮
   报告输出 `target/criterion/report/index.html`。
 - 关键回归锁：`initialize/tests.rs` 的 **schema 等价性总锁**（迁移产出 ⇄ 兜底产出全量对账，
   锁住"新增兜底必入对账"）+ `single_source_sql_tests` 手抄 DDL 锁 + `seed_diff.py` 种子漂移审计。
+- **数据迁移 ⇄ 启动兜底棘轮锁（b430）**：`initialize/tests.rs` 的 `data_migration_fallback_lock_tests`。
+  存量库启动不跑 `Migrator::up`，于是 **DDL 迁移漏兜底**会被 schema 等价性总锁抓住，而
+  **数据迁移（`UPDATE`/`DELETE FROM`）漏兜底没有任何判据会红**——全新库正确、老部署静默不执行。
+  b430 实测撞上：迁移写完、编译通过、单测全绿，真机启动却打印"跳过 Migrator::up"，归一在运行的库上没跑。
+  判据约束 `m20261201_000001` 之后新增的含数据变更的迁移：必须在 `REGISTER` 里登记启动兜底函数名
+  （断言 `initialize::mod.rs` 的 `run()` 里**确实调用** `f(&db)`），或显式声明为纯迁移并写理由。
+  采集面按**整篇（去掉 `down()` 体）**扫 `UPDATE`/`DELETE FROM` 而不是只看 `up()` 体——
+  SQL 抽成 `pub fn xxx_statements()`（迁移与兜底共用单一事实源的标准写法）时 `up()` 里只剩一句 for 循环，
+  按 up 起算会把"改数据"读成"只建表"，判据恒绿。
 - **集成用例"随机红"的排障顺序（b88 §13 立的案）**：先按台账 b85 §19.1 那条纪律归因（并发用例的日志
   **只能按 `---- <test> stdout ----` 块归因**，夹在 `test … ok` 之间的裸 WARN 行不属于最近那条用例），
   再判"是不是读到了上一轮的库"——症状是**互不相干的几条同时红**（口令不对 / 主键冲突 / 租户可见性多出行），

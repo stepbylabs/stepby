@@ -7,6 +7,20 @@
 
 ### 修复
 
+- **导入链完全不校验列宽：40 字姓名 / 68 字邮箱"成功导入"并完整落库**（b430）：`import_users` 的行校验只判 `nick_name` 非空、`email` 格式，而两列列宽是 `varchar(30)` / `varchar(50)`。真机 xlsx 导入返回 `{"success":1}` 且库里 `nick_len=40 / email_len=68`。b429 已给 DTO 链补过 `length(chars, max=列宽)`，但**导入链绕过 DTO**，那条修复对这条路完全无效。修法：`validate_import_row` 补两项按**字符**数的上限（中文姓名 30 字 = 90 字节，按字节判会误拒），签名改 `&mut ImportUserRow` —— 手机号要在这里就归一成写库形态，两个阶段各算一遍必然漂移。复验：超宽行逐行报错（`用户姓名过长：40 个字符，上限 30 个字符`），恰好 30/50 仍通过。
+
+- **手机号填过就再也删不掉**（b430）：`PUT /system/user/profile {"phonenumber": ""}` 返回 `400 手机号格式不正确`——`validate_phone_by_region` 把 `Some("")` 交给 `is_valid_phone("")` 判成非法。用户清空输入框保存时必然走到这里。修法：新增 `common::contact::PhoneUpdate { Absent, Clear, Set }` 把三态显式化，`Clear` 落 `NULL`（号码与区码一并清空），三条写路径（add/edit/profile）共用 `normalize_phone_update`。
+
+- **国际写法撑破 `varchar(11)`，且地区与号码可能互不相认**（b430）：个人中心把 `+86 138 0013 8000` 归一成 `+8613800138000`（14 字）提交，后端只判"合法吗"就原样写库（真机 200 + 完整落库，MySQL 1406 / PG 22001 会 500）。修法：写入边界归一成「国内号码 + ISO 地区码」——`phonenumber` 只存国内号码（前端可选的 CN/HK/US/MO/TW/GB/JP 国内号码都 ≤ 11 位，能力零损失），`country_code` 存 alpha-2。归一时**地区以号码里的 `+` 为准**：选 CN 却粘贴 `+14155552671` 时按 US 落库，否则会出现「US 国内号码 + CN 地区码」——下一次按 CN 重新校验必然 400。合法但国内号码超列宽时 400 点名上限与实长，**不截断**（截断会得到一个能拨通别人号码的错误值）。真机：`+8613800138000`→`13800138000/CN`、`+14155552671`→`4155552671/US`、`+86 138 0013 8000`→`13800138000/CN`。
+
+- **租户初始化把 `country_code` 写成拨号前缀 `"86"`**（b430）：该列语义是 ISO 3166-1 alpha-2，`"86".parse::<country::Id>()` 必然失败、正则分流表也无此键 ⇒ 租户管理员**此后带手机号保存个人资料必 400**（自己改不掉自己的号码）。修法：与用户三条路径共用归一化入口（地区落 `CN`），并把租户管理员手机号纳入 `contact_format_guard` 的接线登记——它是**账号手机号语义**，与同一函数里「自由联系文本 `contact_phone`（可座机、只钳长度 20）」不是一回事。
+
+- **管理端用户表单与个人中心对同一字段有两套输入契约**（b430）：`UserFormDialog` 写死 `maxlength=11` + `/^1[3-9]\d{9}$/`，而 `profile/userInfo.vue` 与后端都支持国际号码 ⇒ API/个人中心建的国际号码用户在管理端**永远存不回去**（一保存就被 CN 正则拒）。修法：管理端改为与个人中心同口径（区号选择器 + `isValidPhoneByRegion` + `maxlength=20` + 提交前 `normalizePhoneNumber`），VO 回填的 `countryCode` 若是历史脏值（`86`）或 null 则落回 `CN`。
+
+### 变更
+
+- **新增棘轮锁：数据迁移必须有启动兜底**（b430）。本仓架构约定「存量库启动不跑 `Migrator::up`」，于是 DDL 迁移漏兜底会被 `schema_equivalence_lock_tests` 抓住，而**数据迁移漏兜底没有任何判据会红**——全新库跑迁移、老部署静默不执行，脏数据永远留着。b430 就这样撞上过一次（迁移写完、编译通过、单测全绿，真机启动却打印"跳过 Migrator::up"）。新锁 `data_migration_fallback_lock_tests` 约束 `m20261201_000001` 之后新增的、含 `UPDATE`/`DELETE FROM` 的迁移：要么登记启动兜底函数名（并断言 `initialize::mod.rs` 的 `run()` 里真的调用了它），要么显式声明为纯迁移并写理由。自检含"SQL 抽到 helper 也必须被采集"——这正是本轮踩到的形态（`up()` 体里只有一句 `for sql in backfill_statements()`）。
+
 - **写入路径不校验列宽：超长邮箱/配置值在 SQLite 上"成功"落库、在 MySQL/PG 上直接 500**（b429）：`sys_user.email` 是 `varchar(50)`，DTO 只有 `#[garde(email)]`（只校格式、不校长度）⇒ 真机一次 **63 字**邮箱的 `POST /system/user` 返回 **200** 并完整落库；`sys_config.config_value` 是 `varchar(255)`，DTO 是 `#[garde(skip)]`（完全不校验）⇒ **300 字**的 `POST /system/config` 同样 200。SQLite 把 `varchar(N)` 只当**类型亲和性**，超长写入一声不吭 ⇒ 本仓默认部署形态上完全不可见；而 MySQL 1406 / PG 22001 会让 INSERT 失败 → 用户拿到"服务器错误"而不是"邮箱太长，最多 50 字"，无从自我修正，而且**正好炸在内容最长的那些请求上**。修法：`sys_user` 三处（Add/Edit/ProfileUpdate）补 `length(chars, max = 50)`（与前端 `maxlength="50"`、`sys_dept` 侧既有写法对齐）；`config_value` 两处补 `length(chars, min = 0, max = 255)`，并把前端两处写死的 `:maxlength="500"` 改为 `FIELD_LIMITS.configValue.max`——原来那个 500 是照抄 RuoYi 的 `varchar(500)`，在本仓**从来没真正成立过**（只是 SQLite 不报错）。真机复验：63 字邮箱与 300 字配置值均为 **400** 且文案点名字段与上限；50 字 / 255 字**边界值仍 200**（不误伤）。
 
 - **`sys_dict_data` 的 `css_class` / `list_class` 同样只跳不校**（b429，同一规则横向检索命中）：两列都是 `varchar(100)`，DTO 是 `#[garde(skip)]`。前端 `cssClass` 本就有 `maxlength="100"`、`listClass` 是固定选项下拉 ⇒ 只是后端没跟上。补 `length(chars, max = 100)`（Add/Edit 各一处），三处一致。
