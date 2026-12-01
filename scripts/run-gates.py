@@ -1783,6 +1783,20 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     ("senitsynth",  REPO, ["{py}", "scripts/sensitive_route_audit.py", "--selftest"], "py"),
     # 本体（b89 自曝纠正：接自检时曾把这一行**替换**掉，于是敏感档位的三条形状锁整轮不跑）。
     ("sensit",      REPO, ["{py}", "scripts/sensitive_route_audit.py"], "py"),
+    # b426：OpenAPI 文档出口（docs.rs 的 #[openapi(paths(...))]）× utoipa 声明 × 运行路由表
+    # 三段链对账。立项是 `DELETE /monitor/cache/clearCacheAll` 已从路由移除、权限映射同删，
+    # 但 handler + #[utoipa::path] + docs.rs 引用三处全留着 ⇒ 文档持续声明一个必 404 的端点，
+    # 而函数注释写着"已改为返回 403"（路由 404 / 注释 403 / 文档可达，三方互不一致）。
+    # 自检 9 组双向（含"夹注释的 .route() 必须被采到"与"方法变量回溯"两条采集面形态）。
+    ("openapisynth", REPO, ["{py}", "scripts/openapi_route_audit.py", "--selftest"], "py"),
+    ("openapiaudit", REPO, ["{py}", "scripts/openapi_route_audit.py"], "py"),
+    # b426：前端 v-hasPermi/checkPermi 的权限键 × 后端发放点（sys_menu 种子 / PERM_ROUTE_TABLE
+    # / pub const）。立项是「我的会话 / 我的登录」页签引用 `monitor:session:list` /
+    # `monitor:mylogin:list`，而这两个键随 m20260802_000003 合并菜单被删除 ⇒ 除超管外恒 false
+    # ⇒ 后端两个仅登录端点永久不可见（能力做了、入口没有）。自检 8 组，含"已撤销清单命中"
+    # 与"清单活性"（登记但源码里已消失 ⇒ 提示移除，防清单腐化成永久豁免）。
+    ("permsynth",   REPO, ["{py}", "scripts/perm_key_audit.py", "--selftest"], "py"),
+    ("permaudit",   REPO, ["{py}", "scripts/perm_key_audit.py"], "py"),
     # b89 项 13：Rust 侧**采集面**（哪些文件算生产码）与**行级刀口**（文件内哪几行算生产码）
     # 抽成 `prod_face.py` 一份实现，此前由三把扫描器各抄一遍。两处实测缺陷都属"恒绿"型：
     # ① 两把本体的默认 ROOT 取 `process.cwd()`，而电池用 cwd=仓根调用 ⇒ `rel.startswith("src/…")`

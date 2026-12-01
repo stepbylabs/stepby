@@ -814,10 +814,53 @@ def cmd_endpoints(ctx: Ctx) -> None:
     ctx.ensure_auth(g)
     paths: set[str] = set()
     router_dir = REPO_ROOT / "stepby-axum" / "src"
+    # b426：`.route(` 与路径之间可能夹注释（本仓为解释 axum 0.8 参数命名冲突而写的
+    # 合法排版，见 `router/report_dataset_router.rs` / `router/flow_definition_router.rs`），
+    # 且方法可能是全限定名（`axum::routing::get`）。旧正则 `\.route\(\s*"…"\s*,\s*get\(`
+    # 两种都漏 ⇒ 扫描面静默缩小，而"采集到 >50 条"的下限照样满足。
+    # 复用 `lib/rust_lex.rust_code_lines`（抹注释、保留字符串、等长）单源。
+    from lib.rust_lex import rust_code_lines
+
     for f in router_dir.rglob("*.rs"):
-        text = f.read_text(encoding="utf-8", errors="ignore")
-        for m in re.finditer(r'\.route\(\s*"([^"]+)"\s*,\s*get\(', text):
-            p = m.group(1)
+        raw = f.read_text(encoding="utf-8", errors="ignore")
+        code = "\n".join(rust_code_lines(raw))
+        for m in re.finditer(r"\.route\s*\(", code):
+            open_idx = m.end() - 1
+            # 括号配对取整个实参段（`[^)]*` 会在 `get(h)` 的第一个右括号处截断，
+            # 于是 `post(h).get(h2)` 这类链式写法整条漏采）。
+            depth = 0
+            end = -1
+            i = open_idx
+            while i < len(code):
+                c = code[i]
+                if c == '"':
+                    j = i + 1
+                    while j < len(code):
+                        if code[j] == "\\":
+                            j += 2
+                            continue
+                        if code[j] == '"':
+                            break
+                        j += 1
+                    i = j + 1
+                    continue
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = i
+                        break
+                i += 1
+            if end < 0:
+                continue
+            body = code[open_idx + 1: end]
+            pm = re.match(r'\s*"([^"]+)"\s*,', body)
+            if not pm:
+                continue
+            p, expr = pm.group(1), body[pm.end():]
+            if not re.search(r"(?:^|[^A-Za-z0-9_])(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:routing::)?get\s*\(", expr):
+                continue
             if any(skip in p for skip in ("/ws", "/logout", "/export", "/download",
                                          "/captcha", "/metrics", "/health", "/ready",
                                          "/avatar", "/upload")):
@@ -2384,6 +2427,25 @@ def cmd_auditops(ctx: Ctx) -> None:
         st == 200 and d.get("successCount") == 0 and failed and failed[0].get("code") == 404,
         f"status={st} data={str(d)[:120]}",
     )
+
+    # ---------- F2. 自助入口对称性：我的会话 / 我的登录（b426） ----------
+    # 两条自助入口都必须（a）可达（b）只返回本人。二者是"仅登录"白名单里的端点，
+    # 前端页签不再用 RBAC 键判权（那两个键随菜单合并已删除，见 perm_key_audit）。
+    # 这里用超管身份跑，验的是**属主收敛**：超管也只会看到自己，证明谓词恒为登录态而非"看权限"。
+    for path, label in [
+        ("/monitor/my-session/list?pageNum=1&pageSize=20", "my-session"),
+        ("/monitor/my-login/list?pageNum=1&pageSize=20", "my-login"),
+    ]:
+        st, j, _ = ctx.http("GET", path)
+        rows = (j.get("rows") or []) if isinstance(j, dict) else []
+        owners = sorted({r.get("userName") for r in rows if r.get("userName")})
+        ctx.chk(g, f"{label}/list 自助入口可达（200）", st == 200, f"status={st} rows={len(rows)}")
+        ctx.chk(
+            g,
+            f"{label}/list 只返回本人记录（属主由登录态定死）",
+            st != 200 or owners <= [DEFAULT_USER],
+            f"owners={owners}",
+        )
 
     # ---------- G. 其余监控列表：结构可读 ----------
     for path, label in [

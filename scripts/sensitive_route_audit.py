@@ -41,7 +41,7 @@ from pathlib import Path
 # 都源于两把门禁各写一份而漂移。sys.path 插入是 scripts/ 下脚本的既有惯例（见 md_table_guard 等）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib.sensitive_tiers import sensitive_tier_patterns  # noqa: E402
-from lib.rust_lex import rust_mask_noise  # noqa: E402
+from lib.rust_lex import rust_code_lines, rust_mask_noise  # noqa: E402
 from prod_face import prod_mask  # noqa: E402  （b253：item-level cfg 测试区掩码单一事实源）
 from prod_face import workspace_prod_rust_files  # noqa: E402  （b279：全 workspace 采集单源）
 
@@ -118,8 +118,8 @@ def read(path: str) -> str:
         return fh.read()
 
 
-def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
-    """从 `src/router/*.rs` + `src/audit/router.rs` 抽取 (method, path, 文件名)。
+def parse_routes(AXUM_ROOT: str) -> tuple[list[tuple[str, str, str]], list[tuple[str, int]]]:
+    """从 `src/router/*.rs` + `src/audit/router.rs` 抽取 (method, path, 文件名) 与未判定注册点。
 
     axum 形态：`.route("/a/b", get(handler::x))`，可能跨行（参数各占一行）。
     用整文件正则 + DOTALL 抓，避免逐行扫描漏掉折行形态（b73 §3.19 同类教训：
@@ -133,6 +133,8 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
     文件被移走/改名时采集面自行缩小，必须由人改本脚本，不得静默放行。
     """
     routes: list[tuple[str, str, str]] = []
+    # 路径非字面量的注册点（`.route(p, …)`）：无法静态判定，必须显式报告。
+    skipped: list[tuple[str, int]] = []
     src_root = os.path.join(AXUM_ROOT, "src")
     if not os.path.isdir(src_root):
         raise SystemExit(
@@ -194,8 +196,17 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
         # 就截断到文末，把该行之后的所有 `.route()` 漏掉（假绿）。
         # prod_mask 等长保行：text 保留原文（读路径字面量），masked 只抹测试区/注释/字符串。
         prod_view = prod_mask(full_text)
-        text = full_text  # 路径字面量从原文读（掩码视图里字符串被抹成空格）
+        text = full_text  # 路径字面量最终从原文按同偏移读（掩码视图里字符串被抹成空格）
         masked = rust_mask_noise(prod_view)  # 再抹注释/字符串；与测试区掩码正交
+        # b426：路径匹配必须在**抹注释但保留字符串**的视图上做。
+        # 旧实现 `path_after_route.match(text, …)` 用的是**原文**，`\s*"` 跨不过
+        # `.route(` 与路径之间的注释行（本仓为解释 axum 0.8 参数命名冲突而写的合法排版，
+        # 见 `router/report_dataset_router.rs` / `router/flow_definition_router.rs`），
+        # 于是那两条表达式被静默 `continue` 跳过 —— 采集面缺项而总量下限照样满足，
+        # 属于"判据自己漏采"的假绿（与 b245 export_gate 断言恒真同一族）。
+        # 三个视图等长同偏移：masked 定注册点（避开字符串里的 `.route(` needle），
+        # code_view 匹配路径（注释已抹），原文取字面量值。
+        code_view = "\n".join(rust_code_lines(prod_view))
         pos = 0
         while True:
             # 在掩码视图找 `.route(` 左括号（等长，偏移可直接切原文）；路径字面量从原文读
@@ -203,11 +214,20 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
             open_m = route_open.search(masked, pos)
             if not open_m:
                 break
-            pm = path_after_route.match(text, open_m.end())
-            if not pm:
+            # 空实参是名为 route 的方法调用（`kind.route()`，见 common/egress_audit.rs），
+            # 不是 axum 注册，也不该进"未判定"清单。
+            if masked[open_m.end():].lstrip().startswith(")"):
                 pos = open_m.end()
                 continue
-            route_path = pm.group(1)
+            pm = path_after_route.match(code_view, open_m.end())
+            if not pm:
+                # 路径非字面量（`.route(p, …)` / `.route(path, …)`）：无法静态判定，
+                # 必须**显式记账**而不是静默跳过——静默跳过会让"采集面缺项"与
+                # "该文件本来就没有敏感路由"逐像素同形。
+                skipped.append((name, open_m.start()))
+                pos = open_m.end()
+                continue
+            route_path = text[pm.start(1): pm.end(1)]
             # 从第二个参数首字符起做括号平衡，抽出 method-routing 表达式段（到匹配的 ')'）。
             start = pm.end()
             depth = 1
@@ -226,7 +246,7 @@ def parse_routes(AXUM_ROOT: str) -> list[tuple[str, str, str]]:
                 routes.append((method, route_path, name))
             pos = j
     # nest() 形态存在但当前仓内 nest 只挂静态资源/开放 API 面，不参与敏感判定。
-    return routes
+    return routes, skipped
 
 
 def parse_tiers(AXUM_ROOT: str) -> list[str]:
@@ -251,7 +271,7 @@ def normalize(path: str) -> str:
 
 
 def audit(AXUM_ROOT: str) -> dict:
-    routes = parse_routes(AXUM_ROOT)
+    routes, skipped = parse_routes(AXUM_ROOT)
     tiers = {normalize(p) for p in parse_tiers(AXUM_ROOT)}
     buckets = [(n, why, re.compile(rx), methods) for n, why, rx, methods in SENSITIVE_BUCKETS]
 
@@ -278,6 +298,9 @@ def audit(AXUM_ROOT: str) -> dict:
         "by_bucket": {k: sorted(set(v)) for k, v in sorted(covered.items())},
         "tiers_total": len(tiers),
         "gaps": sorted(gaps, key=lambda g: (g["bucket"], g["path"])),
+        # b426：路径非字面量的注册点显式上报（不参与判定，但必须可见——
+        # 静默跳过会让"采集面缺项"与"本来没有"同形）。
+        "skipped": [{"source": src, "offset": off} for src, off in skipped],
     }
 
 
@@ -292,6 +315,14 @@ def render(rep: dict) -> str:
     )
     for bucket, items in rep["by_bucket"].items():
         lines.append("  [%s] %d 条" % (bucket, len(items)))
+    if rep.get("skipped"):
+        lines.append(
+            "  ! 路径非字面量的注册点 %d 处（无法静态判定，不进判定面）：%s"
+            % (
+                len(rep["skipped"]),
+                ", ".join(sorted({s["source"] for s in rep["skipped"]})),
+            )
+        )
     if rep["gaps"]:
         lines.append("-" * 74)
         lines.append("缺口（敏感写端点无自有档位，回落全局 `*`）：%d 条" % len(rep["gaps"]))
@@ -403,6 +434,26 @@ def selftest() -> int:
         os.remove(synth4)
         ok_patch = len(patch_hit) == 1 and patch_hit[0]["method"] == "PATCH"
 
+        # b426：`.route(` 与路径字面量之间**夹注释**必须仍被采到。本仓为解释 axum 0.8
+        # 同位置参数名冲突而把注释写在路径之前（`router/report_dataset_router.rs`、
+        # `router/flow_definition_router.rs` 两处真实存在）。旧实现在**原文**上匹配
+        # `\s*"`，跨不过注释行 ⇒ 静默 continue ⇒ 采集面缺项，而总量下限照样满足（假绿）。
+        synth5 = os.path.join(dst, "src", "router", "zz_synth_comment_router.rs")
+        io.open(synth5, "w", encoding="utf-8").write(
+            'pub fn synth_comment() {\n'
+            '    Router::new()\n'
+            '        .route(\n'
+            '            // 命名冲突说明（与 report_dataset_router 同形）\n'
+            '            "/zz/synth/unlock/commented/{id}",\n'
+            '            delete(h::f),\n'
+            '        )\n'
+            "}\n"
+        )
+        cm_injected = audit(dst)
+        cm_hit = [g for g in cm_injected["gaps"] if "zz/synth/unlock/commented" in g["path"]]
+        os.remove(synth5)
+        ok_comment = len(cm_hit) == 1 and cm_hit[0]["method"] == "DELETE"
+
         # 采集面自证：往 **off-router** 的 `src/audit/router.rs` 追加同类写路由，
         # 必须同样被抓到。没有这条，"只扫 src/router 的旧实现"照样通过上面那条合成用例。
         audit_copy = os.path.join(dst, "src", "audit", "router.rs")
@@ -446,6 +497,7 @@ def selftest() -> int:
         print("全限定名被抓（axum::routing::delete）: %s" % ok_qualified)
         print("F5 MethodFilter 写法被抓（on(MethodFilter::DELETE,h)）: %s" % ok_methodfilter)
         print("b217 PATCH 敏感写路由被抓: %s" % ok_patch)
+        print("b426 路径前夹注释的敏感写路由被抓: %s" % ok_comment)
         print(
             "合成违规被抓（src/audit，采集面自证）: %s (%s)"
             % (ok_off, off_hit[0]["path"] if off_hit else "无")
@@ -459,7 +511,7 @@ def selftest() -> int:
         return (
             0
             if (common_ok["v"] and ok_synth and ok_chain and ok_qualified
-                and ok_methodfilter and ok_patch and ok_off and ok_tree and ok_clean)
+                and ok_methodfilter and ok_patch and ok_comment and ok_off and ok_tree and ok_clean)
             else 1
         )
     finally:
@@ -486,7 +538,7 @@ def main(argv: list[str]) -> int:
     # b187 fail-closed（采集面下限）：路由正则产 0 条（--root 指错 / 源码结构改名使
     # parse_routes 失配）时 gaps=[] ⇒ 报告"无缺口"并 EXIT=0——"没扫到"被读成"没有缺口"。
     # 全树实测 390+ 条 .route 注册，下限取 150（正常增删不误触发，塌成 0/个位数必拦）。
-    route_count = len(parse_routes(root))
+    route_count = len(parse_routes(root)[0])
     if route_count < 150:
         print(
             f"[FATAL] 敏感路由采集面只有 {route_count} 条 .route 注册（下限 150）——本轮判据没跑"
