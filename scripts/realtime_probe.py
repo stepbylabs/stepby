@@ -2202,6 +2202,277 @@ def cmd_exportfilters(ctx: Ctx) -> None:
     )
 
 
+def cmd_auditops(ctx: Ctx) -> None:
+    """监控/审计面：既有集成测试**与**探针都没碰过的 12 条端点。
+
+    ## 为什么单独成一条
+
+    b425 用"注册路由 × 集成测试触达 × 探针触达"三方对账扫出 22 条**两处都没覆盖**的
+    路由，其中 12 条落在监控/审计面。这一面恰好是"数字看起来对、其实口径不同"的高发区：
+    - 同一个 `sys_oper_log` 表，`/compliance-report` 报全量、`/stats` 报窗口内，
+      两个 `total` 相差一倍而**响应里没有窗口字段**——断言必须钉住"各自与其自身分桶自洽"；
+    - `unreadCount` 那类"汇总与明细不同源"的缺陷（b421 立案过）在这里的同构形态是
+      `summary.total` 与 `businessTypes` 求和不等；
+    - `/monitor/log/tail` 此前**只认 snake_case**（`file_name`）：按平台统一约定拼
+      `?fileName=` 的调用方拿到的是 400「请求参数解析失败」，axum 的拒绝不点名缺哪个字段
+      ——b425 已补 camelCase 主名 + `alias` 兼容旧名，本条子命令把两种写法都钉住。
+
+    ## 刻意不做的写入
+
+    `batchLogout` 只喂**不存在的 token hash**（逐项 404），绝不批量踢真实在线会话；
+    PAT 段造一个临时令牌、断言完立刻吊销（清理走产品 DELETE），不留凭证。
+    """
+    import urllib.parse as _up
+
+    g = "auditops"
+    ctx.ensure_auth(g)
+    p = ctx.tag
+
+    # ---------- A. 合规报告：自洽性（total = success + fail；分桶求和 = total） ----------
+    st, j, _ = ctx.http("GET", "/monitor/operlog/compliance-report")
+    rep = (j.get("data") or {}) if isinstance(j, dict) else {}
+    summary = rep.get("summary") or {}
+    if ctx.chk(g, "compliance-report 200", st == 200 and bool(summary), f"status={st}"):
+        ctx.chk(
+            g,
+            "合规报告 total = success + fail",
+            summary.get("total") == summary.get("success", 0) + summary.get("fail", 0),
+            f"summary={summary}",
+        )
+        bt_sum = sum((x or {}).get("count", 0) for x in (rep.get("businessTypes") or []))
+        ctx.chk(
+            g,
+            "合规报告 businessTypes 求和 = total（汇总与明细同源）",
+            bt_sum == summary.get("total"),
+            f"businessTypes 求和={bt_sum} total={summary.get('total')}",
+        )
+        ctx.chk(
+            g,
+            "合规报告含操作人 Top 列表",
+            isinstance(rep.get("topOperators"), list) and len(rep["topOperators"]) > 0,
+            f"len={len(rep.get('topOperators') or [])}",
+        )
+
+    # ---------- B. 审计大屏 stats：窗口自洽 + 单调性 ----------
+    st, j7, _ = ctx.http("GET", "/monitor/operlog/stats?days=7")
+    s7 = ((j7.get("data") or {}) if isinstance(j7, dict) else {}).get("summary") or {}
+    ctx.chk(
+        g,
+        "operlog stats(7d) total = success + fail",
+        st == 200 and s7.get("total") == s7.get("success", 0) + s7.get("fail", 0),
+        f"status={st} summary={s7}",
+    )
+    st1, j1, _ = ctx.http("GET", "/monitor/operlog/stats?days=1")
+    st30, j30, _ = ctx.http("GET", "/monitor/operlog/stats?days=30")
+    t1 = (((j1.get("data") or {}) if isinstance(j1, dict) else {}).get("summary") or {}).get("total")
+    t30 = (((j30.get("data") or {}) if isinstance(j30, dict) else {}).get("summary") or {}).get("total")
+    ctx.chk(
+        g,
+        "stats 窗口单调（days=1 ≤ days=30，证明 days 真的进了 SQL）",
+        isinstance(t1, int) and isinstance(t30, int) and t1 <= t30,
+        f"t1={t1} t30={t30}",
+    )
+
+    # ---------- C. 登录统计：每日分桶自洽 ----------
+    st, j, _ = ctx.http("GET", "/monitor/logininfor/stats")
+    rows = (j.get("data") or []) if isinstance(j, dict) else []
+    bad = [
+        r for r in rows
+        if not isinstance(r.get("success"), int)
+        or not isinstance(r.get("fail"), int)
+        or r["success"] < 0
+        or r["fail"] < 0
+    ]
+    ctx.chk(
+        g,
+        "logininfor/stats 每日分桶结构自洽",
+        st == 200 and isinstance(rows, list) and not bad,
+        f"status={st} rows={len(rows)} 异常项={bad[:2]}",
+    )
+
+    # ---------- D. 归档锚点：camelCase 分页参数可用（b425 修复点之一） ----------
+    st, j, _ = ctx.http(
+        "GET", "/monitor/operlog/archive-anchors?pageNum=1&pageSize=5"
+    )
+    arows = (j.get("rows") or []) if isinstance(j, dict) else []
+    ctx.chk(
+        g,
+        "archive-anchors 认 pageNum/pageSize（camelCase 主名）",
+        st == 200 and len(arows) <= 5,
+        f"status={st} rows={len(arows)} total={j.get('total') if isinstance(j, dict) else '?'}",
+    )
+    ctx.chk(
+        g,
+        "archive-anchors total 是数字（分页契约）",
+        isinstance(j.get("total"), int) if isinstance(j, dict) else False,
+        f"total={j.get('total') if isinstance(j, dict) else '?'}",
+    )
+
+    # ---------- E. 实时日志：camelCase 与 snake_case 都必须可用（b425） ----------
+    st, j, _ = ctx.http("GET", "/monitor/log/files")
+    files = ((j.get("data") or {}) if isinstance(j, dict) else {}).get("rows") or []
+    ctx.chk(g, "log/files 有文件且字段齐全", st == 200 and bool(files) and all(
+        f.get("fileName") and f.get("fileSizeStr") for f in files
+    ), f"status={st} n={len(files)}")
+    if files:
+        name = files[0]["fileName"]
+        q = _up.quote(name)
+        st, j2, _ = ctx.http("GET", f"/monitor/log/tail?fileName={q}&lines=3")
+        d = (j2.get("data") or {}) if isinstance(j2, dict) else {}
+        ctx.chk(
+            g,
+            "log/tail 认 camelCase fileName（修复前恒 400「请求参数解析失败」）",
+            st == 200 and bool(d.get("rows")),
+            f"status={st} msg={str(j2.get('msg'))[:40]} rows={len(d.get('rows') or [])}",
+        )
+        ctx.chk(
+            g,
+            "log/tail 的行数受 lines 钳制",
+            len(d.get("rows") or []) <= 3,
+            f"rows={len(d.get('rows') or [])}",
+        )
+        st, j3, _ = ctx.http("GET", f"/monitor/log/tail?file_name={q}&lines=2")
+        ctx.chk(
+            g,
+            "log/tail 仍认 snake_case file_name（alias 兼容旧前端）",
+            st == 200,
+            f"status={st} msg={str(j3.get('msg'))[:40]}",
+        )
+    st, j4, _ = ctx.http(
+        "GET", "/monitor/log/tail?fileName=" + _up.quote("../../config/config.toml")
+    )
+    ctx.chk(
+        g,
+        "log/tail 拒收路径穿越（不得 200，也不得 500）",
+        st == 400,
+        f"status={st} msg={str(j4.get('msg'))[:40]}",
+    )
+
+    # ---------- F. 在线会话：列表 + 批量强退的边界（绝不踢真实会话） ----------
+    st, j, _ = ctx.http("GET", "/monitor/online/list?pageNum=1&pageSize=5")
+    orows = (j.get("rows") or []) if isinstance(j, dict) else []
+    # `tokenId` 是**会话标识**（sha256 十六进制），不是可用凭据——强退要用它定位会话。
+    # 判据取"形态"而不是"字段名里不能有 token"：真出事的形态是这里开始回传原始令牌
+    # （`sb_` 前缀的 PAT 或 JWT 三段式），那时形态立刻不成立。
+    bad_sid = [
+        r.get("tokenId")
+        for r in orows
+        if not (
+            isinstance(r.get("tokenId"), str)
+            and len(r["tokenId"]) == 64
+            and all(c in "0123456789abcdef" for c in r["tokenId"].lower())
+        )
+    ]
+    ctx.chk(
+        g,
+        "online/list 的会话标识是 64 位十六进制摘要（不得回传原始令牌）",
+        st == 200 and not bad_sid,
+        f"status={st} rows={len(orows)} 异常={bad_sid[:2]}",
+    )
+    st, j, _ = ctx.http(
+        "POST", "/monitor/online/batchLogout", {"tokenHashes": []}
+    )
+    ctx.chk(g, "batchLogout 空列表 ⇒ 400", st == 400, f"status={st}")
+    st, j, _ = ctx.http(
+        "POST", "/monitor/online/batchLogout", {"tokenHashes": ["deadbeef" * 8]}
+    )
+    d = (j.get("data") or {}) if isinstance(j, dict) else {}
+    failed = d.get("failed") or []
+    ctx.chk(
+        g,
+        "batchLogout 不存在的会话 ⇒ 200 且逐项 404（不得整体 500）",
+        st == 200 and d.get("successCount") == 0 and failed and failed[0].get("code") == 404,
+        f"status={st} data={str(d)[:120]}",
+    )
+
+    # ---------- G. 其余监控列表：结构可读 ----------
+    for path, label in [
+        ("/monitor/slow-sql/list?pageNum=1&pageSize=3", "slow-sql"),
+        ("/monitor/error-log/list?pageNum=1&pageSize=3", "error-log"),
+        ("/monitor/jobLog/list?pageNum=1&pageSize=3", "jobLog"),
+    ]:
+        st, j, _ = ctx.http("GET", path)
+        ok = (
+            st == 200
+            and isinstance(j, dict)
+            and isinstance(j.get("rows"), list)
+            and isinstance(j.get("total"), int)
+        )
+        ctx.chk(g, f"{label}/list 分页结构可读", ok, f"status={st}")
+
+    # ---------- H. 调度统计：窗口声明 + daily 求和 ----------
+    st, j, _ = ctx.http("GET", "/monitor/jobLog/stats")
+    d = (j.get("data") or {}) if isinstance(j, dict) else {}
+    daily_sum = sum((x or {}).get("total", 0) for x in (d.get("daily") or []))
+    ctx.chk(
+        g,
+        "jobLog/stats 声明 windowDays 且 total = Σdaily",
+        st == 200 and isinstance(d.get("windowDays"), int) and d.get("total") == daily_sum,
+        f"status={st} windowDays={d.get('windowDays')} total={d.get('total')} Σdaily={daily_sum}",
+    )
+
+    # ---------- I. PAT：明文仅创建时一次，列表只有前缀 ----------
+    st, js, _ = ctx.http("GET", "/system/user/profile/tokens/scopes")
+    scopes = (js.get("data") or []) if isinstance(js, dict) else []
+    if scopes:
+        st, jc, _ = ctx.http(
+            "POST",
+            "/system/user/profile/tokens",
+            {"name": f"{p}-pat", "scopes": [scopes[0]], "expireDays": 1},
+        )
+        created = (jc.get("data") or {}) if isinstance(jc, dict) else {}
+        plain = created.get("token") or ""
+        # 响应形状：`{ token: "<明文>", pat: { patId, tokenPrefix, ... } }`
+        pat = created.get("pat") or {}
+        pat_id = pat.get("patId") or created.get("patId")
+        ctx.chk(
+            g,
+            "创建 PAT 返回明文 token（仅此一次）",
+            st == 200 and bool(plain) and bool(pat_id),
+            f"status={st} tokenLen={len(plain)} patId={pat_id}",
+        )
+        st, jl, _ = ctx.http("GET", f"/monitor/pat/list?pageNum=1&pageSize=50")
+        rows = (jl.get("rows") or []) if isinstance(jl, dict) else []
+        row = next((r for r in rows if r.get("patId") == pat_id), None)
+        if pat_id:
+            ctx.chk(g, "新建的 PAT 出现在管理列表", row is not None, f"patId={pat_id}")
+            if row is not None:
+                blob = json.dumps(row, ensure_ascii=False)
+                ctx.chk(
+                    g,
+                    "PAT 列表不回传明文 token（只给前缀）",
+                    plain not in blob and bool(row.get("tokenPrefix")),
+                    f"prefix={row.get('tokenPrefix')!r} 明文命中={plain in blob}",
+                )
+            # 清理 + 语义断言：本仓 PAT 的"吊销"是**状态置位**（status='1'），行保留作审计
+            # 轨迹——不是物理删除。所以判据是"状态变成已吊销"，而不是"行消失"
+            # （按"行消失"写会恒红，且会误导后来者以为吊销没生效）。
+            st_rev = delete_tolerating_throttle(ctx, f"/monitor/pat/{pat_id}")
+            ctx.chk(
+                g,
+                "吊销 PAT 返回 200/404（幂等）",
+                st_rev in (200, 404),
+                f"status={st_rev} patId={pat_id}",
+            )
+            st, jl2, _ = ctx.http("GET", "/monitor/pat/list?pageNum=1&pageSize=50")
+            row2 = next(
+                (
+                    r
+                    for r in ((jl2.get("rows") or []) if isinstance(jl2, dict) else [])
+                    if r.get("patId") == pat_id
+                ),
+                None,
+            )
+            ctx.chk(
+                g,
+                "吊销后该 PAT 状态为已吊销（status='1'）",
+                row2 is None or str(row2.get("status")) == "1",
+                f"status={None if row2 is None else row2.get('status')}",
+            )
+    else:
+        ctx.chk(g, "PAT scope 选项可读（否则本段无法造数）", False, f"scopes={scopes}")
+
+
 COMMANDS = {
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
@@ -2219,6 +2490,7 @@ COMMANDS = {
     "flow": ("审批流状态机（双账号：提交/待办/审批/重复审批/撤回/重提）", cmd_flow),
     "routers": ("登录路由契约（getRouters 唯一性/必填）+ 下载穿越拒绝 + 搜索净化", cmd_routers),
     "exportfilters": ("导出内容不变量（5 条导出过滤进 SQL + 字段白名单 + 头对）", cmd_exportfilters),
+    "auditops": ("监控/审计面 12 条端点（合规自洽 + 日志 camelCase + 批量下线边界 + PAT 明文）", cmd_auditops),
 }
 
 
