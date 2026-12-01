@@ -114,6 +114,27 @@ APPEND_ONLY_TENANT_TABLES = frozenset(
 # 收敛阈值 = 2×超时 + 60s，超过即判"进程中断"（b73 启动期收敛的真实判据）。
 BACKUP_RUNNING_STALE_SECS = 2 * 300 + 60
 
+# ---------------------------------------------------------------------------
+# 列宽违约的**已知存量**（b429）
+# ---------------------------------------------------------------------------
+# `sys_oper_log.json_result` / `oper_param` 声明 `VARCHAR(2000)`，而 b349 之前的
+# `safe_truncate` 先截满 2000 字节再追加 14 字节的 `...(truncated)` 标记 ⇒ 结果最长 2014。
+# b349 已把标记预算挪进额度内（结果恒 ≤ max_bytes），**代码不再产生**这类行；
+# 但历史上写进去的 17 行仍在库里，且审计日志**不得改写**（删/截断历史审计行等于毁证据）。
+# 因此按"已知存量 + 理由"登记：登记的只报 WARN（可见、不挡门禁），
+# 未登记的任何列宽违约一律 CRIT——新违约照常硬失败。
+KNOWN_WIDTH_OVERFLOWS = {
+    ("sys_oper_log", "json_result"): (
+        "b349 之前的截断预算 bug（先截满 2000 再追加 14 字节标记）留下的历史审计行；"
+        "代码已修，历史行按审计留痕不得改写"
+    ),
+    ("sys_oper_log", "oper_param"): "同上（b349 前的截断预算 bug）",
+}
+# 声明式定长/变长文本列：`varchar(N)` / `char(N)`。SQLite 只把它当类型亲和性，
+# **不做长度强制** ⇒ 超宽写入在 dev/test 完全静默，只在严格方言（MySQL 1406 / PG 22001）
+# 上炸成 500。这是本项目唯一能在 SQLite 上发现"schema 契约被破"的手段。
+WIDTH_DECL_RE = re.compile(r"(?i)^(?:var)?char\s*\(\s*(\d+)\s*\)$")
+
 
 
 def now_naive_utc() -> dt.datetime:
@@ -480,6 +501,56 @@ class Audit:
                 "属批七十四 B5 修复前的登记形态，不是篡改",
             )
 
+    def check_column_widths(self) -> None:
+        """声明的列宽是否被数据破（b429）。
+
+        为什么需要这一条：SQLite 把 `varchar(N)` 只当**类型亲和性**，写入超长串一声不吭。
+        于是"DTO 没校验长度 / 写入方自己拼串"这类缺陷在本仓的默认部署形态上**完全不可见**，
+        等到 MySQL/PG 部署才以 1406 / 22001 炸成 500——而且发生在**内容最长的那些请求**上，
+        正好是审计与排障最需要的数据。真机取证（本轮）：`sys_user.email` 声明 50，
+        一次 63 字邮箱的 `POST /system/user` 返回 200 并完整落库。
+
+        判据：对每张表每个 `varchar(N)`/`char(N)` 列统计 `length(col) > N` 的行数。
+        `length()` 在 SQLite 对 TEXT 返回**字符数**（不是字节），与 DDL 的 VARCHAR 语义一致。
+        登记的已知存量（见 `KNOWN_WIDTH_OVERFLOWS`）报 WARN；未登记的一律 CRIT。
+        """
+        overflows: dict[str, int] = {}
+        for t in self.tables():
+            try:
+                info = list(self.con.execute(f'PRAGMA table_info("{t}")'))
+            except sqlite3.DatabaseError:
+                continue
+            for _cid, name, decl, *_rest in info:
+                m = WIDTH_DECL_RE.match(str(decl or "").strip())
+                if not m:
+                    continue
+                width = int(m.group(1))
+                try:
+                    n = count(
+                        self.con,
+                        f'SELECT COUNT(*) FROM "{t}" WHERE length("{name}") > ?',
+                        (width,),
+                    )
+                except sqlite3.DatabaseError as e:
+                    self.note("WARN", f"{t}.{name}: 列宽判据查询失败（{e}）")
+                    continue
+                if not n:
+                    continue
+                overflows[f"{t}.{name}"] = n
+                if (t, name) in KNOWN_WIDTH_OVERFLOWS:
+                    self.note(
+                        "WARN",
+                        f"{t}.{name}: {n} 行长度超声明列宽 {width}（已知存量："
+                        f"{KNOWN_WIDTH_OVERFLOWS[(t, name)]}）",
+                    )
+                else:
+                    self.note(
+                        "CRIT",
+                        f"{t}.{name}: {n} 行长度超声明列宽 {width} ⇒ 写入路径没校验长度。"
+                        f"SQLite 不拦（本仓默认部署看不见），MySQL 1406 / PG 22001 会 500",
+                    )
+        self.rows.setdefault("__width__", {})["overflows"] = overflows
+
     def check_runtime_state(self) -> None:
         """非终态滞留与失败堆积（这些是"链路跑没跑通"的直接证据）。"""
         if "sys_task" in self.rows:
@@ -574,6 +645,7 @@ class Audit:
             self.check_table(t)
         self.check_relations()
         self.check_chain_anchors()
+        self.check_column_widths()
         self.check_runtime_state()
         return {
             "db": str(self.db),
@@ -588,7 +660,8 @@ class Audit:
 def selftest() -> int:
     """`--selftest`：判据必须**双向**成立（该解析的解析、该拒的拒、该报的报）。
 
-    覆盖 14 条：时间归一 8 条（9 位/6 位/整秒/RFC3339 必须解析、脏值必须拒、未来±1h）
+    覆盖 18 条：列宽违约 4 条（b429：未登记超宽 ⇒ CRIT / 已登记存量 ⇒ 只 WARN / 未超宽不得报 /
+    无宽度声明的 TEXT 列不进判据）+ 时间归一 8 条（9 位/6 位/整秒/RFC3339 必须解析、脏值必须拒、未来±1h）
     + 锚点段完整性 6 条（该报/不该报/端点/逐条定位/无序输入）。
 
     为什么本工具也欠这一块：b74 抓到的 `%f` 9 位小数秒缺陷属**静默少报**——
@@ -629,8 +702,51 @@ def selftest() -> int:
     )
     _selftest_anchors(check)
     _selftest_sensitive_tiers(check)
+    _selftest_column_widths(check)
     print("SYNTH_OK" if ok else "SYNTH_FAIL")
     return 0 if ok else 1
+
+
+def _selftest_column_widths(check) -> None:
+    """列宽违约判据的双向自检（b429）：该报的报、不该报的不报、登记项降级。
+
+    合成库三张表钉住三条腿：超宽未登记 ⇒ CRIT；超宽且已登记 ⇒ 只 WARN 不 CRIT；
+    未超宽 ⇒ 两条都不出。少任一条则判据要么恒绿（漏报）要么恒红（噪声）。
+    """
+    with tempfile.TemporaryDirectory() as td:
+        db = Path(td) / "w.db"
+        con = sqlite3.connect(db)
+        con.executescript(
+            """
+            CREATE TABLE w_bad (id INTEGER PRIMARY KEY, note VARCHAR(5));
+            CREATE TABLE w_known (id INTEGER PRIMARY KEY, json_result VARCHAR(5));
+            CREATE TABLE w_ok (id INTEGER PRIMARY KEY, note VARCHAR(50));
+            CREATE TABLE w_free (id INTEGER PRIMARY KEY, body TEXT);
+            """
+        )
+        con.execute("INSERT INTO w_bad (note) VALUES ('0123456789')")
+        con.execute("INSERT INTO w_known (json_result) VALUES ('0123456789')")
+        con.execute("INSERT INTO w_ok (note) VALUES ('0123456789')")
+        # TEXT 列没有宽度声明 ⇒ 多长都不进判据（避免把无契约列判红）
+        con.execute("INSERT INTO w_free (body) VALUES ('" + "x" * 500 + "')")
+        con.commit()
+        con.close()
+
+        saved = dict(KNOWN_WIDTH_OVERFLOWS)
+        KNOWN_WIDTH_OVERFLOWS[("w_known", "json_result")] = "自检用已登记项"
+        try:
+            a = Audit(db, None)
+            a.check_column_widths()
+            crit = " ".join(a.crit)
+            warn = " ".join(a.warn)
+            check("列宽：未登记的超宽列必须 CRIT", "w_bad.note" in crit)
+            check("列宽：已登记存量的超宽列只 WARN 不 CRIT", "w_known.json_result" in warn and "w_known" not in crit)
+            check("列宽：未超宽的列不得报", "w_ok" not in crit and "w_ok" not in warn)
+            check("列宽：无宽度声明（TEXT）的列不进判据", "w_free" not in crit and "w_free" not in warn)
+            a.con.close()
+        finally:
+            KNOWN_WIDTH_OVERFLOWS.clear()
+            KNOWN_WIDTH_OVERFLOWS.update(saved)
 
 
 def _selftest_sensitive_tiers(check) -> None:
