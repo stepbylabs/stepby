@@ -146,7 +146,19 @@ PASS 126 / FAIL 0 / UNRUN 5  （共 131）
 "精确性交给结果面"。**这是一次刻意的判据降级**，理由与替代判据都落在用例注释里，不是
 "红了就放宽"。
 
-## 七、挂账
+## 七、提交
+
+| 仓 | 提交 | 内容 |
+|---|---|---|
+| `stepby-axum` | `cbdbc33` | `text_children` 阻断 + `PurgeOutcome` + `PURGE_ONLY` + 档位 10/0.05 + i18n + 3 条判据 |
+| `stepby-vue` | `9f80b78` | `idleTourTrigger` + layout 静候闸 + `?tour=1` + 帮助中心按钮 + HeaderSearch 计数降级 |
+| 根仓 | `ee597d8` | AGENTS（两条）+ 部署须知 + CHANGELOG + 探针 6b 段与自清理 + 基线与台账 |
+
+悬挂提交：lint-staged WIP `5951e35`（`tree=daefa56` = `9f80b78` 整树、`git diff` 0 行）
+⇒ 归档包装 `069f492`（父 `2266073` + 该枚），`refs/archive/lint-staged-backups` 前移，
+`dispositions` 写 40 位 sha 证据，`dangling_audit` 复跑 27 枚 = 基线。
+
+## 八、挂账
 
 **无。**
 
