@@ -140,7 +140,20 @@ GET    /system/role/list?roleKey=b433rk                           → total=0   
 
 ## 六、门禁与全量结果
 
-（本轮收尾时填入，见提交信息里的最终数字。）
+| 项 | 结果 |
+|---|---|
+| 门禁电池（131 把） | **PASS 125 / FAIL 0 / UNRUN 6**（`docdelta` 是提交后设计内 UNRUN；`actgate`/`backendlog`/`operlog`/`endpcov`/`clickfail` 需浏览器套件先产出记录，与 b431/b432 同批） |
+| 全量 `cargo test --lib` | **3028 passed / 0 failed / 1 ignored**（334.95s） |
+| 全量 `vitest run` | **366 文件 / 3316 用例全绿** |
+| `cargo clippy --all-targets` | 0 warning |
+| `cargo doc -D warnings` | 通过（顺带修掉 1 处 `private_intra_doc_links`：`//!` 文档里链到私有项会直接 fail） |
+| 真机 | `realtime_probe.py recycle` 15 条全 PASS；`flows`/`queryvalues`/`paging` 全 0 FAIL；UI 端到端（页面恢复 + 结果弹窗 + 删除时间按本地时区渲染） |
+
+**本轮初次跑电池时红了 2 把**，都是"新增能力带来的计数漂移"，逐条确认合理后才刷新：
+
+- `manualnum`：`AGENTS.md` 写敏感限流档位 67 条，代码实测 69 条（本轮 +2）⇒ 改文档为 69。
+- `linkaudit`：routes 450→454、apis 364→368、pages 134→135（正是本轮的 4 端点 + 1 页面），
+  L1 dangling-api / L2 orphan-table 均 0 ⇒ `--baseline` 刷新并在提交信息里记录原因。
 
 ## 七、已知边界（不是缺陷，附为何不是）
 
