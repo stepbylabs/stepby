@@ -49,6 +49,7 @@ import base64
 import hashlib
 import json
 import os
+import pathlib
 import re
 import socket
 import struct
@@ -114,11 +115,45 @@ class Ctx:
 
     # ---------- HTTP ----------
     def http(self, method, path, body=None, tok=None, form=None, raw_body=None,
-             ctype=None, timeout=90, raw=False, extra_headers=None):
+             ctype=None, timeout=90, raw=False, extra_headers=None, retry_429=2):
         """返回 (status, payload, headers)。payload 默认解析 JSON，`raw=True` 返回 bytes。
 
         `extra_headers` 用于需要额外请求头的断言（如 `Accept-Language` 验证 locale 链路）。
+
+        ## b432：429 退避重试
+
+        立案：`queryvalues` 子命令在一次批跑里连发 30+ 个列表请求，撞上全局令牌桶
+        （`sys_rate_limit` 的 `*` 档：capacity=100、refill=10/s）后**四条断言直接判红**，
+        报的是"导出表单体：空 status 不得导成空表 | status=429 数据行=-1"。那看起来像
+        业务坏了，实际是**探针自己打太快**——同一份断言单独跑全绿。这类假红最坏的地方
+        不是噪音，而是它训练人"看到 429 就忽略"，等到真的限流缺陷出现时已经没人看了。
+
+        退避口径：
+        - 只对 **429** 重试（其它状态原样返回，不掩盖 4xx/5xx）；
+        - 等多久读 `Retry-After`（后端限流器按缺额算出来的秒数），缺省 1s；
+        - **上限 3s**：探针不该为一个断言等半分钟（真有 30s 档位的端点，越等越说明
+          该端点的配额不适合用它做黑盒断言，如实返回 429 让调用方自己判断）；
+        - 每次重试打一行 INFO —— 静默重试等于把"探针速率过高"这件事藏起来。
         """
+        for attempt in range(retry_429 + 1):
+            st, payload, hdrs = self._http_once(
+                method, path, body=body, tok=tok, form=form, raw_body=raw_body,
+                ctype=ctype, timeout=timeout, raw=raw, extra_headers=extra_headers)
+            if st != 429 or attempt >= retry_429:
+                return st, payload, hdrs
+            wait = 1.0
+            try:
+                wait = float(hdrs.get("retry-after") or 1)
+            except (TypeError, ValueError):
+                wait = 1.0
+            wait = max(0.05, min(wait, 3.0))
+            print(f"  [INFO] 429 限流，退避 {wait:.2f}s 后重试（{attempt + 1}/{retry_429}）：{path}")
+            time.sleep(wait)
+        return st, payload, hdrs  # 循环必然已 return，仅为静态检查完整
+
+    def _http_once(self, method, path, body=None, tok=None, form=None, raw_body=None,
+                   ctype=None, timeout=90, raw=False, extra_headers=None):
+        """单次请求（**不重试**）。重试口径与理由见 [`Ctx.http`]。"""
         data = None
         headers = dict(extra_headers or {})
         if raw_body is not None:
@@ -2043,6 +2078,18 @@ def cmd_routers(ctx: Ctx) -> None:
     ctx.chk(g, "global-search limit=0 钳到 1（不得退化成全量）", st == 200 and 0 <= n <= 1, f"n={n}")
 
 
+def xml_unescape(s: str) -> str:
+    """xlsx 单元格文本的 XML 实体还原（`&amp;` / `&lt;` / `&#10;` 等）。
+
+    不还原会让断言把"内容不同"误判成"内容相同/为空"：含 `&` 的中文标签
+    （如「A&B」）读出来是 `A&amp;B`，与期望值永远不相等；而数字实体
+    `&#10;`（单元格内换行）会变成字面量，让"多行内容"被当成单行。
+    """
+    from html import unescape
+
+    return unescape(s)
+
+
 def _xlsx_rows(blob):
     """把 xlsx 字节解成二维字符串表（stdlib：zipfile + 正则，不引第三方依赖）。
 
@@ -2057,27 +2104,43 @@ def _xlsx_rows(blob):
     shared = []
     if "xl/sharedStrings.xml" in z.namelist():
         sx = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
-        shared = [re.sub(r"<[^>]+>", "", si) for si in re.findall(r"<si>(.*?)</si>", sx, re.S)]
+        shared = [
+            xml_unescape(re.sub(r"<[^>]+>", "", si))
+            for si in re.findall(r"<si>(.*?)</si>", sx, re.S)
+        ]
     sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8", "replace")
     out = []
     for rm in re.findall(r"<row[^>]*>(.*?)</row>", sheet, re.S):
         cells = []
         for cm in re.finditer(r"<c\b([^>]*)(?:/>|>(.*?)</c>)", rm, re.S):
             attrs, inner = cm.group(1), cm.group(2) or ""
-            v = re.search(r"<v>(.*?)</v>", inner, re.S)
-            if not v:
-                cells.append("")
-                continue
-            val = v.group(1)
+            # b432：**先按 t 属性分流，再找 <v>**。
+            #
+            # 改造前是"先找 <v>，找不到就 append('')"，于是 `t="inlineStr"` 的单元格
+            # 永远被读成空串——而 `common::excel` 对**表头**正是用 inlineStr
+            # （实测 `<c r="A1" s="1" t="inlineStr"><is><t>操作时间</t></is></c>`），
+            # 故 `fields=operTime ⇒ 表头恰 1 列` 长期假红（读出 `['']`）。
+            #
+            # 目前数据行走 sharedStrings，所以"应为 0 行"的断言尚未被这个缺口污染；
+            # 但只要 `common::excel` 哪天把数据也改成 inlineStr（写大表时省一层索引是
+            # 常见优化），**读不到内容 = 0 行** 就会让"过滤没进 SQL ⇒ 导出了全表"这类
+            # 越权级缺陷变成假绿。判据的采集面不该依赖"当前实现恰好用哪种字符串存储"。
             if 't="s"' in attrs:
+                v = re.search(r"<v>(.*?)</v>", inner, re.S)
+                if not v:
+                    cells.append("")
+                    continue
                 try:
-                    cells.append(shared[int(val)])
+                    cells.append(shared[int(v.group(1))])
                 except (ValueError, IndexError):
-                    cells.append(val)
-            elif 't="str"' in attrs or 't="inlineStr"' in attrs:
-                cells.append(re.sub(r"<[^>]+>", "", inner))
-            else:
-                cells.append(val)
+                    cells.append(v.group(1))
+                continue
+            if 't="inlineStr"' in attrs:
+                # 内容在 `<is><t>…</t></is>`，没有 <v>
+                cells.append(xml_unescape(re.sub(r"<[^>]+>", "", inner)))
+                continue
+            v = re.search(r"<v>(.*?)</v>", inner, re.S)
+            cells.append(v.group(1) if v else "")
         out.append(cells)
     return out
 
@@ -2682,8 +2745,101 @@ def cmd_queryvalues(ctx: Ctx) -> None:
     )
 
 
+def _read_max_page_num(default: int = 1000) -> int:
+    """从后端源码读 `MAX_PAGE_NUM`——**单一事实源**，探针里不再写第二份常量。
+
+    读不到时回落 `default` 并打 WARN：常量若改了而探针没跟上，断言会以"头值不符"
+    的红形式暴露（而不是悄悄用旧值继续判绿）。
+    """
+    p = pathlib.Path(__file__).resolve().parent.parent / "stepby-axum" / "src" / "common" / "page.rs"
+    try:
+        # Rust 数字字面量允许下划线分隔（源码实际写的是 `1_000`）——正则必须认它，
+        # 否则会静默回落到 default（那正是"第二份常量"悄悄回来的路径）。
+        m = re.search(r"pub const MAX_PAGE_NUM: u64 = ([\d_]+);", p.read_text(encoding="utf-8"))
+        if m:
+            return int(m.group(1).replace("_", ""))
+    except (OSError, ValueError):
+        pass
+    print(f"  [WARN] 未能从 {p} 读取 MAX_PAGE_NUM，回落 {default}")
+    return default
+
+
+def cmd_paging(ctx: Ctx) -> None:
+    """分页契约：深翻页钳制必须**可见**（b432，只读，不造数）。
+
+    ## 立案（改造前的真机取值）
+
+    `common::page::offset_of` 把页码钳到 `MAX_PAGE_NUM`（扫描代价上界），语义上刻意
+    返回**边界页**而非空集。问题是原本没有任何信号回到调用方：
+
+        pageNum=1000   -> first3=[21253, 21252, 21251]
+        pageNum=2000   -> first3=[21253, 21252, 21251]   逐字相同
+        pageNum=999999 -> first3=[21253, 21252, 21251]   逐字相同
+
+    前端 `el-pagination` 按 `total` 算出 3093 页，用户点"最后一页"或跳页时界面写
+    "第 3093 页"、表格是第 1000 页的数据。做数据核对的人会据此得出错误结论。
+
+    ## 判据（双向可证伪）
+
+    - **边界页不带**：`pageNum == MAX_PAGE_NUM` 时不得有头——判据是严格大于，
+      写成 `>=` 就会把合法请求也标成"被钳"；
+    - **边界 + 1 必须带**：缺了这一侧，一个"永不加头"的实现也能过；
+    - **头值等于实际页码**：只判"有头"不判值，等于允许头和数据各说一套；
+    - **数据一致性**：超限页返回的行序必须与边界页**逐字相同**（库内数据不足时
+      打 INFO 跳过，不把"库太小"判成缺陷）；
+    - **空 pageNum 不触发**：b431 归一后该键消失，本层不得把"没提交"读成"被钳"；
+    - **4xx 不带头**：那类请求根本没走到分页查询。
+    """
+    g = "paging"
+    ctx.ensure_auth(g)
+    limit = _read_max_page_num()
+    hdr = "x-page-num-clamped"
+    path = "/monitor/logininfor/list"
+
+    st, _j, _h = ctx.http("GET", f"{path}?pageNum=1&pageSize=10")
+    if not ctx.chk(g, "基线：列表可读（否则后续'无头'断言会因为 401/500 而假绿）",
+                   st == 200, f"status={st}"):
+        return
+
+    for label, pn, expect in [
+        ("第 1 页不得带钳制头", 1, False),
+        (f"边界页 {limit} 不得带钳制头（判据是严格大于，不是 >=", limit, False),
+        (f"边界 + 1（{limit + 1}）必须带钳制头", limit + 1, True),
+        ("999999 必须带钳制头", 999999, True),
+    ]:
+        st, _j, h = ctx.http("GET", f"{path}?pageNum={pn}&pageSize=10")
+        got = h.get(hdr)
+        ctx.chk(g, label, st == 200 and ((got is not None) == expect),
+                f"status={st} {hdr}={got!r}")
+
+    st, _j, h = ctx.http("GET", f"{path}?pageNum={limit + 5}&pageSize=10")
+    ctx.chk(g, "钳制头值必须等于 MAX_PAGE_NUM（头和实际用的页码必须同源）",
+            h.get(hdr) == str(limit), f"{hdr}={h.get(hdr)!r} 期望 {limit!r}")
+
+    _st, j1, _h1 = ctx.http("GET", f"{path}?pageNum={limit}&pageSize=2")
+    _st, j2, _h2 = ctx.http("GET", f"{path}?pageNum={limit + 1}&pageSize=2")
+    r1 = (j1.get("rows") if isinstance(j1, dict) else None) or []
+    r2 = (j2.get("rows") if isinstance(j2, dict) else None) or []
+    k1 = [r.get("infoId") for r in r1]
+    k2 = [r.get("infoId") for r in r2]
+    if not k1:
+        print(f"  [INFO] 库内不足 {limit} 页（pageSize=2），跳过『钳制后数据一致性』")
+    else:
+        ctx.chk(g, "钳制后返回的必须是边界页的数据（行序逐字相同）",
+                k1 == k2, f"边界页={k1[:3]} 超限页={k2[:3]}")
+
+    st, _j, h = ctx.http("GET", f"{path}?pageNum=&pageSize=10")
+    ctx.chk(g, "空 pageNum（b431 归一后该键消失）不得被读成『被钳』",
+            st == 200 and h.get(hdr) is None, f"status={st} {hdr}={h.get(hdr)!r}")
+
+    st, _j, h = ctx.http("GET", "/system/user/999999901")
+    ctx.chk(g, "4xx 响应不得带钳制头（根本没走到分页查询）",
+            st >= 400 and h.get(hdr) is None, f"status={st} {hdr}={h.get(hdr)!r}")
+
+
 COMMANDS = {
     "queryvalues": ("查询参数三态契约（空值=未提交 / pageSize=0 下限 / 倒置区间 400 / 表单体同源）", cmd_queryvalues),
+    "paging": ("分页契约（深翻页钳制可见化 / 边界页不误报 / 头值与数据同源）", cmd_paging),
     "flows": ("业务流程往返（用户/角色/部门/字典/配置/岗位/公告/导出）", cmd_flows),
     "job": ("定时任务链路（创建/执行一次/日志/启停/编辑/删除 + 坏 target 结局）", cmd_job),
     "alert": ("告警规则读写面 + 坏比较器必须 400", cmd_alert),
