@@ -1,10 +1,10 @@
 # 多租户隔离审计报告（自动扫描候选）
 
-- 生成时间：2026-12-02T17:42:53.833Z
+- 生成时间：2026-12-02T22:00:31.857Z
 - 扫描文件：613（跳过未变更 0）
 - 候选总计：8
 - 规则命中：R6=1，R8=7
-- 白名单规模：queries 111 / writes 13 / callSites 86 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
+- 白名单规模：queries 111 / writes 13 / callSites 88 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
 
 > 本报告为**候选集**：每条均需回代码人工复核后才可写入定案文档。
 > 白名单见 `scripts/tenant-audit-allow.json`。

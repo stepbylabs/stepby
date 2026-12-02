@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+### 修复（b455：审计链自愈不得洗白篡改）
+
+- **b454 的自愈把「检测」变成了「掩盖」**（b455）：b454 的启动自愈逻辑是
+  「`verify_chain` 不通过 ⇒ 从断点重算」，而 `rebuild_chain_from` 会**按当前 payload
+  重算 HMAC 并回写 `chain_hash`**——它无法区分「b450 的已授权归一化」与「真实篡改」。
+  真机取证：`UPDATE sys_oper_log SET oper_url='/STEALTH-TAMPER' WHERE oper_id=153771`
+  → verify 正确报 `valid=false, brokenAt=153771`；**重启后自愈 `rebuilt=1` → `valid=true`**，
+  而伪造内容仍在库里。即攻击者改完审计数据只需等一次重启，`valid=true` 就不再是
+  "未被篡改"的证据。这比原始缺陷更严重——它把检测能力变成了掩盖能力。
+  修法：给重算加**可归因前置判定** `is_break_attributable_to_known_normalization`，
+  只放行 `oper_url` 恰为 `OPER_URL_MAX_CHARS(255)` 且以 `…` 结尾的行（b450 归一化的
+  唯一特征，与写入侧/迁移侧共用同一常量与标记）；其余一律拒绝重算、打 ERROR、
+  保持 `valid=false`。**判定必须在任何 UPDATE 之前**——顺序反了就无法区分
+  "我改的"与"攻击者留下的"（已用判据钉死语句顺序）。
+  已知边界（有意）：若攻击者恰好把 `oper_url` 构造成 255+`…` 形态会放行；
+  这是精度换可用性的自觉取舍，`rebuilt`/`brokenAt` 均入日志可回溯。
+  彻底做法是签名锚点制（需新增表 + 迁移），已挂为后续项。
+- **顺带修 `tenant` 门禁的 R9 候选**（b455，我 b454 引入）：`rebuild_chain_from`
+  调用 `find_prev_chain_hash` / `find_chained_batch` 时无租户谓词。这**不是缺口**——
+  `chain_hash = HMAC(key, prev, ...)` 而 prev 是上一行的 hash，链是一条贯穿全表的
+  **单链**（`verify_chain` 文档原文：「链哈希跨租户串联，任何子集校验都会因缺失前驱
+  而误报断裂，故固定全量执行」）；按租户过滤会让每个租户的链都报 broken ⇒
+  防篡改对所有人失效。已按格式登记 `callSites` 并写明完整理由，R9 归零。
+- 判据 2 例（可归因判定**双向 6 断言** + 语句顺序锁）+ 端到端脚本（5 项）。
+  变异 2 处全红。
+
 ### 修复（b454：审计链自愈 + `verified` 如实上报）
 
 - **b450 的 `oper_url` 归一化破坏了防篡改链，而界面仍报"验了全量"**（b454）：

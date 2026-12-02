@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T05:33:00+08:00",
-  "source": "b454（2026-12-03）**第 10 轮全量**：根仓 libtest **3114 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，361.52s；相对 b453 的 3112 增 2 = `rebuild_cursor_includes_the_break_row` + `verify_reports_verified_separately_from_checked`）。前端**全量 381 文件 / 3457 例全绿**（`--maxWorkers=4`，261.09s）。全量门禁 PASS 124 / FAIL 0 / UNRUN 8（需真机环境的项，属设计内）。本轮修 b450 埋下的审计链回归（截断审计字段未重算 chain_hash）+ checked/verified 语义分裂。",
+  "generatedAt": "2026-12-03T06:10:00+08:00",
+  "source": "b455（2026-12-03）变化面轮刷新：根仓 libtest **3116 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，369.34s；相对 b454 的 3114 增 2 = `break_attribution_rejects_everything_except_truncation_marker` + `rebuild_checks_attribution_before_any_write`）。前端沿用 **381 文件 / 3457 例**（本轮前端零改动）。本轮修 b454 引入的「自愈洗白篡改」结构性漏洞。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3114,
+    "libPassed": 3116,
     "ignored": 1
   },
   "frontend": {

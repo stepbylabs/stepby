@@ -286,7 +286,10 @@
     "stepby-axum/src/repository/op_recording.rs::find_stale_running => stepby-axum/src/service/op_recording_replay.rs::reclaim_stale_runs",
     "stepby-axum/src/repository/sys_msg_channel.rs::find_by_ids => stepby-axum/src/service/sys_alert_service.rs::notify",
     "stepby-axum/src/repository/sys_msg_template.rs::find_by_ids => stepby-axum/src/service/sys_alert_service.rs::notify",
-    "stepby-axum/src/repository/sys_user.rs::find_by_email => stepby-axum/src/service/sys_user_service.rs::ensure_email_available"
+    "stepby-axum/src/repository/sys_user.rs::find_by_email => stepby-axum/src/service/sys_user_service.rs::ensure_email_available",
+    "_doc-R9-b455: '审计链重算**必须跨租户全量**，这是密码学要求而非疏漏。`chain_hash = HMAC(key, prev, oper_id, payload_hash)` 而 prev 是**上一行的 hash**——链是一条贯穿全表的单链（`verify_chain` 的文档原文：「链哈希跨租户串联，任何子集校验都会因缺失前驱而误报断裂，故固定全量执行」）。按租户过滤会让每个租户只拿到自己的行、prev 断在租户边界 ⇒ 每个租户的链都报 broken ⇒ 防篡改能力对所有人失效。安全性由**调用链**保证而非 SQL 谓词：`rebuild_chain_from` 的唯一生产调用方是`initialize::run` 的启动自愈（无外部输入、无租户上下文），且它写回的是**同一行的 HMAC 重算值**、不读不写任何租户数据；断点可归因判定（`is_break_attributable_to_known_normalization`）进一步把可重算面收窄到「oper_url 恰为 255 且以 … 结尾」的已授权归一化行，其余一律拒绝。本项与 `verify_chain` 读取同一批行（后者早已在 R1 白名单内），二者是同一条链的读-算两侧，不能只豁免一侧。'",
+    "stepby-axum/src/repository/sys_oper_log.rs::find_prev_chain_hash => stepby-axum/src/service/sys_oper_log_service.rs::rebuild_chain_from",
+    "stepby-axum/src/repository/sys_oper_log.rs::find_chained_batch => stepby-axum/src/service/sys_oper_log_service.rs::rebuild_chain_from"
   ],
   "roleKeyAdmin": [
     "_doc: 'file(相对仓库根)'，命中即跳过 R8.6 候选；仅限『数据级 role_key 引用』（如流程审批策略默认审批人），不得用于放行提权短路判定"
@@ -373,5 +376,6 @@
     {
       "note": "b349：find_email_owners 与 find_by_email 同族（导入预检批量版）——邮箱占用判定必须全局含软删行（OAuth 受害读侧谓词同源），故意无 tenant 过滤；R9 三条调用点复核：notify 按 id 点查渠道/模板（id 来自本租户告警行）、ensure_email_available 为 b347 定案的全局占用谓词，均无跨租户面。"
     }
-  ]
+  ],
+  "generatedAt": "2026-12-03T05:57:00Z"
 }

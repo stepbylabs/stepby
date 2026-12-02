@@ -148,7 +148,7 @@ GBK 控制台上第一条中文 `print` 就抛 `UnicodeEncodeError` ⇒ **判据
 | `src/utils/request.ts` | 429 提示文案拼接秒数（与 `blobRequest` 同口径） |
 | `src/utils/request.retryAfterNotice.test.ts` | **新增**（2 例：带秒数 / 无头不造） |
 | `stepby-axum/scripts/verify_b452_retry_after.py` | **新增**（真实 HTTP 6 项判据） |
-| `scripts/verify_b450_*.py` / `verify_b451_*.py` | 补 stdio 编码守卫（预存在隐患） |
+| `stepby-axum/scripts/verify_b450_stats_and_oper_url.py` / `verify_b451_tenant_domain_guard.py` | 补 stdio 编码守卫（预存在隐患） |
 
 ---
 
