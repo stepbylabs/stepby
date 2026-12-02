@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T10:15:14Z",
+  "generatedAt": "2026-12-02T11:05:14Z",
   "repos": {
     "": [
       {
@@ -408,6 +408,7 @@
         "9866030205502bbb8aa9f8e2a599b3f13b7f9af1",
         "9991fb3f403e7743bfe4a5111f41b7da7fa8b902",
         "9a058baf91aa110a2b8d33fd3663fbb61b58fac1",
+        "9a08a03383f26468a1c297cd135d6c0aae9a8f77",
         "9a6a1c2457714020816aaa723de3af822123be5c",
         "9bc17da59a4cfdc1d73752196c1b0e47e9e8fb4a",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
@@ -855,6 +856,7 @@
     "1b5ebc932732e75ef74825e4f0b16e78d24f3429": "b442 期间用 `git stash push` 暂存 sys_config_handler.rs 的改动（为了回到 HEAD 做「表头修复是否由我的改动引入」的对照验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 23 行（之后把依赖排版的判据改成只断言语义的那次修改），无丢失。已并入 refs/archive/lint-staged-backups（2373e45）。",
     "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26": "b442 提交 665c3ea 之前 lint-staged 自动存的暂存快照（3 个前端文件：StepTable/index.vue、shape.test.ts、deep-e2e.mjs）。与提交的差异**仅 prettier 排版**（shape.test.ts 的 matchAll 链换行、deep-e2e.mjs 的 sel 三元换行），语义逐字相同 —— `git diff 665c3ea a7979f5` 只有这两个 hunk，均为换行位置变化，无内容丢失。已并入 refs/archive/lint-staged-backups（3d80205）。",
     "bef400836b4b3c2590ff9b82c6e5924ecf297f30": "b443 提交 7c97114 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=16ce3dd），`git diff bef4008 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（2195896）。",
-    "4c01854f8e6475eed86272b4e5d3002e2b3f8097": "b444 提交 6cecd26 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=e81d831），`git diff 4c01854 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（45d2b99）。"
+    "4c01854f8e6475eed86272b4e5d3002e2b3f8097": "b444 提交 6cecd26 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=e81d831），`git diff 4c01854 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（45d2b99）。",
+    "9a08a03383f26468a1c297cd135d6c0aae9a8f77": "b445 提交 c79e232 时 lint-staged 留下的备份（WIP on main: 6cecd26 b444）。树哈希尺：9a08a03^{tree} = a42072333caa6dcc91100fbed8efb868bb6ae532 与提交后 HEAD c79e232^{tree} **逐字节相同**，`git diff 9a08a03 HEAD` 输出 0 行 ⇒ 无独有内容缺失（备份即本次提交的等价快照）。已以旧归档 tip 45d2b99 与本枚为父生成归档包装 a87ea4cd（tree 同 HEAD），refs/archive/lint-staged-backups 前移 45d2b99 → a87ea4cd，rev-list --count 1469 → 1470，逐枚可达。"
   }
 }
