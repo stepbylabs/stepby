@@ -1304,7 +1304,7 @@ def run_selftest() -> int:
 # 读**运行库**（`stepby-axum/data/stepby.db`）的门禁：浏览器套件会往同一个库提交夹具，
 # 与它们并行跑批时这两把的结论随相位漂移，失败输出里必须把这条口径一并打出来。
 # `testdata`（b79）读运行库判"测试自己造出来的数据终态与清理盲区"，同样必须等浏览器套件停。
-LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog", "tzaudit"}
+LIVE_DB_GATES = {"viewreach", "dbstate", "testdata", "endpcov", "operlog", "operlogprobe", "tzaudit"}
 
 # 需要**在线服务 + 浏览器**的门禁（b85）：这两把的本体判据只有服务起着才跑得动。
 # 它们退 2 时含义是"没跑"（预检/探活/launch 失败），不是"结论干净"——汇总已经按三态
@@ -1598,6 +1598,11 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # 不得退化成"不设限"，否则读到上一轮的失败行。读运行库 ⇒ 归入 LIVE_DB_GATES。
     ("operlogsynth", VUE, ["{node}", "tests/e2e/oper-log-audit.mjs", "--selftest"], "node"),
     ("operlog",     VUE,  ["{node}", "tests/e2e/oper-log-audit.mjs", "--gate"], "node"),
+    # 操作日志审计口径（b437）：模块归类（104 个写端点曾全落「其他」）+ 业务类型分档
+    # （5~9 曾全折进 other；`POST /recycle/purge` 曾记成「新增」）+ 导出列可读性。
+    # 三条都只能真机取证：后端兜底分支让"模块列没区分度"恒成功，任何单测都不会红。
+    # 用与 `operlog` 同一套凭据（STEPBY_TEST_USER/PASS），缺凭据 ⇒ EXIT=2（UNRUN）。
+    ("operlogprobe", VUE, ["{node}", "tests/e2e/operlog-audit-probe.mjs"], "node"),
     # deep-e2e「判据确定性对账」工具的自证（b79 接线）。本批把"同产物两轮全量的逐条 verdict
     # 差集"从一次性 bash 沉淀成工具：两轮 1210 条里唯一翻转的那条就是骨架屏软断言
     # （判据与竞态耦合，已改成用 route 按住响应**构造**加载态，见 RUN-RECIPE §3.60.7）。

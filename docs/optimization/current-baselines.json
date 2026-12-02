@@ -1,33 +1,33 @@
 {
-  "generatedAt": "2026-12-01T00:44:00+08:00",
-  "source": "b419（2026-11-30）全量轮刷新：根仓 libtest 在最终字节上 **2947 passed / 0 failed / 1 ignored**（`cargo test -j 4 --workspace --lib` EXIT=0，335.77s；相对 b418 的 2938 增 9 = `common::cleanup_range` 6 例 + `config::settings` 保留期归一/形状锁 2 例 + `integration_tests::sys_log_clean_export` 区间边界 1 例）。本轮为变化面轮：前端跑变化面 vitest（清理区间守卫/stepby 时间工具/受影响 6 文件共 68 passed）+ vue-tsc + eslint；变化面门禁 49 PASS / 0 FAIL / 0 UNRUN。",
-  "main": {
-    "features": 166,
-    "checks": 1412
-  },
-  "deep": {
-    "modules": 98,
-    "pass": 1440,
-    "skip": 0
-  },
-  "a11y": {
-    "checks": 710,
-    "fail": 0
-  },
-  "backend": {
-    "libPassed": 2973,
-    "ignored": 1
-  },
-  "frontend": {
-    "files": 302,
-    "cases": 2894
-  },
-  "action": {
-    "pages": 71,
-    "actions": 463,
-    "backlog": 42
-  },
-  "gates": {
-    "freshSynth": 29
-  }
+ "generatedAt": "2026-12-02T05:40:00+08:00",
+ "source": "b437（2026-12-02）全量轮刷新：根仓 libtest **3053 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，320.06s；相对 b419 的 2947 增 106 = b420–b437 各轮新增用例）。前端全量 vitest **369 文件 / 3331 例全绿**（`--maxWorkers=4`，160s）。本轮改动横跨回收站反解 / 操作日志归类 / i18n 字典三处共享工具，故跑全量。注：本机跑后端全量必须用 Redis ≥ 6.2（`shared_store::consume` 用 GETDEL）。",
+ "main": {
+  "features": 166,
+  "checks": 1412
+ },
+ "deep": {
+  "modules": 98,
+  "pass": 1440,
+  "skip": 0
+ },
+ "a11y": {
+  "checks": 710,
+  "fail": 0
+ },
+ "backend": {
+  "libPassed": 3053,
+  "ignored": 1
+ },
+ "frontend": {
+  "files": 370,
+  "cases": 3335
+ },
+ "action": {
+  "pages": 71,
+  "actions": 463,
+  "backlog": 42
+ },
+ "gates": {
+  "freshSynth": 29
+ }
 }
