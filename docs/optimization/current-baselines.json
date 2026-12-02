@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T03:56:00+08:00",
-  "source": "b452（2026-12-03）变化面轮刷新：根仓 libtest **3111 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，322.20s；相对 b451 的 3110 增 1 = `common::write_guard::tests::caller_may_override_retry_after`）。前端 **380 文件 / 3457 例**（相对 3455 增 2 = `utils/request.retryAfterNotice.test.ts`；本轮按变化面只跑该文件与相邻两文件，全量下轮校准）。本轮改动横跨后端写闸 429 契约与前端 429 文案拼接，故跑后端全量。",
+  "generatedAt": "2026-12-03T04:33:00+08:00",
+  "source": "b453（2026-12-03）变化面轮刷新：根仓 libtest **3112 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，353.31s；相对 b452 的 3111 增 1 = `service::sys_tenant_service::tests::every_vo_list_endpoint_declares_a_row_cap`）。前端沿用 **380 文件 / 3457 例**（本轮前端零改动）。本轮改动只在后端租户列表的行数上限与验证脚本，故跑后端全量。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3111,
+    "libPassed": 3112,
     "ignored": 1
   },
   "frontend": {
