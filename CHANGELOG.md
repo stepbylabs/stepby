@@ -5,6 +5,34 @@
 
 ## [Unreleased]
 
+### 修复（b452：429 的 `Retry-After` 契约补全）
+
+- **写闸 429 从不发 `Retry-After`**（b452）：`common::write_guard::with_write_guard` 的
+  `on_busy` 闭包由**调用方**构造错误，全仓 8 个调用点各写一遍
+  `ServiceError::new(429, ...)`，没有一处带这个头。而这条链的两端其实都已就绪——
+  后端早有 `ServiceError::with_retry_after` → `AppError` → `IntoResponse` 写头，
+  `resource_gate` 更是早就带了（文案里还含秒数）；前端 `parseRetryAfterSeconds` /
+  `useRetryAfterLock` / `common.retryAfterSeconds` 文案也全在。**唯一断点是那段闭包**，
+  等于把契约押在"每个新调用方都记得"上。
+  后果：用户被并发闸拦下时只看到「请稍后重试」，不知道是 1 秒还是 30 秒，
+  多数人立刻重按（再次 429）或直接放弃。
+  修法：收敛到 `with_write_guard` **内部**——只有它知道 `ttl_secs`，而 TTL 正是
+  "最坏情况要等多久"的已知上界；调用方仍可显式 `.with_retry_after(x)` 覆盖成更精确值。
+  `acquire_named_lock` 的两条 429 出口同步（两条出口必须同契约，否则"带不带头"
+  取决于走哪个分支）。**结构性收益**：新增调用方默认不绕闸，不再依赖记性。
+- **普通 API 通道不展示秒数**（b452）：`request.ts` 的 429 分支把解析值挂到
+  `error.retryAfterSeconds` 供"UI 消费"，但**全站没有任何 UI 在消费它**
+  （`useRetryAfterLock` 只挂在登录/TOTP 两页）；而下载通道
+  `blobRequest::failureText` 早就拼进去了 ⇒ 同一状态在两条通道给两种信息量。
+  修法：普通通道同样把秒数拼进 `errorHub.report` 文案，与下载通道同口径。
+- **三处验证脚本缺 stdio 编码守卫**（b452，预存在隐患，被 `pcdisc`/`pcdsynth` 抓到）：
+  `verify_b450_*.py` / `verify_b451_*.py` / `verify_b452_*.py` 含中文 `print` 却没切
+  stdio 编码 ⇒ GBK 控制台上第一条中文就抛 `UnicodeEncodeError`，判据"红在自己崩了"
+  而不是红在被测缺陷上。补 `for stream in (sys.stdout, sys.stderr): reconfigure(...)`
+  （stdout 与 stderr **都要切**：只切 stdout 时 FATAL 仍按 GBK 出去，父进程按 UTF-8
+  捕获会 `UnicodeDecodeError` 并把整段输出变成空串）。
+  判据 4 例（后端 2 + 前端 2），变异 2 处全红。
+
 ### 修复（b451：每租户「至多一个主域名」无任何保护）
 
 - **租户域名 `add` 的主域名判定存在 TOCTOU**（b451）：`SysTenantDomainService::add`

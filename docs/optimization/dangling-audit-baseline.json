@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T02:35:00Z",
+  "generatedAt": "2026-12-03T04:02:00Z",
   "repos": {
     "": [
       {
@@ -489,6 +489,7 @@
         "e5667c85a5a360165585f014ef6b10c5d78d8ed4",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
         "e710a84b7b3ab89194126b1fde13ec4947b4da5d",
+        "e72c52bef3d49714e1e20526087a1be093c83c88",
         "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
         "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
         "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
@@ -869,6 +870,7 @@
     "4af39bd24770cb3133ac2165de036134bcdc75de": "b448 提交 574b0da 时 lint-staged 留下的备份（WIP on main: ea346d6 b447）。树哈希尺：4af39bd^{tree} = 1a1843c009af7efd56af33c74abc60d24ce318a3 与提交后 HEAD 574b0da^{tree} **逐字节相同**，`git diff 4af39bd HEAD` 输出 0 行 ⇒ 无独有内容缺失（备份即本次提交的等价快照）。已以旧归档 tip 8f4c994 与本枚为父生成归档包装 df5b82d5（tree 同 HEAD），refs/archive/lint-staged-backups 前移至 df5b82d5，`git merge-base --is-ancestor 4af39bd refs/archive/lint-staged-backups` 核对可达。",
     "11705ff3af74654d34858da2fd404904f8bc4708": "b448 提交 d4557f2（验收探针脚本）时 lint-staged 留下的备份（WIP on main: 574b0da b448）。树哈希尺：11705ff^{tree} = 1d4011e4183f9c7c5f09c87ccfaa71d573c95bff，与提交后 HEAD d4557f2^{tree} = 93ad80e0 **不同**，逐行核对差异：`git diff 11705ff HEAD` 仅 `tests/e2e/b448-final-accept.mjs` 1 处，内容为 prettier 把单行 `p.locator(...).isVisible().catch(...)` 拆成三行，**语义逐字符相同**（同一个表达式、同一接收者、同一兜底），格式化后版本已随 d4557f2 落地（WIP tree 为格式化前形态）⇒ 无独有内容缺失。已以旧归档 tip df5b82d5 与本枚为父生成归档包装 da0fec2e（tree 同 HEAD），refs/archive/lint-staged-backups 前移至 da0fec2e，`git merge-base --is-ancestor 11705ff refs/archive/lint-staged-backups` 核对可达。",
     "53133ca6e76838f56a72ec21a5b3923b330b7580": "b449 提交 886ac67 时 lint-staged 留下的备份（WIP on main: d4557f2 b448）。树哈希尺：53133ca^{tree} = b449485b77f97eaf934465a2591b90a565066b6f，HEAD 886ac67^{tree} = da302463e8966f189aec74b36f771b3da5e82104，两者不同；逐行核对 `git diff 53133ca HEAD` 的 4 处差异，**全部是 prettier 的换行/折行**：① `entryCaptchaState.guard.test.ts` 两处 `expect(...)` 由折行收成单行；② `register.vue` 的 `code:` 三元由单行拆成折行；③ `ChartCard.vue` 注释折行；④ `b449-ux-scan.mjs` 链式调用折行。**语义逐字符相同**（同一表达式、同一字符串、同一调用序列），格式化后版本已随 886ac67 落地 ⇒ 无独有内容缺失。已以旧归档 tip da0fec2e 与本枚为父生成归档包装 c2b0e403（tree 同 HEAD），refs/archive/lint-staged-backups 前移至 c2b0e403，`git merge-base --is-ancestor 53133ca refs/archive/lint-staged-backups` 核对可达。",
-    "f45fb8dc89fffda4276a0c82946579e61cafd9d4": "b450 提交 6d7656f 时 lint-staged 留下的备份（步骤：eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse f45fb8d^{tree}` = 42ef676…（42ef6760856f70368e9fa4c747b92f40c84f3b3f），与 HEAD(6d7656f)^{tree} **逐字符相同**；`git diff --stat f45fb8d HEAD` 输出为空（0 文件、0 行）⇒ 备份内容100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip c2b0e40 与本枚为父生成归档包装 c877ecbd92d4c14f0084897fddb914caf1945024（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
+    "f45fb8dc89fffda4276a0c82946579e61cafd9d4": "b450 提交 6d7656f 时 lint-staged 留下的备份（步骤：eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse f45fb8d^{tree}` = 42ef676…（42ef6760856f70368e9fa4c747b92f40c84f3b3f），与 HEAD(6d7656f)^{tree} **逐字符相同**；`git diff --stat f45fb8d HEAD` 输出为空（0 文件、0 行）⇒ 备份内容100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip c2b0e40 与本枚为父生成归档包装 c877ecbd92d4c14f0084897fddb914caf1945024（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
+    "e72c52bef3d49714e1e20526087a1be093c83c88": "b452 提交 5f85bf8 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse e72c52b^{tree}` = 298c5617cdf14f37fee8feb0831178bfe3b35b01，与 HEAD(5f85bf8)^{tree} **逐字符相同**；`git diff --stat e72c52b HEAD` 输出为空（0 文件、0 行）⇒ 备份内容100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 与本枚为父生成归档包装 e22c02ea3304cacc110a26901292081d7332b148（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
   }
 }
