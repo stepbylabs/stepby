@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T02:01:54Z",
+  "generatedAt": "2026-12-02T04:09:40Z",
   "repos": {
     "": [
       {
@@ -73,6 +73,13 @@
         "short": "cd8fb20",
         "date": "2026-11-19T11:40:36+08:00",
         "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "bf1a7dbe64daf07447b16b16e1dbf29496982221",
+        "short": "bf1a7db",
+        "date": "2026-12-02T12:08:33+08:00",
+        "subject": "WIP on main: 30b8541 test(b438): 承诺面看守接线到 --gate + 块注释自证三分支统一 + 证据点基线重建",
         "ancestorOfHead": false
       },
       {
@@ -810,6 +817,7 @@
     "5cae27e9e64a0360dce222cea8a677287d1e6c6b": "b437 提交 6427ebc 之前 lint-staged 自动存的暂存快照；8 个组件源码文件内容已全部进入 6427ebc，差异仅在 tests/e2e 三个文件（其后由 ba1af8f 提交）。已并入 refs/archive/lint-staged-backups。",
     "7636930eed449e8c0b64a1038c1ef783c5933435": "b437 提交 ba1af8f 之前 lint-staged 自动存的暂存快照；6 个 e2e 文件内容已全部进入 ba1af8f，差异仅在 prettier 重排。已并入 refs/archive/lint-staged-backups。",
     "0472b6850894a7edb6a8690803c1a7be8d736a80": "b437 提交 68aa7fa 之前 lint-staged 自动存的暂存快照；3 个 e2e 文件内容已全部进入 68aa7fa，差异仅在 prettier 重排。已并入 refs/archive/lint-staged-backups。",
-    "893cf7a986408bae16618a277b39221ad34c8fa8": "b438 提交 30b8541 之前 lint-staged 自动存的暂存快照；6 个 e2e 文件内容已全部进入 30b8541，差异仅在 prettier 重排。已并入 refs/archive/lint-staged-backups。"
+    "893cf7a986408bae16618a277b39221ad34c8fa8": "b438 提交 30b8541 之前 lint-staged 自动存的暂存快照；6 个 e2e 文件内容已全部进入 30b8541，差异仅在 prettier 重排。已并入 refs/archive/lint-staged-backups。",
+    "bf1a7dbe64daf07447b16b16e1dbf29496982221": "b439 提交 6ed9247 之前 lint-staged 自动存的暂存快照；5 个前端文件（MyLoginPanel.vue/.test.ts、zh-CN/en-US system.ts、userInfo.vue）内容已全部进入 6ed9247 —— 树哈希尺：bf1a7db^{tree} = 6ed9247^{tree} = c87bece0cb8f7a60082f997bacfbcbb04119ded5，diff 空输出。已并入 refs/archive/lint-staged-backups（e7687de）。"
   }
 }
