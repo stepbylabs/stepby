@@ -5,6 +5,60 @@
 
 ## [Unreleased]
 
+### 修复（真机反馈五缺陷：头像自激上报 6.4 万行 / 顶栏裁切 / Cookie 每次弹 / 验证码闪烁 / 图标错名）
+
+- **头像加载失败的自激循环，单个会话把观测表刷到 64218 行**（b448，**P0**）：站内 4 处头像回退
+  （`Navbar` / `lock` / `workbench` / `userAvatar`）都是同一个形状
+  `if (img.src !== defAva) img.src = defAva`。`img.src` 是浏览器解析后的**绝对 URL**，
+  `defAva` 是 Vite 的模块导入值（站内路径），两者**永不相等** ⇒ 守卫恒真 ⇒ 每次 `error`
+  把同一失效地址重新赋一次，浏览器再请求、再失败、再触发——自激。真机取证：`sys_frontend_error`
+  里同一条 `Resource load failed: IMG .../profile-*.webp` 累积 **64218 行**，单秒峰值 350 行；
+  界面表现正是用户报的「图片显示不出来还有警告」+「一直循环加载」+ 错误角标常亮橙标。
+  修法：新增 `utils/avatarFallback.ts` 作**单一事实源**——判据从"比较地址"换成**显式标记**
+  （`data-avatar-fallback`）+ 归一化比较（剥 origin/query），两次失败后 `removeAttribute('src')`
+  走空图占位（唯一**确定终止**的动作）。4 处调用点全部改走它。
+- **头像 `alt` 被渲染成「超纟」碎片**（b448）：`<img>` 带完整 `alt="超级管理员的头像"`，
+  图片加载失败时浏览器把 alt 文本画进 30px 圆框并被裁切。改为 `alt=""`（装饰性图像，
+  可读名由外层 `aria-label` 承载）+ 容器 `overflow:hidden; object-fit:cover`。
+- **资源失败上报无去重、无上限，把观测表撑成噪音库**（b448）：前端 `frontendErrorReporter`
+  增加**按资源 URL 去重**（同一资源 1 小时只落一条）；`main.ts` 的资源错误过滤补上
+  `/static/`、`data:`、`blob:`（构建产物缺失会**每帧**重试）；服务端
+  `sys_frontend_error_service` 新增 `dedupe_identical()`，同批内
+  `(level, source, message)` 最多落 1 条——前端去重只约束新版本客户端，旧客户端/脚本能绕过，
+  服务端必须有自己的一道闸。
+- **Cookie 同意每次登录前都弹，且 30 秒超时静默关闭不写任何状态**（b448）：旧实现只认
+  `accepted`/`rejected` 两态，用户不点按钮就永远重弹。按 GDPR/ePrivacy 与《个保法》口径，
+  **"严格必要"的 Cookie 不需要同意**（登录态、会话安全、语言/主题等用户显式选择的偏好），
+  故改为默认**不征询**：新增 `utils/cookieConsent.ts` 三态模型，`DECIDABLE_CATEGORIES`
+  当前为空 ⇒ `needsConsentPrompt()` 恒 false。同时把超时静默关闭改为**落盘为"仅必要"**
+  （沉默 = 保持最低权限，而不是下次再问一遍），用户可随时在隐私设置里提升权限；
+  必要项只展示不可关闭（关掉登录态系统就坏，那是假开关）。组件重写为
+  `prompt` / `settings` 两态并 `defineExpose({ open })`，任何入口都能打开隐私面板。
+- **登录页密码框下方「闪一下就消失」**（b448）：`captchaEnabled` 初值写死 `true`，
+  真实值要等 `/captchaImage` 返回 ⇒ 后端关闭验证码时验证码输入框与图片位**先渲染再撤回**
+  （既不是加载态也不是错误态，纯粹"猜错了再撤销"）。改为 `ref<boolean | null>(null)`，
+  模板 `v-if="captchaEnabled === true"`——未确定时整块不渲染、不占位、不闪烁；
+  连带三处判断（提交前闸 / 失败重取 / getCode 分支）统一严格判，`null` 按"不要求填码"。
+- **`sys_menu.icon` 存量数据拼错 `histroy`，前端每次渲染记一条「未知图标名」警告**（b448）：
+  精灵图有 `history.svg` 而无 `histroy.svg`。启动对账只 WARN 不修、静态守卫只扫源码
+  （扫不到库内直改）⇒ 缺陷长期潜伏并进错误角标。修法两条建库路径都覆盖：新增迁移
+  `m20261202_000001_menu_icon_typo_fix`（幂等 `UPDATE ... WHERE icon='histroy'`，
+  `down()` 有意不回滚）+ 启动兜底 `fix_menu_icon_typos`（存量库不跑 `Migrator::up`），
+  且**顺序为"先修再对账"**（反了会把能修好的也报成未知名）。真机验证日志：
+  `启动兜底：已修正拼错的菜单图标名 fixed=1 from="histroy" to="history"`。
+
+### 新增判据（b448）
+
+- `utils/avatarFallback.test.ts`（10 例）——核心是"**必须能停**"：50 次 `error` 最多 1 次赋值。
+- `utils/cookieConsent.test.ts`（12 例）——"沉默落盘"与"非必要默认关闭"。
+- `components/SvgIcon/iconNameTypo.guard.test.ts`（3 例）——读后端错名表构造判据，
+  并校验迁移 crate 同源（表一改自动跟进）。
+- `svgMenuIcons.guard.test.ts` 增 1 例：**UPDATE 扫描器必须忽略 `format!` 命名占位符**
+  （`{good}` 被当成图标名会把"解药当病灶"判红——本轮实测踩到）。
+- `initialize/menu.rs` 增 2 例：修正目标必须是真实 sprite 图标 / 错名表与迁移同源。
+- `sys_frontend_error_service` 增 4 例：同批折叠 / 忽略空白 / 键含 level+source / 退化输入。
+- 变异实测 4 处全部当场红（头像 2 处、占位符 1 处、服务端去重 1 处），逐处还原。
+
 ### 修复（字典选行的旁路 + 两处「字段值域」与「渲染字典」不符）
 
 - **OAuth 的两个开关用 `sys_yes_no`（`Y`/`N`）渲染 `0`/`1` 字段，导致列表显示裸码、编辑回填被静默丢弃**（b447）：`sys_oauth_client.consent_required` 与 `sys_oauth_provider.auto_create_user` 在后端都是 **yn 语义 `'0'`/`'1'`**（实体注释逐字写明，服务层 `ensure_yn_status` 只放行 `"0"|"1"`；真机 4 行 `auto_create_user` 全是 `'1'`），前端却把列渲染、表单 radio、写回守卫三处都写成 `Y`/`N`。**叠加两条静默故障**：① 字典无 `0`/`1` 两档 ⇒ `DictTag` 的 `showValue` 回落成裸 `1`；② 回填走 `writeRefField(form, key, isYesNo)`，`'1'` 被判值域外而**静默丢弃**（`utils/epModel.ts:72-80` 只打 DEV console.warn）⇒ 编辑弹窗里这两个开关**永远是空的**，管理员看不到当前值，一提交还可能覆盖有效配置。修法三案取一：改用本页构造的 `yesNo01`（值域 `0`/`1` + 文案取既有 `common.yes`/`common.no`，不新增 i18n 键、不改后端注册表）；`enabled` 仍用 `sys_normal_disable`（它是真的「启用/停用」）。真机闭环：列表从裸 `1` 变成「是」+`el-tag`，编辑回填 `checked=["1"]`、`labels=["是","否"]`。
