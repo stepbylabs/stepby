@@ -7,6 +7,12 @@
 
 ### 修复
 
+- **同一个 `status` 字段，站内有 5 处用的是另一套词**（b440）：`sys_normal_disable` 字典（0 正常 / 1 停用）是全站 status 的唯一事实源，15+ 个列表页都走它，但 `report/dataset`、`system/dataRule`、`system/dict/detail`、`system/user/view`、`system/tenant/nav` 五处手写了等价二元分支。管理员在字典页把"正常/停用"改成语境更贴切的词（如"启用/冻结"）后，这 5 页不跟随——同一个字段在站内出现两套措辞。**这 5 页是同时存在的**（不是历史孤例），说明"手写等价分支"在持续复发。五处统一改成 `selectDictLabel`，并配形状锁。注意 `selectDictLabel` 未命中返回**原值**（不是空串），所以字典没加载出来时单元格显示 `0`/`1`——这比显示空更可诊断（且 `DictFailureNotice` 全局挂载会点名哪个字典没加载），但它意味着**形状锁必须同时断言"调了 selectDictLabel"和"调了 useDict"**，少了后者判据会在退化实现上照样绿。
+
+- **`noticeType` 三处手写二元分支把未知值都说成"公告"**（b440）：`sys_notice_type` 字典值域 = 后端 `NOTICE_TYPE_VALUES = ["1","2"]`（1 通知 / 2 公告），`notice-center` 列表、详情与 `workbench` 三处却写 `noticeType === '1' ? 通知 : 公告`——任何未知值都显示成"公告"。改用字典后在未命中时显示原始值，不再冒充某一档（这是顺带的行为改进）。`layout/components/HeaderNotice` 两处**刻意不改**：它们有真三档语义（通知 / 公告 / 未知类型的 `typeMessage` 兜底 + 各自图标），字典表达不了"未知类型该显示什么"，已写成判据的反向控制组防止被"顺手统一"掉。连带清理 `workbench.typeNotice` / `typeAnnouncement` 两个死键。
+
+- **导出的「任务组名」写的是 `DEFAULT`，界面显示的是「默认」**（b440）：界面上该列走 `sys_job_group` 字典（`DEFAULT`→默认、`SYSTEM`→系统），而 `monitor/job/export` 与 `monitor/jobLog/export` 的列都只写 `r.job_group.clone()` ⇒ 用户对着界面筛"默认"，在导出文件里得去找 `DEFAULT`。**这不是设计选择**：同一个 `columns` 数组里紧邻的 `misfirePolicy` / `concurrent` 都有 `tr!` 翻译，只有这一列漏了。修法不能靠 getter 闭包（`ExcelColumn::getter` 是 `for<'a> fn` 函数指针，编译期捕获不到字典表），也不能用静态映射（`sys_job_group` 是**可被管理员编辑**的展示字典，写死映射会在改名后让两边再次分裂）⇒ 导出前一次性读字典成映射表再改写行数据。新增 `common::excel::dict_label_map` / `dict_label_or_code`；**未命中返回原值而不是空串**（空单元格比显示 code 更不可诊断），**读字典失败不中止导出**（只读报表不该因标签查不到而拿不到文件）。
+
 - **英文界面下，内置字典全部显示中文——而库里的英文列"已经有值了"**（b439）：`m20260722_000001_add_dict_label_en` 加完列后跑 `UPDATE sys_dict_data SET dict_label_en = dict_label WHERE dict_label_en IS NULL`，把"我还没翻译"和"翻译了但和中文一样"折叠成同一种库内形态。前端 `resolveDictOptions` 的判据是 `item.labelEn || item.labelZh`（**只在空时回退**）⇒ 伪翻译被当成有效英文直接采用。更隐蔽的是管理员打开字典页看到英文列"已经有值"，既不知道要改也想不起来改——**缺陷把自己伪装成了正常状态**。47 条字典数据里 29 条内置行全是伪翻译，flow 域 18 条是真英文（两种形态并存才让它显形）。修法不能只补数据（三处产出英文必然漂移）：把双语清单做成 `governance::BUILTIN_DICT_ROWS` 单一事实源，初迁移种子、加列迁移、存量库启动兜底三处共同引用；存量回填按**三态**判定（`NULL` 填、`= dict_label` 且命中注册表则覆盖、其它**一律不碰**——否则管理员填的值会被每次启动刷回去，字典页编辑变成"改完重启即还原"）。
 
 - **字典数据导出没有「英文标签」列**（b439，b439 主案的同类点）：列清单是 `dictCode/dictLabel/dictValue/dictSort/status/remark/createTime`，而字典页那两列是双语字典唯一的维护入口 ⇒「导出 → 批量翻译 → 回灌」在第一步就把英文整列丢了。补列 + 形状锁（取函数体的列清单断言中英两列都在，另配反向控制组证明"函数体解析确实拿到了列清单"）。
