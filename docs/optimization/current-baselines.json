@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T02:18:00+08:00",
-  "source": "b450（2026-12-03）变化面轮刷新：根仓 libtest **3108 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，314.23s；相对 b448 的 3094 增 14 = b449/b450 两轮新增用例：b449 前端侧 7 例 + b450 后端侧 13 例 − 4 例归并）。前端全量 vitest **380 文件 / 3455 例全绿**（`--maxWorkers=4`，195.5s）。本轮改动横跨前端错误统计口径（统计 SQL 纯函数化）/ 审计 oper_url 列宽契约（脱敏单点截断）与迁移链幂等（user_agent 守卫 + oper_url 归一化迁移），故跑全量。注：本机跑后端全量必须用 Redis ≥ 6.2（`shared_store::consume` 用 GETDEL）。",
+  "generatedAt": "2026-12-03T03:10:00+08:00",
+  "source": "b451（2026-12-03）变化面轮刷新：根仓 libtest **3110 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，352.26s；相对 b450 的 3108 增 2 = `integration_tests::write_guards` 新增 2 例〔主域名闸占用 429 零副作用 / 锁键按租户分片〕）。前端全量 vitest 沿用 b450 的 **380 文件 / 3455 例**（本轮未改前端）。本轮改动只在多租户域名写路径（write_guard 新增键族 + add 加闸）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3108,
+    "libPassed": 3110,
     "ignored": 1
   },
   "frontend": {
