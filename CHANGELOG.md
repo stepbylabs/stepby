@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 修复（字典选行的旁路 + 两处「字段值域」与「渲染字典」不符）
+
+- **OAuth 的两个开关用 `sys_yes_no`（`Y`/`N`）渲染 `0`/`1` 字段，导致列表显示裸码、编辑回填被静默丢弃**（b447）：`sys_oauth_client.consent_required` 与 `sys_oauth_provider.auto_create_user` 在后端都是 **yn 语义 `'0'`/`'1'`**（实体注释逐字写明，服务层 `ensure_yn_status` 只放行 `"0"|"1"`；真机 4 行 `auto_create_user` 全是 `'1'`），前端却把列渲染、表单 radio、写回守卫三处都写成 `Y`/`N`。**叠加两条静默故障**：① 字典无 `0`/`1` 两档 ⇒ `DictTag` 的 `showValue` 回落成裸 `1`；② 回填走 `writeRefField(form, key, isYesNo)`，`'1'` 被判值域外而**静默丢弃**（`utils/epModel.ts:72-80` 只打 DEV console.warn）⇒ 编辑弹窗里这两个开关**永远是空的**，管理员看不到当前值，一提交还可能覆盖有效配置。修法三案取一：改用本页构造的 `yesNo01`（值域 `0`/`1` + 文案取既有 `common.yes`/`common.no`，不新增 i18n 键、不改后端注册表）；`enabled` 仍用 `sys_normal_disable`（它是真的「启用/停用」）。真机闭环：列表从裸 `1` 变成「是」+`el-tag`，编辑回填 `checked=["1"]`、`labels=["是","否"]`。
+- **`message/template` 与 `message/log` 用渠道类型枚举渲染渠道标识（自定义编码显示成裸码）**（b447）：`sys_msg_channel` 的 `channel_type` 是受 `CHANNEL_TYPES` 白名单约束的**枚举**，而 `channel_code` 是**用户可自定义的标识**（`ChannelAddDto` 只限长度，真机 `dbg_sms` 即证据）。两页数据源 `SysMsgTemplateModel`/`SysMsgSendLogModel` **只有 `channel_code`、没有 `channel_type`**，却拿 `channelTypeOptions` 去渲染它 ⇒ `channelCode='email'` 撞上枚举显示「邮件」（**看起来对，其实是巧合**），`channelCode='dbg_sms'` 则回落成裸码。修法：改为直接显示标识本身；并收掉 `channelTypeOptions` 的三份手写副本（`log`/`template` 各抄了一份且只抄前三项、漏 `wecom_robot`/`dingtalk_robot`），只保留 `channel/index.vue` 一份并补齐五项。
+- **`system/flow` 手写字典选行，绕开 b446 刚统一的 `pickDictRow`**（b447）：同一页、同一份 `useDict` 返回值，`status` 列走 `<dict-tag>`（内部按"信息更全"选行），`leaveType` 却手写 `.find(...)?.label ?? value` 取**首个匹配**。`sys_dict_data` 允许同 `(dict_type, dict_value)` 多行（真机 `sys_normal_disable/0` 就有两行），一旦该字典出现重复值，同一张表里两列按不同规则选行 ⇒ 拼出字典里不存在的组合（b446 主案 C 逐字同形）。该字典当前**没有**重复值，但那是"碰巧没坏"而非"结构上不能坏"。修法：改走 `selectDictLabel`。
+
 ### 修复（用历史编号当语义键：一处功能性静默失效 + 一处 b444 引入的英文串行）
 
 - **webHook 的 `status` 写入侧缺值域闸，非法值让回调永久静默失效**（b446）：`SysWebHookService::normalize` 只有 `status.unwrap_or_else(default_enabled_status)`——**只给默认值、不校验值域**，而 DTO 侧只有 `length(chars, min = 1, max = 1)`（只限长度）⇒ 走 `POST/PUT /monitor/webHook` 能写入 `"7"`/`"x"`。派发链只取 `status = '0'`（`repository/sys_web_hook.rs:52`）⇒ 该回调**永不投递且无任何报错**，管理员在列表里看到非法值却没有任何线索。**这不是"漏了一处"而是规则不唯一**：同一文件里 `change_status`（启停接口）有正确闸（`!= "0" && != "1"` → 400）⇒ 绕过启停接口走新增/编辑就能写入任意值。修法：`normalize` 签名改 `Result` 并接线 `ensure_yn_status`（全仓 88 处同口径），错误文案沿用 `change_status` 的 `error.common.invalid_param`；`edit` 的"未传时保持现值"语义不受影响。
