@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+### 修复（b454：审计链自愈 + `verified` 如实上报）
+
+- **b450 的 `oper_url` 归一化破坏了防篡改链，而界面仍报"验了全量"**（b454）：
+  `m20261203_000001_oper_url_truncate` 把超列宽的 `oper_url` 截到 255 并补 `…`，
+  **但没有重算 `chain_hash`**。而 `oper_url` 是 `ChainPayload` 的字段之一
+  （`chain_hash = HMAC(key, prev || "|" || oper_id || "|" || payload_hash)`），
+  payload 变了、hash 没变 ⇒ `verify_chain` 必然在第一个被截断行报 broken。
+  真机取证：`checked=6201 verified=6062 brokenAtOperId=153544 valid=false`，
+  而 `153544` 的 `oper_url` 末尾正是 `,1…`（长度恰好 255）。
+  更糟的是 `checked` 一直是 `count_chained()`（**全表计数**）而 VO 注释写着
+  「参与校验的链节点数」；`verify_chain` 遇首个不匹配**立即短路**（正确的保守方向）
+  ⇒ 界面说"共校验 6201 条"，实际只验到第 6062 行，**其后 475 行从未被校验**。
+  链永久 `valid=false` 意味着断点之后的真篡改**查不出来**，且团队会开始忽略这个
+  永远红的指标——判据失去意义。
+  修法：① `SysOperLogService::rebuild_chain_from` 从断点起逐行重算并回填，
+  `prev` 随之推进 ⇒ 级联到链尾；由 `initialize::run` 在启动时调用
+  （先 verify、不通过才 rebuild、**再 verify 确认收敛**），三级日志各自可归因。
+  为什么不在迁移里修：链密钥由 `jwt_secret` 派生且刻意不落盘，迁移层**合法地**拿不到。
+  ② VO 新增 `verified`（实际比对通过数），`checked` 语义收窄为"链上总数"并订正注释；
+  前端改为展示「已校验 X / 共 Y」，断链时追加一条 warning 明说"其后 N 条未被校验"。
+  真机修复后：启动日志 `rebuilt=139` → `审计链重算后校验通过 verified=6201`；
+  API `valid:true / verified==checked / brokenAt:null`。
+- **修的过程中又踩一个真 bug**（b454）：首版 `let mut cursor = from;`，而
+  `find_chained_batch` 的谓词是 `oper_id > after`（严格大于）⇒ **断点行本身被跳过**，
+  于是"整条链重算完了，唯独断点那一行没修"。真机证据 `rebuilt=138`（应为 139），
+  复验仍报同一个 `153544`。改 `from.saturating_sub(1)` 后 `rebuilt=139`、复验通过。
+  **教训：修复必须验证收敛，不能只看"我执行了"**——138 vs 139 只差 1，
+  没有"复验仍红"这个硬信号很容易被当成修好放过。
+- 判据 2 例 + 端到端脚本（7 项）。变异 1 处当场红。
+  **判据自吞第 5 次**：反向控制里写了连续字面量被 `include_str!` 读到自身 ⇒ 恒红，
+  改 `format!` 拼接。
+
 ### 修复（b453：全量列表的行数上限 + 验证脚本垃圾清理）
 
 - **租户列表是全仓唯一一处「用户可见的全量列表且无任何上限」**（b453）：
