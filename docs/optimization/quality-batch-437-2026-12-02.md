@@ -272,6 +272,36 @@ module.other | POST /system/recycle/restore    （回收站在"其他"）
 
 ---
 
+## 五之二、门禁电池终态（实测，不是推算）
+
+| 项 | 值 |
+|---|---|
+| 门禁电池 | **PASS 126 / FAIL 0 / UNRUN 6**（132 把，1591s，`STEPBY_TEST_USER` 已注入） |
+| 结论 | **零失败**。6 条 UNRUN 逐条成因见下表，**没有一条是"跑干净了"** |
+
+### 6 条 UNRUN 的逐条成因（UNRUN ≠ 通过 ≠ 有缺陷）
+
+| 门禁 | 原因 | 归类 |
+|---|---|---|
+| `docdelta` | 提交前判据，提交后跑必然 UNRUN（设计如此） | 设计内 |
+| `prettier` | 独立进程跑时解析不到「Code style issues found in N files」那句汇总；电池内由 `prettiersynth` 看守（本轮 PASS） | 设计内 |
+| `backendlog` | 需要后端运行日志：`--log=` 或 `STEPBY_BACKEND_LOG` 未提供 | 前置数据 |
+| `operlog` | 需要 `--since=`（`STEPBY_OPER_SINCE`，UTC，与 `oper_time` 同口径；窗口不得退化成"不设限"） | 前置数据 |
+| `testdata` | 需要浏览器套件先产出断面 | 前置数据 |
+| `endpcov` | 基线断面窗口与本轮数据集自证窗口不一致（2026-11-08 vs 2026-11-19）⇒ 差集比的是两个时间断面的库。要重算必须"先跑全量、再 `--update-baseline`" | 前置数据 |
+| `clickfail` | 同 `testdata`（需浏览器套件产出点击失败记录） | 前置数据 |
+
+**"UNRUN 不等于通过"这句话本轮兑现了**：其中 4 条（`backendlog`/`operlog`/`testdata`/`endpcov`/`clickfail`）
+若被读成"绿"，就等于宣称"后端日志干净、操作日志审计干净、端点覆盖无欠账、点击全部落地"——
+而实际是**这一轮根本没证**。台账把它们逐条点名，是为了让下一轮的人不必重新推一遍。
+
+### 本轮过程中被门禁抓到的两处真失败（已修）
+
+| 门禁 | 抓到的内容 | 修法 |
+|---|---|---|
+| `prettiersynth` | 新增的 `recycleSelection.guard.test.ts` 在真树上不合规（⑩e 真树全合规翻转） | `prettier --write`（lint-staged 已处理，此处确认落盘字节） |
+| `assertscan` | 两个新模块各有 1 处 `record(..., true, ...)`（literal-true）：① 数据态受限冒充 PASS；② 字面 `true` 无法区分"验过"与"没验" | ① 改走 `recordSkip`（三态 SKIP）；② 改成 `typeof idB === 'number' && idB > 0`。复验：合计 0 处 |
+
 ## 六、提交
 
 | 仓 | 内容 |
