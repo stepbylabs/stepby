@@ -5,7 +5,60 @@
 
 ## [Unreleased]
 
-### 修复（全站 UX 排查：注册页验证码闪烁 + 报表卡片加载态冒充空数据）
+### 修复（b450：统计口径分裂 + 写入列宽契约 + 迁移链断裂）
+
+- **前端错误页「来源分布」与列表口径分裂**（b450）：同一张卡片上，
+  `stats.bySource` 只显示 `vital` 占 6920，而同页列表默认（`excludeSource=vital`）
+  是 **0 条**。根因是 `exclude_source` 这个参数**只在列表端点的 DTO 里有**，
+  统计端点没有 ⇒ 列表排除了性能采样、统计没排除。顺带修掉同一函数里的第二个缺陷：
+  每日趋势 SQL 写死 `AND level='error'`，而 vital 采样全部以 `level='info'` 落库
+  ⇒ **趋势线恒为 0**（卡片标题是「每日异常趋势」，看图的人会得出"7 天零异常"）。
+  修法：两个统计子查询都接 `exclude_source`、`normalize` 只做一次两处共用、
+  每日 SQL 抽成纯函数 `build_daily_sql` 并删掉 `level` 谓词；
+  前端补 `excludeSource` 转发，并把「包含性能采样」开关等 5 处筛选入口
+  从只刷列表的 `handleQuery` 改为 `handleQueryAll`（列表+统计同刷）。
+- **审计 `oper_url` 写入无长度上限**（b450）：列是 `varchar(255)`，而批量删除路径是
+  `/system/post/1,2,3,…`——真机存量有 **2700 / 1212 字符**两行。SQLite 只把 varchar 当
+  类型亲和性，本仓默认部署**完全看不见**；MySQL 抛 1406 / PG 抛 22001，失败点在
+  "业务已执行完、只差记一笔审计"之后 ⇒ **操作成功但审计链静默丢条目**。
+  同文件的 `oper_param` / `json_result` 都过 `safe_truncate`，唯独这一列漏了。
+  修法：在唯一构造点 `sanitize_oper_url` 内收尾截断（`OPER_URL_MAX_CHARS=255`，
+  留 1 位补 `…` 让截断**可见**），一次覆盖 `oper_log` / `permission` 两个调用方；
+  存量由迁移 `m20261203_000001_oper_url_truncate` + 启动兜底
+  `ensure_oper_url_within_column_width` 按同一份 SQL 归一（两者共用 `normalize_sql()`）。
+- **迁移链永久卡死**（b450）：`m20261126_000002_oper_log_user_agent` 是裸
+  `ADD COLUMN user_agent`，而启动兜底 `ensure_oper_log_user_agent_column` 会先加这一列
+  ⇒ 存量库再跑 `cargo run -p migration` 必撞 `duplicate column name`，
+  **其后的 7 条迁移永远跑不到**。补 `manager.has_column(...)` 守卫（与
+  `m20260928_000002_frontend_error_device_type` 同款）。修后：实进 7 条、待执行 0。
+
+### 修复（b450：门禁噪声）
+
+- `scripts/recovery_gap.py` 报的「代码级悬挂」是**探针自身缺陷**：
+  `tests/e2e/color-probe-b445.mjs` 用 `import('/src/store/modules/dict.ts')`，
+  dev server 能解析但静态扫描视其为绝对路径。改用全站一致的 `@/store/modules/dict`
+  别名后悬挂归 0（否则真悬挂会淹没在这条永真噪声里）。
+- `scripts/rust_hygiene_scan.py` 给 MySQL 恢复的写侧 `tokio::spawn` 补豁免登记：
+  它的超时在**兄弟语句** `timeout(BACKUP_TIMEOUT_SECS, child.wait_with_output())` 上，
+  两条异常分支都 `writer.abort()`，扫描器只看块内 ⇒ 每轮报一条永真的 `spawn_unguarded`。
+- `scripts/tenant-audit-allow.json` 登记 `sys_oauth_client::find_by_pks_conn`（R1 类 2）：
+  批删按主键集合取行，SQL 侧刻意不加租户谓词（否则"不存在"与"跨租户"折成同一结局），
+  归属由唯一调用点在**同一事务内逐行** `tenant_allowed` 闭合、不通过即 404 回滚。
+
+### 新增判据（b450）
+
+- 后端 `repository::sys_frontend_error::b450_stats_sql`（7 例）：趋势 SQL 不得写死
+  `level` 谓词 / 排除来源谓词与占位符数量 / 空白元素视同未提供 / 租户占位符**排在来源之后**
+  （含反向控制组，钉"顺序"而不只是"存在"）/ PG 编号连续。
+- 后端 `common::redact::tests::oper_url_*`（6 例）：截断到列宽 / 截断**可见**（`…`）/
+  未超限一字不动（按字符非字节）/ 写入侧上限与迁移 `string_len` **相等** / 截断不破坏
+  路径前缀语义（下游 `starts_with` 判定完好）。
+- 迁移 `b450`（4 例）+ `initialize::schema::b450_oper_url_fallback`（2 例）：
+  兜底必须调迁移的 `normalize_sql()`、不得内联第二份 UPDATE、必须先判表/列存在。
+- 前端 `statsWindow.test.ts` +3 例：丢 `excludeSource` / 筛选入口退回裸 `handleQuery` /
+  `handleQueryAll` 变空壳，三种变异必须被抓。
+
+
 
 - **注册页的验证码框会先渲染再撤回**（b449，**b448 的同类漏网**）：`register.vue` 的
   `captchaEnabled` 是 `ref<boolean>(true)`、模板 `v-if="captchaEnabled"`，与 b448 修掉的

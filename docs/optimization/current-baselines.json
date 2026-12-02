@@ -1,33 +1,33 @@
 {
- "generatedAt": "2026-12-02T05:40:00+08:00",
- "source": "b437（2026-12-02）全量轮刷新：根仓 libtest **3053 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，320.06s；相对 b419 的 2947 增 106 = b420–b437 各轮新增用例）。前端全量 vitest **369 文件 / 3331 例全绿**（`--maxWorkers=4`，160s）。本轮改动横跨回收站反解 / 操作日志归类 / i18n 字典三处共享工具，故跑全量。注：本机跑后端全量必须用 Redis ≥ 6.2（`shared_store::consume` 用 GETDEL）。",
- "main": {
-  "features": 166,
-  "checks": 1412
- },
- "deep": {
-  "modules": 98,
-  "pass": 1440,
-  "skip": 0
- },
- "a11y": {
-  "checks": 710,
-  "fail": 0
- },
- "backend": {
-  "libPassed": 3053,
-  "ignored": 1
- },
- "frontend": {
-  "files": 370,
-  "cases": 3335
- },
- "action": {
-  "pages": 71,
-  "actions": 463,
-  "backlog": 42
- },
- "gates": {
-  "freshSynth": 29
- }
+  "generatedAt": "2026-12-03T02:18:00+08:00",
+  "source": "b450（2026-12-03）变化面轮刷新：根仓 libtest **3108 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，314.23s；相对 b448 的 3094 增 14 = b449/b450 两轮新增用例：b449 前端侧 7 例 + b450 后端侧 13 例 − 4 例归并）。前端全量 vitest **380 文件 / 3455 例全绿**（`--maxWorkers=4`，195.5s）。本轮改动横跨前端错误统计口径（统计 SQL 纯函数化）/ 审计 oper_url 列宽契约（脱敏单点截断）与迁移链幂等（user_agent 守卫 + oper_url 归一化迁移），故跑全量。注：本机跑后端全量必须用 Redis ≥ 6.2（`shared_store::consume` 用 GETDEL）。",
+  "main": {
+    "features": 166,
+    "checks": 1412
+  },
+  "deep": {
+    "modules": 98,
+    "pass": 1440,
+    "skip": 0
+  },
+  "a11y": {
+    "checks": 710,
+    "fail": 0
+  },
+  "backend": {
+    "libPassed": 3108,
+    "ignored": 1
+  },
+  "frontend": {
+    "files": 380,
+    "cases": 3455
+  },
+  "action": {
+    "pages": 71,
+    "actions": 463,
+    "backlog": 42
+  },
+  "gates": {
+    "freshSynth": 29
+  }
 }

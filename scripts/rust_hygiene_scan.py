@@ -198,6 +198,15 @@ QUALIFIED: dict[tuple[str, str], str] = {
     ("src/scheduler/mod.rs", "AssertUnwindSafe(store.lock_renew(&lock_handle, LOCK_TTL_SECS))"):
         "分布式锁续期循环：逐次迭代捕获 panic（否则续期任务整体死亡会让锁提前失效）；"
         "长驻循环不得套外层超时，单次续期超时由 SharedStore 负责（Rust 形状锁 EXEMPT 同条目）",
+    # b450：MySQL 恢复的写侧任务——它的超时**不在 spawn 内**而在紧随其后的
+    # `tokio::time::timeout(BACKUP_TIMEOUT_SECS, child.wait_with_output())` 上，
+    # 且超时/子进程异常两条分支都 `writer.abort()`。扫描器只看 spawn 块内部，
+    # 结构上看不到这种"兄弟协同超时"形态 ⇒ 必须在此登记，否则每次门禁都报一条
+    # 永久红项，真正的无超时 spawn 会淹没在噪声里。
+    ("src/service/sys_backup_service.rs", "let writer = tokio::spawn(async move {"):
+        "MySQL 恢复写侧任务：panic 已由 catch_unwind 收敛成 io 错误；超时由紧随其后的 "
+        "`timeout(BACKUP_TIMEOUT_SECS, child.wait_with_output())` 统一兜住，"
+        "超时与子进程异常两条分支都 `writer.abort()`（兄弟协同超时，非块内自持）",
 }
 
 

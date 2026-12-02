@@ -1,19 +1,17 @@
 # 多租户隔离审计报告（自动扫描候选）
 
-- 生成时间：2026-12-01T12:53:29.647Z
-- 扫描文件：611（跳过未变更 0）
-- 候选总计：9
-- 规则命中：R1=1，R6=1，R8=7
-- 白名单规模：queries 110 / writes 13 / callSites 86 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
+- 生成时间：2026-12-02T17:42:53.833Z
+- 扫描文件：613（跳过未变更 0）
+- 候选总计：8
+- 规则命中：R6=1，R8=7
+- 白名单规模：queries 111 / writes 13 / callSites 86 / uniques 12 / redisKeys 10 / roleKeyAdmin 0（键活性见 R10）
 
 > 本报告为**候选集**：每条均需回代码人工复核后才可写入定案文档。
 > 白名单见 `scripts/tenant-audit-allow.json`。
 
-## R1 查询过滤可达性（读路径无租户过滤）（1）
+## R1 查询过滤可达性（读路径无租户过滤）（0）
 
-| 严重度 | 位置 | 符号 | 说明 |
-| --- | --- | --- | --- |
-| medium | stepby-axum/src/repository/sys_oauth_client.rs:150 | stepby-axum/src/repository/sys_oauth_client.rs::find_by_pks_conn | find_by_pks_conn() 查询租户表 [sys_oauth_client] 但函数体内无 tenant 过滤/归属证据；1/1 个调用方含 tenant 维度 → 需逐条调用路径确认是否都过滤 |
+无候选。
 
 ## R2 写路径归属（落库未写 tenant_id）（0）
 

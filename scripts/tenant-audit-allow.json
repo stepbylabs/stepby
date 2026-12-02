@@ -124,7 +124,9 @@
     "stepby-axum/src/repository/op_recording.rs::find_running_run_of",
     "_doc: 'b177（N-174-B 收口）：`find_stale_running` 全表扫 status=running 且已过陈旧线的运行行，SQL 侧**刻意不带租户过滤** ⇒ R1 按「查询未收窄租户」报 high。复核结论为安全：① 它的消费者是系统循环 `spawn_stale_run_reclaimer`（不经任何用户请求、没有租户上下文），目的是收敛进程崩溃留下的孤儿；按租户筛会漏掉其他租户与平台代管的那部分（与 `find_running_run_of` 同一条理由，而运行行的 tenant_id 是发起者租户，不代表录制归属）；② 取回的行只用于**按主键** `update_run(run_id)` 落 failed 并收口它自己的 task_id，不返回给任何 HTTP 响应、不跨行改写、不删除行；③ 行的 tenant_id 原样保留（回收只改结局，不搬家）；④ 边界判据与 `running_run_is_stale` 同向，由 `find_stale_running_hits_only_overdue_running_rows`（含边界取等与「未过线不命中」对照）、`periodic_reclaim_settles_orphans_and_never_kills_live_runs`（真库）与 `reclaimer_is_wired_before_router_build`（接线）钉住。登记而非改码：加租户谓词会让孤儿永远留在库里（⑯(c) 的反面——这里前提明确成立）'",
     "stepby-axum/src/repository/op_recording.rs::find_stale_running",
-    "stepby-axum/src/repository/sys_user.rs::find_email_owners"
+    "stepby-axum/src/repository/sys_user.rs::find_email_owners",
+    "_doc: 'b450（R1 medium 复核，结论：安全且是刻意设计）：`find_by_pks_conn` 按主键集合批查 sys_oauth_client，SQL 侧刻意不加租户谓词。理由三条：① 它服务于 `sso_service::delete_clients` 的批删，批量端点需要区分「不存在」与「跨租户」两种结局——加了过滤会把跨租户折成静默跳过，而正确语义是 404 整批拒绝；② 归属校验由唯一生产调用点在**同一事务内逐行**闭合（`tenant_allowed(operator_tid, m.tenant_id)` 不通过即 return Err，事务 Drop 自动回滚），取回的行集不会逸出事务；③ 批删的删除集与令牌吊销集都从这份已校验行集派生，不存在「校验 A 却删 B」的窗口（b351 的 N+1 收敛正是为此）。此形态与 b339 登记的 `find_active_by_ids_conn` 同族（类 2：过滤经调用方注入）'",
+    "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pks_conn"
   ],
   "writes": [
     "_doc: 'file::函数名'，命中即跳过 R2 候选",
