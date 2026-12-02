@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T08:22:10Z",
+  "generatedAt": "2026-12-02T10:15:14Z",
   "repos": {
     "": [
       {
@@ -312,6 +312,7 @@
         "49d1e165d6c93c648c046dcbc6a06bed0c42cbc4",
         "4b98aab1906791455e2a04d0bb4c2c6601549642",
         "4bc1b301d85accd39425c0029ff0f186a4fb1007",
+        "4c01854f8e6475eed86272b4e5d3002e2b3f8097",
         "4cba59f29a4bb038a6590114d797a754cf1f2459",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
         "4dfae6038f606e084ff8a2d864683e8ac92adbc9",
@@ -853,6 +854,7 @@
     "b31b86a8823883ed7a50533b84c608d9f5f41038": "b441 期间用 `git stash push` 暂存 4 个文件的改动（为了回到原始 HEAD 做「删掉构造点 auto_truncated 兜底是否变红」的决定性验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 excel.rs 28 行（HEAD 上做变异后还原、再补 `export_is_truncated` 唯一判据与两条新测试），无丢失。已并入 refs/archive/lint-staged-backups（ecfcf09）。",
     "1b5ebc932732e75ef74825e4f0b16e78d24f3429": "b442 期间用 `git stash push` 暂存 sys_config_handler.rs 的改动（为了回到 HEAD 做「表头修复是否由我的改动引入」的对照验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 23 行（之后把依赖排版的判据改成只断言语义的那次修改），无丢失。已并入 refs/archive/lint-staged-backups（2373e45）。",
     "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26": "b442 提交 665c3ea 之前 lint-staged 自动存的暂存快照（3 个前端文件：StepTable/index.vue、shape.test.ts、deep-e2e.mjs）。与提交的差异**仅 prettier 排版**（shape.test.ts 的 matchAll 链换行、deep-e2e.mjs 的 sel 三元换行），语义逐字相同 —— `git diff 665c3ea a7979f5` 只有这两个 hunk，均为换行位置变化，无内容丢失。已并入 refs/archive/lint-staged-backups（3d80205）。",
-    "bef400836b4b3c2590ff9b82c6e5924ecf297f30": "b443 提交 7c97114 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=16ce3dd），`git diff bef4008 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（2195896）。"
+    "bef400836b4b3c2590ff9b82c6e5924ecf297f30": "b443 提交 7c97114 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=16ce3dd），`git diff bef4008 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（2195896）。",
+    "4c01854f8e6475eed86272b4e5d3002e2b3f8097": "b444 提交 6cecd26 之前 lint-staged 自动存的暂存快照。**树哈希尺**：该备份的 tree 与 HEAD 完全一致（tree=e81d831），`git diff 4c01854 HEAD` 整树空输出 ⇒ 内容零丢失，只是提交移动前后的一份暂存副本。已并入 refs/archive/lint-staged-backups（45d2b99）。"
   }
 }
