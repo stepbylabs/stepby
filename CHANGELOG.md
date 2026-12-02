@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### 重构（消除同一判据的两份实现）
+
+- **导出截断提示："调用方传对"与"构造点自算"各守一遍，删任一份都不报错**（b441）：`export_to_excel_with_fields` 的 `truncated` 形参看似"调用方必须传对"，实际契约是"可选提示，构造点会按行数再算一遍"（`final_truncated = truncated || rows.len() >= EXPORT_MAX_ROWS`）。于是 4 处调用点长年硬编码 `false`（`sys_oper_log_handler`、`ai/handler`、以及走旧版 `export_to_excel` 的 13 个端点）却依然正确——**正确性完全依赖远端那条启发式还在**，而删掉它时没有任何测试会红（把调用点全写回 `false` 也没有测试会红）。现在判据收敛成 `common::excel::export_is_truncated` 唯一实现，4 处调用点显式传入，`audit/handler.rs` 的私有副本改为转调（它的注释早就写着"与 xlsx 同一口径"，而 xlsx 侧此前根本没有判据）。新增守卫在既有「16 个导出调用点」采集锁里断言最后一个实参不是字面 `false`——**首次运行就抓出 `src/ai/handler.rs:420`**，证明此前的扫描面漏了 `src/ai`。
+  - 附带记一条**证伪**：最初把它当"静默丢数据"立案（超过 5 万行用户拿到砍断的文件而界面无提示），回码读构造点后不成立——既有测试 `export_to_excel_auto_truncated_at_threshold` 一直守着那条启发式，在原始 HEAD 上删掉它当场变红。缺陷定性撤回，只保留上面的结构性收敛。
+
 ### 修复
 
 - **同一个 `status` 字段，站内有 5 处用的是另一套词**（b440）：`sys_normal_disable` 字典（0 正常 / 1 停用）是全站 status 的唯一事实源，15+ 个列表页都走它，但 `report/dataset`、`system/dataRule`、`system/dict/detail`、`system/user/view`、`system/tenant/nav` 五处手写了等价二元分支。管理员在字典页把"正常/停用"改成语境更贴切的词（如"启用/冻结"）后，这 5 页不跟随——同一个字段在站内出现两套措辞。**这 5 页是同时存在的**（不是历史孤例），说明"手写等价分支"在持续复发。五处统一改成 `selectDictLabel`，并配形状锁。注意 `selectDictLabel` 未命中返回**原值**（不是空串），所以字典没加载出来时单元格显示 `0`/`1`——这比显示空更可诊断（且 `DictFailureNotice` 全局挂载会点名哪个字典没加载），但它意味着**形状锁必须同时断言"调了 selectDictLabel"和"调了 useDict"**，少了后者判据会在退化实现上照样绿。
