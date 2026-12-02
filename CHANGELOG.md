@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 修复（严重回归：全站表格没有表头）
+
+- **67 个页面的表格都没有表头，而数据行一切正常**（b442，回归自 b391）：b391 把 `ElTable` 在编译期全量重定向到 `StepTable`（列宽持久化包装），包装层用 `defineProps<TableProps<T>>()` + `v-bind="{...props}"` 转发。**`TableProps<T>` 只是类型，不含运行时默认值**；Vue 对 `type: Boolean` 且未传的 prop 取 `false`（Boolean 类型转换规则）⇒ 页面不写 `show-header` 时包装层 `props.showHeader === false`，转发给 ElTable 后**覆盖**了 EP 自己的 `default: true` ⇒ ElTable 认为作者要求隐藏表头，`header-wrapper` 整个不渲染。运行时实测：`{"showHeader": false, "keys": 49, "hasShowHeaderKey": true}`。**不是 EP 升级导致**——比对 2.14.3 与 2.14.9 的渲染条件（`__props.showHeader && tableLayout === "fixed"`）逐字相同。修法：`withDefaults(defineProps<TableProps<T>>(), { fit: true, showHeader: true, selectOnIndeterminate: true, allowDragLastColumn: true })`——EP 里「Boolean 且 default:true」的恰好这四项，此前**四个全坏**（无表头 / 列宽不自适应 / 全选半选不联动 / 末列不可拖）。真机：表头 th `0 → 8`，列名与排序箭头全部回来，日期列宽恢复正常。新增 3 条形状锁，其中反向控制组**现读 EP 的 `defaults.mjs`** 取"default:true 的布尔 prop"清单逐个断言——EP 将来新增同类 prop 时会红并点名。
+- **8 条 e2e 判据从写下那天起从未通过**（b442）：`deep-e2e.mjs` 里 `.el-table__row .el-link` 共 8 处，而本仓页面一律用 `<el-button link type="primary">`（渲染成 `button.el-button.is-link`，**不含 `el-link` 类**），逐个核对 dict/notice/job/user 四页**没有一处用 `el-link`** ⇒ 判据永远匹配 0 个元素，失败信息"链接不可见"看起来像页面坏了。更糟的是它**掩盖了真实覆盖缺口**——字典数据抽屉、公告详情抽屉两条业务链路一次都没被点开验证过。修法：抽出 `ROW_ACTION_LINK_SELECTOR`（`.el-button.is-link` / `.el-link` / `a` 三路并集）+ `rowLink()` 唯一取用函数，8 处统一。修复后这两条抽屉链路**首次真正跑通**（且抽屉确实收起，不遗留遮罩）。e2e 模块 1 从 ✅ 75 / ❌ 11 变为 **✅ 88 / ❌ 0**。
+- **用户导出缺「性别」列**（b442）：8 列里没有 `sex`，而用户详情页在显示它、编辑表单也在收它（"界面有、导出没有"族，与 b439/b440 同形）。补列时受三条约束：不能静态映射（`sys_user_sex` 可被管理员改，b439 刚补了英文）、不能在 `getter` 里查字典（`ExcelColumn::getter` 是函数指针捕获不到环境）、必须尊重字段级权限（`export_users` 通过 `omit_columns` 在 SQL 层就不取被隐藏列 ⇒ 加列不泄露）。真机验证导出含「性别」且值为男/女。
+
 ### 重构（消除同一判据的两份实现）
 
 - **导出截断提示："调用方传对"与"构造点自算"各守一遍，删任一份都不报错**（b441）：`export_to_excel_with_fields` 的 `truncated` 形参看似"调用方必须传对"，实际契约是"可选提示，构造点会按行数再算一遍"（`final_truncated = truncated || rows.len() >= EXPORT_MAX_ROWS`）。于是 4 处调用点长年硬编码 `false`（`sys_oper_log_handler`、`ai/handler`、以及走旧版 `export_to_excel` 的 13 个端点）却依然正确——**正确性完全依赖远端那条启发式还在**，而删掉它时没有任何测试会红（把调用点全写回 `false` 也没有测试会红）。现在判据收敛成 `common::excel::export_is_truncated` 唯一实现，4 处调用点显式传入，`audit/handler.rs` 的私有副本改为转调（它的注释早就写着"与 xlsx 同一口径"，而 xlsx 侧此前根本没有判据）。新增守卫在既有「16 个导出调用点」采集锁里断言最后一个实参不是字面 `false`——**首次运行就抓出 `src/ai/handler.rs:420`**，证明此前的扫描面漏了 `src/ai`。

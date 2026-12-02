@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T05:43:16Z",
+  "generatedAt": "2026-12-02T07:06:52Z",
   "repos": {
     "": [
       {
@@ -37,6 +37,13 @@
         "short": "b31b86a",
         "date": "2026-12-02T13:26:30+08:00",
         "subject": "On main: b441-wip",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "1b5ebc932732e75ef74825e4f0b16e78d24f3429",
+        "short": "1b5ebc9",
+        "date": "2026-12-02T14:17:00+08:00",
+        "subject": "On main: b442-verify",
         "ancestorOfHead": false
       }
     ],
@@ -81,6 +88,13 @@
         "short": "cd8fb20",
         "date": "2026-11-19T11:40:36+08:00",
         "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26",
+        "short": "a7979f5",
+        "date": "2026-12-02T15:05:42+08:00",
+        "subject": "WIP on main: 74d8dd8 fix(dict,b440): status 与 noticeType 共 8 处手写二元分支收敛到字典",
         "ancestorOfHead": false
       },
       {
@@ -835,6 +849,8 @@
     "893cf7a986408bae16618a277b39221ad34c8fa8": "b438 提交 30b8541 之前 lint-staged 自动存的暂存快照；6 个 e2e 文件内容已全部进入 30b8541，差异仅在 prettier 重排。已并入 refs/archive/lint-staged-backups。",
     "bf1a7dbe64daf07447b16b16e1dbf29496982221": "b439 提交 6ed9247 之前 lint-staged 自动存的暂存快照；5 个前端文件（MyLoginPanel.vue/.test.ts、zh-CN/en-US system.ts、userInfo.vue）内容已全部进入 6ed9247 —— 树哈希尺：bf1a7db^{tree} = 6ed9247^{tree} = c87bece0cb8f7a60082f997bacfbcbb04119ded5，diff 空输出。已并入 refs/archive/lint-staged-backups（e7687de）。",
     "2fe2e2aa04c219531e2fc8f1180025debd3d4fe8": "b440 提交 74d8dd8 之前 lint-staged 自动存的暂存快照；15 个前端文件（status/noticeType 收敛、4 个测试 mock 补齐、dashboard.ts 死键清理、新增 statusDictSameRuler.guard.test.ts）内容已全部进入 74d8dd8 —— 树哈希尺：2fe2e2a^{tree} = 74d8dd8^{tree} = c7ce58a9d097fce5978ad086d862c437b962c204，diff 空输出。已并入 refs/archive/lint-staged-backups（48b58fc）。",
-    "b31b86a8823883ed7a50533b84c608d9f5f41038": "b441 期间用 `git stash push` 暂存 4 个文件的改动（为了回到原始 HEAD 做「删掉构造点 auto_truncated 兜底是否变红」的决定性验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 excel.rs 28 行（HEAD 上做变异后还原、再补 `export_is_truncated` 唯一判据与两条新测试），无丢失。已并入 refs/archive/lint-staged-backups（ecfcf09）。"
+    "b31b86a8823883ed7a50533b84c608d9f5f41038": "b441 期间用 `git stash push` 暂存 4 个文件的改动（为了回到原始 HEAD 做「删掉构造点 auto_truncated 兜底是否变红」的决定性验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 excel.rs 28 行（HEAD 上做变异后还原、再补 `export_is_truncated` 唯一判据与两条新测试），无丢失。已并入 refs/archive/lint-staged-backups（ecfcf09）。",
+    "1b5ebc932732e75ef74825e4f0b16e78d24f3429": "b442 期间用 `git stash push` 暂存 sys_config_handler.rs 的改动（为了回到 HEAD 做「表头修复是否由我的改动引入」的对照验证），pop 回来后 stash 提交成为不可达。内容已由后续提交承接：该快照与最终工作树的差异仅 23 行（之后把依赖排版的判据改成只断言语义的那次修改），无丢失。已并入 refs/archive/lint-staged-backups（2373e45）。",
+    "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26": "b442 提交 665c3ea 之前 lint-staged 自动存的暂存快照（3 个前端文件：StepTable/index.vue、shape.test.ts、deep-e2e.mjs）。与提交的差异**仅 prettier 排版**（shape.test.ts 的 matchAll 链换行、deep-e2e.mjs 的 sel 三元换行），语义逐字相同 —— `git diff 665c3ea a7979f5` 只有这两个 hunk，均为换行位置变化，无内容丢失。已并入 refs/archive/lint-staged-backups（3d80205）。"
   }
 }
