@@ -144,9 +144,11 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 
 ### 前端测试与覆盖率现状
 
-- 共 **379** 个测试文件、**3445** 项测试全部通过（2026-12-02 b448 **变化面轮** EXIT=0：`Test Files 379 passed (379)` / `Tests 3445 passed (3445)`，92.85s；相对 b447 的 3419 **文件 +3 / 例 +26** = 新增 `utils/avatarFallback.test.ts` 10 例〔首次失败换回退图 / **回退图也失败时摘 src 且不再重设**（核心）/ 守卫不依赖"绝对 URL vs 相对路径"比较 / 初始值已等于回退值 / 查询串不影响同一资源判定 / target 缺失安全返回 / reset 后可重新参与 / 多元素状态隔离 / 50 次 error 最多 1 次赋值〕+ `utils/cookieConsent.test.ts` 12 例〔无可决策分类时永不征询 / 沉默=仅必要并落盘 / 双写与 cookie 单腿恢复 / 撤回后回到未决策 / 非必要默认关闭 / 缺项不得变开 / 旧裸字符串兼容 / 脏数据不抛〕+ `components/SvgIcon/iconNameTypo.guard.test.ts` 3 例〔错名表两端同源 / 源码不出现已登记错名 / 反向控制组〕。既有 `svgMenuIcons.guard.test.ts` 增 1 例：**UPDATE 扫描器必须忽略 format 命名占位符**（`{good}` 被当成图标名会把"解药当病灶"判红——本轮实测踩到）。
-  变异实测 4 处全部当场红：① 头像"已回退则摘 src"改回"再赋一次 fallback" ⇒ 3 例红；② 归一比较退化成原始字符串比较 ⇒ 2 例红；③ 占位符识别退回只挡 `{}` ⇒ 2 例红；④ 服务端去重上限 1→100 ⇒ 2 例红。真机探针 `tests/e2e/b448-verify-flicker.mjs`（验证码框从不渲染 / 无 Cookie 弹窗）与 `tests/e2e/b448-verify-header.mjs`（8 档宽度顶栏 0 溢出、昵称可见、头像 404 后请求数 2 且不再增长）在 **5173 与 8080 双通道**全 PASS。
-
+- 共 **380** 个测试文件、**3452** 项测试全部通过（2026-12-03 b449 **全站 UX 排查轮** EXIT=0：`Test Files 380 passed (380)` / `Tests 3452 passed (3452)`，91.7s；相对 b448 的 3445 **文件 +1 / 例 +7** = 新增 `views/entryCaptchaState.guard.test.ts` 5 例〔类型必须 `boolean | null` / 初值必须 null / v-if 必须严格判 `=== true` / 读取处禁裸真值 / 反向控制组〕+ `report/components/chartCardFailure.test.ts` 增 2 例〔stat 分支加载期必须有加载标记且不画占位破折号 / table 分支加载期必须有标记且完成后消失〕。
+  变异 3 处全红：注册页还原 `ref<boolean>(true)` + 裸 `v-if` ⇒ 2 红；ChartCard 去掉 stat/table 的 `v-loading` ⇒ 2 红。
+  **两处「假绿风险」本轮被修掉**（比缺陷更危险，不修则新判据永远绿）：① `chartCardFailure.test.ts` 的 jsdom 挂载缺 `v-loading` 指令桩，报 `Failed to resolve directive: loading` ⇒ 组件渲染不完整、加载态结构上测不到；② 测试 mock 少了 `data` 包装层（产品读 `res.data.rows`）⇒ 表格恒空，失败会被误读成产品缺陷。
+  真机全站巡检（`tests/e2e/b449-ux-scan.mjs`，61 页）：**布局抖动 0 / 失败请求 0 / 重复 toast 0 / 可疑轮询 0**；控制台唯一的 error 是浏览器扩展注入的字体 CSP（`chrome-extension://…rbicon.woff2`），与项目无关。**结论如实记录：本轮两条缺陷都不是巡检报的，是静态回码 + 判据挖出来的。**
+**（以下为 b448 轮记录）**（2026-12-02 b448
 - `vitest run --coverage`（@vitest/coverage-v8，`all: true` 默认口径 = 全 `src`，含未被单测加载的文件）分目录覆盖率（**2026-10-18 批七十四实测**；b70 同口径 67.50/61.14/53.46/68.55 → b71 68.66/62.09/55.40/69.69 → b72 69.30/62.86/55.80/70.33 → b73 未复跑覆盖率（该批增量为闸门类纯函数与形状锁，当时如实写"待刷新"而未引用数字）→ b74 **69.44/63.17/55.97/70.45**，四列连续三批全升；b71 最大跃升在 `plugins`——b70 的 30% 函数覆盖由 `modal.test.ts`/`download.test.ts` 补齐，**b72 增益全部落在此前零覆盖的三处**：`src/permission.ts` 导航守卫、`src/directive/permission/*` 双指令、`src/views/tool/build/useTreeNode.ts`，见下表新增三行）：
 
   | 目录 | % Stmts | % Branch | % Funcs | % Lines |
