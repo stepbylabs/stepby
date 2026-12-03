@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+### 修复（b460：`sys_oauth_client` 审计空白）
+
+- **SSO 客户端凭据零审计**（b460）：这张表控制 `client_secret_hash`（OAuth client 鉴权）、
+  `id_token_secret` + `rsa_private_key`（签发 ID Token）、`redirect_uris`
+  （**改成本方地址即可拦截授权码**）、`sector_identifier_uri` / `subject_type`（subject 口径）。
+  而它此前**零 `audit_`**。`delete_clients` 的旧注释写着"历史审计可走操作日志"——
+  那只是 oper_log 的请求级记录，答不出"这一行的哪个字段被谁改成了什么"。
+  已补 6 个写方法（add / edit / delete / toggle / rotate / clear_previous），全部同事务。
+- **CAS 的 `conn` 形态**（b460）：`update_client_if_secret_unchanged` 直接 `exec(db)`，
+  在事务里调用会另开连接。已泛化到 `ConnectionTrait`，由调用方传 `txn`。
+- **`delete_clients` 的 DELETE 快照时机**（b460）：它是"先软删、再收集待吊销"两阶段，
+  快照必须用事务里已取回的 `found`，不能删完再查。
+
+### 文档（b460）
+
+- 台账 `docs/optimization/quality-batch-460-2026-12-03.md`；AGENTS 新增第 21 条
+  「改一行就换掉一个信任关系的表，行级变更历史不能是空的」。
+- 验证脚本：`stepby-axum/scripts/verify_b460_mutations.py`（2 处变异，含 `judge_fired` 双向）、
+  `stepby-axum/scripts/verify_b460_sso_audit.py`（真机 D1–D5，含"审计快照无明文密钥"度量）。
+
 ### 修复（b459：治理面审计空白）
 
 - **`sys_tenant_domain` 零审计**（b459）：这张表决定「哪个域名能把请求路由进哪个租户」

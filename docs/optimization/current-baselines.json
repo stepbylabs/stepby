@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T17:20:00+08:00",
-  "source": "b459（2026-12-03）变化面轮刷新：后端 libtest **3132 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，342.93s；相对 b458 的 3130 增 2 = `every_write_method_audits_inside_its_transaction`〔租户域名 5 个写方法必须同事务留痕〕 + `every_credential_write_audits_inside_its_transaction`〔PAT 4 个凭据写方法同上〕）。前端无改动（382 文件 / 3470 例）。本轮修一处系统性缺口：治理面审计空白——`sys_tenant_domain`（登录入口归属）与 `sys_pat`（长期 API 凭证，静默持久化提权路径）各自零审计；顺带补三处仓储方法的 `*_conn` 事务内版本（原方法内部用 `self.base.db()`，在事务里调用会另开连接）与一个缺失的 i18n key。",
+  "generatedAt": "2026-12-03T18:40:00+08:00",
+  "source": "b460（2026-12-03）变化面轮刷新：后端 libtest **3133 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，356.67s；相对 b459 的 3132 增 1 = `every_oauth_client_write_audits_inside_its_transaction`〔SSO 客户端 6 个写方法必须同事务留痕；采集面自检 ≥6〕）。前端无改动（382 文件 / 3470 例）。本轮修 `sys_oauth_client` 审计空白：这张表控制 client_secret / ID Token 私钥 / redirect_uris / subject 口径——改 redirect_uris 等于把授权码引导到自己的回调地址（授权码拦截），而它此前零 audit_。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3132,
+    "libPassed": 3133,
     "ignored": 1
   },
   "frontend": {
