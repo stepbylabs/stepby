@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T06:10:00+08:00",
-  "source": "b455（2026-12-03）变化面轮刷新：根仓 libtest **3116 passed / 0 failed / 1 ignored**（`cargo test -j 4 --lib` EXIT=0，369.34s；相对 b454 的 3114 增 2 = `break_attribution_rejects_everything_except_truncation_marker` + `rebuild_checks_attribution_before_any_write`）。前端沿用 **381 文件 / 3457 例**（本轮前端零改动）。本轮修 b454 引入的「自愈洗白篡改」结构性漏洞。",
+  "generatedAt": "2026-12-03T09:10:00+08:00",
+  "source": "b456（2026-12-03）变化面轮刷新：根仓 libtest **3124 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，358.59s；相对 b455 的 3116 增 8 = 4 条新增（`deleted_at_never_falls_back_to_create_time` / `list_orders_by_deleted_at_desc_with_null_last` / `every_soft_delete_write_stamps_update_time` / `backfill_face_covers_every_recycle_table` + `time_columns_are_bound_as_datetime_not_text`〔restore 的 `update_time` 曾被 `bind_str` 当字符串绑 ⇒ PG 类型错误，SQLite 恒绿〕）+ `common::soft_delete_time` 3 条）。前端沿用 **381 文件 / 3457 例**（本轮前端只改一个列表单元格的未知态与两条 i18n 词条，单测全绿）。本轮修「软删删除时刻从未被写入」——贯穿写入侧 25 处、读侧口径、清理侧误删面。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3116,
+    "libPassed": 3124,
     "ignored": 1
   },
   "frontend": {

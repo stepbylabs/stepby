@@ -5,6 +5,45 @@
 
 ## [Unreleased]
 
+### 修复（b456：软删「删除时刻」从未被写入）
+
+- **全仓 25 处软删写入一条都没写 `update_time`**（b456）：而回收站（b433）与到期
+  自动清理（b434）都拿 `COALESCE(update_time, create_time)` 当"删除时刻" ⇒ 第一个
+  分支永远是 NULL，表达式恒取 `create_time`。真机三面各自给出不同答案：
+  回收站显示 `2026-09-30 / 2026-10-19 / 2026-12-02 09:35`（= `create_time`，摊在两个月里）、
+  审计表 `sys_audit_change` 的 DELETE 留痕显示这 **49 条字典数据是同一秒
+  （2026-12-02 17:30:23）删的**、而直查 `sys_dict_data.update_time` 47/49 行为 NULL。
+  最直接的取证：新建岗位 → 删除 → 直查库，`update_time` 仍等于 `create_time`，
+  **一个字节都没动**。
+  后果不只是"显示不准"：`auto_purge` 拿 `create_time` 判过期，真机上 **53 条软删行
+  全部被判"已过期"**（100%），`auto_purge_mode = on` 一开，上一秒刚删的行在下一轮就
+  被物理删除——**回收站承诺的保留期完全失效**，且不可逆。
+  修法四段：① 新增 `common::soft_delete_time::deleted_at_expr()` 作为 25 处仓储软删链
+  + 6 处 ActiveModel 路径的唯一写入物；② `DELETED_AT_EXPR` 从
+  `COALESCE(update_time, create_time)` **收窄为 `update_time`**（回退 `create_time`
+  不是"不完全准"，而是**结构上掩盖 `update_time IS NULL` 这条真信号**：`create_time`
+  几乎恒有值，回退分支永远命中）；`update_time` 为空 ⇒ 如实为 NULL ⇒ **永不自动删除**
+  （宁可留僵尸行，可手动彻底删除）；③ 存量由迁移
+  `m20261203_000002_soft_delete_time_backfill` + 启动兜底从 `sys_audit_change` 的
+  DELETE 留痕回填（取 `MAX(operated_at)`——`删→恢复→再删` 取首次会让保留期提前耗尽；
+  带 `EXISTS` 避免"写 NULL 一遍"让影响行数虚高）；真机 `fixed=47` 全补齐；
+  ④ 回收站列表排序修正：原实现 `ORDER BY {0} DESC, {1} DESC` 两处实参都是 `meta.pk`
+  ⇒ 第一排序键与并列兜底键是同一列、第二项完全无效，实际按主键排（与删除先后无关）。
+  改为 `CASE WHEN update_time IS NULL … ASC, update_time DESC, pk DESC`
+  （不押注方言：PG/SQLite 与 MySQL 对 `ORDER BY col DESC` 的 NULL 位置相反）。
+  前端 `deletedAt = null` 由破折号改为「未知（历史数据无删除时刻）」——破折号在别处
+  含义是"字段不存在"，而这里它是"该行删除时刻从未被记录"这个真事实。
+  判据 4 条新增：写侧**机械扫全仓**（采集面 ≥50 文件 / ≥20 条软删链，否则报塌陷）
+  + 读侧**双向**（含真机 SQL 反向控制组：`create_time=2020` 且 `update_time=NULL` 的行
+  必须不被判过期）+ 排序（主键序与时间序完全不同）+ 迁移回填面与
+  `RECYCLE_TABLES ∪ PURGE_ONLY` **双向同集合**。变异 4 处全红。真机 16 项 + 三表
+  多路径探针（部门 / 岗位 / 角色）全绿。
+- **写侧形状锁抓到我自己漏改的一处**（b456）：`sys_menu_service` 删菜单时级联软删
+  `sys_tenant_menu`（`PURGE_ONLY` 表）也没写时刻——那批行会永远清不掉，而"永远清不掉"
+  在清理报表里与"本来就没有积压"同形。
+- **两处文档落地未同步一并修正**（b456）：`AGENTS.md` 第 16 条与 `deploy/README.md`
+  的 `[recycle]` 段都还写着 `COALESCE(update_time, create_time)`。
+
 ### 修复（b455：审计链自愈不得洗白篡改）
 
 - **b454 的自愈把「检测」变成了「掩盖」**（b455）：b454 的启动自愈逻辑是
