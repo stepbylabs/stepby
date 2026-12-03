@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+### 修复（b459：治理面审计空白）
+
+- **`sys_tenant_domain` 零审计**（b459）：这张表决定「哪个域名能把请求路由进哪个租户」
+  （`resolve_tenant_id_by_domain` 被中间件直接消费），绑一个域名等于开一条登录入口。
+  而它的 5 个写方法（add / verify / set_primary / change_status / remove）
+  **一条 `sys_audit_change` 都没有** ⇒ 事后无法回答"谁在什么时候绑的"。
+  已全部补 `audit_*`，且与业务写**同事务**。
+- **`sys_pat` 零审计**（b459）：PAT 的 token 可直接以该用户身份调用任意接口，零审计意味着
+  **被盗会话可以给自己开一枚新 PAT（绕过密码/2FA）**，此后即便原会话被吊销新 token 仍有效，
+  而审计面上看不到它是谁开的——一条完全静默的持久化提权路径。
+  已补 `create_locked` / `revoke_with_audit`（两入口收成一份）/ `rotate_ak` / `revoke_ak`。
+- **三处仓储方法缺事务内版本**（b459）：`soft_delete` / `revoke` / `insert` 内部都用
+  `self.base.db()`——在 `transaction(|txn| ...)` 里调用会**另开连接**，业务写在事务外提交、
+  审计在事务内，回滚时业务已落库。已补 `*_conn` 版本，原方法改为其非事务包装。
+- **缺失 i18n key**（b459）：新文案用了 `error.pat.revoke_failed` 而 locale 里没有。
+  `crate::tr!` 运行时会回退，所以编译过、接口能跑、页面"有字"，只有三条 i18n 判据会红。已补中英两份。
+
+### 文档（b459）
+
+- 台账 `docs/optimization/quality-batch-459-2026-12-03.md`；AGENTS 新增第 20 条
+  「治理面的写操作必须留审计痕迹，且与业务写同事务」。
+- 验证脚本：`stepby-axum/scripts/verify_b459_mutations.py`（2 处变异，全红 + 逐字节还原自证）、
+  `verify_b459_domain_audit.py`（B1–B4）、`verify_b459_pat_audit.py`（C1–C3）。
+- §7 有意挂账：其余 18 张治理表的审计（需先定义"治理动作清单"，否则是批量噪声）；
+  「治理面必须留痕」目前是**逐文件**形状锁，缺一条集中台账 + 全仓对账锁。
+
 ### 修复（b458：同一行两种时区语义 + 绑定属性 UTC 裸渲染）
 
 - **`nextValidTime` 是墙钟串却没人能解释它**（b458）：`/monitor/job/list` 的同一行里，
