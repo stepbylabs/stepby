@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T20:12:00+08:00",
-  "source": "b461（2026-12-03）变化面轮刷新：后端 libtest **3136 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，318.97s；相对 b460 的 3133 增 3 = `passkey_create_and_delete_audit_inside_their_transactions`〔passkey 凭据增删必须同事务留痕〕+ `auth_counter_updates_must_not_be_audited`〔**反向断言**：认证记账不得加审计〕+ `sanitize_masks_credential_material_keys`〔凭据材料不得进审计快照〕）。前端无改动（382 文件 / 3470 例）。本轮修 `sys_user_credential`（passkey）审计空白 + 顺带修脱敏清单的 camelCase 缺口：真机 before_data 里 publicKey 明文落库，因为清单只登记了 snake_case 而实体输出是 camelCase（`rename_all` 发生在 serde，手写 JSON 判据完全绕过它）。",
+  "generatedAt": "2026-12-03T21:55:00+08:00",
+  "source": "b462（2026-12-03）变化面轮刷新：后端 libtest **3139 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，375.48s；相对 b461 的 3136 增 3 = `every_rate_limit_write_audits_inside_its_transaction`〔限流配置 3 个写方法必须同事务留痕〕+ `rate_limit_security_params_must_stay_visible_in_audit`〔**反向断言**：capacity/refill_per_second 不得进脱敏清单，否则审计只说得出「有人改过」说不出改成了多少〕+ `services_using_transactions_import_transaction_trait`〔**跨轮共性**：三次撞到缺 TransactionTrait 编译错误，做成形状锁〕）。前端无改动（382 文件 / 3470 例）。本轮修 `sys_rate_limit`（真机 75 行全站限流阈值）审计空白。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3136,
+    "libPassed": 3139,
     "ignored": 1
   },
   "frontend": {

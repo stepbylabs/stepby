@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+### 修复（b462：`sys_rate_limit` 审计空白 + 脱敏过头防护）
+
+- **全站限流阈值零审计**（b462）：`sys_rate_limit` 是全站限流配置表（真机 **75 行**），
+  每行 `capacity`（令牌桶容量）+ `refill_per_second`（补充速率）+ `enabled` 决定中间件
+  放不放行。改它 = **直接改防护强度**：调大容量等同**放开限流**（暴力破解/撞库/爬取的
+  速率上限被静默抬高）、置 `enabled=false` 则该路由**完全不限流**、删一行回落全局默认档。
+  而这张表此前**零 `audit_`**。安全事件复盘的第一问是「谁在什么时候把登录接口的限流
+  从 5/min 调到 10000/min」——没有审计就答不出来。已补 `add` / `edit` / `remove`，同事务。
+- **脱敏过头的反向防护**（b462）：新增判据
+  `rate_limit_security_params_must_stay_visible_in_audit`，断言 `capacity` /
+  `refill_per_second` **不得**进脱敏清单。若把安全参数也打码，审计会变成
+  「记录了有人改过限流，但说不出改成了多少」——**比不留痕更误导**。
+  真机 F2 独立度量同一件事：把 `capacity` 从 5 改成 10000，从审计快照里**读出两个数值**。
+- **`TransactionTrait` 形状锁**（b462）：同一个编译错误（`no method named transaction
+  found for struct DatabaseConnection`）在 b459 / b461 / b462 **各撞一次**，修复只需一行
+  import，但**发现成本极高**（错误消息不提示缺 trait）。已做成形状锁
+  `services_using_transactions_import_transaction_trait`。
+
+### 文档（b462）
+
+- 台账 `docs/optimization/quality-batch-462-2026-12-03.md`；AGENTS 第 21 条补
+  「脱敏不能过头：安全参数必须保持可读」、铁律第 4 条补「判据第一次跑就红，先怀疑判据自己」。
+- 验证脚本：`stepby-axum/scripts/verify_b462_mutations.py`（3 处变异）、
+  `stepby-axum/scripts/verify_b462_rate_limit_audit.py`（真机 F1–F4，含"改值可读"）。
+
 ### 修复（b460：`sys_oauth_client` 审计空白）
 
 - **SSO 客户端凭据零审计**（b460）：这张表控制 `client_secret_hash`（OAuth client 鉴权）、
