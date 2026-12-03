@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T09:10:00+08:00",
-  "source": "b456（2026-12-03）变化面轮刷新：根仓 libtest **3124 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，358.59s；相对 b455 的 3116 增 8 = 4 条新增（`deleted_at_never_falls_back_to_create_time` / `list_orders_by_deleted_at_desc_with_null_last` / `every_soft_delete_write_stamps_update_time` / `backfill_face_covers_every_recycle_table` + `time_columns_are_bound_as_datetime_not_text`〔restore 的 `update_time` 曾被 `bind_str` 当字符串绑 ⇒ PG 类型错误，SQLite 恒绿〕）+ `common::soft_delete_time` 3 条）。前端沿用 **381 文件 / 3457 例**（本轮前端只改一个列表单元格的未知态与两条 i18n 词条，单测全绿）。本轮修「软删删除时刻从未被写入」——贯穿写入侧 25 处、读侧口径、清理侧误删面。",
+  "generatedAt": "2026-12-03T13:25:00+08:00",
+  "source": "b457（2026-12-03）变化面轮刷新：根仓 libtest **3129 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，358.84s；相对 b456 的 3124 增 5 = `source_include_wins_over_exclude` / `list_and_stats_share_one_source_scope` / `it_source_include_wins_over_exclude_on_real_queries` / `tenant_predicate_has_a_single_construction_point` / `no_duplicate_plain_indexes_after_migration`）。前端 **381 文件 / 3460 例**（+3 条变异用例）。本轮修三处：来源筛选两套口径（选 vital 永远空白 + 统计不认 source）、4 组重复索引、sys_oper_log 租户谓词 10 处内联副本。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3124,
+    "libPassed": 3129,
     "ignored": 1
   },
   "frontend": {
     "files": 381,
-    "cases": 3457
+    "cases": 3460
   },
   "action": {
     "pages": 71,

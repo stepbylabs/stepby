@@ -5,6 +5,57 @@
 
 ## [Unreleased]
 
+### 修复（b457：来源筛选的两套口径 + 重复索引）
+
+- **前端两个控件打架：选 `vital` 永远空白**（b457）：页面默认
+  `excludeSource='vital'`（排除性能采样，因为该表 99.93% 是 Web Vitals），
+  而来源下拉框里**也有** `vital`。选中后请求变成
+  `source=vital&excludeSource=vital`，两个谓词相与 ⇒ 恒空集 ⇒ 界面「暂无数据」。
+  真机取证：库里 6920 行**全部** `source='vital'`，而 `total=0`——用户会得出
+  「这个来源没有数据」的结论，而它恰恰是唯一有数据的来源。
+  修法：新增 `SourceScope` 作为来源维的**唯一裁决点**（包含优先：显式选择胜过
+  默认排除，并记一次 debug 让「我开了排除却还有 vital」有据可查），列表与统计
+  都调它；前端三处联动——选中 `vital` 时清掉 `excludeSource`、
+  `includeVital` 的 getter 把「选了 vital」也算作包含（否则开关显示与实际筛选相反）、
+  拨开关时清掉 `source`。
+- **统计不认 `source`（b450 只修了一半）**（b457）：b450 修了「统计不认
+  `excludeSource`」并留下接线锁，但那条锁只查 `excludeSource` 是否被转发——
+  `source` 完全没进统计。于是「选了来源」之后列表被收窄、分布图仍画全量，
+  同一屏两套口径（与 b450 修的是同一族的另一半）。b450 的检索键选窄了：
+  按「`excludeSource` 这个词」检索，而不是按「来源维的全部参数」检索。
+  修法：`FrontendErrorStatsQuery` 加 `source`；`stats_by_source` /
+  `stats_daily_errors` / `build_daily_sql` 全部加 `include_source`。
+  **趋势线也必须跟随**——`bySource` 与 `daily` 是同一张卡片上的两条曲线，
+  只改一条就是 b450 那个「两条曲线口径不同」的镜像。
+- **4 组同表同列的重复索引**（b457）：真机枚举 `sqlite_master` 按 `(表, 列清单)`
+  分组，4 组完全重复（`sys_oper_log(oper_time)` / `sys_logininfor(login_time)` /
+  `flow_demo_doc(tenant_id)` / `sys_audit_change(tenant_id)`）。
+  根因是 `Index::create().if_not_exists()` 只检查**索引名**、不检查**列**——
+  `m20260806_000001_add_log_time_indexes` 补索引时看不到
+  `m20250711_000001_init` 早已建过的同列索引（名字不同）。
+  每棵索引都要在每次写入时维护 B 树，而这两张是写最频繁的表；更隐蔽的是
+  优化器可能在等价索引间选错，导致「同一句 SQL 在两台机器上快慢差一倍」。
+  修法：迁移 `m20261204_000001_drop_duplicate_indexes` + 启动兜底删后建的那个
+  （保留 init 里的短名——口径必须能一句话说清：现存部署可能已有依赖短名的执行计划）。
+  方言分支：MySQL 不支持 `DROP INDEX IF EXISTS`，走 `DROP INDEX name ON table`。
+  真机验证：4 个目标索引全部删除、4 个保留索引完好、全库 130 个普通索引 0 组重复。
+- **顺带收敛：`sys_oper_log` 里同一租户谓词内联了 10 处**（b457）：文件里早就有
+  `tenant_scope_condition` / `apply_tenant_scope` 构造器，但只被 2 处用。
+  语义是「本条日志的**归属**或**目标**是本租户」（这个"或"是刻意的），但没有任何
+  东西保证新增查询记得写两列——漏掉 `TargetTenantId` 的那份会让「我操作了 A 租户
+  的数据」这类日志在 A 租户审计页静默消失，而接口照样返回数据。
+  全部收敛 + 形状锁 `tenant_predicate_has_a_single_construction_point`
+  （锁在本轮首跑就抓到我漏改的第 11 处）。
+- 判据 5 条新增（纯函数 6 断言 / 集成真查询 / 源码结构锁 / 形状锁 / 防复发锁）。
+  **变异 7 处全红**。真机 8 项全绿。
+  **三处判据工程教训**：① 判据必须选对**测量对象**——首版把仓储层变异配给纯函数
+  测试，3 处全绿，那"不是判据没牙，而是变异改的层纯函数测不到"；② **单点变异
+  测不到结构性缺陷**——"两个谓词相与"需要服务层不裁决 + 仓储都拼进 SQL 两处同时
+  成立，只改一处不改变行为 ⇒ 为此加了 `PAIRS`（组合变异）类型；③ **变异脚本会留
+  残留**——每次写前重新读 `raw`，同一文件被改两次时 `finally` 会把第一次的变异留下，
+  实测让 `get_stats` 的 `source` 变成"未使用"（编译出警告而功能断言全绿）。
+  修法：进入时拍一次快照 + `main()` 末尾加「跑完后逐字节比对」自证。
+
 ### 修复（b456：软删「删除时刻」从未被写入）
 
 - **全仓 25 处软删写入一条都没写 `update_time`**（b456）：而回收站（b433）与到期
