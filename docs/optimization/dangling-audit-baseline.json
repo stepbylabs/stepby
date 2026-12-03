@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T01:41:03Z",
+  "generatedAt": "2026-12-03T06:32:25Z",
   "repos": {
     "": [
       {
@@ -483,6 +483,7 @@
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
+        "e10883bec968ae0761bec2555886283d1de2409f",
         "e1a5d32295e70827f2979173844d2fe1b88b1901",
         "e3723ab865fa8bef76a868784d96eeed9e32e312",
         "e46ac21aaf9b2c57edc0ff4b2512606fa765b2a8",
@@ -875,6 +876,7 @@
     "f45fb8dc89fffda4276a0c82946579e61cafd9d4": "b450 提交 6d7656f 时 lint-staged 留下的备份（步骤：eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse f45fb8d^{tree}` = 42ef676…（42ef6760856f70368e9fa4c747b92f40c84f3b3f），与 HEAD(6d7656f)^{tree} **逐字符相同**；`git diff --stat f45fb8d HEAD` 输出为空（0 文件、0 行）⇒ 备份内容100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip c2b0e40 与本枚为父生成归档包装 c877ecbd92d4c14f0084897fddb914caf1945024（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "e72c52bef3d49714e1e20526087a1be093c83c88": "b452 提交 5f85bf8 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse e72c52b^{tree}` = 298c5617cdf14f37fee8feb0831178bfe3b35b01，与 HEAD(5f85bf8)^{tree} **逐字符相同**；`git diff --stat e72c52b HEAD` 输出为空（0 文件、0 行）⇒ 备份内容100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 与本枚为父生成归档包装 e22c02ea3304cacc110a26901292081d7332b148（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "97f735ca9493a7aa0b6c3257ad49e4323d5cd5c9": "b454 提交 b68c57c 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse 97f735c^{tree}` = 95909b2a52af9b6fe61a45d083733b4a86459ef2，与 HEAD(b68c57c)^{tree} **逐字符相同**；`git diff --stat 97f735c HEAD` 输出为空（0 文件、0 行）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 与本枚为父生成归档包装 bf766b9cbc863bd865f356718f30369a45efbea4（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
-    "6e5d442fb0631652e8ebc62bd5010a325fd02fab": "b456 提交 d0050fb 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。关键证据：`git rev-parse 6e5d442^{tree}` = ea18cb23a8a243b65def36db6ec32840ae85ac6a，与提交 d0050fb 的 `^{tree}` **逐字符相同**，且 `git diff --stat 6e5d442 d0050fb` 输出为空（0 文件、0 行）⇒ 备份内容 100% 已着落到 d0050fb。与当前 HEAD 的唯一差异是 `_b456_commit.txt`（15 行删除）——那是我误提交的提交信息临时文件，已在后续提交 1423013 里移除，属**有意的清理**而非内容缺失（树哈希尺：b86 §12）。已以旧归档 tip bf766b9 与本枚为父生成归档包装 68daf384860acaa6378e67a44886d43d736f03d4（tree=6e5d442^{tree}），refs/archive/lint-staged-backups 前移，逐枚 `merge-base --is-ancestor` 核对可达。"
+    "6e5d442fb0631652e8ebc62bd5010a325fd02fab": "b456 提交 d0050fb 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。关键证据：`git rev-parse 6e5d442^{tree}` = ea18cb23a8a243b65def36db6ec32840ae85ac6a，与提交 d0050fb 的 `^{tree}` **逐字符相同**，且 `git diff --stat 6e5d442 d0050fb` 输出为空（0 文件、0 行）⇒ 备份内容 100% 已着落到 d0050fb。与当前 HEAD 的唯一差异是 `_b456_commit.txt`（15 行删除）——那是我误提交的提交信息临时文件，已在后续提交 1423013 里移除，属**有意的清理**而非内容缺失（树哈希尺：b86 §12）。已以旧归档 tip bf766b9 与本枚为父生成归档包装 68daf384860acaa6378e67a44886d43d736f03d4（tree=6e5d442^{tree}），refs/archive/lint-staged-backups 前移，逐枚 `merge-base --is-ancestor` 核对可达。",
+    "e10883bec968ae0761bec2555886283d1de2409f": "b457 提交 a071dc8 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse e10883b^{tree}` = ef366e8f96897e0ca85059aadbed3843c8774e74，与 HEAD(a071dc8)^{tree} **逐字符相同**；`git diff --stat e10883b a071dc8` 输出为空（0 文件、0 行）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 与本枚为父生成归档包装 bce055092f8fd74eaa9eae9f1857cabf651e3a24（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
   }
 }
