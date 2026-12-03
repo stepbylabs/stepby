@@ -5,6 +5,45 @@
 
 ## [Unreleased]
 
+### 修复（b463–b468：治理面审计一表一提交 + 审计台账）
+
+- **补齐 6 张治理表的审计**（b463–b466、b468）：`sys_data_rule`（改数据权限规则 =
+  改谁能看哪些行）、`sys_oauth_provider`（改 authorize/token/userinfo URL = 把登录链
+  指向攻击者）、`sys_msg_channel`（改 SMTP 主机/短信网关 = 系统通知含验证码经过攻击者）、
+  `sys_msg_template`（改正文 = 以官方身份发伪造通知）、`sys_report`（改 config =
+  绕过行级数据权限取数）、`sys_report_sub`（改 receive_email = 定期把报表发到任意外部邮箱）、
+  `sys_scim_group`（改组成员 = 间接授予权限集合）。全部同事务留痕。
+- **`add_config` 补 INSERT 审计**（b468）：`edit_config` 早有 UPDATE 审计，
+  而**新增系统参数完全不留痕**——属 b459 之前就存在的旧代码，从没被任何形状锁覆盖。
+  这条是新的台账锁自动扫出来的。
+- **治理面审计台账 + 双向对账锁**（b467、b468）：新增 `src/common/audit_tables.rs`
+  作为"哪些表必须留痕"的唯一事实源，三分类（`Governance` 23 / `Data` 13 / `Infra` 13，
+  每条带理由），配 `audit_ledger_matches_code` 对账：
+  代码 → 台账、台账 → 代码、以及 **(表名, 动作) 二维动作覆盖**。
+  效果：补第 N+1 张表不再需要手写形状锁，且新增/降级分类都会在 diff 里显式可见。
+- **两处仓储补事务内版本**（b468）：`sys_report::update_status_conn`、
+  `sys_report_sub::soft_delete_by_ids_conn`（后者保留 `deleted_at_expr()`，
+  不丢 b456 立的软删时刻）。
+
+### 文档（b463–b468）
+
+- 台账：`docs/optimization/quality-batch-463-2026-12-03.md`、
+  `docs/optimization/quality-batch-464-2026-12-03.md`、
+  `docs/optimization/quality-batch-465-2026-12-03.md`、
+  `docs/optimization/quality-batch-466-2026-12-03.md`、
+  `docs/optimization/quality-batch-467-2026-12-03.md`、
+  `docs/optimization/quality-batch-468-2026-12-03.md`。
+- AGENTS 第 21 条补「新增第 N+1 张表不该再靠人记得 —— 用台账 + 双向对账锁」；
+  全局铁律第 4 条补「判据的失败文案改了，变异脚本的特征串必须跟着改」。
+- 验证脚本（一表一份）：`stepby-axum/scripts/verify_b463_mutations.py`、
+  `stepby-axum/scripts/verify_b464_mutations.py`、
+  `stepby-axum/scripts/verify_b465_mutations.py`、
+  `stepby-axum/scripts/verify_b466_mutations.py`、
+  `stepby-axum/scripts/verify_b467_mutations.py`、
+  `stepby-axum/scripts/verify_b468_mutations.py`。
+- §7 挂账：「新增治理表且什么都没写」仍抓不到（台账锁对账的是两个已存在的集合，
+  全新表不在任一集合里）；`sys_op_recording` 主体表尚未判类。
+
 ### 修复（b462：`sys_rate_limit` 审计空白 + 脱敏过头防护）
 
 - **全站限流阈值零审计**（b462）：`sys_rate_limit` 是全站限流配置表（真机 **75 行**），

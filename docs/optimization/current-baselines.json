@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T21:55:00+08:00",
-  "source": "b462（2026-12-03）变化面轮刷新：后端 libtest **3139 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，375.48s；相对 b461 的 3136 增 3 = `every_rate_limit_write_audits_inside_its_transaction`〔限流配置 3 个写方法必须同事务留痕〕+ `rate_limit_security_params_must_stay_visible_in_audit`〔**反向断言**：capacity/refill_per_second 不得进脱敏清单，否则审计只说得出「有人改过」说不出改成了多少〕+ `services_using_transactions_import_transaction_trait`〔**跨轮共性**：三次撞到缺 TransactionTrait 编译错误，做成形状锁〕）。前端无改动（382 文件 / 3470 例）。本轮修 `sys_rate_limit`（真机 75 行全站限流阈值）审计空白。",
+  "generatedAt": "2026-12-03T23:15:00+08:00",
+  "source": "b463–b468（2026-12-03）一表一提交轮刷新：后端 libtest **3146 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，558.95s）。相对 b462 的 3139 增 7 例：b463 数据权限规则 2 条（正向 + 规则语义不得脱敏）、b464 OAuth 提供商 2 条（正向 + URL 可读/secret 脱敏）、b465 消息渠道 1 条、b466 消息模板 1 条、b467 `audit_ledger_matches_code`（治理面审计台账 + 双向对账锁，b468 追加动作覆盖维度）。前端无改动（382 文件 / 3470 例）。本批主线：治理面审计从「逐表手工补」转为「台账驱动」——b467 立了 AUDIT_TABLES 三分类台账（Governance 23 / Data 13 / Infra 13，每条带理由）与双向对账锁；b468 补 sys_report / sys_report_sub / sys_scim_group 三张表，并由此锁自动发现历史遗留真缺口 `add_config` 无 INSERT 审计。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3139,
+    "libPassed": 3146,
     "ignored": 1
   },
   "frontend": {
