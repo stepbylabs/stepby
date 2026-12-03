@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+### 修复（b458：同一行两种时区语义 + 绑定属性 UTC 裸渲染）
+
+- **`nextValidTime` 是墙钟串却没人能解释它**（b458）：`/monitor/job/list` 的同一行里，
+  `createTime` 是 `2026-09-30T21:58:02Z`（UTC 时刻），`nextValidTime` 是
+  `2026-12-03 15:07:30`（`[scheduler].timezone` 的墙钟，b335 订正 croner 契约后引入）。
+  两者**都合法**，但前端 `parseTime` 对它们走不同分支（含 `T` 按 UTC 转本地；
+  空格按**浏览器本地**解释）。调度时区 `Asia/Shanghai` 而浏览器在 `UTC+0` 时，
+  `15:07:30` 的真实本地时刻是 `07:07:30` —— **偏 8 小时且数字看起来完全正常**
+  （`UTC-5` 偏 13 小时）。
+  修法：`JobVo` 增 `schedulerTimezone`，与 `nextValidTime` **成对下发**（cron 非法时
+  也下发，前端据此提示"当前调度时区"）；前端新增 `formatZonedWallclock(time, tzName)`，
+  契约是**墙钟不换算**（管理员写 `0 0 3 * * *` 时期望看到 `03:00`，不是 `19:00`），
+  展示时**标注时区名**——只改数字不改标注，用户仍会以为那是本地时间。
+- **两处绑定属性仍在渲染 UTC 裸串**（b458）：`tool/recording` 的
+  `:content="scope.row.lastRunTime"` 让 tooltip 显示 `2026-12-03T06:42:06.289686Z`；
+  `system/flow` 的 `:timestamp="log.actedAt"` 让时间线显示带 `T`/`Z` 的串、少 8 小时。
+  b339 的守卫扫 `<el-table-column prop>`、b341 扩到 `{{ }}` 插值，但**都不覆盖绑定属性**
+  ——而绑定属性是把时间串交给第三方组件的常见通道。已补第三层采集面
+  （`content`/`timestamp`/`title`/`label`/`description`/`placeholder`），
+  并显式排除判定/结构属性（`:disabled`/`:class` 消费的是值本身而非显示串）。
+
+### 文档（b458）
+
+- 测试基线**相对 b457 增 1**：后端 3130 passed / 1 ignored（`cargo test --lib` EXIT=0，
+  325.36s）、前端 382 文件 / 3470 例。新增判据 8 条（后端 1 + 前端 7）。
+- 台账：`docs/optimization/quality-batch-458-2026-12-03.md`。
+- 验证脚本：`stepby-axum/scripts/verify_b458_mutations.py`（2 处变异，全红 + 逐字节还原自证）、
+  `stepby-axum/scripts/verify_b458_job_timezone.py`（真机 A1–A5）。
+- §7 有意挂账 2 项：`parseTime` 的「空格按本地解释」分支本身（需逐点分类 31 处模板插值，
+  要真实 e2e）、`format_utc_naive_local` 依赖服务器进程时区（涉及 39 个调用点，
+  需单独一轮含 `tzaudit` 扩面）。
+
 ### 修复（b457：来源筛选的两套口径 + 重复索引）
 
 - **前端两个控件打架：选 `vital` 永远空白**（b457）：页面默认

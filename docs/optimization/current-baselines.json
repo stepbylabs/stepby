@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T13:25:00+08:00",
-  "source": "b457（2026-12-03）变化面轮刷新：根仓 libtest **3129 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，358.84s；相对 b456 的 3124 增 5 = `source_include_wins_over_exclude` / `list_and_stats_share_one_source_scope` / `it_source_include_wins_over_exclude_on_real_queries` / `tenant_predicate_has_a_single_construction_point` / `no_duplicate_plain_indexes_after_migration`）。前端 **381 文件 / 3460 例**（+3 条变异用例）。本轮修三处：来源筛选两套口径（选 vital 永远空白 + 统计不认 source）、4 组重复索引、sys_oper_log 租户谓词 10 处内联副本。",
+  "generatedAt": "2026-12-03T15:20:00+08:00",
+  "source": "b458（2026-12-03）变化面轮刷新：后端 libtest **3130 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，325.36s；相对 b457 的 3129 增 1 = `job_vo_always_carries_scheduler_timezone_next_to_wallclock`〔JobVo 必须与墙钟串成对下发调度时区名；含 serde 序列化反向控制组〕）。前端 **382 文件 / 3470 例**（b457 为 381/3460，+1 文件 = `zonedWallclock.test.ts`，+10 例 = 时区行为 5 + 接线 2 + 绑定属性守卫 3）。本轮修两处真实缺陷：① 同一行两种时区语义（`nextValidTime` 墙钟串没有时区名，跨时区部署静默偏 8 小时）；② 两处**绑定属性**UTC 裸渲染（b339/b341 的守卫只扫表格列与 `{{ }}` 插值，`:content`/`:timestamp` 是第三层盲区）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,12 +15,12 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3129,
+    "libPassed": 3130,
     "ignored": 1
   },
   "frontend": {
-    "files": 381,
-    "cases": 3460
+    "files": 382,
+    "cases": 3470
   },
   "action": {
     "pages": 71,
