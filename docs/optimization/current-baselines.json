@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T15:10:00+08:00",
-  "source": "b470（2026-12-04）审计归因轮刷新：后端 libtest **3149 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b469 的 3147 增 2 例（`audit_calls_must_carry_an_attributable_operator` + `audit_ledger_reasons_must_not_assert_unverifiable_coverage`）。本批主线：接 b469 §7 挂账②，扩展成一次全仓归因体检。真机统计发现 sys_web_hook 1128/2517、sys_role 295/2230、gen_table 363/905 的审计行**答不出「谁」**，且全部集中在 DELETE——三处代码注释是同一句「remove 签名无操作人信息，操作人两列留空（列可空）」，而 handler 明明拿到了 Operator。已把 user_id 贯穿到 role/web_hook/gen_table/config/user 五条写路径。另修正两条台账假理由（两个 SCIM 关联表声称「组快照含成员集合」，实际快照是组抬头）。前端无改动（382 文件 / 3470 例）。",
+  "generatedAt": "2026-12-04T18:10:00+08:00",
+  "source": "b471（2026-12-04）审计保留期轮刷新：后端 libtest **3152 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b470 的 3149 增 3 例（`b471_cleanup_round_includes_audit_change_branch` + `b471_clean_expired_treats_zero_as_disabled_not_purge_all` + `every_config_key_has_a_production_reader`）。本批主线：接 b470 挂账③（审计保留与归档）。真缺陷：`sys_audit_change_service::clean_expired(days)` 直接算 `now - days`，`days = 0` ⇒ `cutoff = now` ⇒ **整张审计表被删光**；而本仓 `*_retention_days` 这族的 0 语义不统一（oper_log 族删光 / file_retention_days 与 history_max_per_user 禁用）。已改为显式分流。另新增全配置键消费方对账（155 键，accessor 感知——只查字段名会误报 6 个）。过程中一次自我纠错：最初 grep 下游方法名无果，误判「调度器从未清理审计表」，实际早就在调 `clean_expired()`（写进 AGENTS）。前端无改动（382 文件 / 3470 例）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3149,
+    "libPassed": 3152,
     "ignored": 1
   },
   "frontend": {

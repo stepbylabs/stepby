@@ -5,6 +5,45 @@
 
 ## [Unreleased]
 
+## 2026-12-04 — b471：`clean_expired(0)` 会删光整张审计表 + 配置键消费方对账
+
+### 修复
+
+- **`sys_audit_change_service::clean_expired(days)` 的 `0` 语义缺陷**：
+  原实现 `cutoff = now - days`，`days = 0` ⇒ `cutoff = now` ⇒
+  **`operated_at < now` 命中全表，整张审计表被删光**。
+  本仓 `*_retention_days` 这族的 `0` 语义不统一（oper_log 族是"删光"，
+  `[log].file_retention_days` / `[ai].history_max_per_user` 是"禁用"），
+  审计按"禁用"实现：`if days <= 0 { return Ok(0) }`。
+  这个缺陷在测试里几乎不可见——**「删光了」与「本来就没有」长得一模一样**。
+
+### 判据
+
+- `b471_cleanup_round_includes_audit_change_branch`：钉调度器里真实存在的清理路径
+  （`SysAuditChangeService::new` + `clean_expired(` + 调用
+  `audit_change_retention_days()` accessor）。
+- `b471_clean_expired_treats_zero_as_disabled_not_purge_all`：钉 `days <= 0` 的显式分流。
+- `every_config_key_has_a_production_reader`：把 `config_schema` 里全部 **155 个**
+  配置键与「生产代码里是否有人读」对账。判定三选一（完整键名 / 字段短名 / accessor 名）
+  ——只查字段名会误报 6 个（本仓约定 accessor 会改名：
+  `probe_timeout_ms` → `probe_timeout()`、`auto_purge_retention_days` → `retention_days()`）。
+
+### 一次自我纠错（写进 AGENTS）
+
+我最初 grep「`audit_change` + delete/clean/purge」无结果，断定「调度器从未清理审计表」
+并写了一份实现——**判断错了**。实际 `scheduler/mod.rs:2636` 早就在调
+`audit_change_service.clean_expired()`。**我搜的是下游方法名，而生产用的是上游服务方法名。**
+
+### 验证
+
+- 后端 libtest 全绿；clippy 零警告。
+- 真机 E1–E4 + 收尾 **7 项全通过**（含三条反向对照：E2 不误删 / E3 禁用档 / E4 删除生效）。
+- 变异 4 处全部被捕获（其中 M1 两次因编译失败被 `judge_fired` 正确拒绝）。
+- 台账：`docs/optimization/quality-batch-471-2026-12-04.md`。
+- 真机脚本：`stepby-axum/scripts/verify_b471_audit_retention.py`。
+- 变异脚本：`stepby-axum/scripts/verify_b471_mutations.py`。
+
+
 ## 2026-12-04 — b470：审计归因缺口（三条 DELETE 路径答不出「谁」）
 
 ### 修复
