@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T11:05:00+08:00",
-  "source": "b469（2026-12-04）第三向对账轮刷新：后端 libtest **3147 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b468 的 3146 增 1 例（`audit_ledger_covers_schema`）。本批主线：把 b468 §7 挂账①「新增治理表且什么都未写时判据不会红」做成判据——以「迁移 + initialize 里真实 CREATE 出来的表」为权威全集，与 AUDIT_TABLES 求差集。该判据当场抓出 8 张漏登记表（sys_op_recording / sys_alert_rule / sys_report_board / sys_role_field_perm / sys_tenant_package / sys_recording_command / gen_table_column / sys_scim_group_binding / sys_scim_group_member 中的治理面部分），并发现一条**假理由**：`sys_op_recording_step` 登记为 Data 时写的「随主体一起变更（主体已审计）」——而主体当时零 audit_。台账能写下理由，但此前没有任何判据验证过理由本身。前端无改动（382 文件 / 3470 例）。",
+  "generatedAt": "2026-12-04T15:10:00+08:00",
+  "source": "b470（2026-12-04）审计归因轮刷新：后端 libtest **3149 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b469 的 3147 增 2 例（`audit_calls_must_carry_an_attributable_operator` + `audit_ledger_reasons_must_not_assert_unverifiable_coverage`）。本批主线：接 b469 §7 挂账②，扩展成一次全仓归因体检。真机统计发现 sys_web_hook 1128/2517、sys_role 295/2230、gen_table 363/905 的审计行**答不出「谁」**，且全部集中在 DELETE——三处代码注释是同一句「remove 签名无操作人信息，操作人两列留空（列可空）」，而 handler 明明拿到了 Operator。已把 user_id 贯穿到 role/web_hook/gen_table/config/user 五条写路径。另修正两条台账假理由（两个 SCIM 关联表声称「组快照含成员集合」，实际快照是组抬头）。前端无改动（382 文件 / 3470 例）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3147,
+    "libPassed": 3149,
     "ignored": 1
   },
   "frontend": {

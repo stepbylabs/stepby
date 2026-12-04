@@ -5,6 +5,45 @@
 
 ## [Unreleased]
 
+## 2026-12-04 — b470：审计归因缺口（三条 DELETE 路径答不出「谁」）
+
+### 修复
+
+- **审计归因缺口（真机取证）**：`sys_web_hook` 1128/2517、`sys_role` 295/2230、
+  `gen_table` 363/905 的审计行 `operator_id` / `operator_name` 双空，且
+  **全部集中在 DELETE**。三处代码注释是同一句「remove 签名无操作人信息，
+  操作人两列留空（列可空）」，而 handler 明明拿到了 `Operator`（含
+  `user_id_i64()` / `username()`）—— **是服务层签名把它丢了**。
+- 把 `operator_uid` / `operator_name` 贯穿到五条写路径：
+  `sys_role_service::delete_role` / `delete_roles` / `add_role` / `edit_role`、
+  `sys_web_hook_service::remove`、`gen_table_service::delete_tables`、
+  `sys_config_service::add_config` / `edit_config`、`sys_user_service::add_user`。
+  `tool_gen_handler::delete_table` 此前**连 `Operator` 都没提取**，一并补上。
+- **两条台账假理由**：`sys_scim_group_binding` / `sys_scim_group_member` 声称
+  「组的 before/after 快照含成员集合」，实际快照是 `&group`（**组抬头 Model**），
+  **不含成员也不含绑定**。已改为如实记录「变更时间点与操作者可回溯、
+  成员集合 diff 不可回溯」的已知取舍。
+
+### 判据
+
+- `audit_calls_must_carry_an_attributable_operator`（新增）：扫
+  `resolve_operator(` 的前两个实参，禁止 `(None, None)`。
+  后台系统动作需登记白名单。
+- `audit_ledger_reasons_must_not_assert_unverifiable_coverage`（新增）：禁止
+  `why` 里出现「主体已审计」「两者已审计」「组本身已审计」等**不可验证的覆盖断言**
+  —— 这类断言已被证伪三次（b469 一次、b470 两次）。
+
+### 验证
+
+- 后端 **3149 passed / 0 failed / 1 ignored**；clippy 零警告。
+- 真机 E1–E4 全绿：role / web_hook / gen_table 三条 DELETE 现在都记到
+  `operator_id=1 / admin`；历史 NULL 行**不回填**（审计是不可变日志）。
+- 变异 3 处全部被捕获。
+- 台账：`docs/optimization/quality-batch-470-2026-12-04.md`。
+- 真机脚本：`stepby-axum/scripts/verify_b470_delete_attribution.py`。
+- 变异脚本：`stepby-axum/scripts/verify_b470_mutations.py`。
+
+
 ## 2026-12-04 — b469：schema→台账第三向对账（8 张漏登记表 + 一条假理由）
 
 ### 修复
