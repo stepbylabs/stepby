@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T18:10:00+08:00",
-  "source": "b471（2026-12-04）审计保留期轮刷新：后端 libtest **3152 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b470 的 3149 增 3 例（`b471_cleanup_round_includes_audit_change_branch` + `b471_clean_expired_treats_zero_as_disabled_not_purge_all` + `every_config_key_has_a_production_reader`）。本批主线：接 b470 挂账③（审计保留与归档）。真缺陷：`sys_audit_change_service::clean_expired(days)` 直接算 `now - days`，`days = 0` ⇒ `cutoff = now` ⇒ **整张审计表被删光**；而本仓 `*_retention_days` 这族的 0 语义不统一（oper_log 族删光 / file_retention_days 与 history_max_per_user 禁用）。已改为显式分流。另新增全配置键消费方对账（155 键，accessor 感知——只查字段名会误报 6 个）。过程中一次自我纠错：最初 grep 下游方法名无果，误判「调度器从未清理审计表」，实际早就在调 `clean_expired()`（写进 AGENTS）。前端无改动（382 文件 / 3470 例）。",
+  "generatedAt": "2026-12-04T21:40:00+08:00",
+  "source": "b472（2026-12-04）SCIM 组审计复合快照轮刷新：后端 libtest **3156 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b471 的 3152 增 4 例（`b472_scim_group_audit_snapshots_carry_members` + `b472_batch_and_single_delete_both_leave_audit` + `b472_group_audit_snapshots_carry_member_ids`（真实链路集成）+ `b472_ledger_must_not_register_nonexistent_tables`）。本批主线：接 b470/b471 连续两轮挂账①（SCIM 组成员集合 diff 不可回溯）。方案比较三选一后取**复合快照**（抬头 + `_members` 成员 id 列表），7 个站点全覆盖，before 在变更动作之前读。另修**真缺陷**：`admin_batch_delete` 完全没有审计（单条早有，批量漏了——与 b470 的 delete_role/delete_roles 同型）。判据采集面修三处（全局计数看不见单点被删 / 站点名赋值可骗过 contains / 固定字符窗口串到别处），台账判据修两处（测试段未剥离 / 剥离点用裸 cfg(test) 切掉生产码——b368 同一个坑第 2 次），清掉一条假台账登记 `sys_demo`（schema 里根本没有这张表）。前端无改动（382 文件 / 3470 例）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3152,
+    "libPassed": 3156,
     "ignored": 1
   },
   "frontend": {

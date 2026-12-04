@@ -97,6 +97,7 @@ PREFIX_EXCLUSIONS = {
         "目录消失时本门禁会报「登记未命中」，不会退化成永久豁免"
     ),
 }
+
 SUBREPO_LOCAL_IMPORT_HEADS = ("tests", "public", "src")
 
 
@@ -148,6 +149,12 @@ SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uplo
                 # 同族的第二个目录名 `.workbuddy-ai` 一并登记：只挡一个名字的后果是代理换个
                 # 落地点就重新造噪（"已知清单"同样是判据的输入，前言 ⑬ 的镜像）。
                 ".workbuddy", ".workbuddy-ai", "_scratch", "_tmp", ".tmp-dbg", "coverage",
+                # b472：`_trash/` 是**删除纪律的归档区**（「优先 mv 到 _trash/ 而非 rm」）。
+                # 里面的内容是被替换/清理掉的历史产物，**不是项目契约面** ——
+                # 对它做引用扫描会把它记着的旧路径（临时批处理脚本里写的
+                # `scripts/verify_xxx.py`）当成当前树的悬挂，每归档一次就造一条假"未定性"
+                # （b472 实测 2 条）。与 `.release-build/` 同一类：副本/归档树不进扫描面。
+                "_trash",
                 # 批次跑批日志与脱离启动器的 pid/exit 边车（.gitignore 第 138 行 `/_logs/`）：
                 # 与上面 `screenshots` / `_scratch` 同一类"产物目录"，不是项目契约面。
                 # 这一支必须同时在 SKIP 里，否则 `prefix_health` 会把"日志输出目录没登记"

@@ -5,6 +5,57 @@
 
 ## [Unreleased]
 
+## 2026-12-04 — b472：SCIM 组审计补成员集合 + 判据采集面三处缺口
+
+### 修复
+
+- **SCIM 组审计改为复合快照**（抬头 + `_members` 成员 id 列表）：
+  `sys_scim_group` 抬头只有 `display_name`/`external_id`/`mapping_type`，
+  而「这个组里现在有谁」在 `sys_scim_group_member` —— 只记抬头时审计**答不出
+  「这次改前/改后有哪些成员」**，而组成员变更是「谁能访问什么」的间接授予路径。
+  选复合快照而非逐成员留痕：后者在 500 人同步时写 500 条裸关联记录，
+  淹没「哪个组被谁改过」这个主信号。
+- 7 个审计站点全覆盖（create / put before+after / patch before+after /
+  delete / batch-delete），`before` 的成员全部在**变更动作之前**读
+  （`diff_members` 与 `teardown_group` 都会改成员表）。
+- **`admin_batch_delete` 补审计**：原来完全没有，而单条 `teardown` 早就有——
+  与 b470 的 `delete_role`/`delete_roles` 同型（单条修了、批量漏了）。
+- 单条删除的 `before` 从事务外移入**事务内**读。
+
+### 判据
+
+- `b472_scim_group_audit_snapshots_carry_members`（源码层，按站点断言）
+- `b472_batch_and_single_delete_both_leave_audit`（站点必须真的写进 `record_change`）
+- `b472_group_audit_snapshots_carry_member_ids`（**真实链路集成**：建组→PUT→删组→回库读）
+- `b472_ledger_must_not_register_nonexistent_tables`（台账不得登记 schema 里没有的表）
+
+### 判据采集面修了三处（全部"绿着放过"）
+
+1. **全局计数看不见单点被删** → 改按站点逐个断言
+2. **钉字符串存在能被赋值骗过** → 改钉调用形态
+3. **固定字符窗口串到别处** → 改按语句/作用域边界
+
+台账判据另修两处：测试段未剥离（假红）、剥离点用裸 `#[cfg(test)]`
+切掉生产码（谎报没审计——b368 同一个坑第 2 次）。
+
+### 清掉一条假台账登记
+
+`sys_demo` 登记为 `Governance` 且断言三种动作全覆盖，而它**没有实体、没有迁移、
+真机库里也没有这张表**。已删除。
+
+### 验证
+
+- 后端 **3156 passed / 0 failed / 1 ignored**；clippy 零警告
+- b472 判据 4 条 + 台账 3 条全绿
+- 变异 **6 处全部捕获**（业务 3 + 采集面 3）
+- 关键门禁 7 项全绿（fmt/eolcheck/recover/tenant/dangaudit/docnum/testdata）
+- 顺带把 12 个遗留临时脚本迁到 `_trash/`，并把 `_trash/` 登记进 `recovery_gap` 的 SKIP
+
+台账：`docs/optimization/quality-batch-472-2026-12-04.md`
+变异脚本：`stepby-axum/scripts/verify_b472_mutations.py`（业务 3 处）
+　　　　　`stepby-axum/scripts/verify_b472_scan_mutations.py`（采集面 3 处）
+
+
 ## 2026-12-04 — b471：`clean_expired(0)` 会删光整张审计表 + 配置键消费方对账
 
 ### 修复
