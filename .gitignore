@@ -147,3 +147,8 @@ docs/optimization/tenant-audit.incremental.*
 
 # 服务在仓库根误启动时写出的运行日志（axum 子仓已忽略同名目录）
 logs/
+
+# b472：删除纪律的归档区（「优先 mv 到 _trash/ 而非 rm」）。
+# 里面是被替换/清理掉的历史产物，**不入库**——换机器不该看到它们。
+# 已同步登记进 scripts/recovery_gap.py 的 SKIP_DIRNAME（归档区不进引用扫描）。
+/_trash/
