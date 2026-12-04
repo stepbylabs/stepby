@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-03T23:15:00+08:00",
-  "source": "b463–b468（2026-12-03）一表一提交轮刷新：后端 libtest **3146 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，558.95s）。相对 b462 的 3139 增 7 例：b463 数据权限规则 2 条（正向 + 规则语义不得脱敏）、b464 OAuth 提供商 2 条（正向 + URL 可读/secret 脱敏）、b465 消息渠道 1 条、b466 消息模板 1 条、b467 `audit_ledger_matches_code`（治理面审计台账 + 双向对账锁，b468 追加动作覆盖维度）。前端无改动（382 文件 / 3470 例）。本批主线：治理面审计从「逐表手工补」转为「台账驱动」——b467 立了 AUDIT_TABLES 三分类台账（Governance 23 / Data 13 / Infra 13，每条带理由）与双向对账锁；b468 补 sys_report / sys_report_sub / sys_scim_group 三张表，并由此锁自动发现历史遗留真缺口 `add_config` 无 INSERT 审计。",
+  "generatedAt": "2026-12-04T11:05:00+08:00",
+  "source": "b469（2026-12-04）第三向对账轮刷新：后端 libtest **3147 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b468 的 3146 增 1 例（`audit_ledger_covers_schema`）。本批主线：把 b468 §7 挂账①「新增治理表且什么都未写时判据不会红」做成判据——以「迁移 + initialize 里真实 CREATE 出来的表」为权威全集，与 AUDIT_TABLES 求差集。该判据当场抓出 8 张漏登记表（sys_op_recording / sys_alert_rule / sys_report_board / sys_role_field_perm / sys_tenant_package / sys_recording_command / gen_table_column / sys_scim_group_binding / sys_scim_group_member 中的治理面部分），并发现一条**假理由**：`sys_op_recording_step` 登记为 Data 时写的「随主体一起变更（主体已审计）」——而主体当时零 audit_。台账能写下理由，但此前没有任何判据验证过理由本身。前端无改动（382 文件 / 3470 例）。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3146,
+    "libPassed": 3147,
     "ignored": 1
   },
   "frontend": {

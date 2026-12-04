@@ -126,7 +126,8 @@
     "stepby-axum/src/repository/op_recording.rs::find_stale_running",
     "stepby-axum/src/repository/sys_user.rs::find_email_owners",
     "_doc: 'b450（R1 medium 复核，结论：安全且是刻意设计）：`find_by_pks_conn` 按主键集合批查 sys_oauth_client，SQL 侧刻意不加租户谓词。理由三条：① 它服务于 `sso_service::delete_clients` 的批删，批量端点需要区分「不存在」与「跨租户」两种结局——加了过滤会把跨租户折成静默跳过，而正确语义是 404 整批拒绝；② 归属校验由唯一生产调用点在**同一事务内逐行**闭合（`tenant_allowed(operator_tid, m.tenant_id)` 不通过即 return Err，事务 Drop 自动回滚），取回的行集不会逸出事务；③ 批删的删除集与令牌吊销集都从这份已校验行集派生，不存在「校验 A 却删 B」的窗口（b351 的 N+1 收敛正是为此）。此形态与 b339 登记的 `find_active_by_ids_conn` 同族（类 2：过滤经调用方注入）'",
-    "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pks_conn"
+    "stepby-axum/src/repository/sys_oauth_client.rs::find_by_pks_conn",
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn"
   ],
   "writes": [
     "_doc: 'file::函数名'，命中即跳过 R2 候选",
@@ -289,7 +290,11 @@
     "stepby-axum/src/repository/sys_user.rs::find_by_email => stepby-axum/src/service/sys_user_service.rs::ensure_email_available",
     "_doc-R9-b455: '审计链重算**必须跨租户全量**，这是密码学要求而非疏漏。`chain_hash = HMAC(key, prev, oper_id, payload_hash)` 而 prev 是**上一行的 hash**——链是一条贯穿全表的单链（`verify_chain` 的文档原文：「链哈希跨租户串联，任何子集校验都会因缺失前驱而误报断裂，故固定全量执行」）。按租户过滤会让每个租户只拿到自己的行、prev 断在租户边界 ⇒ 每个租户的链都报 broken ⇒ 防篡改能力对所有人失效。安全性由**调用链**保证而非 SQL 谓词：`rebuild_chain_from` 的唯一生产调用方是`initialize::run` 的启动自愈（无外部输入、无租户上下文），且它写回的是**同一行的 HMAC 重算值**、不读不写任何租户数据；断点可归因判定（`is_break_attributable_to_known_normalization`）进一步把可重算面收窄到「oper_url 恰为 255 且以 … 结尾」的已授权归一化行，其余一律拒绝。本项与 `verify_chain` 读取同一批行（后者早已在 R1 白名单内），二者是同一条链的读-算两侧，不能只豁免一侧。'",
     "stepby-axum/src/repository/sys_oper_log.rs::find_prev_chain_hash => stepby-axum/src/service/sys_oper_log_service.rs::rebuild_chain_from",
-    "stepby-axum/src/repository/sys_oper_log.rs::find_chained_batch => stepby-axum/src/service/sys_oper_log_service.rs::rebuild_chain_from"
+    "stepby-axum/src/repository/sys_oper_log.rs::find_chained_batch => stepby-axum/src/service/sys_oper_log_service.rs::rebuild_chain_from",
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/service/sys_report_board_service.rs::create",
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/service/sys_report_board_service.rs::update",
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/service/sys_report_board_service.rs::delete",
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user"
   ],
   "roleKeyAdmin": [
     "_doc: 'file(相对仓库根)'，命中即跳过 R8.6 候选；仅限『数据级 role_key 引用』（如流程审批策略默认审批人），不得用于放行提权短路判定"
@@ -375,7 +380,9 @@
     "    登记而非改 tenant_id：改成操作者租户会凭空给平台级告警规则安上不存在的归属，与读取谓词不同源。",
     {
       "note": "b349：find_email_owners 与 find_by_email 同族（导入预检批量版）——邮箱占用判定必须全局含软删行（OAuth 受害读侧谓词同源），故意无 tenant 过滤；R9 三条调用点复核：notify 按 id 点查渠道/模板（id 来自本租户告警行）、ensure_email_available 为 b347 定案的全局占用谓词，均无跨租户面。"
-    }
+    },
+    "  · sys_report_board.rs::find_by_id_and_user_conn（b469 新增）：按 user_id（当前登录用户）过滤，与既有 find_by_id_and_user / delete_by_id_and_user 同一口径，语义即「我的看板」——看板 v1 设计为**仅本人可见**（服务层注释首行即「CRUD 仅本人」），handler 传入的 user_id 来自 Operator 本人。与 sys_pat.rs::find_page_by_user 同族：user_id 全局唯一且一个用户只属于一个租户 ⇒ 等价收敛，不是放宽。",
+    "  · R9 类 A（b469 新增）：`sys_report_board.rs::find_by_id_and_user_conn` 的三个调用点（create / update / delete）全部位于 `sys_report_board_service`，传入的 user_id 都是**当前登录用户本人**（handler 从 Operator 取）。看板 v1 语义即「我的看板」，主体键 = 登录用户 ⇒ 与租户隔离等价收敛。create/update 用它读 after 快照，delete 用它读 before 快照（删完就查不到，必须删前取）。"
   ],
   "generatedAt": "2026-12-03T05:57:00Z"
 }

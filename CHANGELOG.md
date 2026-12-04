@@ -5,6 +5,47 @@
 
 ## [Unreleased]
 
+## 2026-12-04 — b469：schema→台账第三向对账（8 张漏登记表 + 一条假理由）
+
+### 修复
+
+- **新增第三向判据 `audit_ledger_covers_schema`**：以「迁移 + initialize 里真实
+  CREATE 出来的表」为权威全集（64 张），与 `AUDIT_TABLES` 求差集。
+  b467/b468 的两向对账都以「表已在台账里」为前提，**既没审计又没登记的表格
+  两向都看不见** —— 与「明确不需要审计」完全同形（b468 §7 挂账①）。
+- **抓出 8 张漏登记表并逐张判类**：`sys_op_recording`（Governance，按通道分）、
+  `sys_alert_rule`（Governance：`enabled=false` = 关掉这条监控）、
+  `sys_report_board`（Governance：`config` 是取数面）、
+  `sys_role_field_perm`（Governance：脱敏策略唯一落点）、
+  `sys_tenant_package`（Governance：能力位天花板）、
+  `sys_recording_command`（Governance：谁能触发哪段自动化）、
+  `gen_table_column`（Data）、`sys_scim_group_binding` / `sys_scim_group_member`（Infra）。
+- **发现并修正一条假理由**：`sys_op_recording_step` 登记为 `Data` 时写的是
+  「随主体一起变更（主体已审计）」，而 `sys_op_recording` 主体**当时零 `audit_`**。
+  豁免链的前提是假的。
+- **6 张表补审计**（全部同事务、before 在 `update` 之前读）：
+  `sys_report_board`（create/update/delete）、`sys_alert_rule`
+  （add/edit/change_enabled/remove）、`sys_role_field_perm`（前后集合 diff，
+  仅实际变化时留痕）、`sys_op_recording`（create/update/delete）、
+  `sys_recording_command`（create/update/remove）、`sys_tenant_package`
+  （`set_package_features`）。
+- **`sys_op_recording.mark_run` 刻意不审计**：每次回放都写 `last_run_status`，
+  是派生列，不改变任何人的能力。留痕只会用回放流水淹没真实信号。
+
+### 判据
+
+- `audit_ledger_covers_schema`（新增）：schema → 台账，含采集面自检
+  （≥20 源文件 / ≥50 张表，防目录一改就恒绿）。
+- `audit_ledger_matches_code`（沿用）：`acts` 二维对账已覆盖本轮 8 张表。
+
+### 验证
+
+- 后端 **3147 passed / 0 failed / 1 ignored**；clippy 零警告。
+- 变异 3 处全部被捕获（删登记 / 改判 Governance / 采集面塌陷）。
+- 台账：`docs/optimization/quality-batch-469-2026-12-04.md`。
+- 变异脚本：`stepby-axum/scripts/verify_b469_mutations.py`。
+
+
 ### 修复（b463–b468：治理面审计一表一提交 + 审计台账）
 
 - **补齐 6 张治理表的审计**（b463–b466、b468）：`sys_data_rule`（改数据权限规则 =
