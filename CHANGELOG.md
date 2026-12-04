@@ -5,6 +5,70 @@
 
 ## [Unreleased]
 
+## 2026-12-05 — b473：治理面审计闭环 + 重资源入口闸补齐 + 前端假入口与静默失败
+
+### 修复：治理面写操作零审计（真缺陷）
+
+- **`sys_user_role` 四个授权入口零审计**（`assign_user_roles` / `cancel_auth_user` /
+  `cancel_all_auth_users` / `select_all_auth_users`）：台账理由写的是「随套餐/角色派生，
+  无需逐行留痕」，与实现相反。「谁能访问什么」的变更只留在可被覆盖的关联表里，
+  答不出「昨天谁给谁加了管理员」。补同事务 `record_change`，before/after 附
+  `_roleIds` 升序去重集合（新增 `audit_snapshot::snapshot_with_list`）。
+- **`sys_tenant_menu` 三个写口零审计**（`add` / `edit` / `remove`）：同一条假理由。
+  新增 `write_with_audit` 作为唯一落库出口（插入/更新 match 分派 + 审计同事务）。
+- **三张治理表既不审计也不登记**：`flow_definition` / `report_dataset` /
+  `report_dashboard` 被 `is_schema_table` 的 `sys_`/`gen_` 前缀白名单**结构性排除**
+  （判据采集面看不见整类表）。改为按"表名长度 + 显式排除伪表"判定，
+  按新采集面补登记全部缺口（含真实表 `ai_chat_history`）。
+- **SCIM 四条写口零审计**：IdP 自动 provisioning 改出来的用户在审计页不存在。
+  新增 `write_user_with_audit`，create/put/patch/delete 全走它（operator 名 `"scim"`）。
+- **状态类写口零审计**：`update_user_status` / `reset_user_pwd` / `update_role_status` /
+  `update_data_scope`。`before_snapshot` 必须在 `into()` 之前克隆（否则拿到终态）。
+- **不可逆操作零审计**：回收站 `purge`（物理删除）/ `restore` / GDPR 匿名化。
+  `purge` 只为 `PurgeOutcome::Deleted` 的行留痕（给没删掉的行写 DELETE = 审计页出现鬼影）。
+- **`sys_data_rule` 删除操作人为 `None/None`**：留痕有一行但答不出是谁删的。
+
+### 修复：重资源入口闸
+
+- **`POST /system/backup/restore` 缺闸**：整库恢复比备份更重，此前只有一把互斥锁，
+  锁满返回 **400**（客户端无从退避）。新增 `HeavyEntry::BackupRestore`（permits 1），
+  `ENTRY_COUNT` 17→18，handler 首行 `try_enter` ⇒ 闸满走统一 429 + `Retry-After: 30` + metrics。
+- 删除死代码 `sys_tenant_menu::soft_delete`（缺租户谓词与子节点校验），
+  新增 `update_conn` / `insert_conn` / `soft_delete_if_childless_conn`。
+
+### 修复：前端假入口与静默失败
+
+- 用户导出漏 `dateRange` ⇒ 导出的是全量而非筛选结果。
+- operlog 两处按钮 `v-hasPermi` 与端点权限不符（**假入口**：有权限看不到、没权限能看到）。
+- 报表预览失败静默成空白弹窗（`res.data` 缺失被当成功）⇒ 补错误态 + 重试。
+- Cron 预览按浏览器本地时区算且无标注（调度器在服务端时区跑）⇒ 取墙钟 + 标注时区。
+- 回收站分类加载失败被说成"无分类"（假空态）⇒ 补错误态 + 重试。
+- 三处手写分页不消费 `__pageNumClamped`。
+- PAT 有效期上限前端写死 3650、后端静默裁剪 ⇒ 新增 `GET /system/user/profile/tokens/policy`
+  下发策略。
+
+### 判据
+
+- `write_with_audit_is_the_single_row_write_port`：L3 唯一写出口（insert/update 各一处 + 两支都带审计）。
+- `b473_policy_snapshot_matches_clamp_ceiling`：PAT 策略快照与裁剪上限一致。
+- `b473_scim_user_writes_leave_audit_change`（**真实链路集成**：create/put/patch/delete → 回库读）。
+- `SNAPSHOT_WIRING` 补登记 5 个新消费者：66 处 / 18 文件（编译期钉住）。
+- `add_wires_the_retry_helper` 的刀口跟着写出口换（钉承诺的形状，不钉当时那行代码）。
+
+### 验证
+
+- 变化面后端 188 项全绿（resource_gate 14 / nav 10 / user+role 55 / flow+report+recycle+scim 109）
+- 后端全量 libtest **3160 passed / 0 failed / 1 ignored**（330.89s）
+- 审计台账 5 条 + `audit_snapshot_*` 6 条全绿
+- clippy `-D warnings` 零警告 / fmt 无 diff / `doc_num_guard.py` 一致
+- 前端变化面 29 文件 / 162 例全绿；`vue-tsc` 0 条；`eslint` 0 错
+- 全量门禁首轮 PASS 119 / FAIL 4 / UNRUN 9，4 个 FAIL 全部当场修完并复跑转绿
+  （`libtest` 批量去重登记表消费点 / `tsexport` `export_ts.rs` 根清单登记 /
+  `linkaudit` 路由 455→456 与 API 369→370 的合理新增刷新基线 /
+  `tenant` R9 名称碰撞类 F 登记）
+
+台账：`docs/optimization/quality-batch-473-2026-12-05.md`
+
 ## 2026-12-04 — b472：SCIM 组审计补成员集合 + 判据采集面三处缺口
 
 ### 修复

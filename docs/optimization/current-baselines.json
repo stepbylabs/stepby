@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T21:40:00+08:00",
-  "source": "b472（2026-12-04）SCIM 组审计复合快照轮刷新：后端 libtest **3156 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0）。相对 b471 的 3152 增 4 例（`b472_scim_group_audit_snapshots_carry_members` + `b472_batch_and_single_delete_both_leave_audit` + `b472_group_audit_snapshots_carry_member_ids`（真实链路集成）+ `b472_ledger_must_not_register_nonexistent_tables`）。本批主线：接 b470/b471 连续两轮挂账①（SCIM 组成员集合 diff 不可回溯）。方案比较三选一后取**复合快照**（抬头 + `_members` 成员 id 列表），7 个站点全覆盖，before 在变更动作之前读。另修**真缺陷**：`admin_batch_delete` 完全没有审计（单条早有，批量漏了——与 b470 的 delete_role/delete_roles 同型）。判据采集面修三处（全局计数看不见单点被删 / 站点名赋值可骗过 contains / 固定字符窗口串到别处），台账判据修两处（测试段未剥离 / 剥离点用裸 cfg(test) 切掉生产码——b368 同一个坑第 2 次），清掉一条假台账登记 `sys_demo`（schema 里根本没有这张表）。前端无改动（382 文件 / 3470 例）。",
+  "generatedAt": "2026-12-05T02:40:00+08:00",
+  "source": "b473（2026-12-05）治理面审计闭环 + 重资源入口闸补齐轮刷新：后端 libtest **3160 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，330.89s）。相对 b472 的 3156 增 4 例（`write_with_audit_is_the_single_row_write_port` + `b473_policy_snapshot_matches_clamp_ceiling` + `b473_scim_user_writes_leave_audit_change`（真实链路集成）+ `test_assign_user_roles_allows_same_tenant_role` 的审计断言扩展）。本批主线：①治理面审计零留痕（`sys_user_role` 四个授权入口 / `sys_tenant_menu` 三写口 / SCIM 四写口 / 状态类四写口 / 回收站 purge+restore / GDPR 匿名化 / `sys_data_rule` 删除操作人）；②三张治理表被 `is_schema_table` 前缀白名单结构性排除于台账采集面之外（`flow_definition` / `report_dataset` / `report_dashboard` / `ai_chat_history`）；③`POST /system/backup/restore` 缺重资源闸（返回 400 而非统一 429 + Retry-After）；④前端假入口（operlog 权限键不符）+ 静默失败（报表预览空白 / 回收站假空态 / Cron 预览浏览器时区 / 三处手写分页不消费钳制 / PAT 上限写死 3650）。判据缺口两处：`SNAPSHOT_WIRING` 少 5 个新消费者（补后 66 处 / 18 文件，编译期钉住）、`add_wires_the_retry_helper` 刀口跟着写出口换。全量门禁 132 把：PASS 119 / FAIL 4 / UNRUN 9（4 个 FAIL 已在本轮内逐个修复：tsexport 补 `export_ts.rs` 根清单登记 / linkaudit 刷新基线路由 455→456 与 apis 369→370 / tenant 补 R9 callSites 类 F 登记 / libtest 修 `batch_ids` 登记表消费点）。前端变化面 29 文件 / 162 例全绿。",
   "main": {
     "features": 166,
     "checks": 1412
@@ -15,7 +15,7 @@
     "fail": 0
   },
   "backend": {
-    "libPassed": 3156,
+    "libPassed": 3160,
     "ignored": 1
   },
   "frontend": {
