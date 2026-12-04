@@ -240,6 +240,8 @@
     "stepby-axum/src/repository/sys_config.rs::build_filter_query => stepby-axum/src/repository/sys_config.rs::find_all_filtered",
     "_doc: '类 F · 名称碰撞误配（2026-09-26 批次 3，2 条）：`find_by_id` 同名但**并非** sys_tenant_menu 仓储方法，见 notes-R9 类 F'",
     "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id => stepby-axum/src/repository/sys_tenant_menu.rs::insert",
+    "_doc: '类 F · 名称碰撞误配（b473）：`insert_conn` 里那一行是 `SysTenantMenu::find_by_id(l3_id)` —— SeaORM `EntityTrait::find_by_id` 的**主键回查**（MySQL 无 RETURNING，插入后按主键读回整行），不是本仓储的 `find_by_id(&self, l3_id)`。R9 的模块引用判定是**文件级**，同文件必有 `SysTenantMenu::` ⇒ 同名方法被配上。回查按显式 `l3_id` 定位刚插入的那一行，无跨租户面'",
+    "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id => stepby-axum/src/repository/sys_tenant_menu.rs::insert_conn",
     "stepby-axum/src/repository/sys_tenant_menu.rs::find_by_id => stepby-axum/src/service/sys_tenant_nav_service.rs::load_ref_menu",
     "_doc: '批七十四 B5（2026-10-18）· 新增 18 条 R1 白名单的**调用点复核锁**登记（17 条），逐条回代码核过；同时订正两条历史登记的归类'",
     "_doc: '类 F 订正（批七十四）：下面两条 `sys_role.rs::find_by_user_id => get_role_ids_by_user_id / get_post_ids_by_user_id` 并非真实调用关系——两函数实际调 `self.user_role_repo` / `self.user_post_repo`（`sys_user_service.rs:3106 / :3113`，sys_user_role、sys_user_post 均非租户表）。因 R9 的模块引用判定是**文件级**（同文件别处确有 `crate::repository::sys_role`），同名方法仍会被配上 ⇒ 保留抑制但归类改为类 F（名称碰撞），不是类 A 的「已复核安全调用点」'",
