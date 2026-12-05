@@ -805,7 +805,14 @@ function functionBody(src, idx) {
         else if (src[j] === q) break
         else j++
       }
-      i = j
+      // b474：必须落在**闭合引号之后**。旧写法 `i = j; continue` 把闭合引号当成下一个
+      // 字符串的开头（while 的 continue 不自增），从签名里第一个引号起整体错位一位，
+      // `paren` 回不到 0、函数体 `{` 永远找不到 ⇒ 该函数从审计面静默消失。
+      // 实证：`Omit<SysRateLimit, 'id' | 'description'>` 这类带字符串字面量的返回类型
+      // 注解让 rateLimit 的 add/update 两条 API 从 apis 计数里蒸发（370→368）。
+      // 下面的 for 循环（第二段配平）`k = j; continue` 会先 k++ 所以一直是对的——
+      // 两处不一致正是这个 bug 的坐标。
+      i = j + 1
       continue
     }
     if (c === '/' && src[i + 1] === '/') {
@@ -1092,6 +1099,16 @@ function selftest() {
   const anno =
     "export function clearSlowSql(): Promise<AjaxResult<{ cleared: number }>> {\n  return request({ url: '/monitor/slow-sql/clear', method: 'delete' })\n}"
   ok('apis: 泛型返回类型不截断函数体', REQ_CALL_RE.test(functionBody(anno, anno.indexOf('export function'))) && extractRequests(functionBody(anno, anno.indexOf('export function'))).urls[0].raw === '/monitor/slow-sql/clear')
+  // b474：返回类型注解里带**字符串字面量**（`Omit<T, 'id'>`）时，第一段扫描的字符串跳过
+  // 落点错位会把 `)` 与体 `{` 当成"字符串内容"吞掉 ⇒ 函数从 apis 静默蒸发
+  //（实测 rateLimit 的 add/update 两条 API 370→368）。修后注解里的引号必须成对消费。
+  const annoStr =
+    "export function addRateLimit(data: Omit<SysRateLimit, 'id' | 'description'> & { id?: number }): Promise<AjaxResult> {\n  return request({ url: '/system/rateLimit', method: 'post', data })\n}"
+  ok(
+    'apis: 注解含字符串字面量不蒸发函数',
+    REQ_CALL_RE.test(functionBody(annoStr, annoStr.indexOf('export function'))) &&
+      extractRequests(functionBody(annoStr, annoStr.indexOf('export function'))).urls[0].raw === '/system/rateLimit'
+  )
   const arrow =
     "export const getRouters = (): Promise<AjaxResult<RouterVo>> => {\n  return request({ url: '/getRouters', method: 'get' })\n}"
   const arrowMatch = [...arrow.matchAll(API_EXPORT_RE)][0]
