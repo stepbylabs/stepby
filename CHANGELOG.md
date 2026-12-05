@@ -5,6 +5,55 @@
 
 ## [Unreleased]
 
+## 2026-12-05 — b475：可空 del_flag 三值逻辑横向收口 + 备份产物状态三态 + 租户启停 CAS + 前后端可观测性
+
+### 修复：后端（正确性 / 可观测性）
+
+- **备份 metadata 折 0 误删完整备份**（P1-1）：`sys_backup_service::create_backup` 的
+  spawn_blocking 结果改为三态 `ProductSize::{Measured, Unknown}`；只有**确实读到 size==0**
+  才判"空产物"，metadata 读失败（Unknown）不再折 0 —— 状态记 failed 但**保留产物**并写明原因，
+  空产物清理出口加 `!keep_unknown_product` 豁免。形状锁 `partial_backup_cleanup_is_single_sourced_at_failed_status`
+  同步钉住两个锚点。
+- **租户启停无 CAS 竞态**（P1-2）：`sys_tenant::cas_update_status`（`WHERE tenant_id=? AND status=? AND del_flag`，
+  `rows_affected==1` 判胜）+ `change_status` 落败重读裁决（同态幂等 / 异态 409 `error.tenant.status_conflict`）；
+  PAT 吊销仍在事务内（形状锁 `tenant_write_paths_keep_credential_and_grant_changes_inside_the_transaction` 保持满足）。
+- **可空 `del_flag` 三值逻辑横向收口**：`sys_dept`（疑似-9，b475 修复 delete 子部门计数 / list / 递归 CTE / ancestors 改写 /
+  `active_id_tenant_pairs`）+ `sys_post` / `sys_job` / `sys_dict_type` / `sys_dict_data` / `sys_menu`
+  （Repository 全读点、menu `find_by_user_id` 两支裸 SQL、`sys_menu_service` 读点、`sys_job::cas_job_status` 的 CAS filter、
+  `sys_tenant_service` 的 MenuColumn 三处）统一改走 `common::alive::del_flag_alive_condition` / `(del_flag IS NULL OR del_flag = '0')`。
+  非可空的 sys_user_credential / sys_data_rule / tenant 系（DDL `NOT NULL DEFAULT '0'`）经核实**不修**。
+- **在线会话 SCAN 触顶无留痕**（P1-3）+ **幽灵过滤 SCAN 失败折空**（P2-4）：`monitor_online_handler`
+  提常量 `ONLINE_SCAN_CAP`，触顶打 WARN；`user_sessions:*` 扫描失败 WARN 留痕（不再 `unwrap_or_default` 静默）。
+- **归档超限 fail-closed 提示 i18n**（P2-5）：`error.oper_log.archive_overflow`（zh/en）+ 可操作出口（缩窗口 / 外部归档）。
+- **WebHook 加载启用回调失败无指标**（P2-6）：dispatch/emit 两路 `find_all_enabled` 失败记 `outbound{component="webhook",outcome="rejected"}`
+  （未出网与"根本没派发"从此可区分）。
+- **恢复后缓存清理失败静默跳过**（P2-7）：SCAN/DEL 失败改为有界重试（3 次/200ms），仍失败则 ERROR 点名前缀与人工出口
+  （`tenant:code:*` 残留会导致请求路由到错误租户）。
+- **系统随机源失败升级为 panic**（疑似-10）：`sys_pat_service` 三处 `StdRng::try_from_rng(..).expect(..)` 改返回
+  `ServiceError::internal(error.common.secure_random_failed)`（zh/en），AK/SK/PAT 生成失败只结束本次请求。
+- **匿名化影响面计数读取失败折 0**（疑似-11）：`UserErasureReport` 新增 `counts_incomplete`；三个计数任一读取失败即置 true，
+  确认框明示"计数可能被低估"（前端 `user.erasure.countsIncomplete` zh/en）。
+
+### 修复：前端
+
+- **日期筛选只刷统计不刷列表**（P1-2）：`frontendError/index.vue` 的 `el-date-picker` 补
+  `@update:model-value="handleQueryAll"`（EP date-picker 无 `change` 事件），删除只做统计的 `watch(dateRange)`
+  避免双取数；接线锁 `statsWindow.test.ts` 同步改判据 + 两条变异。
+- **HTTP 错误分支丢弃用户可见文案**（P1-3）：`request.ts` 新增 `withVisibleMessage`，各 HTTP 状态分支 reject 时把
+  后端 msg / 映射文案回写到 `error.message`（组件层 `err.message` 不再读到 axios 英文原文），结构化字段原样保留。
+- **命令执行作废误报失败**（P2-1）：`useCommandRun` 的 `invalidate` 后返回 `{started:true}`（无 outcome），
+  不再弹"执行出错"通知把"用户切走"报成"任务挂了"。
+- **主题色函数不自设防**（P2-3）：`handleThemeStyle` 内部再走 `normalizeThemeColor`，3 位简写/脏值永不产出 `#NaNNaNNaN` 色阶。
+- **删除后选择集残留**（P2-4）：`monitor/job/index.vue` 与 `job/log.vue` 删除成功后清 `ids`/`single`/`multiple`。
+- **代码生成重置依赖排序副作用**（疑似）：`tool/gen/index.vue` 的 `resetQuery` 在排序未变化时显式 `getList()`（避免重置不生效 / 双请求）。
+- **健康页进度条越界值**：`monitor/health/index.vue` 新增 `clampPercent`，`memUsage` / 磁盘 `usage` 钳到 `[0,100]`。
+
+### 判定误报（不修，落账）
+
+- 代码生成器 `utils/generator/{js,html}.js` 的中文字面量是**生成给用户下载的代码模板内容**（非应用 UI），i18n 化会让
+  生成的 .vue 混入当前界面语言 key，不适用。
+- `role/index.vue` 的 `handleStatusChange` 已用 `useRowActionGuard` 全出口回滚（取消/失败/被挡），`if (!executed)` 语义正确。
+
 ## 2026-12-05 — b474：前端双跳断言族根治 + 无界查询收口 + 门禁判据错位修复
 
 ### 修复：前端类型安全（双跳断言族根治）
