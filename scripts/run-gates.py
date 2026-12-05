@@ -505,7 +505,7 @@ EXTERNAL_SELFTEST: dict[str, tuple[str, str, str]] = {
 MANIFEST_FACES = ("scripts", "stepby-vue/tests/e2e",
                   "stepby-axum/scripts", "deploy/scripts")
 MANIFEST_SKIP_DIRS = {
-    "_logs", "_tmp", "_scratch", "screenshots", "reports", "node_modules", "dist", "target",
+    "_logs", "_tmp", "_scratch", "_trash", "screenshots", "reports", "node_modules", "dist", "target",
 }
 # 下限由实测给：真仓当前扫到的派发数远大于 20，而「目录读不到 / 掩码规则被改坏」会把它打到个位数——
 # 扫少了与「全部已登记」在报告里逐字节同形（前言 ⑥）。

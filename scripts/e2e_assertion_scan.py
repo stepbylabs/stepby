@@ -65,7 +65,7 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="repla
 # 改名、拆模块都不需要再动本扫描器（面跟着事实走，而不是跟着名字走）。
 E2E_REL_DIR = "stepby-vue/tests/e2e"
 # 产物/临时/依赖目录不进采集面（`_tmp` 里是探针与备份，`screenshots` 是产物）
-SKIP_DIRS = {"node_modules", "_tmp", "screenshots", "playwright-report", "test-results"}
+SKIP_DIRS = {"node_modules", "_tmp", "_scratch", "_trash", "screenshots", "playwright-report", "test-results"}
 RE_RECORD_SITE = re.compile(r"\b(?:record|recordSoft|recordSkip)\s*\(")
 # b194：另一套等价记账原语 `check(name, cond, detail)` + passCount/failCount
 # （editor-a11y / webauthn / http-status-convention 三文件在用）。判定"是不是断言文件"

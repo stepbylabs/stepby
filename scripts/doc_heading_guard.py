@@ -166,7 +166,8 @@ def md_index(root: str, floor: int = MIN_MD_INDEX) -> dict[str, list[str]]:
     于是 `RUN-RECIPE §3.60.4` 这类**本来能核对**的引用静默退出核对面
     （本批实测：155 条 § 引用里只有 7 条被真正核对过，根因就是 `.release-build` 的副本）。
     """
-    skip = {"node_modules", "target", ".git", "frontend-dist", "dist", "graphify-out"}
+    skip = {"node_modules", "target", ".git", "frontend-dist", "dist", "graphify-out",
+            "_scratch", "_trash", "_tmp"}
     out: dict[str, list[str]] = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")]

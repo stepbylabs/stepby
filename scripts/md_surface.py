@@ -41,7 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 #: 依赖与产物目录：按**目录名**剔（与 git 是否忽略无关，`target/` 里的 `.md` 是构建产物）。
-SKIP_DIRS = ("node_modules", "target", "graphify-out", "dist", ".git", "_tmp", "_scratch")
+SKIP_DIRS = ("node_modules", "target", "graphify-out", "dist", ".git", "_tmp", "_scratch", "_trash")
 
 #: 采集面下限。断面 161（b149 实测：walk 165 减去 4 份 gitignored）；下限取"枚举面 127"再低一档，
 #: 因为**换面只能变宽**——若哪天数出的比枚举时代还少，说明过滤把真文档一起剔了（那是假绿方向）。

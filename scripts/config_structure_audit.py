@@ -55,7 +55,7 @@ from lib.rust_lex import rust_mask_noise  # noqa: E402
 SEP = os.sep
 SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uploads", "data",
                 "__pycache__", ".pw-browsers", "screenshots", ".cargo", "_cargo_target",
-                ".workbuddy", "_scratch", ".tmp-dbg", "coverage", "playwright-report",
+                ".workbuddy", "_scratch", "_trash", ".tmp-dbg", "coverage", "playwright-report",
                 "graphify-out", "backups"}
 CODE_EXT = {".rs", ".py", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".vue", ".sh", ".ps1", ".bat"}
 CFG_EXT = {".yml", ".yaml", ".json", ".toml"}

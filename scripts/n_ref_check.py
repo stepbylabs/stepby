@@ -85,7 +85,7 @@ LEDGER_ABS = os.path.normcase(os.path.join(ROOT, LEDGER_DIR))
 REF_EXTS = (".rs", ".ts", ".tsx", ".vue", ".mjs", ".cjs", ".js", ".py", ".md",
             ".sh", ".bat", ".ps1", ".yaml", ".yml", ".toml", ".tera", ".json")
 SKIP_DIRS = ("node_modules", "target", "graphify-out", "dist", ".git", "_tmp",
-             "_scratch", "__pycache__", "frontend-dist", "playwright-report",
+             "_scratch", "_trash", "__pycache__", "frontend-dist", "playwright-report",
              ".workbuddy-ai", "reports")
 
 #: 定义侧：一条"登记"在台账里的三种真实形态（**由实测语料给出，不是设想**）：

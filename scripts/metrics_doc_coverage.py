@@ -58,7 +58,7 @@ DOC_REL = "deploy/README.md"
 RE_HELP = re.compile(r"# HELP (stepby_[a-z0-9_]+)")
 RE_DOC_TOKEN = re.compile(r"stepby_[a-z0-9_]+")
 
-SKIP_DIRS = {"integration_tests", "target", "node_modules"}
+SKIP_DIRS = {"integration_tests", "target", "node_modules", "_scratch", "_trash", "_tmp"}
 MIN_HELP_SERIES = 25  # 真实断面见 --selftest 的真树正控；下限取"少一半才算输入坏了"
 MIN_DOC_TOKENS = 20
 
