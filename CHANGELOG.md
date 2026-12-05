@@ -5,6 +5,52 @@
 
 ## [Unreleased]
 
+## 2026-12-05 — b474：前端双跳断言族根治 + 无界查询收口 + 门禁判据错位修复
+
+### 修复：前端类型安全（双跳断言族根治）
+
+- **`useCrudTable` 焊死行类型与表单形状**：新增 `F extends object` 泛型 +
+  `FormShapeGuard<T, F>`（F≠T 时编译期强制 `toForm`），SaveDto/VO 形状互斥的
+  页面（alert / rateLimit / webHook / dataset）双跳断言清零，toForm 全部逐字段显式转换。
+- **delete API 宽签名对齐**：新增 11 个（frontendError / gen / jobLog / logininfor /
+  backup / operlog / dict/data / task / user / dept / menu）统一为
+  `number | string | Array<number | string>`，8 个页面断言链清零。
+- EP 插槽 `scope.row as X` 单跳核实为类型系统局限（DefaultRow），保留并留权威注释。
+
+### 修复：后端无界查询
+
+- `sys_config::find_effective_all` 两个子查询、`sys_dict_type::find_active_all`、
+  `sys_dict_data::find_active_by_dict_type_in_tenant` 加 `EXPORT_MAX_ROWS(50000)` 上限，
+  新增契约测试 `tenant_effective_view_is_capped_at_export_max_rows` 钉住。
+
+### 修复：前端静默失败与状态残留
+
+- task 静默轮询连续失败 ≥3 次弹警告（成功复位，i18n zh/en 成对）。
+- tenant nav 切租户先清旧行/旧菜单再取数（防新身份提交旧租户主键）。
+
+### 修复：门禁判据（link-audit 函数体扫描错位）
+
+- `link-audit.mjs::functionBody` 第一段扫描字符串跳过落在闭合引号上
+  （`i = j; continue` 缺自增）⇒ 签名含字符串字面量（`Omit<T, 'id'>`）的导出函数
+  从 apis 审计面**静默蒸发**。修复为 `i = j + 1`，selftest 新增判据用例。
+- 修复找回 4 个此前一直被吞的真实 API（`getConfigKey` / `treeselect` /
+  `deptTreeSelect` / `exportScript`）——基线 370 本身是腐化值。
+- 基线刷新：apis 370 → **374**（判据修复找回 4 + 本轮 rateLimit 2），原因记录在案。
+
+### 判据
+
+- `FormShapeGuard<T, F>`：F≠T 不给 toForm 即编译失败（形状转换从自觉变强制）。
+- `tenant_effective_view_is_capped_at_export_max_rows`：50010 行夹具钉住 limit 存在性。
+- `apis: 注解含字符串字面量不蒸发函数`：selftest 判据用例（69 类全绿）。
+
+### 验证
+
+- 前端 `vue-tsc` 0 条 / `eslint` 0 错 / `vitest` 变化面全绿
+- 后端 `clippy -D warnings` 零警告；`cargo test --lib` 变化面 187 passed
+- 门禁：linkaudit / tsexport / tenant / docnum / docgate 全 PASS
+
+台账：`docs/optimization/quality-batch-474-2026-12-05.md`
+
 ## 2026-12-05 — b473：治理面审计闭环 + 重资源入口闸补齐 + 前端假入口与静默失败
 
 ### 修复：治理面写操作零审计（真缺陷）

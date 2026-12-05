@@ -345,6 +345,23 @@
    `cutoff=now` ⇒ **整表删光**。修法是显式分流 `if days <= 0 { return Ok(0) }`。
    **这个缺陷在测试里几乎不可见：「删光了」与「本来就没有」长得一模一样** ——
    只有反向对照（同样造一条过期行，正常保留期必须删、0 档必须留）能区分。
+
+   ⚠ **手写扫描判据里的字符串跳过，落点必须是「闭合引号之后」（b474）。**
+   `link-audit.mjs::functionBody` 第一段扫描写 `i = j; continue`——`j` 是闭合引号下标，
+   while 的 `continue` 不自增 ⇒ 闭合引号被当成下一个字符串的**开头**，从签名里
+   第一个引号起整体错位一位，`)` 与函数体 `{` 被"吞"进幽灵字符串 ⇒ 函数从
+   apis 审计面**静默蒸发**。触发条件是签名含字符串字面量
+   （`Omit<SysRateLimit, 'id' | 'description'>` 这类 TS 注解，实测 rateLimit 的
+   add/update 两条 API 蒸发；另有 4 个 `cachedApi` 箭头导出长期被吞——
+   **基线把腐化固化成了"正常"**）。同文件第二段 for 循环 `k = j; continue`
+   会先自增所以一直是对的——**两处不一致正是 bug 的坐标**。
+   两条推广纪律：
+   - **while + continue 场景下"跳过到 j"必须写 `i = j + 1`**；写 `i = j` 就是
+     把闭合定界符当成下一 token。for 循环因为先自增，两种写法等价——
+     所以"另一处是对的"不能证明"这处也对"。
+   - **计数类基线可能腐化**：`--baseline` 刷新前必须 diff 出漂移的具体成员并逐个
+     回码核实。本轮 370→368 的 -2 是蒸发（缺陷），修复后 368→374 的 +6 里
+     4 个是**找回长期被吞的真实 API**——两个方向的漂移都可能是缺陷。
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
@@ -426,6 +443,16 @@ URL 参数/查询串是**用户可任意伪造的输入**，与表单同权处�
    形状锁 `src/utils/formValidate.guard.test.ts` 全 src 扫"空实参 `.validate()` 且同语句无 `.catch(`"，
    含合成违规 + 已接线站点反查 + "拒绝确实逸出"的活体对照（真机证据：流程待办提交空单，
    console `[ErrorBoundary] … #runtime-6` = `COMPONENT_EVENT_HANDLER`）。
+5. **CRUD 页的行类型与表单形状必须分开声明（b474）**：`useCrudTable<T, Q, F>` 的 T 是行 VO、
+   F 是表单 SaveDto。两者形状互斥时（`enabled: '0'|'1'` vs `enabled?: boolean` 之类），
+   不得用 `as unknown as` / `as never` 双跳断言硬塞——那会把真正的类型错误也吞掉。
+   守卫 `FormShapeGuard<T, F>` 编译期强制：F≠T 就必须给逐字段的 `toForm(row)`。
+   判断问法：**"提交给 addApi/updateApi 的对象，它的字段类型和列表行一致吗？"**
+   不一致 ⇒ F 必须显式给出。delete API 一律用宽签名
+   `number | string | Array<number | string>`（与既有 20+ 个先例同口径），
+   页面直传函数引用，不得 `.map(Number)` / `join(',')` 断言包装。
+   EP 插槽的 `scope.row as X` 单跳窄化是 element-plus 类型系统局限
+   （`DefaultRow`），**保留**，不算违规——已在 alert/file 两页留权威注释。
 
 ## 前端浏览器面规范（强制，2026-10-24 批八十九固化）
 
