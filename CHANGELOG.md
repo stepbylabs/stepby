@@ -5,6 +5,57 @@
 
 ## [Unreleased]
 
+## 2026-12-05 — b477：审批超时扫描候选饥饿 + 撤回缺单据闸 + 调度器记账原子性 + 设计器行键/预览竞态
+
+### 修复：后端（正确性 / 并发 / 可观测性）
+
+- **审批超时扫描候选集饥饿**（P1）：`sys_flow_task::find_timeout_candidates` 原只筛
+  `status='pending' AND due_at<now`，已提醒、未到升级周期的行每轮仍进候选集、只走 `skipped`
+  却占满 limit 名额。超期待办超过 `scan_batch_limit`（默认 200）时，新超时的待办永远排不进
+  候选集 ⇒ **首次提醒永不发出**。改为只看"本轮确实需要动作"的行（`last_reminded_at IS NULL`
+  OR 已过 `remind_escalate_days`），截止时刻由配置派生（与 `should_escalate` 同源）。
+- **撤回未进单据写闸**（P1）：`sys_flow_service::withdraw` 是唯一没走 `flow_act_key` 写闸的
+  复合决定。审批人置 approved 并回写单据投影时，申请人同时撤回会在无闸事务里写 doc=withdrawn，
+  后提交者覆盖 ⇒ task 已 cancelled 而单据终态 approved（或反之），只能人工修数。
+  拆为 `withdraw`（抢闸）+ `withdraw_locked`（闸内写）；形状锁成员表同步补 `withdraw`。
+- **调度器记账原子性**（P1）：`scheduler::remove_job` 原先从记账取走 guid 再摘调度器，摘除
+  失败则记账已丢、旧注册跑到重启（点了暂停还在跑）——改为**摘除成功后才删记账**；
+  `update_job` 旧 guid 摘除失败原只 WARN 返回 Ok（双注册、双倍副作用）——改为**回滚新注册**
+  并返回 Err；`resync_jobs_after_restore` 补 `JOB_SCHED_GATE`（此前唯一不持闸的调度器写入口）。
+  形状锁成员表由四入口扩到五入口，调度器调用清单补 `reload_jobs`。
+- **操作日志响应体读失败回传空体**（P2）：`resp_content_length` 原用 `unwrap_or(0)`，把
+  "无 Content-Length（chunked/流式）"与"0 字节"混成一档，流式响应超过 10MB 读取上限时
+  `to_bytes` 失败、body 已消费无法透传，却回传 **200 + 空响应体**（流式 CSV 导出必现）。
+  改为 `Option<usize>` 三态：无长度 ⇒ 不缓冲直接透传；超阈值 ⇒ 原有直通；其余 ⇒ 缓冲脱敏。
+  顺带 `is_write_method` 纳入 `PATCH`（按语义收齐写操作口径）。
+
+### 修复：前端
+
+- **流程设计器节点行以可编辑字段作 key**（P1）：`:key="n.id"` 与就地编辑同源——改 id 时每敲
+  一个字符 key 就变，Vue 重建整张卡、**输入框失焦**；两节点同 id（或都清空）时重复 key，
+  审批人/多签/阈值显示到错误行。新增 `NodeFormRow.uiKey`，节点与边共用 `nextUiKey` 发号器。
+- **报表快照预览取数竞态**（P2）：`system/report/index.vue` 的 `loadPreview` 无作废机制，
+  先点 A 再点 B 时 A 的迟到响应会覆盖 B 的快照（拿 B 的报表名校对 A 的数据）。补 `previewGuard`
+  三处判票（快照/失败态/loading）。
+- **表单构建器复制节点 renderKey 同毫秒重复**（P2）：`createIdAndKey` 用 `+new Date()`，
+  复制含多字段的行容器时子项在同一毫秒取到同一 key ⇒ 删除/输入串行。改为与 `formId` 同源的
+  单调发号器（`cloneComponent` 同步）。
+- **表单构建器画布复用模块级默认数组**（P2）：`drawingList` 直接引用模板数组，"编辑后离开 →
+  确认放弃"再进入时旧字段复活、脏值基线被污染（可直接导出已放弃内容）。改为深拷贝。
+- **表单构建器删除嵌套子字段后选中错位**（P2）：删除后原用子项下标索顶层 `drawingList`，
+  属性面板切到无关顶层组件。改为优先选同容器相邻项、容器空则回落顶层。
+- **流程图"有条件"字段名留空时条件被静默丢弃**（P2）：勾选有条件但漏填字段名时，边静默落库
+  为无条件边而界面仍显示"带条件"。`handleSave` 新增可见校验 `flowDef.edgeConditionFieldRequired`
+  （zh/en 成对，放在 `flowDef.*` 顶层而非 `flowDef.validate.*`——后者只允许纯函数 `validateGraph` 产出）
+  并阻止保存。
+
+### 判定误报（不修，落账）
+
+- "拖拽入行容器被误判成面板克隆"：`onEnd` 只挂在左侧面板 sortable 上，画布/行容器内层都没有
+  `onEnd`，"从画布拖入行容器"不触发该分支。
+- "三个设计器区 timer 未清理 / await 后写 ref 无守卫"：逐处核对均已有对应守卫（listGuard /
+  detailGuard / diffGuard / replayGuard）与清理，该维度无缺陷。
+
 ## 2026-12-05 — b476：租户域名设主 TOCTOU + 不可逆操作失败降级 + 导出有界化 + 前端取数竞态族
 
 ### 修复：后端（正确性 / 韧性）
