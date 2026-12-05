@@ -5,6 +5,53 @@
 
 ## [Unreleased]
 
+## 2026-12-05 — b476：租户域名设主 TOCTOU + 不可逆操作失败降级 + 导出有界化 + 前端取数竞态族
+
+### 修复：后端（正确性 / 韧性）
+
+- **设主域名无锁 TOCTOU**（P1）：`sys_tenant_domain_service::set_primary` 与 `add`（b451）同族却无锁。
+  "读同租户 domain_id → 全部降级 → 目标置主"是完整读-判断-写窗口，DB 侧无约束可表达"每租户至多一个主域名"；
+  两个并发 set_primary 各读到旧集、各自提交 ⇒ 同租户出现双主域名 ⇒ 默认入口整体消失/跳变。
+  修法：与 `add` 共用 `tenant_domain_key(tenant_id)` 分片锁（`with_write_guard` 覆盖整个窗口），
+  公开入口先 `resolve_scope` 再 probe（关闭态/越权在回查资源前 403，不泄漏 id 存在性），
+  实现拆为 `set_primary`（抢闸）+ `set_primary_locked`（闸内写）；形状锁 `WRITE_METHODS` 同步登记。
+- **恢复完成后写恢复日志失败报 500**（P2）：`run_restore_process` 已覆写整库后，日志插入的 `?`
+  把成功恢复报成失败，诱导运维重复执行不可逆恢复。改为 `tracing::error!` 降级，注明"本次恢复结局
+  以子进程结果为准"。
+- **租户数据包导出无界且含日志表**（P2）：`export_tenant_package` 原 `SELECT * FROM {table} WHERE tenant_id=?`
+  整表入内存，且 `TENANT_CARRYING_TABLES` 含 6 张日志表（单租户可达数百万行）⇒ OOM。
+  修法：日志表进 `skippedTables`（不随包导出）；其余表 `LIMIT EXPORT_MAX_ROWS+1` 探边界，
+  截断记 WARN 并写入包体新增字段 `truncatedTables`。
+- **回收站恢复读改名列吞错**（P2）：`if let Ok(Some(v))` 把"读不出来"折成"这列没改名"，
+  既跳过唯一键反解（恢复后名仍 `xxx_deleted_N`）又跳过 `value_in_use` 判重（再次新建同名撞唯一键 500）。
+  改为与主键/展示列/上级键同口径上抛。
+- **字典缓存序列化失败写空标记**（P3）：失败折成 `DICT_NULL_MARKER` ⇒ 60 秒内该字典下拉整族变空
+  （库里数据完好）。改为三态——仅 `rows.is_empty()` 写哨兵，序列化失败 WARN 且**不写缓存**。
+- **任务批删不去重 + 缺失放行**（P3）：`delete_tasks` 与 `delete_jobs/users/posts/dict_types`
+  口径不一致（不去重、缺失 id 静默跳过）。改为 `dedupe_preserving_order` + 全部 id 必须存在（缺一即整体 400）。
+
+### 修复：前端
+
+- **租户能力位取数竞态**（P1）：`tenant/index.vue` 的 `openCapabilities` 换套餐后无作废，
+  在飞的 A 套餐响应晚到会写进 B 的表单与勾选 ⇒ `saveCapabilities` 以 B 的 packageId 提交 A 的值。
+  新增独立 `capabilityGuard`（换身份 invalidate + 数据/失败态/loading 三处判票）。
+- **数据集预览竞态**（P2）：`report/dataset/index.vue` 先点 A 再点 B，A 的慢响应落进 B 的预览框。
+  新增 `previewGuard` 三处判票。
+- **SCIM 分组同步读闸 + 清选择集**（P2）：`scimGroup/index.vue` 的 `saveEdit` 与删除
+  （单行/批量共用一个 `deleting` 闸）改为先读后置位，且删除闸在 `confirmAction` **之前**占位
+  （防同帧双击弹两个确认框、各发一次 DELETE）；批量成功后清 `selectedIds`。
+- **报表设计器保存同步读闸**（P2）：`report/designer/index.vue` 同帧双击会各发一次 `saveDashboard`
+  （第二次覆盖第一次，快照与落库值可能错位）。`if (saving.value) return` 前置。
+- **在线会话单行强退不清选择集**（P2）：`monitor/online/index.vue` 的 `reserve-selection` 保留已下线
+  会话勾选 ⇒ 批量强退按钮可点、再点必失败。补单行分支 `clearSelection()`。
+- **字典类型下拉静默失败**（P2）：`system/dict/data.vue` 的 `catch(() => {})` 让下拉恒空且无提示。
+  新增 `typeOptionsFailed` + 「加载失败·重试」按钮。
+- **健康页载荷缺省**（P3）：`monitor/health/index.vue` 在 `data` 缺失时把整个响应信封当 `HealthStatus`
+  （status/db/redis 全 undefined 但 `loadError` 不置位）。改为置 `loadError` 并上抛。
+- **告警页渠道名映射静默失败**（P3）：`monitor/alert/index.vue` 的 `loadDisplayChannels` 失败只在 DEV 留痕，
+  生产环境有 `notifyChannelId` 的行静默退化成裸 `#id`。新增 `displayChannelsFailed` 失败态 + 列表上方
+  可重试 `el-alert`（i18n `alert.channelNameLoadFailed` zh/en），并补单测 + 变异验证。
+
 ## 2026-12-05 — b475：可空 del_flag 三值逻辑横向收口 + 备份产物状态三态 + 租户启停 CAS + 前后端可观测性
 
 ### 修复：后端（正确性 / 可观测性）
