@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T14:31:03Z",
+  "generatedAt": "2026-12-12T17:45:28Z",
   "repos": {
     "": [
       {
@@ -502,6 +502,7 @@
         "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
         "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
         "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
+        "e918e62cd31db9fc9154d052c858528ab0be3c04",
         "e9da68ed5bfb20d290e9142658aaaca99a5333f7",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ec45ca36c8787e3424041b9266516e69d09d0ebe",
@@ -890,6 +891,7 @@
     "377c59e72ee8919fbeff17211cc6231cfc39e730": "b473 提交时 lint-staged 留下的备份（基于 `WIP on main: e57e516 fix(pat,b473): 有效期上限改为由后端策略下发，不再写死 3650`）。git rev-parse 377c59e^{tree} = 1c5bb88bdef58db02dec3fb0d52fc5114e80e305，HEAD^{tree} = 1c615d0ba9feee15e563414b061c80a46e7f03dd（不同）；git diff --name-only 377c59e HEAD 共 36 文件，逐文件核对该路径在 HEAD 历史中的改动提交（git log --oneline -3 -- <path>）：  · src/api/system/rateLimit.ts → 37a701a fix(frontend,b474): useCrudTable 拆分行类型与表单形状，根治双跳断言族 | 4efd4ab Initial commit: yebot-ui 独立开源项目  · src/composables/latestRequest.guard.test.ts → 24f3985 fix(guard,b475): functionBody 配平形参区圆括号，内联对象类型注解不再吞没函数体 | 81e934a fix(front,b275): 密码长度单一源+具名路由递归保护+4守卫假红修复  · src/composables/useCommandRun.test.ts → 2ed185a fix(frontend,b475): 请求层回写可见文案 + 日期筛选列表同步刷 + 命令作废不误报 | f8cd645 fix(frontend,b406): 快捷任务终态通知单源化 + 归档命令禁点（含跳转明细）  · src/composables/useCommandRun.ts → 2ed185a fix(frontend,b475): 请求层回写可见文案 + 日期筛选列表同步刷 + 命令作废不误报 | f8cd645 fix(frontend,b406): 快捷任务终态通知单源化 + 归档命令禁点（含跳转明细）  · src/composables/useCrudTable.ts → 37a701a fix(frontend,b474): useCrudTable 拆分行类型与表单形状，根治双跳断言族 | c3aa1e8 feat(paging,b432): 深翻页钳制的页码纠正与提示（含跨仓一致性守卫）  · src/i18n/locales/en-US/monitor.ts → 0faf246 fix(frontend,b476): 三处\"静默失败\"改为可见失败态 + 健康页载荷缺省上抛 | b68c57c fix(operlog,b454): 链校验展示改为「已校验 X / 共 Y」+ 断链时明说未校验段  … 其余 30 个文件同批随 b473 提交落地⇒ 备份是「提交前暂存区快照」，其内容经后续提交修补后进入 HEAD，无独有内容缺失。已并入 refs/archive/lint-staged-backups（当前 tip 86979d1），逐枚 merge-base --is-ancestor 核对可达。",
     "6ba85c4f995accad832564cce20f1e22e35fb0ea": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 2baf95c fix(frontend,b477): 报表快照预览取数竞态 + 流程条件留空静默丢弃`）。git rev-parse 6ba85c4^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 6ba85c4 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。",
     "3d5fa378423342e9a542e156d0504051ff36771e": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: a632a75 fix(frontend,b478): 取数清选择集 + 取消走确认 + 详情缺载荷不开框 + 三处状态不闭环`）。git rev-parse 3d5fa37^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 3d5fa37 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。",
-    "dbfdcf6cd02e9103e75d9ed26be33970b9fc7ec4": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 91b6b59 feat(webauthn,b478): passkey 登录透传 TOTP 码（配合后端第二因素校验）`）。git rev-parse dbfdcf6^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06（与 HEAD^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only dbfdcf6 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip b0bb2a7），merge-base --is-ancestor 逐枚核对可达。"
+    "dbfdcf6cd02e9103e75d9ed26be33970b9fc7ec4": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 91b6b59 feat(webauthn,b478): passkey 登录透传 TOTP 码（配合后端第二因素校验）`）。git rev-parse dbfdcf6^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06（与 HEAD^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only dbfdcf6 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip b0bb2a7），merge-base --is-ancestor 逐枚核对可达。",
+    "e918e62cd31db9fc9154d052c858528ab0be3c04": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: b65534a fix(e2e,b478): 自检夹具清理失败不再把整条判据打成 EXIT=1`）。git rev-parse e918e62^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac（与 HEAD^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only e918e62 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 8bfc0e0），merge-base --is-ancestor 逐枚核对可达。"
   }
 }
