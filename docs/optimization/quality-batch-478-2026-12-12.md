@@ -489,9 +489,13 @@ b476 给本页加同步闸时把 `try` 写在闸外层却漏了 `catch` ⇒ `awa
 > 同理 `pcdsynth` 的文案本身就说清了危害：只切一条流时，另一条流的告警在父进程侧
 > 变成**空串**——比完全没有告警更危险（看起来"没有那句话"，实际是读不出来）。
 
-其余 `EXIT=2`（11 项）均为 **UNRUN**：`actsynth`/`actgate`/`perfthrottle`/`backendlog`/
-`operlog`/`operlogprobe`/`endpcov`/`clickfail` 等需要起服务或指定时间窗的后台套件，
-属环境属性；UNRUN 数 14 < 基线 15（`docdelta` 在基线时因未提交而 UNRUN、本轮跑通）。
+其余 `EXIT=2`（9 项）均为 **UNRUN**：`docdelta`（提交前判据，提交后无未提交差异即按设计 UNRUN）
+/ `actsynth`/`actgate`/`perfthrottle`/`backendlog`/`operlog`/`operlogprobe`/`endpcov`/`clickfail`
+（需起服务或指定时间窗的后台套件，属环境属性）。
+
+**最终全量复跑（`_b478_gates_verify.log`，提交后）**：132 把 → **PASS 117 / FAIL 0 / UNRUN 15**，
+UNRUN 清单与基线**逐项一致**（9 项名字 + 若干子项），而基线的 3 个 FAIL
+（`vitest` / `dangaudit` / `consolesynth`）**全部转为 PASS**。
 
 ---
 
