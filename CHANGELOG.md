@@ -5,6 +5,85 @@
 
 ## [Unreleased]
 
+## 2026-12-12 — b478：SSO/auth 安全边界 + 权限面假入口 + 前端一次提交三处不闭环
+
+### 修复：后端（安全边界 / 权限面）
+
+- **超时档位对同源部署前缀失效**（P1）：`request_timeout_guard` 挂在 `with_state` 之后的最外层，
+  而 `Router::nest("/prod-api", …)` 的 `StripPrefix` 在内层才剥前缀 ⇒ 线上
+  `POST /prod-api/system/backup/restore/9` 落回 120s 默认档，300s 的 `psql -f` 被 future
+  丢弃（库处于部分恢复态）、`lock_release` 永不执行（锁泄漏 600s）。改为路径先归一化再查档；
+  `response_cache` 同族一并修（白名单是去前缀精确段比较，不归一则缓存层静默关闭）。
+  判据从"只用无前缀路径断言"改为「每个前缀 × 每个登记项」并直接调生产归一函数。
+- **PAT 可绑 passkey / 改第二因素 / 绑第三方身份**（P1）：这三类端点是"仅需登录"（无 RBAC 键），
+  而 PAT 作用域只约束 RBAC 键 ⇒ 缩权 PAT 能绑攻击者自己的 passkey，再用公开的
+  `POST /login/webauthn/finish` 拿到该用户**全权 JWT**（作用域令牌自我扩权到完整会话）。
+  `is_pat_management_path` 扩到 7 族，并配一条**反向判据**保护普通业务端点不被误伤。
+- **passkey 登录完全绕过 TOTP**（P1）：`finalize_webauthn_login` 从不查 `totp:enabled:{uid}`，
+  用户启用 TOTP 后以为有两把锁，实际只要 passkey 就能单因素登录。新增
+  `verify_totp_for_webauthn_login`（内部复用同一个 `verify_totp_if_enabled`，判定/限流/锁定/日志同源），
+  DTO 增可选 `totpCode`，前端登录页透传。
+- **`system:uploadConfig:` / `system:webhook:*` 未入平台专属清单**（P1）：前者三个端点 handler 内
+  恒 `ensure_platform`、后者对应的 `sys_webhook_event` **无 tenant_id 且无 operator 入参**
+  （改一次下架全平台事件目录）⇒ 租户可见但请求恒 403（假入口）。补清单 + 新迁移
+  `m20261205_000001_platform_only_upload_config`，启动兜底复用既有
+  `ensure_tenant_role_menu_governance`（同一常量做能力位感知回收，天然幂等）。
+- **`change_event_enabled` 无审计留痕**（P1）：签名不接操作人（b470 同型——handler 有 `Operator`，
+  是服务层签名丢的）；台账把该表错标 `Infra`（按"改一行谁的能力变了"应为 Governance）。
+  改为事务内 before→更新→`audit_update`；台账改 `Governance` + `UPDATE`。
+- **SSO 登出拉黑 TTL 硬编码 24h**（P2）：`expire_hours > 24` 时登出的会话在 24h 后复活。
+  改为由 `config.jwt.effective_expire_secs()` 注入（与 online 键 TTL 同一派生函数）。
+- **`edit_client` 停用不吊销存量 AT**（P2）：`toggle_client` 有级联、`edit_client` 没有
+  （同一语义两个写入口两种严格度）⇒ 停用期间的令牌在重新启用后复活。补齐同一口径。
+- **SSO 协议面无租户谓词**（P2）：`sys_oauth_client` 是租户私有资源，但 authorize/userinfo
+  不校验 client 租户 ⇒ 租户 B 用户能授权租户 A 的客户端、A 的 RP 收到 B 的身份。
+  按 `tenant_allowed` 补，对外与"客户端不存在"同一口径。
+- **`userinfo` 不复检租户运行时 / `revoke` 不校验令牌归属**（P2）：前者停用租户的存量 AT 仍可
+  取身份（`token_refresh` 已 fail-closed），后者已认证 client A 能删 client B 的令牌
+  （`introspect` 已比对）。两处补齐同一判据（revoke 按 RFC 7009 返回 200 但不执行）。
+- **同意票据存储故障折成 400**（P2）：共享态不可用应 503 可重试，原映射成"参数无效"。
+- **`lookup_user_profile` 把读库失败折成空资料**（P2）：DB 抖动时 id_token 里 `email:""`
+  且零日志，与"用户没填邮箱"逐字节相同。改三态（读失败 503 / 用户不存在 401 / 无邮箱空串）。
+- **登录锁定三段非原子**（P2）：`check→Argon2→incr` 无互斥 ⇒ 跨 IP 并发可突破 5 次上限。
+  用 `write_guard` 按归一化用户名分片包住整段，闸内重读计数。
+- **锁屏解锁无失败计数/无审计**（P2）：可无限次猜密码且不留痕。复用登录同一套计数键与锁定窗口。
+- **用户枚举时序差**（P2）：不存在用户比存在用户少付一次 Argon2（≈17.7ms）。改为对运行时惰性
+  生成的 dummy 摘要跑真实校验（不用 sleep——负载一变又会分高下）。
+- **备份加密非法值静默按明文处理**（P2）：`encryption` 写成 `AES256GCM` / 带空格 / 连字符时
+  全部落进 off 分支，整库 dump 明文落盘且零告警。新增 `BackupEncryption` 枚举，启动期拒绝非法值、
+  读取期按失败处理。
+- **HEAD 请求在 `deny_by_default` 下全 403**（P2）：`get()` 同时服务 HEAD，但两张表只登记 GET。
+  归一到同一份判据（`normalize_method_for_perm`）。
+- **`is_unique_violation` 四份副本收敛**：三方言文本不一致（MySQL 是 `Duplicate entry … 1062`），
+  只判 `unique` 的那几份在 MySQL 上漏判。收敛到 `common::db_error`，并新增外键冲突判定
+  （两者 HTTP 语义不同）。
+
+### 修复：前端
+
+- **表格重挂载后选择集残留**（P1）：`loading=true` 让 `<SkeletonTable>` 卸载 `<el-table>`，EP 卸载
+  不发 `selection-change` ⇒ `ids` 留着上一页，批量删除按钮可用、点下去删的是**看不见的行**。
+  `getList` 取数即 `clearSelection()`（新增函数，三字段同源）；删除后那三行手写代码一并收敛。
+- **角色"取消"绕过脏表单确认**（P1）：自写 `cancel()` 遮蔽组合子实现 ⇒ 改了角色名/菜单授权
+  点"取消"一路无提示丢弃，而 × / ESC 是有确认的。改为委托组合子的 `cancel`。
+- **`handleAdd` 在 `await` 后不判票**（P1）：点"新增"（树在飞）→ 点"编辑"⇒ 新增的后到响应把
+  title 改回"新增"而 form 仍是编辑对象 ⇒ 点确定**改错角色**。
+- **回放关闭后 loading 永不释放**（P2）：`@closed` 只作废票据不复位 loading ⇒ 按钮恒转圈，
+  只能整页刷新。
+- **表单构建器 `formConf` 直包模块单例**（P2）：改的 gutter/span 留在模板里，
+  "放弃修改"只放弃一半且无法回默认（与 b477 的 `drawingList` 同型漏改）。
+- **用户"修改"空载荷退化成新增**（P2）：`...(data || {})` 让 `userId` 为 undefined ⇒
+  点确定走 `addUser`，凭空多出一个同名用户。
+- **角色备注缺 `maxlength`**（P2）：后端 `max = 500`，前端放过 ⇒ 提交 400 且提示不指字段。
+- **`scimGroup` 外层 try 缺 catch**（P2，预先存在）：`await confirmAction(...)` 的拒绝逸出
+  async 处理器，被全局 errorHandler 接管（整页可能被卸载）。
+
+### 工程
+
+- dangling 审计：16 枚 lint-staged 备份逐枚取证后归档进 `refs/archive/lint-staged-backups`
+  （16/16 成为归档祖先），并为缺证据的一枚补 dispositions（36 文件逐文件 `git log` 着落证据）。
+- 新增 `common/db_error.rs`（唯一约束 / 外键冲突判定的单一事实源）。
+- 新增 `scripts/_b478_mutate_frontend.py`（6 条前端修复的变异验证：全部当场红并命中判据文案）。
+
 ## 2026-12-05 — b477：审批超时扫描候选饥饿 + 撤回缺单据闸 + 调度器记账原子性 + 设计器行键/预览竞态
 
 ### 修复：后端（正确性 / 并发 / 可观测性）
