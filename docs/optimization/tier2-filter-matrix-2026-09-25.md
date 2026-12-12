@@ -154,6 +154,23 @@
 | tier2（未接过滤） | 1 | sys_backup_log（§3，已双拦截） |
 | 合计 | 35 + 1 | 36 张表中 35 张不构成租户授予风险 |
 
+> ⚠ **b480 订正：本表统计只覆盖 36 张，而仓里实际有 48 张带 `tenant_id` 的表。**
+> 差额的 12 张（`flow_demo_doc` / `flow_graph_doc` / `sys_notice_read` /
+> `sys_oauth_provider` / `sys_op_recording` / `sys_op_recording_run` /
+> `sys_op_recording_step` / `sys_recording_command` / `sys_report_board` /
+> `sys_user_credential` / `sys_user_pref` 之外的那批）**没有在本文件登记**。
+>
+> **本文件不再是事实源。** 事实源已迁进代码：
+> - 有菜单面的表 → `common/tenant.rs` 的 `TENANT_FILTER_MATRIX`
+> - 无菜单面（仅按主体键查询）的表 → `common/tenant.rs` 的 `TENANT_ID_OFF_MATRIX`
+>
+> 判据 `every_tenant_id_table_is_either_matrixed_or_registered` 强制"每张带
+> `tenant_id` 的表必须走这两条路之一"，且 `read_path` 必须点名具体函数/列
+> （"仅按主体键查询"这种话**不许通过**）。
+>
+> 这条订正的理由：**文档登记改动代码时不会红**——b478/b479 已两次实证
+> "承诺写在文档里，没有生效路径"。本文件从"事实源"降级为"背景说明"。
+
 ## 7. 变更流程（新增"菜单可触达"的租户表时）
 
 1. **先判定承载面**：表是否可被菜单 perms 集合读触达（列表/分页/导出/统计）。
