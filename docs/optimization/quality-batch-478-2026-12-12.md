@@ -493,9 +493,25 @@ b476 给本页加同步闸时把 `try` 写在闸外层却漏了 `catch` ⇒ `awa
 / `actsynth`/`actgate`/`perfthrottle`/`backendlog`/`operlog`/`operlogprobe`/`endpcov`/`clickfail`
 （需起服务或指定时间窗的后台套件，属环境属性）。
 
-**最终全量复跑（`_b478_gates_verify.log`，提交后）**：132 把 → **PASS 117 / FAIL 0 / UNRUN 15**，
-UNRUN 清单与基线**逐项一致**（9 项名字 + 若干子项），而基线的 3 个 FAIL
-（`vitest` / `dangaudit` / `consolesynth`）**全部转为 PASS**。
+**最终全量复跑（`_b478_gates_v2.log`，提交后，1371s）**：
+
+| | PASS | FAIL | UNRUN |
+|---|---|---|---|
+| 基线（改动前） | 120 | **3**（vitest / dangaudit / consolesynth） | 9 |
+| 最终（全部修复后） | **123** | **0** | 9 |
+
+UNRUN 清单与基线**逐项一致**（同一批后台套件），基线的 3 个 FAIL **全部转为 PASS**
+⇒ PASS 净增 3，正是那 3 项。
+
+整体退出码 **`EXIT=1`** —— 这是脚本设计行为（`EXIT_FAIL if (fails or unrun) else EXIT_PASS`），
+即"有 UNRUN 就不冒充干净"。**不能把 EXIT=1 读成"有缺陷"**：本轮的 FAIL 计数是 0。
+
+> **一条流程教训（本轮踩到）**：我先后生成过 3 份门禁日志，前两份都不可用作结论——
+> ① `_b478_gates_baseline.log` 是改动前快照；② `_b478_gates_final.log` 是"修复中途"的
+> 快照（3 个 FAIL 还没修）；③ `_b478_gates_verify.log` 因 `| tail -50` 管道在缓冲期被
+> 轮询命令的 SIGTERM 连带打断，**日志在 101 把处截断且没有汇总行**，而 shell 报的
+> `exit 0` 是管道末端的假象。**判"门禁全绿"的唯一依据是日志里的汇总行**
+> （`PASS N / FAIL M / UNRUN K`），不是命令退出码、也不是日志末尾那几行。
 
 ---
 
