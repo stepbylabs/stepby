@@ -14,6 +14,9 @@ import subprocess
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
+# 判据要求两条流都切：只切 stdout 时，stderr 仍是 GBK，父进程按 UTF-8 捕获会
+# UnicodeDecodeError ⇒ 整段输出变成空串（断言只看到"没有那句话"）。
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 VUE = r"D:\Projects\stepby\stepby-vue"
 
