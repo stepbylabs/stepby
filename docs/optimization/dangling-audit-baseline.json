@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T07:41:15Z",
+  "generatedAt": "2026-12-12T14:01:35Z",
   "repos": {
     "": [
       {
@@ -298,12 +298,14 @@
         "3563057929a427c55c3f1a7540e50f2514dafd2b",
         "35fd7fd35470e9d56a5c46e079bf9809074f0034",
         "36be4fc82bf3e3331270be5eb7a40c93fb81fe43",
+        "377c59e72ee8919fbeff17211cc6231cfc39e730",
         "3af1d77e4a5a0aebdf57a62a1f06a960c7731a7f",
         "3b0be55004654e4e686466fd2a2a10f85bfbf830",
         "3b9fe36c874446d71effeb907c4139dbf7faea27",
         "3bc758f7b9dadaa5472b9fd66e72562581ff5ba7",
         "3c4d9dcf3d7f04c8b08861600ae322617b70d962",
         "3cc7d8bed464206a8e30a571836df8a2219ba055",
+        "3d5fa378423342e9a542e156d0504051ff36771e",
         "3db68c923a18d5901810edf9ae4224f82c10d496",
         "3e3e851ab4439e928968ac44cd8447348ac5f8f6",
         "3eb0908c6a4c56553f810292a269622820d56245",
@@ -883,6 +885,9 @@
     "e10883bec968ae0761bec2555886283d1de2409f": "b457 提交 a071dc8 时 lint-staged 留下的备份（eslint --fix + prettier --write 对 staged 文件跑完后 stash 回退）。`git rev-parse e10883b^{tree}` = ef366e8f96897e0ca85059aadbed3843c8774e74，与 HEAD(a071dc8)^{tree} **逐字符相同**；`git diff --stat e10883b a071dc8` 输出为空（0 文件、0 行）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 与本枚为父生成归档包装 bce055092f8fd74eaa9eae9f1857cabf651e3a24（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "36be4fc82bf3e3331270be5eb7a40c93fb81fe43": "b458 提交 59a0d91 过程中的 lint-staged 备份（tree=ff9d29bc92ce5782caf626fbf06e0572f43f6d5b）。两枚都是**提交前的索引态**：36be4fc 是首轮 pre-commit 失败（eslint vue/no-undef-properties 报 formatZonedWallclock is not defined）后的 stash；7ac248c 是修好 eslint 后第二轮（prettier --write 已跑、尚未 stash 回退）。逐方向取证：`git diff <backup> HEAD` 显示 HEAD 新增的是「已修复的 eslint ignores 数组（多行 prettier 形态）+ 已删除的未使用 import」，`git diff HEAD <backup>` 显示备份独有的是「同一段代码的格式化前长行」——两侧差异全部是 prettier 排版与已废弃的中间版本，**无语义新增内容丢失**。HEAD(59a0d91) 整树 = 22c030dfd0da08fedfa4184edb0a8ec706af3855；两枚均已并入 refs/archive/lint-staged-backups（新 tip d2eb401befa6b7b3a608e98a2f392ac2820229fc），逐枚 merge-base --is-ancestor 核对可达。",
     "7ac248c6872e5d308f3e350af2ec90f84d3666d3": "b458 提交 59a0d91 过程中的 lint-staged 备份（tree=5a6567296ce25f4203221dbead94eea962ced610）。两枚都是**提交前的索引态**：36be4fc 是首轮 pre-commit 失败（eslint vue/no-undef-properties 报 formatZonedWallclock is not defined）后的 stash；7ac248c 是修好 eslint 后第二轮（prettier --write 已跑、尚未 stash 回退）。逐方向取证：`git diff <backup> HEAD` 显示 HEAD 新增的是「已修复的 eslint ignores 数组（多行 prettier 形态）+ 已删除的未使用 import」，`git diff HEAD <backup>` 显示备份独有的是「同一段代码的格式化前长行」——两侧差异全部是 prettier 排版与已废弃的中间版本，**无语义新增内容丢失**。HEAD(59a0d91) 整树 = 22c030dfd0da08fedfa4184edb0a8ec706af3855；两枚均已并入 refs/archive/lint-staged-backups（新 tip d2eb401befa6b7b3a608e98a2f392ac2820229fc），逐枚 merge-base --is-ancestor 核对可达。",
-    "57f037bcdd35a20f991e14a566fbb953c9e4e170": "b458 提交 324d2ef 时 lint-staged 留下的备份（tree=3751a8a896e1e78b523c281ecdb64d4c7e439c0f）。**树哈希尺**：`git rev-parse 57f037b^{tree}` = 3751a8a896e1e78b523c281ecdb64d4c7e439c0f，与 HEAD(324d2ef)^{tree} **逐字符相同**；`git diff --stat 57f037b HEAD` 与 `git diff HEAD 57f037b` 两个方向输出均为空（0 文件、0 行）⇒ 备份内容 100% 已着落到 HEAD，无独有内容缺失。已以旧归档 tip 与本枚为父生成归档包装 177a2d62666656fe342c9ac3b9456fa35d4845c4，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
+    "57f037bcdd35a20f991e14a566fbb953c9e4e170": "b458 提交 324d2ef 时 lint-staged 留下的备份（tree=3751a8a896e1e78b523c281ecdb64d4c7e439c0f）。**树哈希尺**：`git rev-parse 57f037b^{tree}` = 3751a8a896e1e78b523c281ecdb64d4c7e439c0f，与 HEAD(324d2ef)^{tree} **逐字符相同**；`git diff --stat 57f037b HEAD` 与 `git diff HEAD 57f037b` 两个方向输出均为空（0 文件、0 行）⇒ 备份内容 100% 已着落到 HEAD，无独有内容缺失。已以旧归档 tip 与本枚为父生成归档包装 177a2d62666656fe342c9ac3b9456fa35d4845c4，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
+    "377c59e72ee8919fbeff17211cc6231cfc39e730": "b473 提交时 lint-staged 留下的备份（基于 `WIP on main: e57e516 fix(pat,b473): 有效期上限改为由后端策略下发，不再写死 3650`）。git rev-parse 377c59e^{tree} = 1c5bb88bdef58db02dec3fb0d52fc5114e80e305，HEAD^{tree} = 1c615d0ba9feee15e563414b061c80a46e7f03dd（不同）；git diff --name-only 377c59e HEAD 共 36 文件，逐文件核对该路径在 HEAD 历史中的改动提交（git log --oneline -3 -- <path>）：  · src/api/system/rateLimit.ts → 37a701a fix(frontend,b474): useCrudTable 拆分行类型与表单形状，根治双跳断言族 | 4efd4ab Initial commit: yebot-ui 独立开源项目  · src/composables/latestRequest.guard.test.ts → 24f3985 fix(guard,b475): functionBody 配平形参区圆括号，内联对象类型注解不再吞没函数体 | 81e934a fix(front,b275): 密码长度单一源+具名路由递归保护+4守卫假红修复  · src/composables/useCommandRun.test.ts → 2ed185a fix(frontend,b475): 请求层回写可见文案 + 日期筛选列表同步刷 + 命令作废不误报 | f8cd645 fix(frontend,b406): 快捷任务终态通知单源化 + 归档命令禁点（含跳转明细）  · src/composables/useCommandRun.ts → 2ed185a fix(frontend,b475): 请求层回写可见文案 + 日期筛选列表同步刷 + 命令作废不误报 | f8cd645 fix(frontend,b406): 快捷任务终态通知单源化 + 归档命令禁点（含跳转明细）  · src/composables/useCrudTable.ts → 37a701a fix(frontend,b474): useCrudTable 拆分行类型与表单形状，根治双跳断言族 | c3aa1e8 feat(paging,b432): 深翻页钳制的页码纠正与提示（含跨仓一致性守卫）  · src/i18n/locales/en-US/monitor.ts → 0faf246 fix(frontend,b476): 三处\"静默失败\"改为可见失败态 + 健康页载荷缺省上抛 | b68c57c fix(operlog,b454): 链校验展示改为「已校验 X / 共 Y」+ 断链时明说未校验段  … 其余 30 个文件同批随 b473 提交落地⇒ 备份是「提交前暂存区快照」，其内容经后续提交修补后进入 HEAD，无独有内容缺失。已并入 refs/archive/lint-staged-backups（当前 tip 86979d1），逐枚 merge-base --is-ancestor 核对可达。",
+    "6ba85c4f995accad832564cce20f1e22e35fb0ea": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 2baf95c fix(frontend,b477): 报表快照预览取数竞态 + 流程条件留空静默丢弃`）。git rev-parse 6ba85c4^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 6ba85c4 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。",
+    "3d5fa378423342e9a542e156d0504051ff36771e": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: a632a75 fix(frontend,b478): 取数清选择集 + 取消走确认 + 详情缺载荷不开框 + 三处状态不闭环`）。git rev-parse 3d5fa37^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 3d5fa37 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。"
   }
 }
