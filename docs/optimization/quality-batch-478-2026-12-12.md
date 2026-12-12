@@ -441,7 +441,7 @@ b476 给本页加同步闸时把 `try` 写在闸外层却漏了 `catch` ⇒ `awa
 | 前端类型 | `vue-tsc --noEmit` | 0 错误 |
 | 前端格式 | `prettier --check`（变化文件） | 全部通过 |
 | 前端 lint | `eslint`（变化文件） | 0 问题 |
-| 前端单测 | `vitest run`（全量） | 见 §8 |
+| 前端单测 | `vitest run`（全量） | **3488 passed / 386 files**（103s；基线 3480/385，+1 文件 +8 例为本轮新增） |
 | **变异验证（前端）** | `scripts/_b478_mutate_frontend.py` | **6/6 变异全部当场红并命中各自判据文案**；还原后复核复绿 |
 
 按「每十轮一次全量」纪律：上一轮全量 b480，**本轮为变化面**；但后端 libtest 因改动面
@@ -453,12 +453,75 @@ b476 给本页加同步闸时把 `try` 写在闸外层却漏了 `catch` ⇒ `awa
 
 | 门禁 | 结果 |
 |---|---|
-| dangling 审计 | 归档 16 枚 + dispositions 1 条 → ✅ 无新增不可达 |
-| 其余门禁 | 见 §9 收尾记录 |
+| dangling 审计 | 归档 18 枚（首批 16 + 提交产生 2）+ dispositions → ✅ 无新增不可达 |
+| 文档类 7 把（docgate/dupdoc/docdeltasynth/docdelta/metricsdoc/docnumsynth/docnum） | PASS 7 / FAIL 0 |
+| `md_table_guard` | 487 文件表格列数一致 ✅ |
+| `doc_heading_guard` | 无重号、无悬空引用 ✅ |
+| `doc_num_guard` | 21 文件 / 30 点 / ENTRY_COUNT=18 / 限流档位 69 条，与代码一致 ✅ |
+| `recovery_gap` | 阻断 0 项；文档级悬挂 45（已定性 45 / 未定性 0）✅ |
+| `n_claim_check` | 412 份台账 / 未开工声明 1 处均未被证伪 ✅ |
+| `link-audit --gate` | L1/L2 均 0 硬缺陷（tables 69 / routes 456 / apis 374 / pages 135）✅ |
+| `ts_export_audit` | 声明 89 = 实出 89 = 库内 89，正文逐字相同 ✅ |
+| `openapi_route_audit` | 文档声明与运行路由表一致（基线未扩大）✅ |
+| `tenant-audit --full --gate` | PASS（基线 0 → 0，扫 619 文件 / 候选 8 条）✅ |
+| `perm_key_audit` | 前端 175 键全部能查到当前有效发放点 ✅ |
+| `sensitive_route_audit --strict` | 454 路由 / 敏感面 71 / 已登记档位 69，全部自有档位 ✅ |
+| `view_reachability` | 151 视图全部可达 / 孤儿 0 / 断链 0 ✅ |
+| `e2e_assertion_scan` / `e2e_skip_anchor_audit` | 0 处 / 26 条锚点全部活性 ✅ |
+| `placeholder_flag_scan` | 601 文件 / 占位能力位 0 处 ✅ |
+| `iflet_ok_scan` / `rust_hygiene_scan` | Err 静默折叠 0 站点 / 面 601 文件 ✅ |
+| `eol_discipline` | 三仓行尾全部等于 `.gitattributes` 声明 ✅ |
+| `vue-tsc` | PASS（38.8s）✅ |
+
+### 8.1 门禁自身暴露的三处问题（本轮当场修复）
+
+跑全量门禁（132 把）时出现 3 个 FAIL，全部是**判据自身/脚本自身**的问题，
+不是本轮业务改动的缺陷：
+
+| 门禁 | 症状 | 根因 | 修法 |
+|---|---|---|---|
+| `pcdsynth` / `pcdisc` | 报 `scripts/_b478_mutate_frontend.py: 只切了 stdout，stderr 仍是 GBK` | 新写的变异脚本只加了 `sys.stdout.reconfigure` | 补 `sys.stderr.reconfigure(encoding="utf-8", errors="replace")` |
+| `consolesynth` | EXIT=1，堆栈指向 `safe-delete-shim` 的 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 自检的 `finally { fs.rmSync(...) }` 被环境的删除拦截垫片抛异常 ⇒ 整条自检 EXIT=1，而**判据本身一条没红**；同时清理不执行、`_tmpXXXXXX/` 留在仓库（正是本轮基线跑门禁留下未跟踪目录的根因） | 抽出 `cleanupTmpDir(dir)`：清理失败只告警不抛，把"环境拦截"与"判据红"分开 |
+
+> **这条很值得记**：`consolesynth` 的失败看起来像"豁免表有缺陷"，排查方向会被带偏。
+> 判据脚本里**夹具清理**与**判据判定**必须分开——前者失败说明环境限制，后者失败
+> 才说明数据有缺陷。混淆两者会让门禁的可信度被环境噪声稀释。
+> 同理 `pcdsynth` 的文案本身就说清了危害：只切一条流时，另一条流的告警在父进程侧
+> 变成**空串**——比完全没有告警更危险（看起来"没有那句话"，实际是读不出来）。
+
+其余 `EXIT=2`（11 项）均为 **UNRUN**：`actsynth`/`actgate`/`perfthrottle`/`backendlog`/
+`operlog`/`operlogprobe`/`endpcov`/`clickfail` 等需要起服务或指定时间窗的后台套件，
+属环境属性；UNRUN 数 14 < 基线 15（`docdelta` 在基线时因未提交而 UNRUN、本轮跑通）。
 
 ---
 
-## 9. 结论
+## 9. 真机验证（本轮新增环节）
+
+`cargo test` **不产生主二进制**（记忆里的既有纪律），故先 `cargo build --bin stepby-axum`
+（50.6s），再启动本地后端（`sqlite://./data/stepby.db` + `cache.mode=local`，Redis 由
+`docker start stepby-redis` 提供——它是集成测试的硬前置）。
+
+| 验证项 | 结果 | 说明 |
+|---|---|---|
+| `/health` | 200，db UP / redis UP | 服务就绪 |
+| `HEAD /getInfo` | **200**（改前 403） | §2.16 HEAD 归一 |
+| `GET /getInfo` | 200 | 对照 |
+| `GET /prod-api/getInfo` / `/dev-api/getInfo` | 200 / 200 | §2.1 前缀归一 |
+| `GET /prod-api/system/backup/list` | 200 | 长任务档路由 + 前缀 |
+| `GET /prod-api/system/uploadConfig` | 200 | §2.4a 平台专属 |
+| `GET /system/webhook/event/list` | 200 | §2.4b 事件目录 |
+| `GET /sso/jwks` / `/.well-known/openid-configuration` | 200 / 200 | §2.8 协议面（公开端点不受租户谓词影响） |
+| 12 条核心列表链路（user/role/menu/dept/dict/config/online/notice/tenant/backup/ipLocation/oauth-client） | 全部 200 | 无回归 |
+| **锁屏解锁连续错误 6 次** | 第 1–4 次 **401**、第 5–6 次 **429** | §2.13 修复生效（改前恒 401、可无限猜） |
+| 共享配额取证 | `sys_shared_kv` 的 `login_fail:admin` = **5**，且**登录接口读到它并返回 429** | 证明解锁与登录共用同一把锁/配额（正是 §2.13 的设计目标）；清理后登录恢复 200 |
+
+> **一处刻意的设计确认**：解锁失败写的是 `login_fail:` 族（不是新键），所以它会**消耗
+> 登录的 5 次配额**——这正是"两处共享配额、不能靠换端点拿双倍尝试次数"的目标。
+> 真机上先解锁失败 5 次再登录会被 429 挡住，是本轮**预期行为**而非缺陷。
+
+---
+
+## 10. 结论
 
 - 后端 17 项（5 P1 + 12 P2，含 1 项判据自纠与 1 项四副本收敛）+ 前端 8 项（3 P1 + 5 P2）
   全部当轮闭环，**无挂账、无 TODO/占位/mock**。
