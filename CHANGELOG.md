@@ -5,6 +5,64 @@
 
 ## [Unreleased]
 
+## 2026-12-14 — b481：前端竞态/分页判据的采集面缺口 + 后端裸 `cfg(test)` 剥离收敛
+
+### 修复：前端（功能缺陷 / 写侧竞态）
+
+- **回收站翻页失效**（P1）：`recycle/index.vue` 的分页回调绑 `handleQuery`，而后者含
+  `queryParams.pageNum = 1`（筛选语义）⇒ 点「下一页」页码被重置回 1 并重取，
+  **用户永远翻不到第 2 页**（全仓 41 处 `@pagination` 里唯一绑错的一处）。
+  新增只清选择、不动页码的 `handlePageChange`（保住 b437"翻页后不得留上一页的选择"，
+  去掉页码重置）。**关键**：b437 的判据当时钉的是「必须绑 `handleQuery`」这一**实现方式**，
+  把缺陷钉成了"正确形态"——判据已改为守行为不变式四条（不得重置页码 / 必须清选择 /
+  不得是筛选函数 / 采集面自检）。
+- **`handleAdd` 未取票 ⇒ 新增弹窗被编辑响应污染**（P1）：`user/index.vue` 与 `menu/index.vue`
+  的「新增」自己也在取数（拉岗位/角色下拉、拉上级树），但只 `invalidate` 作废旧票、
+  **自己不取新票** ⇒ 它在飞期间点「编辑 B」，随后新增的响应后到时无票可判，
+  照样 `open = true` + `title = 新增`，而表单里已是 B（含主键）⇒ 提交按主键分流到
+  **更新 B**（与 b181 修掉的 handleUpdate 同族、方向相反）。`role/index.vue` 在 b478 已修，
+  这两页是"单条修了、批量漏了"。判据 ⑪ 按**事实派生**（invalidate 后仍有在飞请求的函数
+  必须自取票 + 判票），不维护站点表——站点表只能覆盖"已经被人想到"的站点。
+- **本地切片分页缺页码收敛**（P2）：`CacheKeys.vue` 清除 key 后 `getCacheKeys()` 无参
+  ⇒ 不重置 `keyPage`，末页最后一条清掉后停在空页（可复现）；`authRole.vue` 同族结构性缺口。
+  补 `clampPageToRowCount` + `watch`（与 `monitor/online` 同形）。服务端分页的
+  `pageAfterEmptyResult` 看不见这种越界：行数仍非 0，只是不再填满当前页。
+- **事件目录裸计数器**（P2）：`EventCatalogSection.vue` 的 `let eventCatalogReqId = 0`
+  是全仓最后一处裸请求计数器（形状锁只认 `seq` / `listRequestId`，它名字对得上、形态对不上），
+  且缺 `invalidate()` ⇒ `@open` 每次打开都重拉时，上一次关闭前在飞的响应仍可落地。
+  换 `createLatestGuard()`；形状锁扩 `xxxReqId` / `xxxRequestId` 一族。
+- **流程设计器删除后停在空页**（P2）：`handleRemove` 后调 `load()` 无删空回退。
+  此前没被 B 规则抓到，是因为那条规则的采集面要求页面声明 `getList`，而本页叫 `load`。
+
+### 修复：后端（判据采集面）
+
+- **9 处判据用裸 `find("#[cfg(test)]")` 剥生产视图**（P2）：`prod_scan::cut_at_test_attr`
+  在 b365 已正确处理 item 级 vs mod 级，但一直是私有的，于是 9 处判据各自写了裸 `find`。
+  实测**今天全部安全**（首个 `#[cfg(test)]` 恰好都是 mod 级），但那是"碰巧没坏"——
+  加一个 item 级标记就会静默切掉其后全部生产码（b362/b368/b472 同一坑已踩三次）。
+  `cut_at_test_attr` 提升为 `pub fn`，9 处全部收敛 + 判据钉住。
+
+### 判据（新增 6 条 / 扩 2 条）
+
+- `recycleSelection.guard.test.ts`：②-a/②-b/②-c/②-d 四条（由钉字面量改为守行为不变式）。
+- `latestRequest.guard.test.ts`：⑪ invalidate 后仍有在飞请求必须自取票判票（派生面）；
+  ③ 形状锁扩 `xxxReqId` 一族 + 反向断言（局部变量名不得误报）。
+- `localSlicePagination.guard.test.ts`（新）：本地切片分页必须 `clampPageToRowCount` 且在 `watch` 内。
+- `rowShrinkPagination.guard.test.ts`（新）：能减少行数的手写分页页必须做删空回退
+  （判据形式三选一，先量后写；配采集面自检 + 豁免腐化检查）。
+- `prod_scan::selftests::bare_cfg_test_stripping_is_not_used_in_judges`：全仓不得再出现裸剥离。
+
+**变异验证 11/11 全红**，其中 3 条是判据自己的错被变异/自检抓回后修正：
+⑪ 漏 `.then(` 形态（user 页是 promise 链）、localSlice 的 watch 正则跨不过空参 `()`、
+F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变异当场证伪）。
+
+### 方法论沉淀
+
+- **已有判据可以把缺陷钉成"正确形态"**：b437 的判据要求「分页必须绑 `handleQuery`」，
+  而 `handleQuery` 会重置页码 ⇒ 修缺陷必须先改判据。判据要守行为不变式、不守实现方式。
+- **判据扫不到 = 判据失效**：F7 的判据第一版用 `strip_test_code: true`，而那 9 处裸剥离
+  本身就在测试段里 ⇒ 采集面自检不能只查"扫到多少文件"，还要查"被审对象所在的区段真的在面里"。
+
 ## 2026-12-12 — b478：SSO/auth 安全边界 + 权限面假入口 + 前端一次提交三处不闭环
 
 ### 修复：后端（安全边界 / 权限面）
