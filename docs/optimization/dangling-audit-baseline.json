@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T17:45:28Z",
+  "generatedAt": "2026-12-13T17:33:57Z",
   "repos": {
     "": [
       {
@@ -337,6 +337,7 @@
         "58730aa7b2ccc770c86ff430b8447f139d38a769",
         "5951e35012a1af21a4b41b2b4abf9c7fbe789b40",
         "59beea1fa2cb836a035d6c69d914aecc91bff74f",
+        "5a2ba64437fe4b10562700c66b49fac9230ac002",
         "5b45c45466371171ae90b74a2c180fbe90b31c23",
         "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
@@ -358,6 +359,7 @@
         "656bdede139b6c759ab3d55191ba513935510829",
         "65f8b9342272f7b55e5c9ea25c344b764d3e6da5",
         "67ad532af50301299c562ed766c3a86fa08486de",
+        "6a9db8bcae25b53da3bb50255c4b8e93210a2907",
         "6acadb5c0cea3afed5d111a2798e2b0a0ff76b38",
         "6be5bdb77f42f4e7629288af3fe1e774d3100b11",
         "6c11ed041047d71ca62115e9f064f8d4d626a995",
@@ -402,6 +404,7 @@
         "8a9cf4ec234e998899288590b5b944ca49736435",
         "8af3bd0d6aac806ed3b835a43b5c7ba34b74e08e",
         "8be768ecc0af3d3a3d87f6c64ee1ba714ec69b23",
+        "8bfc0e040c192aeeed08f849ae204f94921a074e",
         "8d32f4828e84d2bbc76b545f9a864e8a67379a47",
         "8ef62ca2769eb50938cc24d737f7525e37eb74d0",
         "8fdcecd9c304fcbf719fe187b90186da914e14ad",
@@ -447,6 +450,7 @@
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "b5b113045261db12a1ee3897339a736ff2953cc8",
         "b61568833f7b19f63d7e828c4d28aafe73a59def",
+        "b62c24e422c8d2530d6832bb83d30f1695b0818e",
         "baa7e18c2d3f48a9f589a6ce84eb520428044022",
         "bb5092ddd4efe007875ba43677ae73e64c527a04",
         "bb578a98df819e86ab1eda896114e0c672784526",
@@ -482,6 +486,7 @@
         "d3d42c8c47926a56b4a80d4f508e79e10fa45713",
         "d6ca04e035f3db141be13f1e630509e4f15be89b",
         "d8cc708eea4d52ae8674b8755c8431d03f3dfffd",
+        "d8ef439fa26dbeb1bf82589015e9a49486c7f97d",
         "dbfdcf6cd02e9103e75d9ed26be33970b9fc7ec4",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
         "dcad94f7081e691be8ad467ca7e37e23e136352c",
@@ -892,6 +897,11 @@
     "6ba85c4f995accad832564cce20f1e22e35fb0ea": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 2baf95c fix(frontend,b477): 报表快照预览取数竞态 + 流程条件留空静默丢弃`）。git rev-parse 6ba85c4^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 6ba85c4 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。",
     "3d5fa378423342e9a542e156d0504051ff36771e": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: a632a75 fix(frontend,b478): 取数清选择集 + 取消走确认 + 详情缺载荷不开框 + 三处状态不闭环`）。git rev-parse 3d5fa37^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf（与 HEAD^{tree} = 897a6559c36eb482a505b67b0b2872cf0ad4a8cf 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only 3d5fa37 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 87a9cb2），merge-base --is-ancestor 逐枚核对可达。",
     "dbfdcf6cd02e9103e75d9ed26be33970b9fc7ec4": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: 91b6b59 feat(webauthn,b478): passkey 登录透传 TOTP 码（配合后端第二因素校验）`）。git rev-parse dbfdcf6^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06（与 HEAD^{tree} = 4130e6a3022412765ebe5ed32f93f73309d86b06 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only dbfdcf6 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip b0bb2a7），merge-base --is-ancestor 逐枚核对可达。",
-    "e918e62cd31db9fc9154d052c858528ab0be3c04": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: b65534a fix(e2e,b478): 自检夹具清理失败不再把整条判据打成 EXIT=1`）。git rev-parse e918e62^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac（与 HEAD^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only e918e62 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 8bfc0e0），merge-base --is-ancestor 逐枚核对可达。"
+    "e918e62cd31db9fc9154d052c858528ab0be3c04": "b478 提交时 lint-staged 留下的备份（基于 `WIP on main: b65534a fix(e2e,b478): 自检夹具清理失败不再把整条判据打成 EXIT=1`）。git rev-parse e918e62^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac（与 HEAD^{tree} = 19ca00ab016539adaaad27b4eb1980daf78a44ac 不同属常态：备份是「提交前暂存区快照」，提交内容 = 备份内容 + 可能的格式化/后置修补）；git diff --name-only e918e62 HEAD 共 0 文件，均为同批提交内的格式化或后续修补所覆盖。已并入 refs/archive/lint-staged-backups（tip 8bfc0e0），merge-base --is-ancestor 逐枚核对可达。",
+    "5a2ba64437fe4b10562700c66b49fac9230ac002": "b481 提交 de2bf6b（本地切片分页补页码收敛）时 lint-staged 留下的备份，备份对象是 WIP 7628680667ae1af142c606410ac9743ffcb1548a。内容已逐文件核：该 WIP 相对其父改了 2 个文件（src/views/flow/designer/index.vue、src/views/system/webHook/EventCatalogSection.vue），两个文件的 blob 与 HEAD 逐一相同（git rev-parse <wip>:<f> == HEAD:<f>）⇒ 零内容损失。本归档提交的 tree = 40a18ed65e8f0667443744c049c77b59d9603471 = 最终提交 814961a 的整树。",
+    "6a9db8bcae25b53da3bb50255c4b8e93210a2907": "b481 提交 fcc1f87（回收站分页回调）时 lint-staged 留下的备份，备份对象是 WIP b835ce3e50e9f9a3d6832cbae3e6f5b9f2cdda4f。内容已逐文件核：该 WIP 相对其父改了 9 个文件，全部 9 个文件的 blob 与 HEAD 逐一相同 ⇒ 零内容损失。本归档提交的 tree = 40a18ed65e8f0667443744c049c77b59d9603471 = 最终提交 814961a 的整树。",
+    "8bfc0e040c192aeeed08f849ae204f94921a074e": "b478 遗留的第二批归档（当时未登记进 archived 段，b481 补登）。其 tree = 19ca00ab016539adaaad27b4eb1980daf78a44ac，与提交 37f30ba4e888b489bbc5de08afcb5fa9c96e860f（test(frontend,b479): 钉住 clearSelection 与 reserve-selection 的语义边界）的整树逐字符相同 ⇒ 内容已随该提交落地，本归档仅恢复可达性。原始 WIP 为 e918e62cd31db9fc9154d052c858528ab0be3c04（WIP on main: b65534a fix(e2e,b478)），其 index 提交 66a14b67 同树。",
+    "b62c24e422c8d2530d6832bb83d30f1695b0818e": "b481 提交 fcc1f87（回收站分页回调）时 lint-staged 留下的备份，备份对象是 WIP 15152d28f6fd0049c43fb2e37318c8bbd714182f。内容已逐文件核：该 WIP 相对其父改了 7 个文件，全部 7 个文件的 blob 与 HEAD 逐一相同 ⇒ 零内容损失。本归档提交的 tree = 40a18ed65e8f0667443744c049c77b59d9603471 = 最终提交 814961a 的整树。",
+    "d8ef439fa26dbeb1bf82589015e9a49486c7f97d": "b481 提交 298299d（事件目录裸计数器换 createLatestGuard）时 lint-staged 留下的备份，备份对象是 WIP a2b6c1d84c58aaea01ad9d5860a1e132335cdf3f。内容已逐文件核：该 WIP 相对其父改了 3 个文件（stepby-vue/scripts/verify_b481_recycle_mutations.py、src/views/flow/designer/index.vue、src/views/rowShrinkPagination.guard.test.ts），三个文件的 blob 与 HEAD 逐一相同 ⇒ 零内容损失。本归档提交的 tree = 40a18ed65e8f0667443744c049c77b59d9603471 = 最终提交 814961a 的整树。"
   }
 }
