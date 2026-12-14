@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T20:18:27Z",
+  "generatedAt": "2026-12-14T21:42:06Z",
   "repos": {
     "": [
       {
@@ -485,6 +485,7 @@
         "c9ee95e8d10e0d7aa6871856061560b644900d55",
         "ca91c5d60639ab61a0aa954e51bb0e4111f83a0a",
         "cb56475dc872afb3a7fb4101a98b97777fed0ce6",
+        "cc48a639f419f3c4d7a43774b29146d35f4de7ee",
         "ccaaf092e2a512a48252fab719f37276e0481e21",
         "ce0f9928dddd06ec506bed21da7564ac2effedf5",
         "ce6d16f94c37ec07924d31f25f28ee6e2227d67c",
@@ -550,7 +551,7 @@
         "ff7dab7c5a0814c9415aa8e8d3bd18d0c7ce46f7"
       ],
       "note": "曾悬挂、已并入归档引用；由 --update-baseline 逐枚核对后登记",
-      "tip": "71f1dd9fd4a748d115acffd14eaea31a1c37a5ea"
+      "tip": "2666baf8fea91d09771727dbd8cf172aa7ebbc38"
     }
   },
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
@@ -918,6 +919,7 @@
     "9f56004e07b17482b0f59fbcb37a3001a50de377": "b482 补主通道判据时 `git commit --amend` 取代掉的旧提交（stepby-axum）。它被 870fb39b21441df2a2e2e290392924510fcc4263 取代，原因只是 clippy `field_reassign_with_default` 的测试构造语法修正：`git diff 9f56004 870fb39 --stat` = `src/middleware/page_num_notice.rs | 13 +++++++++----`（9 insertions / 4 deletions），**新提交是旧提交的超集** ⇒ 旧提交零独有内容。",
     "86816c3b08fcb6103a08b37cef7b11251098d83c": "b483 提交 c812350 时 lint-staged 留下的备份（WIP on main: 154e5ee）。该 WIP 相对父提交只改 2 个文件：src/views/system/user/profile/passkeys.vue 与 passkeysRace.test.ts（共 147 insertions / 1 deletion）。逐文件核对：`git diff --stat 86816c3 HEAD -- <两个文件>` 输出为空，两个 blob 与 HEAD 逐字符相同；`git diff --name-only 86816c3 HEAD` 也为空 ⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip bccc220 与本枚为父生成归档包装 306bd75，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "6254327a2d0a8efa728e911244ac8f9bf86bebc9": "b484 提交 5371a7c 时 lint-staged 留下的备份（WIP on main: c812350），备份的正是本轮 7 个前端文件改动（167 insertions / 15 deletions）。`git rev-parse 6254327^{tree}` = b436d887a46f2f3653835a3eb094fabc64bdfecc，与 HEAD(5371a7c)^{tree} **逐字符相同**；`git diff --name-only 6254327 HEAD` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 306bd75 与本枚为父生成归档包装 0b7d7fd，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
-    "7e318b8a410afeb497073a87733b9ecfb087e6b4": "b486 提交 ff905ef 时 lint-staged 留下的备份（WIP on main: 5371a7c），备份的正是本轮 10 个前端文件改动（137 insertions / 14 deletions）。`git rev-parse 7e318b8^{tree}` = 514974b8b16a3dbc225eb361f8685d6bce1b2e89，与 HEAD(ff905ef)^{tree} **逐字符相同**；`git diff --name-only 7e318b8 HEAD` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 0b7d7fd 与本枚为父生成归档包装 a2d0c2e，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
+    "7e318b8a410afeb497073a87733b9ecfb087e6b4": "b486 提交 ff905ef 时 lint-staged 留下的备份（WIP on main: 5371a7c），备份的正是本轮 10 个前端文件改动（137 insertions / 14 deletions）。`git rev-parse 7e318b8^{tree}` = 514974b8b16a3dbc225eb361f8685d6bce1b2e89，与 HEAD(ff905ef)^{tree} **逐字符相同**；`git diff --name-only 7e318b8 HEAD` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 0b7d7fd 与本枚为父生成归档包装 a2d0c2e，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
+    "cc48a639f419f3c4d7a43774b29146d35f4de7ee": "b487 提交 5a9d90b 时 lint-staged 留下的备份（WIP on main: ff905ef），备份的正是本轮 1 个前端文件改动（11 insertions / 3 deletions）。`git rev-parse cc48a63^{tree}` = f47784e04b8ea9f2e012bc141ad80a7e5132ffc4，与 HEAD(5a9d90b)^{tree} **逐字符相同**；`git diff --name-only cc48a63 HEAD` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 71f1dd9 与本枚为父生成归档包装 2666baf，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
   }
 }

@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b487：导出端点 OpenAPI 分页契约收口
+
+### 修复：后端（OpenAPI 契约）
+
+- **导出文档宣传了运行时不存在的分页**（P2）：15 条已文档化 `/export` 路径中 13 条仍列
+  `pageNum/pageSize`，而导出 service 只把 `PageDomain` 用于排序，`LenientForm` 不消费分页。
+  新增 `docs.rs::strip_export_pagination_params`，在 `openapi_spec()` 注入 bearer 后按
+  `/export` 路径统一裁剪 path-level 与八种操作参数；列表端点不受影响。
+- 新增 `tests/openapi_export_pagination.rs`：直接调用 `openapi_json()` 校验对外 JSON，
+  覆盖“所有已文档化导出无分页 + 导出操作数 ≥15 + `/system/user/list` 仍保留分页”。
+- 修复 `page_num_notice.rs` 的 `MAX_PAGE_NUM` 失效 intra-doc 链接（`cargo doc -D warnings`）。
+- 修复 `build.rs` 的版本元数据陈旧：监听 git reflog，commit/checkout 后重新计算
+  `GIT_HASH/GIT_DIRTY`，避免二进制长期报告旧提交。
+
+### 修复：前端（判据随行为更新）
+
+- b486 把导出成功提示嵌入 `if (saved) { ... truncated ? 警告 : 成功 }` 后，
+  `downloadOutcome.guard.test.ts` 的 R4 仍钉旧的一行式提示，全量 vitest 计数为 0。
+  锚点改为“保存闸门 + 截断/成功两个出口”，钉行为不变式而非实现写法。
+
+### 判据（变化面）
+
+- `cargo test --test openapi_export_pagination`：1 passed；`cargo check --lib --tests`、
+  `cargo clippy --lib --tests -- -D warnings`、`cargo fmt --check`、`cargo doc` 均 PASS。
+- 前端 `downloadOutcome.guard.test.ts` 8 passed；Prettier / ESLint PASS。
+- 真机：`/api-docs/openapi.json` 15 条导出 / 15 个操作 / 0 条分页参数；
+  `/system/user/list` 仍含 `pageNum,pageSize`；`/system/role/export` 带与不带
+  `pageNum=999&pageSize=1` 的响应均为 5,969 bytes 且 SHA-256 相同。
+- 门禁：`docgate` PASS、`vitest` 全量 PASS（391 文件 / 3,525 用例）；`libtest` / `tsexport`
+  在本机 Windows 因 `rustc` 内存不足未完成（非编译诊断），CI/Linux 应正常执行；
+  `openapi_route_audit.py` PASS；悬挂审计 33 枚已知、无新增。
+
 ## 2026-12-15 — b486：租户数据包截断必须随响应出站
 
 ### 修复：后端（备份契约）
