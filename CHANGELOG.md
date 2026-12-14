@@ -5,6 +5,59 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b484：每页条数钳制的归属信号 + 导出死分页清理 + 陈旧守卫修复
+
+### 修复：后端（分页契约 / 导出 DTO）
+
+- **`pageSize=0` 不再被伪装成钳制**（P2）：b431 把 0 归一为下限 1，但
+  `note_page_size_clamp(0, 1)` 仍记录为钳制，中间件回 `x-page-size-clamped: 1`，
+  分页器会被拉到"每页 1 条"。判据与页码侧统一为 `requested <= actual ⇒ 不记录`；
+  中间件再加 `requested > actual` 才写头。
+- **条数钳制增加归属头 `x-page-size-requested`**（P2）：`x-page-size-clamped` 是全局
+  广播，`Pagination` 被 50 个页面共用，旧 `!==` 判据会把一个页面的 1000→100 钳制
+  写到另一个页面的 10/200 上。中间件在钳制时成对下发实际值与请求值，前端据此确认
+  "这条信号是否属于本控件"。
+- **CORS expose 增加归属头**（P2）：漏 expose 时跨域部署下浏览器不把该头交给 JS，
+  归属判断静默失效；`router/mod.rs` 与对应形状锁同步。
+- **操作日志导出删除死分页字段**（P3）：`OperLogExportDto` 的 `pageNum/pageSize`
+  从未被 service 读取，handler 里还有一遍死 clamp；删除字段与死计算，handler 固定
+  全量取数，截断仍由 `X-Export-Truncated` 表达。前端导出处不再发送这两个字段。
+
+### 修复：前端（分页信号作用域 / 契约守卫）
+
+- **`Pagination` 只按归属信号收缩**（P2）：`requested === undefined` 直接返回，
+  `pageSize !== requested` 返回，只有当前值大于实际值才改写；不再回退成"只收缩"，
+  因为无身份信号仍可能压掉别的 keep-alive 页面。
+- **`useCrudTable` 同判据**（P2）：页码与每页条数都只向下纠正；条数还要求
+  `__pageSizeRequested` 与当前 `pageSize` 一致。
+- **陈旧守卫修复**（P2）：`pageSizeClamped.guard` 的 L3b 在 b483 重构后仍断言
+  `PAGE_SIZE_CLAMP.scope(` 出现在中间件（实际已收进 `common/page.rs`），本身会红；
+  改为只扫描生产段、钉真实调用表达式 `page::run_with_clamp_report(next.run(req))`，
+  并在 `page.rs` 生产段钉 scope 与取记录。变异 M3 首次仍绿——测试代码与文档注释
+  里的同名字面量替生产接线作了证；收紧到"生产段 + 完整表达式"后才红。
+- **归属头跨仓守卫**（P2）：L3c 增加 CORS 清单断言，新增 L3d 钉前端读取与后端
+  `from_static` 的字面量逐字相同。
+
+### 判据（变化面）
+
+- 后端 `page_num_notice::` 9 条、`common::page::` 22 条通过；新增/改写
+  `pageSize=0` 报告层与端到端"不出两个条数头"断言。
+- 前端 `Pagination` 9 条、`useCrudTable` 103 条、两条静态守卫 15 条，合计 127 条。
+- `vue-tsc --noEmit`、ESLint、Prettier、`cargo fmt --check`、
+  `cargo clippy --lib --tests -D warnings` 均无新增失败；文档门禁 11 项、
+  前端门禁 5 项、OpenAPI 门禁 2 项、后端 `fmt`/`clippy` 各 1 项全部 PASS。
+- 三次变异（删归属判断 / 把下限归一误报为钳制 / 中间件绕过统一作用域）均变红，
+  还原后 SHA256 与注入前一致。M3 首次暴露"测试/注释替生产接线作证"的假绿，
+  已把守卫收到生产段与完整调用表达式。
+- 真机探针（新二进制）：`operlog/list?pageSize=1000` 回实际 100 / 请求 1000；
+  `pageSize=0` 两个条数头都不出现；`dataRule/list?page=2000&size=500` 三头齐全；
+  边界 `pageNum=1000&pageSize=100` 无头；导出带 `pageSize=1` 仍返回 313KB 全量
+  xlsx（分页字段确实被忽略）。
+- 悬挂审计：b483 WIP `86816c3` 零独有内容，归档包装 `306bd75` 恢复可达，
+  `archived` 登记 303 枚；复跑 33 枚已知、无新增。
+- graphify 0.9.130 已是最新；补装 `tree-sitter-sql` 后重建图谱：
+  43,845 nodes / 91,730 edges，SQL 解析告警消失。
+
 ## 2026-12-15 — b483：分页钳制信号同源 + 通行密钥取数竞态 + spawn 判据窗口
 
 ### 修复：后端（分页契约 / 运行时）
