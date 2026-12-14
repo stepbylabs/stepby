@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b488：OpenAPI operationId 全局唯一化
+
+### 修复：后端（OpenAPI 契约）
+
+- **330 个操作里有 113 个共用 17 个重复 `operationId`**（P2）：`list` 被 23 个端点共用，
+  `remove` 17 个、`export` 12 个、`add`/`edit` 各 11 个。OpenAPI 3.0 要求
+  `operationId` 全局唯一，重复会让 SDK/客户端生成器方法覆盖或生成失败。
+  新增 `docs.rs::disambiguate_operation_ids`，在文档生成后只对“缺失/空/重复”的 ID
+  按 `method + path` 派生稳定 snake_case；原有 217 个唯一 ID 保持不变。
+- 生成规则覆盖八种 HTTP 方法；路径参数去花括号、camelCase 转下划线、
+  非法字符折叠，冲突追加 `_2`/`_3`。示例：`GET /system/user/list` →
+  `get_system_user_list`，`PUT /monitor/webHook/{id}/status` →
+  `put_monitor_web_hook_id_status`。
+- 新增契约测试 `tests/openapi_export_pagination.rs::operation_ids_are_unique_and_stable`：
+  直接调用对外 `openapi_json()`，断言 330+ 操作全部非空且全局唯一、固定样例映射正确、
+  原本唯一的 `/login` 保持 `login`。
+- 移除 `common/atomic_write.rs` Linux 下未使用的 `OpenOptionsExt` 导入（编译警告）。
+
+### 判据（变化面）
+
+- `cargo fmt --all -- --check` PASS。
+- 真实 b487 文档离线模拟：`operations=330`、`original_unique_ids=217`、
+  `duplicate_groups=17`、`changed_operations=113`、`final_unique_ids=330`。
+- 独立 probe crate 编译并运行通过，验证 `get /getInfo` 与
+  `put /monitor/webHook/{id}/status` 的映射，以及文档级消歧（两个 `list` →
+  `get_a_list` / `get_b_list`，唯一 `login` 不变）。
+- 本机 Windows / WSL 的完整 crate 编译均被 `rustc` 进程内存上限打断
+  （`memory allocation ... failed` / 退出 `0xc0000409`，无 `error[E...]`）；
+  将 `docs.rs` 回退到 b487 基线后 WSL 仍在同一位置失败，确认是环境限制而非本次代码。
+  因此 `cargo test --test openapi_export_pagination` 未在本机产出通过结果，
+  需在 CI/内存充足环境复跑；详见台账 §6.2。
+
 ## 2026-12-15 — b487：导出端点 OpenAPI 分页契约收口
 
 ### 修复：后端（OpenAPI 契约）
