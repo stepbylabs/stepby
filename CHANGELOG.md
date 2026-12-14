@@ -33,7 +33,7 @@
   `queryParams.pageSize`（**不重发**）；`Pagination` 纠正控件并卸载退订；
   i18n 增 `common.pageSizeClamped`（zh/en，`{max}` 占位）。
 
-### 判据（新增 5 条）
+### 判据（新增 6 条）
 
 - 后端 `common::i18n::tests::every_garde_field_has_a_display_label`：扫生产码里带
   **实际规则**的 `#[garde(...)]` 字段（括号配对，不认 `skip`），与标签表双向对账，
@@ -44,6 +44,9 @@
   "Notice Title"；嵌套路径 `columns.column_name` 取叶子「字段名」。
 - `middleware::page_num_notice::tests::page_size_clamp_is_recorded_inside_scope_only`：
   边界 100 不记录、101 记录为 `(101,100)`、作用域外静默忽略。
+- `middleware::page_num_notice::tests::page_size_clamp_is_reported_by_page_domain_limit`：
+  **列表端点的主通道**（`PageDomain::limit()`）也必须上报——变异验证发现上面那条只覆盖
+  `page_args` 通道，删掉 `limit()` 的上报调用时全套判据仍绿（b482 §5.5 M2-a）。
 - 前端 `src/utils/pageSizeClamped.guard.test.ts`：跨仓头名逐字同源、两处消费点、
   文案占位、task-local 作用域接线。
 

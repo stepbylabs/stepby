@@ -49,7 +49,7 @@ OpenAPI 对账 + 逐条回码核实。
 | # | 项 | 严重度 | 判据 |
 |---|---|---|---|
 | F1 | 参数校验错误把数据库列名（snake_case）透给用户 | P2（UX/i18n） | 后端 3 条（派生面覆盖锁 + 表一致性 + 真机形态回归）+ 前端无需改（后端已发人读文案） |
-| F2 | `pageSize` 被静默钳制、无任何信号（b432 同族另一半） | P2（可靠性/契约） | 后端 1 条（边界双向 + 作用域）+ 头名形状锁；前端 1 个守卫文件 + 2 条行为用例 |
+| F2 | `pageSize` 被静默钳制、无任何信号（b432 同族另一半） | P2（可靠性/契约） | 后端 2 条（`page_args` 边界与作用域 + `PageDomain::limit()` 主通道）+ 头名形状锁；前端 1 个守卫文件 + 2 条行为用例 |
 | F2b | **CORS `expose_headers` 漏了两个钳制头**（F2 四维检索派生） | P2（跨域部署才暴露） | 后端 1 条（清单形状锁 + 防自吞锚点）+ 前端守卫 L3c |
 
 **变异验证**：F1 的派生锁、F2 的边界判据各做一次"把实现改回缺陷形态"的注入，
@@ -239,7 +239,7 @@ GET ...?pageSize=0     -> rows.length = 1（b431 已定的下限语义，但同�
 |---|---|
 | `cargo test --lib common::error` | **21 passed**（含新增 `validation_error_uses_localized_field_labels`） |
 | `cargo test --lib common::i18n` | **24 passed**（含新增覆盖率锁与表一致性锁） |
-| `cargo test --lib middleware::page_num_notice` | **7 passed**（含新增边界/作用域/头名 3 条） |
+| `cargo test --lib middleware::page_num_notice` | **8 passed**（含新增 4 条：头名 / 边界与作用域 / `PageDomain::limit()` 主通道） |
 | `cargo test --lib router::tests::cors_exposes_pagination_clamp_headers` | **1 passed** |
 | `cargo test --lib common::page` | **20 passed**（分页单一事实源未受破坏） |
 | `cargo clippy -j 4 --workspace --all-targets -- -D warnings` | **0 警告**（首轮 4 条：2×collapsible_if + 1×question_mark + 1×rustfmt，已修） |
@@ -284,6 +284,22 @@ access-control-expose-headers:
 `nclaim` / `vitest` / `mdtable` / `mdsurfface` / `heading` 全部 PASS。
 `assertscan` / `dangaudit` / `vuetsc` 见收尾记录。未跑全量 libtest（b481 刚跑过全量 3189；
 本轮改动面已按模块逐个覆盖）。
+
+### 5.5 变异验证（"把实现改回缺陷形态"必须判红）
+
+| # | 变异 | 命令 | 实测 |
+|---|---|---|---|
+| M1 | `error.rs::From<garde::Report>` 改回 `format!("{path}: {err}")` | `cargo test --lib -- common::error::tests::validation_error_uses_localized_field_labels --exact` | **红**：`running 1 test` / `test result: FAILED. 0 passed; 1 failed`，失败文案是判据自己的断言「中文界面必须显示人读标签，实际: notice_title: 长度不能超过 5」 |
+| M2-a | `PageDomain::limit()` 删掉 `note_page_size_clamp(...)` 调用 | `cargo test --lib -- middleware::page_num_notice::tests::page_size_clamp_is_recorded_inside_scope_only --exact` | **绿（盲区实证）**：`1 passed` —— 既有判据只走 `page_args`/`page_args_capped`，而**列表端点的主通道是 `PageDomain::limit()`** ⇒ 删掉主通道上报，全套判据仍绿 |
+| M2-b | 同一变异（`limit()` 不上报）+ 本轮新增的主通道判据 | `cargo test --lib -- middleware::page_num_notice::tests::page_size_clamp_is_reported_by_page_domain_limit --exact` | **红**：`running 1 test` / `FAILED`，`left: None, right: Some((101, 100))`，失败文案「PageDomain::limit() 必须上报被替换的事实（否则列表端点全部静默）」 |
+| M3 | `request.ts` 成功分支删掉 `attachPageSizeClampNotice(...)` 调用 | `npx vitest run src/utils/pageSizeClamped.guard.test.ts` | **红**：`Tests 1 failed | 108 passed`，失败文案「提示调用必须写在成功分支里（4xx/5xx 走不到分页查询）」 |
+
+M2-a 是本轮**变异验证抓出来的真缺口**：原判据覆盖的是"自有上限通道"，而实际列表端点绝大多数
+走 `PageDomain::limit()`。已补 `page_size_clamp_is_reported_by_page_domain_limit`
+（边界不记录 / 超限记录实际值），并用 M2-b 证明它确实抓得到这个变异。
+
+三条都验证了"判据是活的"：用例真的被执行（`running 1 test`，不是 0 命中）、失败信息
+是判据自己的文案（不是编译错）、还原后工作树干净（`git checkout --` 后 `git status` 空）。
 
 ---
 
