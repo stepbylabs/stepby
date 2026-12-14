@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b486：租户数据包截断必须随响应出站
+
+### 修复：后端（备份契约）
+
+- **截断事实没有到达接口响应**（P2）：`export_tenant_package` 已把单表触顶表名写进
+  离线包体 `truncatedTables`，但 `BackupCreateVo` 没有该字段，平台/租户两个页面都只
+  提示“已导出”。新增 `truncated_tables`（序列化 `truncatedTables`，空数组不序列化），
+  从同一变量写入包体与响应，保持整库备份响应形状不变。
+- 新增序列化契约与接线锁：`backup_create_vo_surfaces_tenant_export_truncation`、
+  `tenant_export_body_wires_truncated_tables_into_response`。
+
+### 修复：前端（完整性提示）
+
+- **平台侧租户导出**与**租户自助导出**在响应带 `truncatedTables` 时改用警告，点名前三个
+  表名与总数，不再说“导出成功”；新增共用 `formatTruncatedTables` 与中英文案。
+- `TenantExportVo` 收敛为 `BackupCreateVo` 类型别名，避免同一返回形状两处漂移。
+
+### 判据（变化面）
+
+- 后端 `cargo test --lib backup_`：37 passed / 0 failed；`backup_create_vo` 2 passed、
+  `tenant_export_body` 1 passed。
+- 前端三个文件 19 passed（含平台/租户两条截断分支）；i18n 51 passed；`typecheck` PASS；
+  ESLint / Prettier / `cargo fmt` / `cargo clippy` PASS。
+- 真机：租户 2712 注入 50,001 行 `sys_user_pref` 后导出，响应返回
+  `truncatedTables:["sys_user_pref"]`；包体 `tableCounts.sys_user_pref=50000`。
+  无截断路径响应不含该字段；探针数据与 backup 记录已清理。
+
 ## 2026-12-15 — b485：告警/审计导出排序与列表同源
 
 ### 修复：后端（导出契约）
