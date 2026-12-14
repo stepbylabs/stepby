@@ -293,7 +293,7 @@ access-control-expose-headers:
 | M1 | `error.rs::From<garde::Report>` 改回 `format!("{path}: {err}")` | `cargo test --lib -- common::error::tests::validation_error_uses_localized_field_labels --exact` | **红**：`running 1 test` / `test result: FAILED. 0 passed; 1 failed`，失败文案是判据自己的断言「中文界面必须显示人读标签，实际: notice_title: 长度不能超过 5」 |
 | M2-a | `PageDomain::limit()` 删掉 `note_page_size_clamp(...)` 调用 | `cargo test --lib -- middleware::page_num_notice::tests::page_size_clamp_is_recorded_inside_scope_only --exact` | **绿（盲区实证）**：`1 passed` —— 既有判据只走 `page_args`/`page_args_capped`，而**列表端点的主通道是 `PageDomain::limit()`** ⇒ 删掉主通道上报，全套判据仍绿 |
 | M2-b | 同一变异（`limit()` 不上报）+ 本轮新增的主通道判据 | `cargo test --lib -- middleware::page_num_notice::tests::page_size_clamp_is_reported_by_page_domain_limit --exact` | **红**：`running 1 test` / `FAILED`，`left: None, right: Some((101, 100))`，失败文案「PageDomain::limit() 必须上报被替换的事实（否则列表端点全部静默）」 |
-| M3 | `request.ts` 成功分支删掉 `attachPageSizeClampNotice(...)` 调用 | `npx vitest run src/utils/pageSizeClamped.guard.test.ts` | **红**：`Tests 1 failed | 108 passed`，失败文案「提示调用必须写在成功分支里（4xx/5xx 走不到分页查询）」 |
+| M3 | `request.ts` 成功分支删掉 `attachPageSizeClampNotice(...)` 调用 | `npx vitest run src/utils/pageSizeClamped.guard.test.ts` | **红**：`Tests 1 failed / 108 passed`，失败文案「提示调用必须写在成功分支里（4xx/5xx 走不到分页查询）」 |
 
 M2-a 是本轮**变异验证抓出来的真缺口**：原判据覆盖的是"自有上限通道"，而实际列表端点绝大多数
 走 `PageDomain::limit()`。已补 `page_size_clamp_is_reported_by_page_domain_limit`
