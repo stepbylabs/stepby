@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b485：告警/审计导出排序与列表同源
+
+### 修复：后端（导出契约）
+
+- **告警规则导出忽略排序**（P3）：`export_rules` 收下 `orderByColumn/isAsc` 却固定
+  `id DESC`；页面按名称排序后导出的 xlsx 与屏幕顺序不同。导出改为复用列表的
+  `SORTABLE_COLUMNS` 与 `parse_direction`，仓储 `find_all_filtered` 增加 `sort` 参数。
+- **审计变更导出忽略排序**（P3）：`export_changes` 同样固定 `id DESC`；改为与
+  `get_change_page` 共用同一套排序白名单，CSV 行序与页面一致。
+- **新增全服务静态锁**（P2）：`export_query_services_honour_sort_whitelist` 扫描生产
+  `src/service` 中所有收 `QueryDto` 的 `export_*`，要求同时出现
+  `PageDomain::from(` 与 `resolve_column`；带合成违规/合规控制组，防止新增导出再漏。
+
+### 判据（变化面）
+
+- `cargo test --lib export_`：134 passed / 0 failed。
+- `cargo test --lib sort_whitelist`：3 passed / 0 failed（告警、审计、静态锁）。
+- `cargo clippy -j 4 --workspace --all-targets -- -D warnings` PASS（1m51s）；
+  `cargo fmt --all -- --check` PASS。
+- 变异：把两个仓储的排序分支改成忽略 `sort` 后，两条 `honours_sort` 行为测试变红；
+  脚本按 `find_all_filtered` 函数区间修改，`read_bytes`/`write_bytes` 还原并核对 SHA256。
+- 真机探针：告警导出 `orderByColumn=name&isAsc=asc` 得到
+  `b485-alpha → b485-mu → b485-zeta`；审计导出 `orderByColumn=table_name&isAsc=asc`
+  得到 2732 行、表名列 `sorted=True`。探针告警规则已清理，DB 残留 0。
+
 ## 2026-12-15 — b484：每页条数钳制的归属信号 + 导出死分页清理 + 陈旧守卫修复
 
 ### 修复：后端（分页契约 / 导出 DTO）
