@@ -74,6 +74,7 @@ b485 台账留下的下一轮线索是“其余导出 DTO 的 OpenAPI 是否仍�
   - `tableCounts.sys_user_pref = 50000`
   - `tables.sys_user_pref` 实际 50000 行
 - 探针数据与 backup 586/587 已清理，`sys_user_pref` 租户 2712 行数为 0，`sys_backup_log` 中 586/587 均为 0。
+- 提交后复跑 `python scripts\dangling_audit.py`：stepby-vue 本轮 lint-staged 备份 `7e318b8` 与最终提交树哈希相同（`514974b…`），已并入归档引用并登记；基线归档 304→305，33 枚已知不可达、无新增。
 
 ## 4. 同类横向检索（四维）
 
