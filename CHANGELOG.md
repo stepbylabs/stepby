@@ -5,6 +5,48 @@
 
 ## [Unreleased]
 
+## 2026-12-14 — b482：参数校验字段显示名 + `pageSize` 钳制信号
+
+### 修复：后端（i18n / 接口契约）
+
+- **参数校验错误把数据库列名透给用户**（P2）：`impl From<garde::Report>` 直接
+  `format!("{path}: {err}")`，真机 `POST /system/notice` 超长标题返回
+  `{"msg":"notice_title: 长度不能超过 50"}`——界面写的是"公告标题"，用户找不到这个
+  输入框；英文用户则看到同一串 snake_case 标识。新增 `VALIDATION_FIELD_LABELS`
+  （182 条 zh/en 标签，覆盖生产码里 **174 个**带实际 garde 规则的字段）+
+  `validation_field_label` / `camel_case`：嵌套路径取叶子
+  字段名，未登记字段回退 camelCase，结构体级 `custom`（空路径）原样输出。
+- **`pageSize` 被静默钳制**（P2，b432 同族缺口的另一半）：`PageDomain::limit()` 把
+  `pageSize` 钳到 `MAX_PAGE_SIZE`（100），此前响应里没有任何信号——`rows.length === 100`、
+  分页器仍写"每页 1000 条"，用户按这个数字估算覆盖面时会漏看数据。改为**真正执行钳制的
+  代码**经 task-local 上报（`common::page::note_page_size_clamp`），中间件写
+  `x-page-size-clamped: <实际条数>`；`page_args_capped` 的自有上限同样上报真实值
+  （信号与事实同源，中间件不去猜阈值）。
+- **CORS `expose_headers` 漏了两个钳制头**（P2，横向检索发现）：`x-page-num-clamped`
+  （b432）与 `x-page-size-clamped` 都只写了响应头、没进 `expose_headers` 清单——同源部署
+  测不出来，跨域部署下浏览器不给 JS 看，两条提示会一起静默消失。已补齐并加形状锁。
+
+### 修复：前端（分页钳制消费）
+
+- `request.ts` 新增 `onPageSizeClamped` / `attachPageSizeClampNotice`：每会话提示一次，
+  并把实际条数挂到响应对象（`__pageSizeClamped`）；`useCrudTable` 纠正
+  `queryParams.pageSize`（**不重发**）；`Pagination` 纠正控件并卸载退订；
+  i18n 增 `common.pageSizeClamped`（zh/en，`{max}` 占位）。
+
+### 判据（新增 5 条）
+
+- 后端 `common::i18n::tests::every_garde_field_has_a_display_label`：扫生产码里带
+  **实际规则**的 `#[garde(...)]` 字段（括号配对，不认 `skip`），与标签表双向对账，
+  带采集面地板（≥120 字段）——新增校验字段不登记即红。
+- `validation_field_labels_are_unique_and_translated`：键唯一、双语非空、规模地板。
+- `common::error::tests::validation_error_uses_localized_field_labels`：合成 DTO 走
+  `validate` → `ServiceError`，断言 zh 含"公告标题"且**不含** `notice_title`、en 含
+  "Notice Title"；嵌套路径 `columns.column_name` 取叶子「字段名」。
+- `middleware::page_num_notice::tests::page_size_clamp_is_recorded_inside_scope_only`：
+  边界 100 不记录、101 记录为 `(101,100)`、作用域外静默忽略。
+- 前端 `src/utils/pageSizeClamped.guard.test.ts`：跨仓头名逐字同源、两处消费点、
+  文案占位、task-local 作用域接线。
+
 ## 2026-12-14 — b481：前端竞态/分页判据的采集面缺口 + 后端裸 `cfg(test)` 剥离收敛
 
 ### 修复：前端（功能缺陷 / 写侧竞态）
