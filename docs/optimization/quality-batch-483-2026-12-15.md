@@ -241,4 +241,23 @@ cluster 条目。还原后源码哈希与注入前一致（`page=CDDE…F11C`、
 
 ## 7. 文档、悬挂提交与提交
 
-（待填）
+**文档**：本台账、`CHANGELOG.md` b483 段、`.workbuddy/memory/CURRENT.md`（本地续跑记忆，
+仓库 `.gitignore` 忽略）与 `scripts/rust_hygiene_scan.py` 的 QUALIFIED 条目同步更新。
+
+**悬挂提交审计**：`python scripts/dangling_audit.py` 跑完，合计 **33 枚，与基线一致，
+无新增不可达提交** ⇒ 不需要重做 b86 §12 的内容回查。根仓 5 枚、axum 2 枚、vue 26 枚
+（含 `refs/archive/lint-staged-backups` 覆盖的 302 枚归档提交，逐枚 `rev-list` 核对）。
+
+**测试/门禁复跑**（变化面）：
+
+- `docnum` / `nclaim` / `mdtable` / `mdsurfface` / `heading` / `eol` / `prettier` /
+  `eslint` / `vuetsc` 全部 PASS；`dangling_audit` 无新增。
+- 后端 264 passed / 0 failed；前端受影响 23 passed；`cargo clippy --lib --tests
+  -- -D warnings` 0 告警；`cargo fmt --check` 0 差异。
+- 真机探针见 §6（新二进制 8080 健康 UP）。
+
+**提交**：
+
+- 根仓 `bceefc9`（文档 + 扫描器 + 两个子仓指针）
+- `stepby-axum` `e5ed41c`
+- `stepby-vue` `c812350`
