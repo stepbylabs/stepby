@@ -228,11 +228,11 @@ clamp 是死计算，注释却让人以为导出受请求页大小限制；OpenA
 | `vuetsc` / `eslint` / `prettier`（含 synth） | **5 PASS / 0 FAIL** |
 | `openapisynth` / `openapiaudit` | **2 PASS / 0 FAIL** |
 | `fmt` | **1 PASS / 0 FAIL** |
+| `clippy -j 4 --workspace --all-targets -- -D warnings` | **1 PASS / 0 FAIL**（126s） |
 
 **图谱**：graphify 0.9.130（已是最新），补装 `tree-sitter-sql` 后重建；
 43,845 nodes / 91,730 edges / 1,635 communities，`graphify-out/graph.json` 48,471,779 bytes，
 首轮 SQL 解析告警已消失。
-| `clippy -j 4 --workspace --all-targets -- -D warnings` | **1 PASS / 0 FAIL**（126s） |
 
 ### 5.5 本轮未跑全量测试
 
@@ -257,7 +257,14 @@ clamp 是死计算，注释却让人以为导出受请求页大小限制；OpenA
 **处置**：按既有归档形态，以旧归档 tip `bccc220` 与本枚为父生成归档包装 `306bd75`
 （tree 不变），`refs/archive/lint-staged-backups` 前移到 `306bd75`；
 `--update-baseline` 把该枚并入 `archived` 段（302 → 303），并把逐文件证据写进
-`dispositions`。复跑审计：33 枚已知悬挂、无新增；归档 303 枚逐一 `rev-list` 核对可达。
+`dispositions`。
+
+**提交时又产生一枚**：前端提交触发 lint-staged，留下 `6254327`（`WIP on main: c812350`）。
+它的 tree `b436d88` 与 b484 提交 `5371a7c` 的 tree **逐字符相同**，
+`git diff --name-only 6254327 5371a7c` 为空 ⇒ 零独有内容。以 `306bd75` 与本枚为父
+生成归档包装 `0b7d7fd`，归档引用前移，`archived` 增至 304 枚。
+
+**复跑**：33 枚已知悬挂、无新增；归档 304 枚逐一 `rev-list` 核对可达。
 
 ---
 

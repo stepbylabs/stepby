@@ -53,8 +53,9 @@
   `pageSize=0` 两个条数头都不出现；`dataRule/list?page=2000&size=500` 三头齐全；
   边界 `pageNum=1000&pageSize=100` 无头；导出带 `pageSize=1` 仍返回 313KB 全量
   xlsx（分页字段确实被忽略）。
-- 悬挂审计：b483 WIP `86816c3` 零独有内容，归档包装 `306bd75` 恢复可达，
-  `archived` 登记 303 枚；复跑 33 枚已知、无新增。
+- 悬挂审计：b483 WIP `86816c3` 与 b484 提交时 lint-staged 备份 `6254327` 均零独有内容，
+  分别归档为 `306bd75` / `0b7d7fd` 恢复可达，`archived` 登记 304 枚；
+  复跑 33 枚已知、无新增。
 - graphify 0.9.130 已是最新；补装 `tree-sitter-sql` 后重建图谱：
   43,845 nodes / 91,730 edges，SQL 解析告警消失。
 
