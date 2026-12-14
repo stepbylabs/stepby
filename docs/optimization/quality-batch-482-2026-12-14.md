@@ -222,10 +222,12 @@ GET ...?pageSize=0     -> rows.length = 1（b431 已定的下限语义，但同�
 | 根仓 | `3faf36d` → `d4063f7`（index on main）/ `ee41967`（untracked，空树） | `git diff <sha>^1 <sha>` **空输出**（空快照），`ee41967` 树为空 |
 | axum | `b31b86a` → `e862921`、`1b5ebc9` → `90d4654`（index on main） | 同上：diff 为空 |
 | vue | 26 枚 | 全部是 lint-staged WIP/archive 快照，已被 `refs/archive/lint-staged-backups` 覆盖（301 枚可达） |
+| vue | `78544f4`（本轮提交 `154e5ee` 时 **pre-commit 钩子新产生**的 WIP 快照） | tree 与 `154e5ee` **逐字符相同**、`git diff --name-only` 0 文件 ⇒ 零内容损失；已归档为 `bccc220`（旧 tip `0cb9ddd` + 本枚），ref 覆盖升至 302 枚，`dispositions` 补证据 |
 
 **结论**：6 枚根仓/axum 悬挂提交是 **stash 的 index/untracked 占位空快照**，无任何
-可合并内容（不是"没合的工作"）；26 枚 vue 快照已由归档 ref 保留。**本轮无需合并、
-无需改写历史**；基线口径不变。
+可合并内容（不是"没合的工作"）；vue 快照已由归档 ref 保留。**本轮无需合并、
+无需改写历史**。提交后复核：`dangling_audit.py` 报 **32 枚、基线内有新增 0**，
+归档覆盖 302 枚（301 + 本轮 `78544f4`）。
 
 ---
 
