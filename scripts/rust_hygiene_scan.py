@@ -198,6 +198,10 @@ QUALIFIED: dict[tuple[str, str], str] = {
     ("src/scheduler/mod.rs", "AssertUnwindSafe(store.lock_renew(&lock_handle, LOCK_TTL_SECS))"):
         "分布式锁续期循环：逐次迭代捕获 panic（否则续期任务整体死亡会让锁提前失效）；"
         "长驻循环不得套外层超时，单次续期超时由 SharedStore 负责（Rust 形状锁 EXEMPT 同条目）",
+    ("src/scheduler/cluster.rs", "AssertUnwindSafe(store.lock_renew(&handle, ttl_secs))"):
+        "整轮锁续租循环：b483 起逐次迭代隔离 panic（续租任务不能因一次 panic 死亡，"
+        "否则锁在 TTL 后过期、长轮次被两个实例并发执行）；长驻循环不得套外层超时，"
+        "单次 lock_renew 的存储超时由 SharedStore 负责（Rust 形状锁 EXEMPT 同条目）",
     # b450：MySQL 恢复的写侧任务——它的超时**不在 spawn 内**而在紧随其后的
     # `tokio::time::timeout(BACKUP_TIMEOUT_SECS, child.wait_with_output())` 上，
     # 且超时/子进程异常两条分支都 `writer.abort()`。扫描器只看 spawn 块内部，

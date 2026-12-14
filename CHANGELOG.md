@@ -5,6 +5,71 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b483：分页钳制信号同源 + 通行密钥取数竞态 + spawn 判据窗口
+
+### 修复：后端（分页契约 / 运行时）
+
+- **页码钳制信号改为"与钳制同源"**（P2）：b432 的 `x-page-num-clamped` 由中间件按
+  请求参数名 `pageNum` 猜——`system/dataRule/list` 用 `page/size`，页被 `offset_of`
+  钳到 1000 却一个字都不回；反过来"收了 `pageNum` 但没分页"的端点会被加假头。
+  新增 `PAGE_NUM_CLAMP` task-local：`offset_of` 在**真的替换页码**时上报
+  `(请求页, 实际页)`，`common::page::run_with_clamp_report` 统一建立两条 task-local
+  作用域，中间件只负责挂头。参数名（`pageNum` / `page`）不再参与判定。
+- **5 处静默 clamp 收口**（P2，同族横向检索）：`dataRule` handler、`sso_service`
+  客户端分页、`scimGroup` handler、归档锚点列表、回放 `runs_of` 全部改走
+  `page_args` / `page_args_capped`——越界时同时回 `x-page-num-clamped` /
+  `x-page-size-clamped`，头值就是实际使用的值。
+- **整轮锁续租任务 panic 隔离**（P2）：`scheduler/cluster.rs` 的续租循环在
+  `lock_renew` panic 时整体死亡 ⇒ 锁 TTL 过期后长轮次被两个实例并发执行；
+  改为逐次迭代 `AssertUnwindSafe(...).catch_unwind()`，panic 记 error 后下一轮重试
+  （单次存储超时仍由 SharedStore 负责）。`FutureExt` 必须来自生产依赖 `futures`，
+  不能来自 `dev-dependencies` 的 `futures-util`（后者让 `cargo test` 绿而
+  `cargo build/clippy --lib` 编译失败）。
+- **spawn 形状锁按括号配平取窗口**（P2，判据可靠性）：旧实现从 spawn 行往后取 60 行，
+  会把隔壁 `rt.spawn(run_tracked(...))` 算进前一个裸 spawn 的"守卫"里；改为取闭包体 /
+  调用表达式。新窗口顺带如实暴露 `sys_backup_service.rs` 的 MySQL 恢复写侧任务
+  （超时由兄弟 `wait_with_output` + `writer.abort()` 兜住），已按既有 Python 扫描器口径
+  在 Rust `EXEMPT` 登记，两把判据对齐。
+
+### 修复：前端（并发取数）
+
+- **通行密钥列表旧响应覆盖新行集**（P2）：`passkeys.vue` 的 `load()` 有三个发起点
+  （mounted / 注册成功 / 删除成功），连删两条时两个取数并发；旧响应后到会把刚删掉的
+  密钥画回表格。改用 `createLatestGuard`，成功/失败/`finally` 三条出口都判票。
+
+### 判据（新增 6 条）
+
+- `common::page::tests::clamp_report_is_sourced_from_actual_clamp`：两条通道越界都上报、
+  边界值不记录、`pageNum=0`（归一）不记录、作用域外不 panic 不留脏记录。
+- `common::page::tests::clamp_report_keeps_first_record_for_repeated_offsets`：
+  同一请求多次推导 offset 只保留首条（不因调用顺序把记录覆盖成 `None`）。
+- `middleware::page_num_notice::tests::signal_is_not_derived_from_query_text`：
+  源码里不得再出现"按请求串解析页码"的实现（反例锚点用 `concat!` 拼出，
+  避免判据扫到自己）；`clamp_threshold_is_exclusive_on_the_boundary` 改为在
+  `run_with_clamp_report` 内验证边界。
+- `middleware::page_num_notice::tests::middleware_writes_headers_from_actual_clamp_and_skips_non_2xx`：
+  真实中间件栈端到端：handler 里 `page_args` 越界 ⇒ 2xx 带两个头且值为实际值；
+  非 2xx 不追加钳制头。
+- `fail_closed_guard::tests::spawn_window_never_crosses_into_neighbour_spawn`：
+  合成"未守卫 spawn + 隔壁 `rt.spawn(run_tracked)`"，前者的判定窗口不得含
+  `run_tracked`；走 helper 的 spawn 自己的窗口必须含（双向）。
+- 前端 `passkeysRace.test.ts`：初始失败可重试；两次重试并发、先发后回，
+  表格必须保留最后一次行集。
+
+### 验证（b483）
+
+- 后端变化面 **264 passed / 0 failed**（`common::page` 22、`page_num_notice` 9、
+  `data_rule` 14、`sso_service` 35、`scim_group` 25、`oper_log` 121、
+  `op_recording_replay` 23、`fail_closed_guard` 11、`scheduler::cluster` 4）；
+  前端受影响的 3 个测试文件 **23 passed**；`cargo fmt --check` 0 差异、
+  `cargo clippy --lib --tests -D warnings` 0 告警。
+- 三次变异（删页码上报 / 删前端判票 / 删 cluster 豁免）均如期变红，还原后
+  SHA256 与注入前一致。
+- 真机探针（新二进制）：`/system/dataRule/list?page=2000&size=500` 回
+  `x-page-num-clamped: 1000` + `x-page-size-clamped: 100`（旧实现一个头都没有）；
+  边界 `page=1000&size=100` 无头；`oauth/client/list`、`scimGroup/list`、
+  `operlog/archive-anchors` 同样回两个头。
+
 ## 2026-12-14 — b482：参数校验字段显示名 + `pageSize` 钳制信号
 
 ### 修复：后端（i18n / 接口契约）
