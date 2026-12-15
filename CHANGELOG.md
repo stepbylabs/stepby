@@ -5,6 +5,37 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b495：在飞请求的取消收口（PDF 预览 / 小文件上传）
+
+### 修复：前端（请求生命周期 / 用户体验）
+
+- **PDF 预览在页面销毁时只回收已生成的 objectURL，不处理在途请求**（P2）：
+  响应回来时 `previewGuard` 票据仍是最新、`pdfPreview.open` 仍为 true，会在已卸载组件里
+  再造一枚没人 revoke 的 objectURL。`onBeforeUnmount` 现在按
+  `invalidate()` → `abort()` → `revokeObjectURL()` 收口；换文件也 abort 上一枚。
+- **≤8MB 单请求上传没有取消入口**（P2）：b494 只把分片链接入了 `AbortSignal`，小文件分支
+  仍会在切页后继续上传。`uploadFile` / `downloadFileBlob` 增加可选 `signal`；
+  文件页两条上传链共用 `useUploadAbort` 的 controller，卸载/失活统一 abort；
+  响应回来后再判一次信号，不再把成功弹到下一页。
+- **请求层把取消误报成失败**（P2）：`CanceledError` / `ERR_CANCELED` 此前落到
+  `errorHub.report('error', 'api', 'canceled')`，用户切页后会看到假失败。新增
+  `utils/requestAbort.ts::isRequestAborted`，请求/响应拦截器都在最前面静默 reject；
+  `utils/uploadAbort.ts` 改为同一判据的再导出，上传域与请求域不再各写一份。
+- `composables/useChunkUploadAbort.ts` 更名为 `useUploadAbort.ts`（接口不变），
+  名称与“分片 + 单请求”两条消费链一致。
+
+### 判据（变化面）
+
+- 新增 `requestAbort.test.ts` 5 条；`request.test.ts` 增加取消静默 1 条（15 条）；
+  `pdfPreviewLifecycle.test.ts` 增加 ①c / ⑤ / ⑥ 共 3 条（8 条）；
+  `api/system/file.test.ts` 增加 4 条 `AbortSignal` 形状断言（9 条）；
+  `file/index.guard.test.ts` 更新为两条上传链接线（5 条）。
+- 变化面 **6 files / 45 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 25.77s`）；体积预算 PASS
+  （首屏 JS 435.3/480KB，全部 JS 1902.2/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b494：分片上传的取消语义真正接线
 
 ### 修复：前端（上传可靠性 / 用户体验）
