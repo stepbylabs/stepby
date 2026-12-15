@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b508：PAT 到期异常态、看板配置结构校验与滚动收尾
+
+### 修复：前端（工具边界 / 看板 / 上传守卫）
+
+- **PAT 异常到期伪造成永不过期**（P1）：`computeExpiryInfo` 对非空但无法解析的 `expiresAt`（及非法参照时间）原来返回 `never`，页面显示“永不过期”。新增 `unknown` 状态并复用 `parseDateInput`；管理员页与个人中心页同步展示“到期时间异常”，标签类型为 info。
+- **看板结构错误误报尺寸且可抛错**（P1）：`isCardWellFormed` 直接解引用 `size.w/h`，`size: null` 会抛 TypeError；`validateConfig` 兜底一律返回 `size`，非法 `chartType`/非字符串 `sourceKey` 被误报尺寸错误。现抽出统一字段分类器，新增 `card` 错误码及中英文案，`parseConfig` 拒绝含坏卡的配置并进入只读异常态。
+- **滚动工具除零与末帧走偏**（P2）：`scrollTo` 在 `duration=0` 时除零写 NaN，非 20 整数倍时长末帧进度未钳制且不回写精确目标。现对非正时长立即到位、推进进度钳制并终帧对齐目标，非法目标保持起点，DOM 读写补空保护。
+- **页面时间判断口径分叉**（P2）：租户到期判断与流程任务逾期判断改走 `parseDateInput`，不再各自 `new Date(...)` 处理后端时间串。
+- **存量异步拒绝守卫红灯**（P1）：`MarkdownEditor` 图片上传批次外层 `try/finally` 缺 `catch`，被 `asyncApiRejection.guard` 判红；补外层兜底提示并保留取消静默与内层单文件失败计数。
+
+### 判据（变化面 + 影响面）
+
+- 核心判据 **3 files / 41 tests passed**；变化面与影响面合跑 **15 files / 190 tests passed**；双语键完整性 **2 files / 51 tests passed**。
+- 16 个改动前端文件 `prettier` / `eslint --max-warnings=0` PASS；定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，23.7s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-508-2026-12-16.md`。
+
 ## 2026-12-16 — b507：时间解析入口统一与字典/路径工具口径收敛
 
 ### 修复：前端（共享工具层 / 时间 / 字典 / 路径）
