@@ -5,6 +5,36 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b494：分片上传的取消语义真正接线
+
+### 修复：前端（上传可靠性 / 用户体验）
+
+- **`uploadFileChunked` 的 `AbortSignal` 在生产端零消费**（P2）：两个消费点
+  `components/FileUpload` 与 `views/system/file` 都只传 `onProgress`，关弹窗/切路由后
+  分片请求继续跑完，服务端留下无人引用的整文件；用户以为已经取消。
+- 新增 `composables/useChunkUploadAbort.ts`：`begin/finish/abortAll` 管理 controller
+  集合，并在 `onBeforeUnmount` / `onDeactivated` 统一 abort。两个消费点接入 `signal`，
+  取消不再弹“上传失败”；keep-alive 缓存页切走也会中断。
+- **取消时不再等待清理请求**：`api/upload.ts` 取消路径改为
+  `void abortChunk(...).catch(() => {})` 后立即抛 `AbortError`，避免清理端点网络挂死
+  把全屏 loading 拖到 `CONTROL_REQUEST_TIMEOUT`；服务端 `chunk_cleanup` 定时任务兜底。
+  `completeChunk` 返回后再复查一次信号，取消恰好落在响应回来之后也不会被报成成功。
+- 取消判据同时看 `isUploadAborted(err)` 与 `signal.aborted`，覆盖“普通错误先发生、
+  catch 后到”的竞态，用户已经离开时不再把失败红条弹到别的页面。
+- 顺带补齐 `pdfPreviewLifecycle.test.ts` 的 `el-alert` stub，消除预先存在的 5 条
+  Vue 组件解析告警。
+
+### 判据（变化面）
+
+- 新增 `chunkAbort.test.ts` 3 条（卸载 abort、keep-alive 失活 abort、普通错误晚到不报错）；
+  `upload.test.ts` 增加 2 条（“清理端点挂死时取消仍立即返回”与“complete 返回后才中止”）；
+  `file/index.guard.test.ts` 增加 2 条接线守卫（signal 与取消不报错）。
+- 变化面 **8 files / 47 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 27.83s`）；体积预算 PASS
+  （首屏 JS 435.2/480KB，全部 JS 1902.2/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b493：归档 JSONL 与结构化 JSON 错误体不得落盘
 
 ### 修复：前端（下载可靠性）
