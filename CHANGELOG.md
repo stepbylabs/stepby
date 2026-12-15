@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b514：远程候选归一、移动卡片重评、电话与媒体边界、列宽键安全及重复在线事件
+
+### 修复：前端（远程下拉 / 移动表格 / 共享工具 / 网络状态）
+
+- **远程候选非法配置与畸形响应**（P2）：`useRemoteOptions` 将 `pageSize` 归一为 1..100 的有限整数，NaN/Infinity 回落上限；空响应与非数组 `rows` 按失败进入 `loadError`；`total` 只接受有限非负数且不小于实际行数，不再让 Infinity/偏小总数误导计数与 `truncated`。
+- **移动卡片跳过标记永久粘住**（P1）：`scheduleInject` 改为重评全部 `.el-table`（含已挂 `no-mobile-cards` 的表），合并表头因列显隐/展开行消失后能摘除标记并补充 `data-label`，普通表不再失去移动端字段名。
+- **电话归一保留串中/重复加号**（P2）：`normalizePhoneNumber` 仅保留忽略前导空白后位于串首的单个 `+`，数字全部拼接；纯符号/空白输入归一为空串，与地区校验口径一致。
+- **外链判据子串误判**（P2）：`isHttp` 改为锚定且大小写不敏感的 `/^(https?:\/\/|\/\/)/i`，串中嵌套 `http://`、`javascript:` 参数不再算外链，大写 `HTTPS://` 正常识别。
+- **无扩展名图片绕过白名单**（P2）：`verifyImageMagicBytes` 用 `lastIndexOf('.') > 0` 取扩展名，裸文件名 `png` 与隐藏文件 `.png` 不再被放行。
+- **列宽标识绕过读入消毒**（P2）：`tableColumnPersist` 抽出 `isSafeColumnKey`，`columnId`、`mergeColumnWidth` 与 `sanitizeColumnWidths` 共用空/超长/原型危险键判据，写入键表不再落入 `__proto__` 等脏键。
+- **重复 online 事件误报网络恢复**（P2）：`useNetworkStatus` 仅在离线到在线的真实跃迁展示恢复提示，初始在线或迟到/重复事件不再弹出“网络已恢复”。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面与直接守卫 **11 files / 180 tests passed**；间接影响面 **6 files / 35 tests passed**；合计 **17 files / 215 tests passed**。
+- 12 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；独立 utils 定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，23.39s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-514-2026-12-16.md`。
+
 ## 2026-12-16 — b513：同意状态回退、头像换址回退、导出同步异常收口与初始开窗基准
 
 ### 修复：前端（存储降级 / 头像回退 / 导出守卫 / 对话框语义）
