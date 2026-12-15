@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b498：会话超时登出的生命周期收口
+
+### 修复：前端（会话可靠性 / 用户体验）
+
+- **超时登出自己关闭警告框，触发确认 Promise 拒绝，再次进入 `handleLogout`**（P2）：
+  Element Plus 的 `ElMessageBox.close()` 会让 pending 的 `confirm` 以 reject 结束；
+  `handleWarning` 的 catch 又调用 `handleLogout()`。旧实现一次超时会发 **两次远程登出**、
+  排两次跳转。新增 `loggingOut` 终态闸，关闭自己的框不再触发第二次登出。
+- **宿主卸载时警告框残留在 body 上**（P2）：`onBeforeUnmount` 此前只清监听和定时器，
+  跨页签登出等场景路由已到登录页，警告框仍留在屏幕上。现在卸载时显式关闭仍开着的框。
+- **卸载后迟到的登出/跳转**（P2）：`disposed` 闸拦住关框触发的 confirm reject、
+  已排队的 interval 回调，以及 `await logOut()` 恢复后新建的 300ms 跳转。
+- 三条修复共用同一生命周期：**先落 disposed，再关框；登出只允许一次；卸载后不再写状态**。
+
+### 判据（变化面）
+
+- `useSessionTimeout.test.ts` 新增 3 条 b498 用例：卸载关框且不迟到登出/跳转、
+  超时登出不被自己关闭的框重入、登出在飞时卸载不再排跳转。
+- 修复前 **16 tests / 2 failed**（close 0 次、logOut 2 次）；修复后 **17/17 passed**。
+- 关联面 **5 files / 60 tests passed**。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 21.04s`）；体积预算 PASS
+  （首屏 JS 435.3/480KB，全部 JS 1902.8/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动；`cargo clippy --all-targets -- -D warnings` PASS。
+
 ## 2026-12-15 — b497：会话失效对话框的单一收口
 
 ### 修复：前端（请求可靠性 / 会话失效）
