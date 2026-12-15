@@ -5,6 +5,48 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b503：偏好存档字段级消毒、布局脏值回落与死旋钮清退
+
+### 修复：前端（用户偏好 / 布局设置 / 本地状态）
+
+- **偏好白名单不等于类型安全**（P1）：`sanitizeUserPrefs` 只过滤键名，字段值直接复制。
+  `mobileTableCards: 'true'`、`followSystemDark: 'false'`、`sessionTimeout: NaN`、
+  字符串列显隐都能进入 store；`'false'` 是 truthy，用户关过的系统暗色会重新开启。
+  现在逐字段验证类型与值域：数值只收有限 number 并 clamp 到界面区间，布尔/枚举只认
+  真实值，嵌套快捷键、列显隐、列宽逐项清洗，原型相关键全部跳过。
+- **写方向绕过消毒**（P1）：`updateUserPrefs` 直接把表单 `$event` 的宽类型值展开进
+  store，再随下一次保存落盘。现在读、写共用同一个 `sanitizeUserPrefs`；
+  `followSystemDark` 的 watcher 判断改用消毒后的值，脏值既不能改状态也不能被记成
+  “用户显式选择”。
+- **布局存档只做类型断言**（P1）：`layout-setting` 的 `tagsView: 0`、
+  `fixedHeader: 'false'`、`navType: 0`、`tagsViewStyle: 'bogus'` 会原样进入 store，
+  导致标签页/导航模式/样式与界面分叉。新增 `normalizeLayoutSettings`：布尔只认真布尔，
+  `navType` 只收 1/2/3，`tagsViewStyle` 只收 card/chrome，非法值回落出厂值。
+- **用户偏好死旋钮**（P2）：`defaultPageSize`/`defaultSortOrder` 只有控件与类型，没有
+  任何运行时读取点；`timezone` 是 b355 移除 UI 后的残留形状。三项全部从类型、默认值、
+  白名单、对话框和 i18n 清退。分页/排序以 URL 查询状态为权威，全局默认无法不覆盖
+  深链与保存搜索，因此不采用“强行接线”。新增 `userPrefs.deadKnobs.guard.test.ts`，
+  逐键要求生产代码存在真实消费点。
+- **录制恢复与公告关闭记录脏值**（P2）：录制存档的 `baseStepCount`/`armedAt` 只判
+  number，`NaN`/小数/未来时间会进入徽标；公告关闭记录的 `at` 为未来时会让公告永久
+  隐藏，为字符串时会让同一条公告反复弹。两处都改为安全整数/有限正数/未来时钟回落，
+  并补恢复与展示判据。
+- **列宽消毒器原型键**（P2）：`sanitizeColumnWidths` 的列名只限长，`__proto__` 赋值
+  会改结果原型而不是落成数据项；与 userPrefs 的嵌套记录统一跳过
+  `__proto__`/`prototype`/`constructor`。
+
+### 判据（变化面 + 影响面）
+
+- 偏好、布局、偏好对话框、死旋钮守卫、录制、公告、列宽、列偏好、自动刷新、快捷键、
+  移动卡片、会话超时共 **13 files / 211 tests passed**。
+- 新增偏好判据修复前 **18 tests / 6 failed / 12 passed**；修复后 18 tests 全绿。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 17.96s`，3676 modules）；体积预算 PASS
+  （首屏 JS 437.2/480KB，全部 JS 1906.2/1950KB，单 chunk 257.9/300KB，首屏 CSS
+  36.6/40KB，全部 CSS 114.3/120KB）。
+- 后端零改动（`459c3ac` 不变）。
+- 悬挂提交与 graphify 结果见批次台账。
+
 ## 2026-12-15 — b502：缓存形状校验、写失败内存镜像与非法日期闸门
 
 ### 修复：前端（本地缓存 / 日期展示 / 可靠性）
