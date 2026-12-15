@@ -1,10 +1,11 @@
 # 质量批次 b488：OpenAPI operationId 全局唯一化（2026-12-15）
 
 - 起点：axum `0073f9f` / vue `5a9d90b` / 根 `6e497d6`
-- 终点：axum `141baa2` / vue `5a9d90b` / 根仓本轮 docs 提交
-- 范围：`stepby-axum/src/docs.rs`、`stepby-axum/tests/openapi_export_pagination.rs`、
+- 终点：axum `12c8493`（`141baa2` 的补充提交，把消歧逻辑抽成可测试 crate）/ vue `5a9d90b` / 根仓本轮 docs 提交
+- 范围：`stepby-axum/openapi-ids/`（新 crate）、`stepby-axum/src/docs.rs`、
+  `stepby-axum/tests/openapi_export_pagination.rs`、`stepby-axum/Cargo.toml`、
   `stepby-axum/src/common/atomic_write.rs`（Linux 警告清理）
-- 结论：**OpenAPI 契约恢复唯一性**。实时文档 330 个操作中原本有 17 组重复 `operationId`（113 个操作共用 17 个名字，最严重的是 `list` 被 23 个端点共用）；生成后统一消歧为 330 个唯一 ID，原有 217 个唯一 ID 保持不变。
+- 结论：**OpenAPI 契约恢复唯一性**。实时文档 330 个操作中原本有 17 组重复 `operationId`（113 个操作共用 17 个名字，最严重的是 `list` 被 23 个端点共用）；生成后统一消歧为 330 个唯一 ID，原有 217 个唯一 ID 保持不变。消歧逻辑抽为可独立测试的 `openapi-ids` crate，4 个判据（含真实 330 条清单）本机实测通过。
 
 ## 1. 立案
 
@@ -56,14 +57,26 @@ OpenAPI 3.0 要求 `operationId` 在所有操作中唯一。重复不会让运�
 
 ### 3.1 统一消歧
 
-`stepby-axum/src/docs.rs:714` 新增 `disambiguate_operation_ids`：
+`stepby-axum/openapi-ids/src/lib.rs` 新增 `disambiguate_operation_ids`：
 
 1. 统计所有操作的 `operationId` 出现次数；
 2. 把**只出现一次且非空**的 ID 放进 `used` 集合（这些 ID 永不被改写）；
 3. 第二遍遍历全部路径与八种 HTTP 方法，只对“缺失 / 空 / 重复”的 ID 生成新值；
 4. 新值由 `operation_id_from_path(method, path)` 生成，冲突时追加 `_2`、`_3`。
 
-`stepby-axum/src/docs.rs:853` 在 `strip_export_pagination_params` 之后调用，`openapi_json()` 的缓存与 Swagger UI 使用同一份结果。
+`stepby-axum/src/docs.rs:732` 在 `strip_export_pagination_params` 之后调用，`openapi_json()` 的缓存与 Swagger UI 使用同一份结果。
+
+### 3.1.1 为什么抽成独立 crate
+
+第一版把 5 个函数直接写在 `docs.rs`（提交 `141baa2`）。随后发现一个工程问题：**这段逻辑没有任何能真实执行的判据**——主 crate 体量过大，本机 `cargo test` 无法完成构建，测试写了也跑不了，等于“写完没跑过”。
+
+于是把纯逻辑抽到 `stepby-axum/openapi-ids`：
+
+- 只依赖 `utoipa` 的数据模型（与主 crate 同版本同 feature），不碰 axum / 数据库；
+- 自带 4 个测试，其中 `real_inventory_becomes_globally_unique_without_touching_unique_ids` 直接吃 b487 真实文档的 330 条 `(method, path, operationId)` 清单（`fixtures/operation_ids_b487.json`），断言 330 个结果全唯一、217 个原唯一 ID 零改写、改写面恰为 113、固定样例映射正确；
+- 主 crate 只保留一行调用，规则只有一份实现。
+
+这不是“为了测试而拆”：`operationId` 消歧本来就是独立于业务与 axum 的纯变换，拆开后新端点、新模块都不会各自长出一套命名规则。代价是 workspace 多一个成员（与既有 `governance` / `migration` 同一形态）。
 
 ### 3.2 命名规则
 
@@ -97,7 +110,7 @@ PUT    /monitor/webHook/{id}/status → put_monitor_web_hook_id_status
 
 检索键：`operationId`、`operation_id`、`openapi`、`disambiguate`。
 
-- 全仓只有 `docs.rs` 这一处对 `operationId` 做后处理；
+- 全仓只有 `openapi-ids` 这一处对 `operationId` 做后处理，`docs.rs` 只保留调用；
 - 没有第二个 OpenAPI 生成器：`ApiDoc::openapi()` 只在 `openapi_spec()` 中使用，对外 JSON 与 Swagger UI 都走 `openapi_json()`；
 - `scripts/openapi_route_audit.py` 检查的是“运行时路由是否登记文档”，不消费 `operationId`，与本次唯一性维度正交。
 
@@ -113,13 +126,30 @@ PUT    /monitor/webHook/{id}/status → put_monitor_web_hook_id_status
 
 ### 4.4 共享工具全部调用方
 
-- `disambiguate_operation_ids`：仅 `openapi_spec` 调用；
+- `disambiguate_operation_ids`：仅 `docs.rs::openapi_spec` 调用（唯一文档生产点）；
 - `operation_id_from_path` / `unique_operation_id`：仅 `disambiguate_operation_ids` 调用；
 - `strip_export_pagination_params`：调用顺序保持在消歧之前，二者互不依赖；
 - `fetch_doc` 测试辅助：本文件两个契约测试共用；
 - 前端不消费 `operationId`（全仓检索无命中），无前端改动。
 
 ## 5. 判据
+
+分两层：**能独立执行的算法判据**（`openapi-ids` crate）+ **端到端契约判据**（主 crate 集成测试，CI 执行）。
+
+### 5.1 `openapi-ids` 单元判据（本机可执行）
+
+`cargo test -p openapi-ids` 共 4 个测试：
+
+| 测试 | 断言 |
+| --- | --- |
+| `derives_readable_ids_from_method_and_path` | 5 个固定映射 + 连续非法字符折叠 |
+| `duplicate_candidates_get_numeric_suffixes` | 撞名追加 `_2` / `_3` |
+| `document_level_disambiguation_keeps_unique_ids_and_fills_missing` | 两个 `list` 分别变 `get_a_list` / `get_b_list`；`login` 不动；缺失 ID 被补齐 |
+| `real_inventory_becomes_globally_unique_without_touching_unique_ids` | 真实 330 条清单：全唯一、217 个原唯一 ID 零改写、改写面=113、5 个固定样例正确、`/login` 保持 `login` |
+
+最后一条是核心：它不测“函数返回值长什么样”，而是把 b487 真机的 `(method, path, operationId)` 全量清单喂进生产函数，对**真实重名分布**做端到端断言。
+
+### 5.2 主 crate 集成判据（CI）
 
 `stepby-axum/tests/openapi_export_pagination.rs` 新增 `operation_ids_are_unique_and_stable`：
 
@@ -133,6 +163,8 @@ PUT    /monitor/webHook/{id}/status → put_monitor_web_hook_id_status
    - `/system/user/{id}` GET → `get_system_user_id`
    - `/monitor/webHook/{id}` GET → `get_monitor_web_hook_id`
    - `/login` POST → `login`（原本唯一，必须保持）
+
+它与 §5.1 的区别是**走真实文档生产链**（`openapi_spec()` → 分页裁剪 → 消歧 → 序列化 → HTTP），能抓到“规则对但没接线”的缺陷。
 
 ## 6. 验证
 
@@ -152,52 +184,58 @@ final_unique_ids=330
 
 ### 6.2 编译与契约测试
 
-**本机编译环境限制（不是本次代码诊断）**：
+**已执行且通过**：
 
-- `cargo fmt --all -- --check`：PASS（已先执行 `cargo fmt --all`，只格式化本轮 3 个文件）。
-- Windows `cargo check --lib --tests`：在 `Compiling stepby-axum` 阶段以
-  `memory allocation of 2097056 bytes failed` / `STATUS_STACK_BUFFER_OVERRUN (0xc0000409)`
-  退出，日志中**没有** `error[E...]`。
-- 改用 `cargo rustc --lib -- -C debuginfo=0 -C codegen-units=1` 仍以
-  `memory allocation of 3735568 bytes failed` 退出；改用 WMI 在沙箱作业对象之外启动，
-  同样在 `stepby-axum` 处 OOM，排除“工具沙箱内存限制”这一解释。
-- WSL Ubuntu（Rust 1.99）`cargo check --lib`：停在
-  `Checking stepby-axum v0.3.0` 后静默退出，`error[E` 计数为 0；
-  1.97 与 1.99 两个工具链结果一致。
-- **A/B 基线**：临时 `git checkout -- src/docs.rs` 回退到 b487 基线，再用同一 WSL 1.99
-  命令编译，**仍在同一位置静默失败**；随后已用保存的 patch 恢复本轮修改
-  （`git diff --stat` 恢复为 `src/docs.rs` 128 行 / `tests` 76 行）。因此这不是 b488
-  的新增代码触发，而是本机 `rustc` 对该 crate 的内存/进程上限问题。
-- `python scripts/run-gates.py --only docgate --quiet` 同样在 `cargo doc` 阶段被
-  `0xc0000409` 打断（堆栈落在 `rustc_ast_lowering`），不是 rustdoc 的
-  `-D warnings` 诊断；`python scripts/doc_num_guard.py` 单独 PASS。
-- 另试 `CARGO_PROFILE_DEV_DEBUG=0` + 独立 target 的 clean 构建，卡在
-  `aws-lc-sys` 的 build script（数分钟无子进程/无输出），已终止；该路径也不能作为
-  本机判据。
+| 检查 | 结果 |
+| --- | --- |
+| `cargo test -p openapi-ids` | **4 passed / 0 failed**（0.01s），含 330 条真实 operationId 清单判据 |
+| `cargo fmt --all -- --check` | PASS |
+| `python scripts/doc_num_guard.py` | PASS（21 接线文件 / 30 接线点 / 18 入口 / 69 限流档位） |
+| `python scripts/run-gates.py --only manualnum --quiet` | 2 项 PASS |
+| `node scripts/verify/link-audit.mjs --gate` | PASS（tables 69 / routes 456 / apis 374 / pages 135） |
+| `python scripts/openapi_route_audit.py` | 退出码 0 |
 
-**绕开完整 crate 的两项独立验证**：
+**未能在本机完成**：主 crate 的 `cargo check --lib` 与 `cargo test --test openapi_export_pagination`。
 
-1. 在独立 mini crate（`utoipa 6.0`）中复制本轮 5 个函数，
-   `cargo run` 成功；断言 4 个固定映射（`get /getInfo`、`put /monitor/webHook/{id}/status`、
-   `get /system/user/list`、`post /system/role`）、`list` → `list_2` 的冲突后缀，
-   以及**文档级** `disambiguate_operation_ids`：两个 `list` 被改成 `get_a_list` /
-   `get_b_list`，唯一的 `login` 保持不变。
-2. 用 Python 对 b487 捕获的真实 OpenAPI 执行同一套规则，输出
-   `operations=330 / original_unique_ids=217 / duplicate_groups=17 /
-   changed_operations=113 / final_unique_ids=330`，并验证固定样例映射。
+失败形态固定：rustc 在 `--emit=metadata` 的 **privacy pass** 深度递归处栈溢出，进程以
+`STATUS_STACK_BUFFER_OVERRUN (0xc0000409)` 退出，堆栈顶部为
+`rustc_privacy::DefIdsToImplsCollector::visit_def_id`；日志中**没有** `error[E...]`，
+即不是本轮代码的语法/类型诊断。
 
-**未完成项（必须如实记录）**：`cargo test --test openapi_export_pagination` 在本机
-无法产出通过结果；契约测试源码已就位，需在 CI 或内存充足的环境执行。该测试覆盖
-“330+ 操作全部非空且唯一 + 5 个固定映射 + `/login` 保持 `login`”，是本次唯一的
-端到端契约判据。
+已排除的解释与已尝试的手段：
+
+- **与本轮代码无关**：把 `src/docs.rs` 回退到 b487 基线（不含本轮任何改动）后，
+  WSL Rust 1.97 / 1.99 仍在同一位置静默失败，`error[E` 计数为 0；Windows 侧失败形态相同。
+- **并非堆内存不足**：`free` 显示 commit 余量约 4GB，而失败发生在递归过程中，且
+  `memory allocation of N bytes failed` 与栈溢出交替出现；`RUST_MIN_STACK` 取
+  16MB / 32MB / 64MB / 128MB / 256MB 均无法稳定通过（rustc 编译线程自带固定栈，
+  该变量只在部分路径生效）。
+- **不是工具沙箱**：用 WMI 在沙箱作业对象之外重新启动同一条命令，仍在 `stepby-axum`
+  处失败。
+- **`-Zstack-size` 不存在**：本机 stable 工具链 `rustc -Z help` 无该选项，
+  `cargo rustc --lib -- -Zstack-size=...` 直接报 `unknown unstable option: stack-size`。
+- **docgate 同因**：`cargo doc` 也在 `rustc_ast_lowering` 处被同一栈上限打断，
+  不是 rustdoc 的 `-D warnings` 诊断。
+
+> 补充事实：本轮曾在 `RUST_MIN_STACK=64MB` 下成功完成过一次 `cargo check --lib`
+> （19.74s，无警告），说明类型检查本身可以通过；把消歧逻辑抽成独立 crate 后复跑，
+> 同一命令再次落入上述递归溢出。该现象属于本机 rustc 对超大 crate 的稳定性问题，
+> 与消歧逻辑是否正确无关——后者已由 §5.1 的 4 个测试对真实数据直接验证。
+
+**因此，本节结论分两层**：
+
+- 消歧算法与真实数据行为：**已执行、已通过**（`openapi-ids` 的 4 个测试）。
+- 主 crate 的整体类型检查与 HTTP 端到端契约：**本机无法产出通过结果**，需在 CI 或
+  内存/栈充足的环境执行 `cargo check --lib` 与 `cargo test --test openapi_export_pagination`。
+  这两条命令已写入 §10，是可复跑的判据；在它们跑绿之前，不能宣称“b488 已整体验收”。
 
 ### 6.3 实时验证
 
 本轮**没有**启动包含 b488 的新二进制：本机 `target\debug\stepby-axum.exe` 仍是 b487
 构建（PID 30900 / 端口 8080），因此不能把旧进程的 `/api-docs/openapi.json` 当作
-b488 的实时结果。§6.1 的 330/217/17/113/330 是对 b487 实时文档的离线规则模拟，
-§6.2 的独立 probe 证明函数在 utoipa 6 的 `PathItem`/`Operation` API 上可编译运行；
-两者合起来证明“规则正确 + 函数类型正确”，但不替代“新二进制启动后 HTTP 实测”。
+b488 的实时结果。§6.1 的 330/217/17/113/330 是对 b487 实时文档的规则模拟，
+§5.1 的 `real_inventory...` 判据则在同一个真实清单上执行了生产函数；
+两者合起来证明“规则正确 + 函数在真实数据上行为正确”，但不替代“新二进制启动后 HTTP 实测”。
 
 新二进制可用后，实时验收入口：
 
@@ -232,8 +270,10 @@ stepby-vue：不可达提交 26 枚
 
 ## 9. 文件
 
-- `stepby-axum/src/docs.rs`
+- `stepby-axum/openapi-ids/`（新 crate：`Cargo.toml`、`src/lib.rs`、`fixtures/operation_ids_b487.json`）
+- `stepby-axum/src/docs.rs`（只保留调用点）
 - `stepby-axum/tests/openapi_export_pagination.rs`
+- `stepby-axum/Cargo.toml` / `Cargo.lock`（workspace 成员与依赖）
 - `stepby-axum/src/common/atomic_write.rs`（移除 Linux 下未使用的 `OpenOptionsExt` 导入）
 - `docs/optimization/quality-batch-488-2026-12-15.md`（本文件）
 - `CHANGELOG.md`
@@ -242,14 +282,23 @@ stepby-vue：不可达提交 26 枚
 
 ```powershell
 cd D:\Projects\stepby\stepby-axum
+
+# 1) 可独立执行的算法判据（本机可跑，秒级）
+cargo test -p openapi-ids
+
+# 2) 主 crate 类型检查与端到端契约（需内存/栈充足环境，CI 必跑）
 $env:CARGO_BUILD_JOBS='1'
 $env:CARGO_INCREMENTAL='0'
-cargo fmt --all -- --check
+cargo check --lib
 cargo test --test openapi_export_pagination -j 1
+
+# 3) 格式
+cargo fmt --all -- --check
 
 cd D:\Projects\stepby
 python scripts\openapi_route_audit.py
 python scripts\doc_num_guard.py
+node scripts\verify\link-audit.mjs --gate
 python scripts\run-gates.py --only docgate --quiet
 ```
 
