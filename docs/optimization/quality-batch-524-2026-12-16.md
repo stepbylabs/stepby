@@ -118,7 +118,12 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待回填。
+- 后端提交：`48198c9b0ddf542db315891ab880c390c70cdcf9` `fix(backend,b524): unify HTTP(S) URL checks, harden settings and fix locale/db error handling`（9 文件，+588/−85，新增 `url_check.rs`）；后端树 `86d21f1e27235cc0b6fa8e1130d742579e4db995`。
+- 前端提交：本轮前端零改动，沿用起点 `5e61ae7b96e49d553dbb5334b44f65586cc8dca5`，未触发 lint-staged 备份，无新增悬挂。
+- 文档门禁：写文档后执行 `python scripts\run-gates.py --only doc` **7 把全 PASS**，docgate 56.8s、dupdoc 0.7s、docdeltasynth 7.4s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.7s、docnum 0.2s，共 68s，docgate 输出无 warning；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`726ddabc281a1954cdc4dbf2dceee861f255fb31` `fix(b524): unify URL validation and document batch`（本台账 + `CHANGELOG.md` + 后端子模块指针 `48198c9b`，3 文件 +153/−1，树 `b2aebada6cedd615fbe65ceb6500978b371bd92a`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **22/2715** 个扫描文件（AST 缓存 0/57），重建 **44945 nodes / 94296 edges / 1664 communities**（b523 为 44901 / 94294 / 1705）；428 个已保存标签，229 个社区按 hub 重命名；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **49,926,741 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\dangling_audit.py` 在提交后复核，输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用 `refs/archive/lint-staged-backups` 逐枚覆盖 archived 段登记的 **345 枚**；baseline 已存在且无新增不可达提交，无需 `--update-baseline`，审计绿灯。
 
 ## 9. 文件清单
 
