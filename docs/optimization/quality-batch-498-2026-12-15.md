@@ -115,7 +115,11 @@
 
 - 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**。
   归档引用 `refs/archive/lint-staged-backups` 覆盖 **314 枚**，tip `f28d02a`。
-- 本批提交若产生 lint-staged 备份，将按既有流程核树、归档并登记基线。
+- 本批前端提交 `0aa95a4` 时 lint-staged 留下备份 `b2c5788`（WIP on main: `e94ca72`）：
+  `b2c5788^{tree}` 与 `0aa95a4^{tree}` 同为 `e8d78f6e…`，`git diff --name-only b2c5788 0aa95a4`
+  为 0 文件；以旧归档 tip `f28d02a` 与本枚为父生成包装 `ba37051`，
+  `refs/archive/lint-staged-backups` 前移，`merge-base --is-ancestor b2c5788` 核对可达。
+  基线 `archived` / `dispositions` 登记数 314 → **315**，提交后审计仍为 **40 枚、无新增**。
 - `graphify update .`：**44195 nodes / 92641 edges / 1681 communities**；产物在
   `graphify-out/`（被 `.gitignore` 忽略，不入库）。warning 仍是 2 个 `.sql` 缺解析器、
   55 个非符号文件跳过；不影响 TS/Vue 图。
