@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b510：监控缺失读数、缓存与分页边界及跨端看板字段口径
+
+### 修复：前端（共享工具 / 监控页 / 缓存 / 分页 / 看板）
+
+- **缺失读数伪装成 0**（P1）：`formatFileSize` 对空串/纯空白/`null`/`undefined` 返回 `—`，不再因 `Number('') === 0` 把监控页缺失的 Redis 内存显示成 `0 B`；ip-location 两处模板去掉 `|| 0`。
+- **Redis 指标缺字段内部矛盾**（P2）：observability 新增 `parseMetricNumber`，`uptime`/命中率/连接数缺失统一显示 `—`，合法零值仍显示 `0s`/`0%`/`0`；不足一分钟的运行时长按秒显示而非 `0m`。
+- **缓存同步抛错残留与非法 TTL**（P1）：`cachedApi` 将原函数同步抛错折成 rejected Promise 并走同一 pending 清理链；非法 TTL 不写缓存不设定时器；超过 2^31-1 ms 的 TTL 分片续排，不再被提前清理。
+- **分页参数非法值**（P2）：`fetchAllPages` 将 `pageSize`/`maxRows` 归一为有限正整数，NaN/Infinity/小数不再原样下发或悄悄只取第一页。
+- **无 DOM 环境主题调用抛错**（P2）：`handleThemeStyle` 入口补 `typeof document` 与 `documentElement` 守卫，守卫不再只挡半句。
+- **看板 id 长度口径前后端不一致**（P2）：`reportBoard` 的卡片 id 上限改按 UTF-8 字节计，对齐后端 `.len()`，中文 22 字或 17 个 emoji 不再前端放行后端 400。
+- **既有分页守卫误报**（P2）：`pageSizeLimit.guard` 的 L2 规则区分单行集合上限 `break/continue` 帽式与真实分页截断判据，修复 b503 引入的用户偏好列上限误报并保留合成反证。
+
+### 判据（变化面 + 影响面）
+
+- 核心工具变化面 **5 files / 97 tests passed**；页面变化面 **2 files / 17 tests passed**；变化面与影响面合跑 **17 files / 225 tests passed**。
+- 15 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，23.18s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-510-2026-12-16.md`。
+
 ## 2026-12-16 — b509：密码复杂度前后端对齐与工具边界加固
 
 ### 修复：前端（共享工具 / 密码策略 / 异常边界）
