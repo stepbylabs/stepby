@@ -163,6 +163,11 @@
 
 - 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**。
   归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 **315 枚**提交。
+- 本批前端提交 `c22b407` 时 lint-staged 留下备份 `1b91fd4`（WIP on main: `0aa95a4`）：
+  `1b91fd4^{tree}` 与 `c22b407^{tree}` 同为 `473cb7e7…`，`git diff --name-only 1b91fd4 c22b407`
+  为 0 文件；以旧归档 tip `ba37051` 与本枚为父生成包装 `b739fe0`，
+  `refs/archive/lint-staged-backups` 前移，`merge-base --is-ancestor 1b91fd4 b739fe0` 核对可达。
+  基线 `archived` / `dispositions` 登记数 315 → **316**，提交后审计仍为 **40 枚、无新增**。
 - `graphify update .`：**44264 nodes / 92774 edges / 1657 communities**；产物在
   `graphify-out/`（被 `.gitignore` 忽略，不入库）。warning 仍是 2 个 `.sql` 缺解析器、
   55 个非符号文件跳过；另有 1 个测试文件（`hotkeys.test.ts`）无顶层符号，不影响 TS/Vue 图。

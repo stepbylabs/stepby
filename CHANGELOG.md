@@ -23,8 +23,12 @@
   一律回落默认 30 分钟；禁用只认显式 `0`。
 - **401 队列的 60s 兜底定时器正常 flush 后未清**（P3）：`Pending401` 记录 timer，
   正常 flush / 超时自身 / 测试复位三路统一 `clear401Timer`，不再把闭包与 timer 句柄留到一分钟。
-- 修饰键包含关系（如 `ctrl_j` 与 `ctrl_shift_j`）也判为冲突：`useMagicKeys` 的 `ctrl_j`
-  在按住 Shift 时同样为真，只查完全相等会让两个全局动作同时触发。
+- 同主键组合（如 `ctrl_j` 与 `ctrl_shift_j`、`ctrl_j` 与 `alt_j`）也判为冲突：
+  `useMagicKeys` 的 `ctrl_j` 不排斥额外修饰键，Ctrl+Shift+J / Ctrl+Alt+J 下都可能同时为真，
+  只查完全相等会让两个全局动作同时触发。
+- 悬挂提交：`c22b407` 的 lint-staged 备份 `1b91fd4` 与提交树逐字符相同，已归档为 `b739fe0`；
+  基线 `archived` 315 → **316**，提交后审计 **40 枚、无新增**。graphify 重建为
+  **44264 nodes / 92774 edges / 1657 communities**。
 
 ### 判据（变化面）
 
