@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b519：防抖撤销、favicon 默认图标恢复、跨列表格列名对齐、强制下线单飞与下载兜底/掩码/日志边界
+
+### 修复：前端（远程下拉 / favicon / 移动卡片 / 会话事件）
+
+- **手动搜索后旧防抖补发重复请求**（P1）：`useRemoteOptions.search` 入口撤销 pending 防抖并放行被合并等待者，`retry`/手动刷新不再于 300ms 后补发同关键字请求。
+- **无初始 favicon link 时徽标无法恢复**（P1）：`useFaviconBadge` 改用原始 `href` 属性取原始地址并在无 link 时记录 `/favicon.ico`，计数归零、重置或卸载后不再永久残留红点 dataURL。
+- **移动卡片跨列单元格贴错列名**（P2）：`injectLabelsIntoTable` 按 `colSpan` 推进列下标，展开行/跨列格不设置 `data-label`，后续普通单元格列名正确对齐。
+- **连续 forceLogout 推送重复提示与登出**（P1）：`wsSessionEvents` 增加覆盖 500ms 跳转窗口的单飞闸，跳转完成后复位；`logOut` 抛错仍回登录页。
+
+### 修复：后端（下载响应头 / 掩码 / 日志清理）
+
+- **下载兜底名两端口径不一致与空基名隐藏文件**（P2）：`http_download` 抽出 `effective_fallback` 供 `Content-Disposition` 与 `download-filename` 共用（清洗、ASCII 校验、退化 `download`），`ensure_extension` 对空基名/纯点号不再拼出 `.xlsx`。
+- **掩码保留位数溢出 panic**（P1）：`masking::mask_keep` 改用饱和加法，`usize::MAX` 等极端入参稳定返回 `***`。
+- **超大日志保留期日期减法溢出**（P1）：`log_file::cleanup_expired_log_files` 改用 `checked_sub_signed`，越界回落 `NaiveDate::MIN` 全部保留。
+
+### 判据（变化面 + 影响面）
+
+- 前端核心 5 文件 **52 tests passed**；守卫/影响面 4 文件 **30 tests passed**；合并 9 文件 **82 tests passed**；提交后核心复跑 **52 tests passed**。
+- 后端 3 组定向过滤 **43 tests passed**（masking 26、http_download 11、log_file 6）；`cargo fmt -- --check` PASS。
+- 前端 8 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，27.28s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-519-2026-12-16.md`。
+
 ## 2026-12-16 — b518：排序方向白名单、data URL 字节解码、GIF 签名、挂载点最长前缀与编码查询键脱敏
 
 ### 修复：前端（排序裁定 / 文件保存 / 图片校验）
