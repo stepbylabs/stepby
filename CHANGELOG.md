@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b511：定时器墙钟与并发保险、认证失败归因及一次性凭据消费
+
+### 修复：前端（共享工具 / 认证 / 存储 / 守卫）
+
+- **进度条保险误杀在途请求**（P1）：`progress.ts` 由全局 counter + 单一 35s 保险改为逐条登记到期时刻的队列，只清理已到期条目，队列清空才 `done`；先发请求到期不再把较晚发起的在途请求提前结束。
+- **Retry-After 后台节流多锁**（P2）：`useRetryAfterLock` 改为每次 tick 按墙钟截止时刻重算剩余秒数，不再按拍减一；后台标签页被节流后切回不再继续多锁几十秒。
+- **WebAuthn 失败静默/漏判**（P1）：`webauthn` 的取消与失败分类改按错误 name 判定，兼容跨 realm/error-like 对象；新增 `InvalidCharacterError`/`EncodingError` 归类为 invalid，坏 base64url challenge 在登录与通行密钥页给出可见失败提示而非落入静默 unknown。
+- **一次性 OAuth handoff 未确认消费**（P1）：`webStorage.removeItem` 返回是否确认删除，`oauth.takePendingHandoff` 仅在删除成功且回读为空时交出凭据；`removeByPrefix` 中途失败只统计实际删除条数，修复重复绑定隐患和失败计数虚报。
+- **缺失指标渲染出字面量 undefined**（P2）：`apiField.formatMetric` 对 null/undefined 统一返回 `-`，响应缺键不再显示 `"undefined"`。
+- **既有自排期守卫红灯**（P2）：`visiblePolling.guard` 的 `SELF_TIMERS` 登记 `apiCache.ts` 与 `progress.ts` 两个纯本地生命周期计时点并写明自足理由，修复 b510 遗留的守卫失败，真实树 2 处命中、2 条豁免。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面 **6 files / 75 tests passed**；变化面含守卫与持久化/i18n 影响面 **15 files / 189 tests passed**；认证/重试链路影响面 **7 files / 56 tests passed**。
+- 13 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，22.70s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-511-2026-12-16.md`。
+
 ## 2026-12-16 — b510：监控缺失读数、缓存与分页边界及跨端看板字段口径
 
 ### 修复：前端（共享工具 / 监控页 / 缓存 / 分页 / 看板）
