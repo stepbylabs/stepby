@@ -103,11 +103,11 @@
 ## 8. 提交、悬挂提交与 graphify
 
 - 前端提交：`8f75761a3b4949c86ab3e9e3cd10d3e50c58799e` `fix(frontend,b512): align PDF columns, sort query guards and WS reconnect timers`。
-- 根仓提交：随后以本台账、`CHANGELOG.md`、`docs/optimization/dangling-audit-baseline.json` 与前端子模块指针一次提交，并在 graphify 重建后回填本段与统计。
+- 根仓提交：`f9ad8b51ff8dd596814b087ae034a136e45950af` `docs(b512): record PDF alignment, sort guards and WS reconnect batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `8f75761`）；本段 graphify 实测值回填后再做一次根仓文档提交。
 - 后端零改动，`459c3ac` 保持 clean。
-- 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `e595f06f2fc921b77eff2f5b56dd03c30e2a06b0`（树 `d7f15738a68064ab34883b3751689555ead5624c` 与最终提交 `8f75761` 逐字节相同，`git diff HEAD e595f06` 为空）；已造归档 wrapper `856dedd9c9ffeda9132ccbde448cfacc13124e3e`（父提交为旧 wrapper `879fe70` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。最终只读审计结果在收口时记录。
-- 文档门禁：收口后执行 `python scripts\run-gates.py --only doc` 与 11 把手工文档守卫，结果在最终提交前核对。
-- graphify：根仓提交后执行 `graphify update .` 并回填实测节点/边/社区与产物大小。
+- 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `e595f06f2fc921b77eff2f5b56dd03c30e2a06b0`（树 `d7f15738a68064ab34883b3751689555ead5624c` 与最终提交 `8f75761` 逐字节相同，`git diff HEAD e595f06` 为空）；已造归档 wrapper `856dedd9c9ffeda9132ccbde448cfacc13124e3e`（父提交为旧 wrapper `879fe70` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。最终 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；归档引用逐枚覆盖 **335 枚**（b511 为 334），无新增不可达提交，审计绿灯。
+- 文档门禁：`python scripts\run-gates.py --only doc` 7 把全 PASS（docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **22/2700** 个扫描文件，重建 **44614 nodes / 93691 edges / 1666 communities**（b511 为 44588 / 93621 / 1684）；448 个已保存标签，245 个社区按 hub 重命名；warning 仍为 2 个 `.sql` 缺 `tree_sitter_sql`，另有 1 个代码文件无符号提示（`stepby-vue/src/utils/sortDirection.test.ts`）；`graphify-out/graph.json` **49,523,012 bytes**，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
