@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T15:14:31Z",
+  "generatedAt": "2026-12-15T15:23:50Z",
   "repos": {
     "": [
       {
@@ -35,6 +35,13 @@
         "short": "4766668",
         "date": "2026-12-15T07:32:38+08:00",
         "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "daed8737474bb7343cd1b40881ab939c5a243079",
+        "short": "daed873",
+        "date": "2026-12-15T23:15:51+08:00",
+        "subject": "docs(b503): record preference storage and layout guards",
         "ancestorOfHead": false
       },
       {
@@ -1002,6 +1009,11 @@
     "3854c299308b2a536c5162fca2b3726161522f88": "b497 提交 e94ca72 时 lint-staged 留下的备份（WIP on main: f0e579c）。`git rev-parse 3854c29^{tree}` = 711dd3765d4c2687fa7c5d94541b03d43f8dd0b4，与 HEAD(e94ca72)^{tree} **逐字符相同**；`git diff --name-only 3854c29 e94ca72` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip d8484a4 与本枚为父生成归档包装 f28d02a，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "b2c57880279dc2611e52bf0f6401d1d1df05b23f": "b498 提交 0aa95a4 时 lint-staged 留下的备份（WIP on main: e94ca72）。`git rev-parse b2c5788^{tree}` = e8d78f6e4669cc564a576cf1c86ea94e01b26d48，与 HEAD(0aa95a4)^{tree} **逐字符相同**；`git diff --name-only b2c5788 0aa95a4` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip f28d02a 与本枚为父生成归档包装 ba37051，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "1b91fd47ed5b57472ba2aea7c0f4cc56c2b9d56b": "b499 提交 c22b407 时 lint-staged 留下的备份（WIP on main: 0aa95a4）。`git rev-parse 1b91fd4^{tree}` = 473cb7e7298e32dea7e83a3889e69acceb8be21e，与 HEAD(c22b407)^{tree} **逐字符相同**；`git diff --name-only 1b91fd4 c22b407` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip ba37051 与本枚为父生成归档包装 b739fe0，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
-    "66e12d0023a4f6b854f4deab792422fd1330630e": "b500 提交 57f7480 时 lint-staged 留下的备份（WIP on main: c22b407）。`git rev-parse 66e12d0^{tree}` = ad00ead49fdd8e73901168251783beed78144ec0，与 HEAD(57f7480)^{tree} **逐字符相同**；`git diff --name-only 66e12d0 57f7480` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip b739fe0 与本枚为父生成归档包装 55d8c86，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
+    "66e12d0023a4f6b854f4deab792422fd1330630e": "b500 提交 57f7480 时 lint-staged 留下的备份（WIP on main: c22b407）。`git rev-parse 66e12d0^{tree}` = ad00ead49fdd8e73901168251783beed78144ec0，与 HEAD(57f7480)^{tree} **逐字符相同**；`git diff --name-only 66e12d0 57f7480` 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip b739fe0 与本枚为父生成归档包装 55d8c86，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
+    "daed8737474bb7343cd1b40881ab939c5a243079": "b503 根仓文档提交的 amend 前旧号；旧树仅含已被 84c3ced 修订的台账与基线，无代码差异，无未落地内容",
+    "08a0ab3cb28982bf63894f007832a3c86d6cfe66": "b501 的 lint-staged 备份：树 2775682 与 e566d6d（b501）整树逐字节相同，内容已全部落地",
+    "20722ec401826c1c45da9c7a6ea74f988c946d99": "b503 起手前的 lint-staged 备份：树 0d6d3a5 与 d7a587b（b502）整树逐字节相同，内容已全部落地",
+    "7b025b09c5527959a4c34858baa67de256567cf4": "归档包装提交：树 ea14700 与 422f7d4（b503）整树逐字节相同，无独立代码内容",
+    "fc41b651a1eceb0df42a687f3c4736fe71cfacb1": "b503 的 lint-staged 备份：树 ea14700 与 422f7d4（b503）整树逐字节相同，内容已全部落地"
   }
 }

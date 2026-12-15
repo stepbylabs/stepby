@@ -161,8 +161,11 @@ b502 已收口搜索缓存、数组缓存、列显隐布尔和日期出口；本
   前端提交 `422f7d4` 的 lint-staged 备份 `fc41b65` 与提交树逐字符相同
   （`tree=ea14700`，`git diff --name-only fc41b65 422f7d4` 为空），已包装归档为
   `9143f76`；归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的
-  **321 枚**提交（319 → 321；新增备份 `fc41b65` 与归档包装 `7b025b0`）。提交后复审
-  仍为 40 枚、无新增。
+  **321 枚**提交（319 → 321；新增备份 `fc41b65` 与归档包装 `7b025b0`）。
+- 修订台账时对根仓执行了一次 amend，旧号 `daed873` 成为不可达提交；其内容已被
+  `84c3ced` 取代，已带逐枚证据登记，最终复审为 **41 枚**（40 + amend 旧号），
+  无新增未说明的悬挂。归档段四枚缺证据的旧条目（`08a0ab3`、`20722ec`、`7b025b0`、
+  `fc41b65`）一并补齐树哈希证据，`--update-baseline` 可正常重建。
 - `graphify update .`：**44385 nodes / 93014 edges / 1715 communities**；
   增量重提取 32/2688 个变化文件，产物在 `graphify-out/`（被 `.gitignore` 忽略，不入库）。
   warning 仍是 2 个 `.sql` 缺 `tree_sitter_sql`、55 个非符号文件跳过，3 个文件未产出
