@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b497：会话失效对话框的单一收口
+
+### 修复：前端（请求可靠性 / 会话失效）
+
+- **非 axios 入口先触发会话失效时，排队中的 axios 401 无人 flush**（P2）：`blobRequest`
+  下载/导出与分片上传的 401 走 `notifySessionExpired()`，只弹对话框；旧实现的
+  `flush401Queue` 挂在 axios 拦截器的 `.then` 上。对话框若由这两条入口先触发，随后入队的
+  axios 401 只能等 60s 兜底超时——用户已确认重登或取消，页面仍可能卡 loading 一分钟。
+  现在 `triggerReloginDialog()` 在决策落定时自己 flush 队列，三条入口共用同一结局。
+- **`reloginPromise` 先置空、外层 flush 尚未执行的微任务窗口**（P2）：新 401 可能再弹一次
+  对话框。flush 移入对话框生命周期后，`finally` 只在队列收口之后释放状态，窗口消失。
+- **`flush401Queue` 的 resolve 分支不可达**（P3）：所有调用点都传 `rejectAll=true`，
+  `Pending401.resolve` 与 `item.resolve()` 是死代码，还会误导“确认后继续原请求”的语义。
+  删除该分支，队列项收敛为 `reject` + `traceId`。
+
+### 判据（变化面）
+
+- `request.relogin.test.ts` 新增 b497 用例：非 axios 入口先触发对话框时，排队的 axios 401
+  在 500ms 内以 `reloginCanceled` 收口，对话框只弹一次；修复前该用例 500ms 内队列仍为 1。
+- 聚焦 7/7；关联面 **6 files / 71 tests passed**；全部 request 族
+  **14 files / 121 tests passed**。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 20.47s`）；体积预算 PASS
+  （首屏 JS 435.3/480KB，全部 JS 1902.6/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b496：单请求上传的完整生命周期取消域
 
 ### 修复：前端（上传可靠性 / 用户体验）
