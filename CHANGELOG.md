@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b513：同意状态回退、头像换址回退、导出同步异常收口与初始开窗基准
+
+### 修复：前端（存储降级 / 头像回退 / 导出守卫 / 对话框语义）
+
+- **同意状态损坏本地值阻断 cookie 回退**（P2）：`parseConsentRaw` 统一校验裸字符串与 JSON 对象/字段类型，损坏或不可识别的 localStorage 值返回 null 并回退读取仍有效的 cookie；两条通道均无效才回落默认态，本地合法未决策状态仍优先于旧 cookie。
+- **头像更换后失去回退图**（P2）：头像失败处理器在布尔标记之外记录最近触发地址；`src` 已摘除的终态与同一地址反复失败仍立即停止，元素换成新的非空头像地址且首次失败时重新走一轮回退，四处头像调用点统一受益。
+- **导出同步抛错锁死 loading 闸**（P1）：`download()` 将 `ElLoading.service` 与 `service.post` 一并纳入同步保护，异常时关闭 loading、经 `errorHub` 上报并返回 `Promise.resolve(false)`；`useExport` 与 `useCrudTable` 同步补 try/catch，复位 `downloadLoading`/`exportLoading` 并清理 300ms 提示定时器，支持立即重试。
+- **初始打开对话框误报未保存**（P2）：`useDialogDirtyGuard` 在挂载时 `visible` 已为 true 的情况下立即以当前表单拍基准，未改动直接关闭不再弹确认，改动后仍照常提示。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面 **6 files / 167 tests passed**；变化面与守卫/影响面合跑 **12 files / 211 tests passed**。
+- 12 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；独立 utils 定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，24.87s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-513-2026-12-16.md`。
+
 ## 2026-12-16 — b512：PDF 列对齐与诚实结局、排序数组边界及 WebSocket 重连定时器
 
 ### 修复：前端（导出链路 / 排序解析 / 实时连接）
