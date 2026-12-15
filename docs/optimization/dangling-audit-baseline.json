@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T10:30:31Z",
+  "generatedAt": "2026-12-15T11:14:07Z",
   "repos": {
     "": [
       {
@@ -558,6 +558,7 @@
         "dce23814616b1978172535d30e5b1b4896f41d2b",
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c",
+        "df5e688541c15d649ce30b0983a50d8a3ad050f3",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
         "e10883bec968ae0761bec2555886283d1de2409f",
         "e1a5d32295e70827f2979173844d2fe1b88b1901",
@@ -984,6 +985,7 @@
     "355bf541f71c64246b42db18b1372c5ad36ee9e7": "b490 提交 000e413 时 lint-staged 留下的备份（WIP on main: 5a9d90b），覆盖本轮 2 个前端文件 saveHttpBlob.ts / saveHttpBlob.test.ts。355bf54^{tree}=a65e84730f49e3bac2088a28dad41911b0403e63，000e413^{tree}=03c21ad8dc2fab17dbc9a860fe2180d77d5e2355；git diff 355bf54 000e413 只有这两文件的末尾换行差异（原文件 No newline at end of file，提交时 prettier 补了换行），无任何语义或内容缺失。已以旧归档 tip 2666baf 与本枚为父生成归档包装 dea905d，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "16c46d0cdfa0ce687cd56ea9fb1dfb33f8ec9dc3": "b491 提交 ace509b 时 lint-staged 留下的备份（WIP on main: 000e413），覆盖本轮 5 个前端文件。16c46d0^{tree}=4fb46dbd4c417a9cfe963ad81a52acab9bab0de8，ace509b^{tree}=4fb46dbd4c417a9cfe963ad81a52acab9bab0de8，两棵树逐字符相同；git diff --name-only 16c46d0 ace509b 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip dea905d 与本枚为父生成归档包装 8c82d06，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
     "53aebff07015e67fa8e8bca06cac791845873ce2": "b492 提交 586208b 时 lint-staged 留下的备份（WIP on main: ace509b），覆盖本轮 2 个前端文件。53aebff^{tree}=760da830677894372427d300f25da1ede1b59ade，586208b^{tree}=760da830677894372427d300f25da1ede1b59ade，两棵树逐字符相同；git diff --name-only 53aebff 586208b 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 8c82d06 与本枚为父生成归档包装 68d8fca，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
-    "2351e1de01acdca9240a666e8266ea5ef2389f93": "b493 提交 affee83 时 lint-staged 留下的备份（WIP on main: 586208b），覆盖本轮 11 个前端文件。2351e1d^{tree}=1677a17933c1a5d2dbdfc4c006a05080c319af08，affee83^{tree}=1677a17933c1a5d2dbdfc4c006a05080c319af08，两棵树逐字符相同；git diff --name-only 2351e1d affee83 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 68d8fca 与本枚为父生成归档包装 0f4a304，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
+    "2351e1de01acdca9240a666e8266ea5ef2389f93": "b493 提交 affee83 时 lint-staged 留下的备份（WIP on main: 586208b），覆盖本轮 11 个前端文件。2351e1d^{tree}=1677a17933c1a5d2dbdfc4c006a05080c319af08，affee83^{tree}=1677a17933c1a5d2dbdfc4c006a05080c319af08，两棵树逐字符相同；git diff --name-only 2351e1d affee83 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 68d8fca 与本枚为父生成归档包装 0f4a304，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。",
+    "df5e688541c15d649ce30b0983a50d8a3ad050f3": "b494 提交 deae829 时 lint-staged 留下的备份（WIP on main: affee83），覆盖本轮 8 个前端文件。df5e688^{tree}=b64f4b1c3ca21a5d530f56727e010f221d37a4aa，deae829^{tree}=b64f4b1c3ca21a5d530f56727e010f221d37a4aa，两棵树逐字符相同；git diff --name-only df5e688 deae829 输出为空（0 文件）⇒ 备份内容 100% 已着落到提交后的 HEAD，无独有内容缺失（树哈希尺：b86 §12）。已以旧归档 tip 0f4a304 与本枚为父生成归档包装 b569d02，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对可达。"
   }
 }

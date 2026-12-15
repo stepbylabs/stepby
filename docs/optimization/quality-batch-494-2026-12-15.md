@@ -118,8 +118,12 @@
 
 ## 7. 悬挂提交与 graphify
 
-- 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**，
-  归档引用覆盖 310 枚（逐枚 `rev-list` 核对）。基线文件不需要因本轮更新。
+- 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**。
+- lint-staged 备份 `df5e688`（WIP on main: `affee83`）覆盖本轮 8 个前端文件：
+  `df5e688^{tree}` = `deae829^{tree}` = `b64f4b1…`，`git diff --name-only` 为 0 文件
+  ⇒ 无独有内容。以旧归档 tip `0f4a304` 与本枚为父生成归档包装 `b569d02`，
+  `refs/archive/lint-staged-backups` 前移；baseline `archived` 段由 310 增至 311，
+  `dispositions` 增加本枚逐条证据；最终审计覆盖 311 枚（逐枚 `rev-list` 核对）。
 - `graphify update .`：**43981 nodes / 92523 edges / 1685 communities**；产物在
   `graphify-out/`，被 `.gitignore` 忽略，不入库。warning 仍是 2 个 `.sql` 缺解析器、
   55 个非符号文件跳过、55 个变更文件无 AST 缓存；不影响 TS/Vue 图。
