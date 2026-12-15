@@ -156,7 +156,11 @@
   doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、
   doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）
   全部 EXIT=0。
-- graphify：提交后执行 `graphify update .`，增量提取、节点边与产物体积统计由根仓后续提交补记。
+- graphify：提交后执行 `graphify update .`，增量重提取 **26/2695** 个扫描文件，重建
+  **44530 nodes / 93471 edges / 1683 communities**（b508 为 44501 / 93387 / 1636）；
+  457 个已保存标签，260 个社区按 hub 重命名；warning 仍为 2 个 `.sql` 缺 `tree_sitter_sql`，
+  另有 1 个代码文件无符号提示（`stepby-vue/src/utils/menuQuery.test.ts`）；
+  `graphify-out/graph.json` 49,452,968 bytes，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
