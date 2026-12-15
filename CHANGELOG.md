@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b521：Quartz 周字段与年份步长、归属地映射 IP、遥测编码查询键与验证码兜底同源
+
+### 修复：前端（遥测脱敏）
+
+- **百分号编码查询键绕过遥测脱敏**（P1）：`telemetrySanitize` 的查询键字符集纳入 `%`，`access%5Ftoken=SECRET`、`refresh%5Ftoken=TOK` 等键值在错误与遥测自由文本中按查询对遮蔽为 `***`，与后端 b520 自由文本脱敏同口径。
+
+### 修复：后端（定时任务 / 归属地 / 验证码）
+
+- **Quartz 数字周字段整体错后一天**（P1）：`cron_compat` 对带 `?` 的 Quartz 表达式把周字段数字 1..=7（1=周日…7=周六）换算为 croner 的 0..=6，范围、列表、步长、`#` 序数与 `L` 末尾写法同步处理；不含 `?` 的 croner 表达式（如默认 `0 0 4 * * 2` 周二）保持原义。
+- **Quartz 年份步长无法展开导致解析失败**（P1）：`field_max` 年字段上限改为 croner 的 5000，周字段按归一后的 0..=6 取上限 6，`2026/2` 展开为 `2026-5000/2` 可保存与触发，`N==max` 收敛为单值。
+- **归属地查询未归一 IPv4 映射 IPv6 与未指定地址**（P1）：`ip_location` 复用 `utils::ip::canonical_ip`，`::ffff:10.0.0.1` 等映射地址按 IPv4 内网规则返回“内网IP”并以规范化地址查询 xdb/mmdb；`0.0.0.0` 与 `::` 计入保留地址。
+- **验证码兜底补齐图片中不存在的字符**（P1）：`captcha` 改为整张最多重试 3 轮，极端仍不足时返回与图片严格同源的实际字符，不再向 `code` 随机填充图片未渲染字符导致必然校验失败。
+
+### 判据（变化面 + 影响面）
+
+- 前端核心 `telemetrySanitize` **13 tests passed**；影响面 3 文件 **35 tests passed**；Crontab 语义 `useCron` **38 tests passed**。
+- 后端 7 组定向过滤 **37 tests passed**（cron_compat 11、ip_location 7、captcha 2、ip 5、test_calc_next_valid_time 3、next_valid_time 5、test_validate_cron 4）；`cargo fmt -- --check` PASS。
+- 前端 2 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，25.00s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-521-2026-12-16.md`。
+
 ## 2026-12-16 — b520：分页硬上限、Unicode 文件名口径、多 @ 邮箱、编码查询键脱敏与 IPv4 映射地址
 
 ### 修复：前端（分页 / 导出文件名）
