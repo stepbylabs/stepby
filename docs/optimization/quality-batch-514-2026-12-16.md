@@ -36,7 +36,7 @@
 | B. `useRemoteOptions` 入口统一归一 pageSize、校验响应形状、收口 total/truncated | 新增 `normalizePageSize`；空响应/非数组 rows 按失败进入 `loadError`；total 取有限非负整数且不小于实际行数 | **采用**：一处收口 5 个调用链路，坏响应不冒充空候选，Infinity/偏小 total 不再误导展示 |
 | C. 移动卡片恢复旧选择器并在合并表消失时另写监听 | 单独追踪表头变化事件 | 不采用：MutationObserver 已监听 childList/characterData，额外监听重复且易漏；只需让 `scheduleInject` 重评全部 `.el-table`，幂等函数会自行摘标记 |
 | D. 电话归一改写为“只保留首位之外的 +” | 简单替换 | **采用**并以 trim 后首字符判定；无数字返回空串，避免孤立 `+` |
-| E. `isHttp` 改用锚定且大小写不敏感的协议正则 | `/^(https?:\/\/|\/\/)/i` | **采用**：与 `isExternal`/`isAbsoluteUrl` 口径一致，保留既有 `//` 协议相对 URL 行为 |
+| E. `isHttp` 改用锚定且大小写不敏感的协议正则 | 仅接受串首 `http(s)://` 或 `//` 起始 | **采用**：与 `isExternal`/`isAbsoluteUrl` 口径一致，保留既有 `//` 协议相对 URL 行为 |
 | F. 图片扩展名要求最后一个点位于首位之后 | `lastIndexOf('.') > 0` 后切片 | **采用**：拒绝无扩展名与 `.png` 隐藏文件，不改变合法文件名大小写归一逻辑 |
 | G. 列宽键统一走 `isSafeColumnKey` | 读、写、列标识三处共享同一判据 | **采用**：空/超长/原型危险键在读入、生成标识、合并写入三端口径一致 |
 | H. 在线恢复提示只在“离线 → 在线”跃迁时展示 | 先读旧 `online` 再置 true，非跃迁直接返回 | **采用**：保住断网后恢复提示，消除重复 online 误报 |
@@ -120,12 +120,12 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 前端提交：`PENDING_FRONT`（12 文件，+174/−23）。
-- 根仓首次提交：`PENDING_ROOT1`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针）；本段 graphify 实测值回填后再做一次根仓文档提交。
-- 后端零改动，`459c3ac` 保持 clean。
-- 悬挂提交：`PENDING_DANGLING`
-- 文档门禁：`PENDING_DOC`
-- graphify：`PENDING_GRAPHIFY`
+- 前端提交：`3fec51e6dcbd528d32e6c768629d92dc302b636a` `fix(frontend,b514): harden remote options, mobile cards, phone, validation and network edges`（12 文件，+174/−23）。
+- 根仓首次提交：`bd89270610b4a30d328ed6c1411ec4e6fd5032ba` `docs(b514): record remote options, mobile cards, validation and network batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `3fec51e`）；本段 graphify 实测值回填后再做一次根仓文档提交。
+- 后端零改动，`459c3ace132fba44defda9434161cfa2659eee22` 保持 clean。
+- 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `4df7947127f62693642ab3d837518822e034b4fd`（树 `8a72034c8b5b68264be43440daaaa487fb341b34` 与最终提交 `3fec51e` 逐字节相同，`git diff HEAD 4df7947` 为空）；已造归档 wrapper `ae6fbde586971874b2a27aed4fa794fa7ab6c0be`（父提交为旧 wrapper `bd09fe2c421f985da7a538b0a016525130318dc7` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。只读 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；归档引用逐枚覆盖 **337 枚**（b513 为 336），无新增不可达提交，审计绿灯。
+- 文档门禁：`python scripts\run-gates.py --only doc` 7 把全 PASS（docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；11 把手写文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0；回填本段后复跑仍全绿。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **26/2702** 个扫描文件，重建 **44662 nodes / 93841 edges / 1662 communities**（b513 为 44637 / 93752 / 1686）；443 个已保存标签，251 个社区按 hub 重命名；warning 为 2 个 `.sql` 缺 `tree_sitter_sql` 及 2 个新增测试文件（`phone.test.ts`、`tableColumnPersist.test.ts`）未产出符号；`graphify-out/graph.json` **49,601,643 bytes**，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
