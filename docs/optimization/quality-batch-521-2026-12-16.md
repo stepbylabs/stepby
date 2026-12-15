@@ -126,10 +126,10 @@
 - 前端提交：`b6bc294b01e956475c4f82c40160c18b043a30e5` `fix(frontend,b521): redact percent-encoded query keys in telemetry text`（2 文件，+11/−2，树 `51b9dbef745b9f60c90a420fe304ab60b9618c09`）。
 - 后端提交：`e4fde660d75b1b0fa2d30b73f2540d32f3897ef3` `fix(backend,b521): align Quartz weekday/year cron, canonicalize location IPs, keep captcha code image-sourced`（4 文件，+196/−65，树 `76b4a3b908e9381f83ab732939fe936b8ca4afe7`）。
 - 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `da4970b72aa9617dbb181027b29d23795dea8cd0`（树 `51b9dbef745b9f60c90a420fe304ab60b9618c09` 与最终提交 `b6bc294b` 逐字节相同）；已造归档 wrapper `f98afef4095a12443d1a019fefc736f51452ce9f`（父提交为旧 wrapper `33a99364b3097629d70cfb7e204709f3908a01b2` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `archived` 与 `dispositions` 登记后执行 `--update-baseline`。后端提交未触发 lint-staged 备份，后端无新增悬挂。
-- 文档门禁：待首次提交后回填。
-- 根仓文档首次提交：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 文档门禁：写文档后执行 `python scripts\run-gates.py --only doc` **7 把全 PASS**（docgate 7.1s、dupdoc 0.8s、docdeltasynth 7.5s、docdelta 0.5s、metricsdoc 0.6s、docnumsynth 1.6s、docnum 0.2s，共 18.3s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`8288677cc9c8e47f13244c5518ddfb22ad7e5a10` `docs(b521): record cron weekday/year, location IP, captcha fallback and telemetry redaction batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `b6bc294b` + 后端子模块指针 `e4fde660`，5 文件 +170/−4，树 `36ae43e9dca1009d8c226f3ef8c286eb43520a59`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **20/2711** 个扫描文件（AST 缓存 0/56，56 枚未缓存文件全部重提取），重建 **44851 nodes / 94220 edges / 1615 communities**（b520 为 44824 / 94249 / 1670）；433 个已保存标签，258 个社区按 hub 重命名；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`，以及 `stepby-vue/src/utils/telemetrySanitize.test.ts` 1 个代码文件被当前提取器判为无符号；`graphify-out/graph.json` **49,816,365 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\dangling_audit.py` 输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用逐枚覆盖 **344 枚**；baseline 已登记 b521 备份（archived 344、dispositions 410）；无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
