@@ -137,7 +137,10 @@
 - 前端提交：`d6dc8bc570688f1a554cbd8fc3edcdc26e617098` `fix(frontend,b519): cancel stale debounce, restore favicon, align table labels and gate force logout`（8 文件，+209/−40，树 `2ab6332f44cb85ff5f7d572449d1b538c3d45b39`）。
 - 后端提交：`0f45b81a63799a192f262e647aaac39c5bcb533a` `fix(backend,b519): stabilize download fallback names, mask overflow and huge log retention`（3 文件，+90/−16，树 `fd64080dbbb06da463f6ede21f6b81f2e7a79049`）。
 - 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `5ebc797ad4bac7b23f85de55c8da49374ecdb2c8`（树 `2ab6332f44cb85ff5f7d572449d1b538c3d45b39` 与最终提交 `d6dc8bc` 逐字节相同）；已造归档 wrapper `e51789aab91a4296b36508d9909962828800fa2c`（父提交为旧 wrapper `ec65cf344c32e504eea1cb03757086e9242f6b8b` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `archived` 与 `dispositions` 登记后执行 `--update-baseline`，输出归档覆盖 **342 枚**、`dispositions` **408**。后端提交未触发 lint-staged 备份，后端无新增悬挂。
-- 文档门禁、只读悬挂审计与 graphify 实测结果将在本台账首次提交后回填，再执行第二次根仓文档提交。
+- 文档门禁：`python scripts\run-gates.py --only doc` **7 把全 PASS**（docgate 52.3s、dupdoc 0.7s、docdeltasynth 7.4s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.7s、docnum 0.3s，共 63s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`a01b06be226d3492541f437070ddeb5d90489fe0` `docs(b519): record debounce, favicon, table label, force logout and download/log boundary batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `d6dc8bc` + 后端子模块指针 `0f45b81`，5 文件 +185/−4，树 `3690e34948be34ebff6d85134f3d230864fb19f2`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **25/2709** 个扫描文件（AST 缓存 0/58，58 枚未缓存文件全部重提取），重建 **44801 nodes / 94193 edges / 1646 communities**（b518 为 44772 / 94114 / 1666）；436 个已保存标签，267 个社区按 hub 重命名；warning 为 2 个 `.sql` 缺 `tree_sitter_sql` 及 55 个无受支持扩展名文件跳过；`graphify-out/graph.json` **49,830,805 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\dangling_audit.py` 输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用逐枚覆盖 **342 枚**；无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
