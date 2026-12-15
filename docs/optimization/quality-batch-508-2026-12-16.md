@@ -135,6 +135,11 @@ b507 收口共享解析入口后，本轮继续检查围绕它消费的页面工
   doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、
   doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、
   eol_discipline）全部 EXIT=0。
+- graphify：提交后执行 `graphify update .`，增量重提取 **30/2694** 个扫描文件，重建
+  **44501 nodes / 93387 edges / 1636 communities**（b507 为 44472 / 93308 / 1654）；
+  459 个已保存标签，240 个社区按 hub 重命名；warning 仍为 2 个 `.sql` 缺 `tree_sitter_sql`，
+  另有 5 个语言包/测试 TS 文件无符号提示；`graphify-out/graph.json` 49,366,965 bytes，
+  产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
