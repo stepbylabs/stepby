@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b523：SSRF IPv6 字面量、特殊地址段、重定向协议降级与空解析结果
+
+### 修复：后端（SSRF 防护）
+
+- **IPv6 字面量在动态层被误拒**（P1）：`validate_host_resolution` 先识别并剥除方括号 IPv6 字面量，直接按 `is_blocked_ip` 判定；`guard_gateway_url` 改用 `parsed.host()` 枚举分流，公网 IPv6 调试目标与自托管 IPv6 网关恢复可用，环回与映射地址仍拦截。
+- **DNS 空解析结果未 fail-closed**（P2）：`validate_host_resolution` 在解析结果为空时返回错误，并抽出 `first_blocked_ip` 纯函数统一混合答案判定。
+- **重定向允许 https→http 降级与非 http(s) 协议**（P1）：`may_follow_redirect` 要求双方 scheme 在 http/https 白名单内，https 起点禁止降级到 http；保留 http→https 升级与换端口。
+- **特殊 IPv6 转换段可作 SSRF 绕过**（P1）：`is_blocked_ipv6` 阻断 `::/96`、NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、`100::/64`、Teredo（`2001::/32`）与 6to4（`2002::/16`）。
+- **链路本地掩码错误把组播误判为链路本地**（P2）：`is_never_gateway_ip` 的 `/10` 掩码修正为 `0xffc0`。
+- **`ip_location` 测试辅助函数死代码警告**（P2）：`is_private_ip` 仅在单测使用，补 `#[cfg(test)]` 后非测试构建零警告，字符串入参私有地址判定测试保持通过。
+
+### 判据（变化面 + 影响面）
+
+- 后端 10 组定向过滤 **123 tests passed**（ssrf 19、outbound_client 17、fuzz_invariants 4、sys_http_debug_service 8、upload_scan 4、sys_web_hook_service 28、ai::config_service 1、upload_config_service 7、sso_service 28、ip_location 7）；`cargo fmt -- --check` 与 `cargo check --lib` PASS，无 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-523-2026-12-16.md`。
+
 ## 2026-12-16 — b522：路由兜底窗口名、原子写临时名、映射 CIDR、查询空白与 IPv4 解析
 
 ### 修复：前端（路由错误兜底）
