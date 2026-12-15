@@ -5,6 +5,39 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b504：URL 查询边界、保存搜索恢复与签名碰撞
+
+### 修复：前端（URL query / 保存搜索 / 深链）
+
+- **继承属性被当成查询键**（P1）：`readUrlQueryInto` 与 `hasOwnUrlQuery` 都用 `k in target`
+  判断“本页是否认识这个键”，`?toString=x`、`?constructor=x` 会被当成自有查询条件注入，
+  并让深链走“按 URL 完整重读”而不是回落到保存搜索。现在读、写、判定三处统一只看
+  自有键，并拒绝 `__proto__`/`prototype`/`constructor`。
+- **URL 签名分隔符碰撞**（P1）：签名直接用 `=`/`&`/`,` 拼接，`{name:'a&b=c'}` 与
+  `{name:'a', b:'c'}`、数组 `['a,b']` 与 `['a','b']` 会得到同一签名，真正的外部深链
+  被判成自写而 `skip`。现在键和值先百分号编码，数组元素逐个编码后再连接；孤立 UTF-16
+  代理项回退 U+FFFD，签名派生不得打断 `router.replace`。
+- **保存搜索恢复绕过读侧闸门**（P1）：用户列表的保存搜索分支用
+  `Object.assign(queryParams, savedQuery)`，已下线字段、原型键会复活并进入请求。现在
+  改走 `readUrlQueryInto`，只注入当前查询对象仍存在的自有键。
+- **保存搜索形状未收敛**（P2）：`loadQuery` 返回 `raw.data` 原对象，`saveQuery` 只做浅拷贝，
+  `updateQueryField('__proto__', …)` 可改副本原型。现在加载/保存共用
+  `sanitizeQueryRecord`：只保留 JSON 可表达的值，递归跳过原型键；单字段更新在入口
+  拒绝危险字段名。
+- **已有 URL 原型键被搬回**（P3）：`buildUrlQuery` 保留 existing 键时也跳过原型键，
+  避免读侧挡掉后写侧又把它写回地址栏。
+
+### 判据（变化面 + 影响面）
+
+- URL 签名、URL 读写、保存搜索与 CRUD 组合子共 **4 files / 189 tests passed**。
+- 新增判据覆盖：`&`/`=` 与数组逗号碰撞、孤立代理项、继承键、原型键、保存搜索加载/
+  保存/字段更新，以及用户页恢复分支不再使用 `Object.assign` 的反查。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 1m 30s`，3676 modules）；体积预算 PASS
+  （首屏 JS 437.3/480KB，全部 JS 1906.6/1950KB，单 chunk 257.9/300KB，首屏 CSS
+  36.6/40KB，全部 CSS 114.3/120KB）。
+- 后端零改动（`459c3ac` 不变）；悬挂提交与 graphify 结果见批次台账。
+
 ## 2026-12-15 — b503：偏好存档字段级消毒、布局脏值回落与死旋钮清退
 
 ### 修复：前端（用户偏好 / 布局设置 / 本地状态）
