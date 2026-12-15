@@ -229,6 +229,19 @@ final_unique_ids=330
 - 消歧算法与真实数据行为：**已执行、已通过**（`openapi-ids` 的 4 个测试）。
 - 主 crate 的整体类型检查与 HTTP 端到端契约：**本机无法产出通过结果**，需在 CI 或
   内存/栈充足的环境执行 `cargo check --lib` 与 `cargo test --test openapi_export_pagination`。
+
+**b489 复核（2026-12-15 同日）**：前端全量 vitest 结束、内存释放后，同一台机器按本节
+给出的命令（`RUST_MIN_STACK=64MB`、`CARGO_BUILD_JOBS=1`、`CARGO_INCREMENTAL=0`）
+复跑成功：
+
+| 检查 | 结果 |
+| --- | --- |
+| `cargo check --lib` | **PASS**（1m26s，无 `error[E...]`） |
+| `cargo test --test openapi_export_pagination` | **PASS**（b489 时点为 3 passed，含 b488 的 operationId 契约） |
+| `cargo clippy --lib --tests -j 1 -- -D warnings` | **PASS**（6m10s） |
+
+结论修正：b488 的失败是**本机内存压力下 rustc 的栈溢出**，不是代码缺陷；此前记录的
+“本机无法产出通过结果”只成立于当时的内存状态，不应被读成“代码无法编译”。
   这两条命令已写入 §10，是可复跑的判据；在它们跑绿之前，不能宣称“b488 已整体验收”。
 
 ### 6.3 实时验证

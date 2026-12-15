@@ -5,6 +5,34 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b489：导出端点 OpenAPI 请求体与运行时对齐
+
+### 修复：后端（OpenAPI 契约）
+
+- **14 个 POST 导出端点的过滤器在文档里是 query 参数，运行时却读表单体**（P2）：
+  前端 `download()` 一直发送 `application/x-www-form-urlencoded`，handler 用 `LenientForm`
+  读取；但 13 个注解写成 `params(Dto)`，`/monitor/operlog/export` 更是完全没有请求体声明。
+  Swagger UI 按文档把过滤器放进 query，`LenientForm` 只读 body ⇒ 调用直接 415 或过滤器不生效。
+  业务页面不受影响，但任何按 OpenAPI 生成/调试的客户端都无法正确调用导出。
+- 13 处改为 `request_body(content = inline(Dto), content_type = "application/x-www-form-urlencoded")`，
+  operlog 补上同款声明；flow 导出原本已是专用 `FlowExportDto` + 表单体，保持不变。
+- `docs.rs` 新增 `strip_pagination_from_request_body`：b487 已从参数侧裁掉分页，改为内联请求体后
+  DTO 的 `pageNum/pageSize` 会随 schema 出现，这里与参数侧共用 `is_pagination_name`
+  （camelCase + snake_case）一并裁掉；只处理内联对象，**不改共享 components**，列表端点不受影响。
+- 新增契约测试 `post_export_operations_document_form_body_instead_of_query_filters`：
+  每个 POST `/export` 必须声明表单 content-type、请求体不得含分页字段；
+  `/system/user/export` 的 `userName` 必须在 body 而非 query；POST 导出采集面 ≥14。
+
+### 判据（变化面）
+
+- `cargo test --test openapi_export_pagination`：**3 passed / 0 failed**（含 b487/b488 两条既有契约）。
+- `cargo check --lib` PASS（1m26s）、`cargo clippy --lib --tests -- -D warnings` PASS、
+  `cargo fmt --all -- --check` PASS。
+- `doc_num_guard` / `manualnum` / `link-audit` / `openapi_route_audit` 全部 PASS
+  （文档出口 330 / 声明 426 / 运行面 377，基线内无文档端点 93 条不扩大）。
+- 运行时零变化：仅改 OpenAPI 注解与生成后处理，`LenientForm` 提取器、返回体、权限与限流未动；
+  前端全量 vitest 在扫描阶段实测 391 files / 3525 tests 全绿。
+
 ## 2026-12-15 — b488：OpenAPI operationId 全局唯一化
 
 ### 修复：后端（OpenAPI 契约）
@@ -40,6 +68,10 @@
   在本机仍被 rustc 的 privacy pass 栈溢出打断（`0xc0000409`，堆栈落在
   `rustc_privacy::DefIdsToImplsCollector`，无 `error[E...]`）；回退到 b487 基线后
   WSL 同样失败，确认是环境限制而非本次代码。需在 CI/内存充足环境复跑；详见台账 §6.2。
+  **b489 复核补记**：前端全量 vitest 结束释放内存后，同一台机器按同样命令
+  （`RUST_MIN_STACK=64MB`、`JOBS=1`、`INCREMENTAL=0`）复跑 `cargo check --lib` 成功
+  （1m26s）；`cargo test --test openapi_export_pagination` 通过。结论修正为
+  **本机内存压力下的 rustc 栈溢出**，不是代码缺陷；台账 §6.2 已补记。
 
 ## 2026-12-15 — b487：导出端点 OpenAPI 分页契约收口
 

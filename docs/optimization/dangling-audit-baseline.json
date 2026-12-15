@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T21:42:06Z",
+  "generatedAt": "2026-12-15T08:27:06Z",
   "repos": {
     "": [
       {
@@ -17,10 +17,38 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "82db50188418639331a499fd808d96d523c8b4e7",
+        "short": "82db501",
+        "date": "2026-12-15T07:32:38+08:00",
+        "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "d95b2054524ec50cd5395c7952b95001e05582c6",
+        "short": "d95b205",
+        "date": "2026-12-15T07:32:38+08:00",
+        "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "47666688e0656dd2005172f5ec63222d5a846c6b",
+        "short": "4766668",
+        "date": "2026-12-15T07:32:38+08:00",
+        "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "3faf36da189a1de3d803f7cacaad35d7332a3eab",
         "short": "3faf36d",
         "date": "2026-11-23T10:30:01+08:00",
         "subject": "On main: b275-verify-temp",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "b4f0132ba927e77f504f796822daa665387f5c1a",
+        "short": "b4f0132",
+        "date": "2026-12-15T07:32:38+08:00",
+        "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
         "ancestorOfHead": false
       },
       {
@@ -557,6 +585,10 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "82db50188418639331a499fd808d96d523c8b4e7": "b488 台账重写过程中的废弃草稿：与最终 HEAD 的差异仅在 CHANGELOG b488 段与 quality-batch-488 台账正文，删除行全部是旧表述（内联 disambiguate_operation_ids、『本机未跑通』、旧终点提交），最终版本已以独立 crate 方案重写并落地（根 9c26ca8 / 3250856）；子模块指针一行随最终提交更新。无独有内容缺失。",
+    "d95b2054524ec50cd5395c7952b95001e05582c6": "b488 台账重写过程中的中间草稿：与 4766668 仅差 2 行、与最终 HEAD 的删除行同样只落在已被重写的 b488 段（旧函数位置与旧编译结论），最终台账与 CHANGELOG 已完整落地 HEAD；无独有内容缺失。",
+    "47666688e0656dd2005172f5ec63222d5a846c6b": "b488 台账重写过程中的中间草稿：与 d95b205 仅差 2 行、与最终 HEAD 的差异全部位于已重写的 b488 文档段，最终版本已落地 HEAD（3250856）；无独有内容缺失。",
+    "b4f0132ba927e77f504f796822daa665387f5c1a": "b488 台账重写前的另一版草稿：与 82db501 仅差 1 行，删除行均为旧表述（内联消歧、旧终点、本机未跑通），最终以独立 crate + 复核结论重写落地 HEAD；无独有内容缺失。",
     "83a6bf658f28d1e509dd91fbcef3dac617b9c5cf": "b303 提交 c2cb362 时 lint-staged 留下的备份。git diff 83a6bf6 HEAD 仅 1 文件（tagsView.test.ts）且为 prettier 格式化差异（单行三元→换行，语义逐字符相同）；格式化后版本已随 c2cb362 落地（WIP tree ffd7424 含 prettier 前单行形态，HEAD tree c4dc7b3 为格式化后形态）⇒ 无独有内容缺失。已以旧归档 tip cd6ddf4 与本枚为父生成归档包装 85420ab（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "4682cf91c30e856d123b942b15de0e774da9aeb5": "b242 根仓 amend 修正提交信息头部误入的 @ 字符后，原提交 4682cf9 变为不可达。git rev-parse 4682cf9^{tree} = HEAD(a05b343)^{tree} = 89924745bafe4b3e81c8f81d5aef531e2764a829（逐字符相同），git diff --name-only 4682cf9 HEAD 为 0 文件 ⇒ amend 只改提交信息正文，未改任何文件，内容与当前 HEAD 完全一致、无独有内容缺失。按树哈希尺（b86 §12）定性为已落地，登记为已知悬挂（根仓无 archive ref 机制）。",
     "192ac2209c735f4198056a7bdd435f74bd6e4ac5": "b242 悬挂审计：stepby-vue 这枚 WIP（两父 9a70c52 HEAD + index，git stash create 同形）是 b241 提交 9374f0a 时 lint-staged 留下的备份。git rev-parse 192ac22^{tree} 与 HEAD^{tree} 逐字符相同（均为 460e54b9074ff485dfe326bfb0df4432165b266d），git diff --name-only 192ac22 HEAD 为空 ⇒ 备份未携带任何未提交内容（dataRule 字面量端点拆分 + 守卫测试已完整落地 HEAD，树哈希尺成立）；已以旧归档 tip 4f7c3a0 与本枚为父生成 baaedb1（tree = HEAD^{tree}），refs/archive/lint-staged-backups 前移",
