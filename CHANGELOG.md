@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b515：同步抛错回滚、数据规则校验对齐、重定向控制字符与徽标加载边界
+
+### 修复：前端（共享 composable / 数据规则 / 安全边界 / 展示工具）
+
+- **同步抛错锁死排序 loading 与并发重入**（P1）：`useTreeTableSort` 用 try/catch 把 `sortApi` 同步抛错转成 rejected Promise，统一走本地顺序回滚与 `finally` 复位 `sortLoading`；保存中重复点击被忽略。
+- **useCrudTable 三入口同步抛错锁死状态**（P1）：`getList` 的 `listApi`、`handleUpdate` 的 `getApi`、`handleDelete` 的 `modal.confirm` 同步抛错均转 rejected Promise，走既有失败态与 `finally` 释放锁，不再让列表 loading、详情或删除按钮永久失灵。
+- **数据规则前后端校验口径漂移**（P1）：`dataRuleRules` 规则名补 trim 非空校验，规则名与规则值上限改按 Unicode 码点计数对齐后端 `chars().count()`；`valueType` 增加 `like` 必须搭配 `fixed` 的校验与中英文案，原生 `maxlength` 放宽到 2 倍避免误挡增补平面字符。
+- **重定向白名单可被控制字符/反斜杠绕过**（P1）：`isSafeRedirect` 逐字符拒绝 C0/DEL 控制字符与任意位置反斜杠，封堵 `/\t/evil.test` 级联为 `//evil.test` 的开放重定向及反斜杠规范化绕过。
+- **favicon 徽标脏计数与加载挂起**（P1）：`useFaviconBadge` 将非法计数归一为非负整数（NaN/Infinity/负数归 0，小数向下取整）；原始 favicon 加载新增 3s 超时与单次 settle 清理，挂起请求不再永久占用刷新锁。
+- **作用域尾斜杠与展示工具边界**（P2）：`commandMatchesScope` 对路径与作用域前缀双侧去尾斜杠并保留段边界；`formatTruncatedTables` 非有限上限回落默认 3；`validateConfig` 对 null/缺 cards/非数组配置返回 `'card'` 而不是抛 TypeError。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面 **8 files / 190 tests passed**；直接守卫/页面/语言包 **10 files / 92 tests passed**；间接守卫 **9 files / 70 tests passed**；合计 **27 files / 352 tests passed**。
+- 19 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；独立 utils 定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，22.53s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-515-2026-12-16.md`。
+
 ## 2026-12-16 — b514：远程候选归一、移动卡片重评、电话与媒体边界、列宽键安全及重复在线事件
 
 ### 修复：前端（远程下拉 / 移动表格 / 共享工具 / 网络状态）
