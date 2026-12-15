@@ -121,7 +121,9 @@
 ## 8. 提交、悬挂提交与 graphify
 
 - 前端提交：`1bd81aaffcdd08c957722e9646f29b707c292129` `fix(frontend,b511): harden timer deadlines, auth handoff and failure attribution`。
-- 根仓提交：本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json`（含前端子模块指针更新）。
+- 根仓提交：`09ff3ea docs(b511): record timer, auth attribution and storage batch`（本台账 + `CHANGELOG.md` +
+  `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `1bd81aa`）；本段 graphify 实测值回填后
+  二次根仓提交本台账。
 - 后端零改动，`459c3ac` 保持 clean。
 - 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `f563822b8c022640cc90aac650767ebca6d30f62`（树 `df1cd6e6e508f1c508a05c925837f062bd10491d` 与最终提交
   `1bd81aa` 逐字节相同）；已造归档 wrapper `879fe70c634c73bfc2204fee8f684906101de388`（父提交为旧 wrapper `ce2e269` 与本备份）
@@ -133,7 +135,12 @@
   doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、
   doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）
   全部 EXIT=0。
-- graphify：待根仓首次提交后执行 `graphify update .` 并回填实测统计。
+- graphify：提交后执行 `graphify update .`，增量重提取 **27/2698** 个扫描文件，重建
+  **44588 nodes / 93621 edges / 1684 communities**（b510 为 44561 / 93544 / 1653）；
+  448 个已保存标签，253 个社区按 hub 重命名；warning 仍为 2 个 `.sql` 缺 `tree_sitter_sql`，
+  另有 2 个代码文件无符号提示（`stepby-vue/src/utils/apiField.test.ts`、
+  `stepby-vue/src/utils/oauth.test.ts`）；`graphify-out/graph.json` 49,508,068 bytes，
+  产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
