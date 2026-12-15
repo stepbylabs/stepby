@@ -5,6 +5,46 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b501：错误监控初始快照、来源保真与按钮键盘契约
+
+### 修复：前端（错误监控 / 可访问性 / 用户体验）
+
+- **挂载前已经发生的问题永久丢失**（P2）：`errorHub.subscribe()` 只登记监听，不补发
+  当前 `items`。`ErrorMonitor` 在布局异步加载后挂载时，启动期异常/首个失败请求写入的
+  记录不会出现在角标和弹层里，直到下一条新错误。现在订阅注册即交付当前快照，契约变为
+  “当前快照 + 后续变更”。
+- **Toast 来源被硬编码成 `api`**（P2）：`BufferedToast.source` 一直被收集，但 `flush()`
+  两处 `render()` 都传 `'api'`，下载/Vue/全局/资源错误在弹窗里全被标成“接口”。现在
+  单条保留真实来源；同文案跨来源合并时归并为 `other`；多条聚合只有全单一来源才保留。
+- **角标总数会倒退、读屏文案与可见数字不一致**（P2）：旧实现有 error 时只显示 error
+  条数，2 条警告后新增 1 条错误会让角标从 2 变成 1，警告被数字抹掉；`aria-label` 却仍说
+  “错误或警告”。现在角标固定显示 `total`，`hasError` 只控制红色，读屏与可见数字同源。
+- **清空控件只支持 Enter，不支持 Space**（P3）：同一弹层的 trigger 已双键，清空
+  `span[role=button]` 只有 `@keydown.enter`。补 `@keydown.space.prevent="clear"`。
+- **全仓 19 处 `role=button` 只绑 Enter**（P3）：公告铃铛/全部已读/公告项、设置抽屉的
+  菜单与主题选项、标签页滚动/关闭/刷新、登录/注册验证码、头像上传、看板待办、Git/Doc
+  入口。全部补齐 `@keydown.space.prevent`；关闭类保持 `.prevent.stop`，避免 Space 冒泡。
+- **a11y 静态守卫假绿**（P3）：旧口径只要求 enter/space **任一**处理器，无法发现只绑
+  Enter 的容器。新增 `scanRoleButtonKeys()`：`role=button` 容器必须两键都有真实处理器体，
+  并用“只绑 Enter 点名缺 Space / 两键齐全不得误报”做双向对照。
+
+### 判据（变化面）
+
+- `errorHub.test.ts` 新增 3 条：订阅立即快照、单条 `download` 来源保真、跨来源聚合
+  `other`（含混合组 + 另一条 api 文案的多条聚合分支）。
+- `ErrorMonitor/index.test.ts` 新增 3 条：挂载前记录首次挂载可见、角标总数/红色/读屏
+  文案一致、清空控件 Space 可清空。
+- 变化面 **2 files / 27 tests passed**；键盘修改面组件与 a11y 守卫
+  **8 files / 52 tests passed**。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；Prettier check PASS。
+- `npm run build:prod` PASS（`✓ built in 27.22s`）；体积预算 PASS
+  （首屏 JS 435.6/480KB，全部 JS 1904.8/1950KB，单 chunk 257.9/300KB，首屏 CSS 36.6/40KB）。
+- 后端零改动（`459c3ac` 不变）。
+
+- 悬挂提交：前端提交 `e566d6d` 的 lint-staged 备份 `08a0ab3` 与提交树逐字符相同
+  （`2775682`），已包装归档为 `c96d91a`；基线 `archived` 317 → **318**，
+  审计 **40 枚、无新增**。graphify 重建为 **44314 nodes / 92847 edges / 1681 communities**。
+
 ## 2026-12-15 — b500：Web Vitals 采样口径与重复上报的真实收口
 
 ### 修复：前端（性能可观测性 / 数据质量）
