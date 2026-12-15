@@ -112,7 +112,7 @@ Blob；`saveBlob` 只判空载荷（`src/utils/saveBlob.ts:34`），于是：
 | `views/monitor/aiHistory/index.vue`（`blobRequest`） | xlsx | **本轮修**：`saveHttpBlob` |
 | `api/system/backup.ts::downloadBackup` | `.sql` / `.zip` / **`.json`** | **b491 更正**：成功分支固定 `application/octet-stream`（`sys_backup_handler` 显式设置），已接 `saveHttpBlob`；租户 `.json` 包的 MIME 不是 `application/json`，不会被误杀 |
 | `api/system/file.ts::downloadFileBlob` | 任意文件 | 不改：用户可能下载 `.json` 文件 |
-| `api/monitor/operlog.ts::downloadArchiveFile` | JSONL | 不改：`.jsonl` 可能是 `application/json`；由页面保存前自行判空 |
+| `api/monitor/operlog.ts::downloadArchiveFile` | JSONL | **b493 更正**：后端成功分支固定 `application/octet-stream`（`sys_oper_log_handler.rs`），JSONL 正文不会被 `blobValidate` 误判；已接 `saveHttpBlob`，200 JSON/HTML 错误体不再存成 `.jsonl` |
 | `utils/request.download` / `plugins/download` | 表格/二进制 | 已有 `blobValidate`，本轮只抽公共 helper，不回改两处既有实现 |
 
 b491 复核：上表对备份下载的"不改"结论把**合法 `.json` 包**与**错误体的 `application/json`**
@@ -120,14 +120,18 @@ b491 复核：上表对备份下载的"不改"结论把**合法 `.json` 包**与
 （`stepby-axum/src/handler/sys_backup_handler.rs` 的 `download`），租户 `.json` 包也不会带
 `application/json`；因此该出口可以安全接 `saveHttpBlob`，由 b491 修正。
 
+b493 复核：归档下载同理。`sys_oper_log_handler.rs` 的 `download` 成功分支显式写
+`application/octet-stream`，所以"JSONL 可能是 `application/json`"不是该端点的实际契约；
+`saveHttpBlob` 已接入，并同时收口 `application/problem+json` 等结构化 JSON 错误体。
+
 ## 6. 已知边界
 
-- `blobValidate` 只认 `application/json`；通用下载通道的 `text/html` 网关错误页仍可能落盘
-  （`request.ts` 对 blob 分支刻意不判 HTML，避免误伤 HTML 文件下载）。b492 已让
-  `saveHttpBlob` 对 HTML/XHTML 单独判错；通用通道的该边界仍在。
-- `saveHttpBlob` 只适用于**成功响应 MIME 不是 `application/json`** 的端点。新增下载端点时
+- `blobValidate` 已覆盖 `application/json` 及 `+json` 后缀族（b493），但通用下载通道仍
+  不判 `text/html`：那里 HTML 文件可能是合法下载目标。b492 已让 `saveHttpBlob` 对
+  HTML/XHTML 单独判错；通用通道的该边界仍在。
+- `saveHttpBlob` 只适用于**成功响应 MIME 不是 JSON（含 `+json`）** 的端点。新增下载端点时
   必须先判断成功响应的 MIME，再决定是否套用；内容是否为 JSON 不是判据（b491 的备份
-  下载就是 `application/octet-stream` 下发 `.json` 包）。模块文档已写明。
+  下载、b493 的归档 JSONL 都是 `application/octet-stream` 下发 JSON 内容）。模块文档已写明。
 - 审计 API 的返回类型由 `Blob` 改为 `boolean`。当前唯一消费方不读返回值；若未来新增
   消费方需要 Blob，应改为返回 `{ saved, blob }`，不得回退成"返回 Blob 就算成功"。
 

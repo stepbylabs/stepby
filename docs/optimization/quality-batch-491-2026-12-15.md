@@ -91,15 +91,16 @@ b490 的横向检索表把 `api/system/backup.ts::downloadBackup` 判为"不改"
 
 | 维度 | 检索键 | 命中与判定 |
 | --- | --- | --- |
-| 同一判据 | `blobValidate` / `saveHttpBlob` | `utils/request.download`、`plugins/download` 已有判据；`backup` 本轮接入；`file.ts`、`operlog` 因合法 JSON/JSONL 不接 |
+| 同一判据 | `blobValidate` / `saveHttpBlob` | `utils/request.download`、`plugins/download` 已有判据；`backup` 本轮接入；`file.ts` 因合法任意文件不接；`operlog` 经 b493 核实成功分支为 `application/octet-stream` 后接入 |
 | 同一入口 | `/system/backup/download` | 两个消费页（`views/system/backup`、`views/system/tenant`）都读 `downloadBackup` 的 boolean；失败提示由 helper 统一上报，页面不补第二条 |
 | 同一渲染分支 | 成功/截断提示 | `backup` 页成功分支不弹提示；`tenant` 页仅 `saved === true` 才提示，截断提示仍受 `created.truncatedTables` 约束；本轮不改文案 |
-| 共享工具全部调用方 | `saveHttpBlob` | 3 个调用点：审计 CSV、AI 历史 xlsx、备份下载；三处均有各自契约测试，helper 自身 7 条 |
+| 共享工具全部调用方 | `saveHttpBlob` | b493 后 4 个调用点：审计 CSV、AI 历史 xlsx、备份下载、操作日志归档 JSONL；四处均有各自契约测试，helper 自身 10 条 |
 
 ## 6. 已知边界
 
-- `blobValidate` 仍只认 `application/json`；通用下载通道的 `text/html` 网关错误页可能落盘
-  （b492 已让 `saveHttpBlob` 拒绝 HTML/XHTML，通用通道不判，避免误伤 HTML 文件下载）。
+- `blobValidate` 现已覆盖 `application/json` 与 `+json` 后缀族（b493）；通用下载通道的
+  `text/html` 网关错误页仍可能落盘（b492 已让 `saveHttpBlob` 拒绝 HTML/XHTML，通用通道
+  不判，避免误伤 HTML 文件下载）。
 - 若部署层把备份成功响应的 `Content-Type` 从 `application/octet-stream` 改写为
   `application/json`，租户 `.json` 包会被误判；当前后端 handler 显式设置该头，部署层
   不应覆盖。发现此类网关时必须改网关，不能回退成"JSON 一律放行"。

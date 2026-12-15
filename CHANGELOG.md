@@ -5,6 +5,33 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b493：归档 JSONL 与结构化 JSON 错误体不得落盘
+
+### 修复：前端（下载可靠性）
+
+- **操作日志归档下载会把 HTTP 200 的 JSON/HTML 错误体存成 `.jsonl`**（P2）：
+  页面直接调 `saveBlob`，只判空载荷；网关/SPA 回退页或后端 200 错误 JSON 会被保存成
+  打不开的归档文件，且 `msg` / `trace_id` 从不进入 `errorHub`。
+- 归档 `downloadArchive` 改走 `saveHttpBlob`；后端成功分支固定
+  `application/octet-stream`（`sys_oper_log_handler::download`），JSONL 正文不会被误判，
+  200 错误体则拒绝落盘并只上报一次。
+- **`blobValidate` 原先只认 `application/json` 前缀**，`application/problem+json` /
+  `application/vnd.api+json` 等 RFC 7807 / JSON:API 错误体会绕过所有下载通道。
+  新增 `utils/mime.ts` 作为唯一 MIME 判据（`mimeEssence` / `isJsonMime` /
+  `isMarkupMime`），`blobValidate` 与 `saveHttpBlob` 共用；通用下载通道一并覆盖 `+json`。
+- `readBlobErrorBody` 在没有后端 `msg` 时接受 RFC 7807 `detail` / `title`，
+  优先级 `msg` → `detail` → `title`，用户能看到具体原因而不是通用失败文案。
+
+### 判据（变化面）
+
+- 新增 `mime.test.ts` 7 条、`blobError.test.ts` 4 条；`saveHttpBlob.test.ts` 增至
+  10 条；`stepby.test.ts` 增至 31 条；`archiveRace.test.ts` 增至 4 条（含归档接线正控）。
+- 变化面 **6 files / 65 tests passed**；扩展受影响面 **13 files / 127 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 19.00s`）；体积预算 PASS
+  （首屏 JS 435.2/480KB，全部 JS 1901.8/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b492：HTML 网关错误页不得被存成表格/备份
 
 ### 修复：前端（下载可靠性）

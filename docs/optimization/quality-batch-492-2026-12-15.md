@@ -69,10 +69,10 @@ HTML 不可能是合法成功载荷；因此可以把 HTML 判据加在 **helper
 
 | 维度 | 检索键 | 命中与判定 |
 | --- | --- | --- |
-| 同一 helper 调用点 | `saveHttpBlob(` | 审计 CSV、AI 历史 xlsx、备份下载三处；均为表格/二进制出口，HTML 非法，统一受益 |
+| 同一 helper 调用点 | `saveHttpBlob(` | 审计 CSV、AI 历史 xlsx、备份下载三处；b493 增加操作日志归档 JSONL，共 4 处 |
 | 通用下载通道 | `blobValidate` / `request.download` / `plugins/download` | 仍只判 JSON。HTML 文件可能是合法下载目标，不能全局拒绝；b492 只在 helper 收口 |
 | 任意文件服务 | `downloadFileBlob` | 可能返回 HTML 文件，保持原样；不接 `saveHttpBlob` |
-| 操作日志归档 | `downloadArchiveFile` | JSONL 可能合法，保持原样 |
+| 操作日志归档 | `downloadArchiveFile` | **b493 更正**：后端成功分支固定 `application/octet-stream`，JSONL 正文不会被误判；已接 `saveHttpBlob`，200 JSON/HTML 错误体不再落盘 |
 | MIME 形状 | `text/html` / `application/xhtml+xml` | 仅 helper 判；按分号前 essence 比较，覆盖 charset 参数 |
 
 ## 6. 已知边界
@@ -80,6 +80,8 @@ HTML 不可能是合法成功载荷；因此可以把 HTML 判据加在 **helper
 - HTML 错误页没有结构化 `msg` / `trace_id`，只能报通用下载失败；不再把错误页当文件，
   但无法从页面里恢复后端追踪号。
 - 通用下载通道仍不判 HTML（避免误伤 HTML 文件下载）；b490 的该边界继续存在。
+- b493 起 `saveHttpBlob` 的 JSON 判据扩到 `application/problem+json` 等 `+json` 后缀族，
+  并接入操作日志归档 JSONL（后端成功分支固定 octet-stream）。
 - 如果某个 `saveHttpBlob` 出口未来合法返回 HTML，必须改用 `plugins/download` 的文件
   通道或自带 `Content-Disposition` 判据，不能放宽本 helper 的 MIME 白名单。
 
