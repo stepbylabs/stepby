@@ -123,9 +123,9 @@
 - 前端提交：`59e8e6a006107529ef55475ca450445a70be27a6` `fix(frontend,b516): harden progress accounting, cron parsing and chart lifecycle`（12 文件，+409/−55，含新增 `src/utils/request.progress.test.ts`）。
 - 后端零改动，`459c3ace132fba44defda9434161cfa2659eee22` 保持 clean。
 - 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `8735fbec008298694fe8ca873632454edde0d3a6`（树 `53eb13940221e322bfee4fd614ab89d3961cea30` 与最终提交 `59e8e6a` 逐字节相同）；已造归档 wrapper `e2e6e29c3759cccfe375a97856db964fc23b48da`（父提交为旧 wrapper `6d9eb965d3dcc91f889b2784a2c9ce162a784459` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `archived` 与 `dispositions` 登记后执行 `--update-baseline`。只读 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；归档引用逐枚覆盖 **339 枚**（b515 为 338），无新增不可达提交，审计绿灯。
-- 文档门禁：`python scripts\run-gates.py --only doc` 与 11 把手工文档守卫结果待首次提交后回填。
-- 根仓文档首次提交：待提交后回填完整哈希与本段 graphify 实测值。
-- graphify：待根仓首次提交后执行增量更新并回填节点、边、社区数与 `graphify-out/graph.json` 字节数。
+- 文档门禁：`python scripts\run-gates.py --only doc` 7 把全 PASS（docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；11 把手写文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）首跑发现台账扫描面表格内联正则含字面竖线被 md_table_guard 拦下，改为文字描述后全部 EXIT=0；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`0a4a09fb0a6c73b3764882ffd368d33f2663fb2b` `docs(b516): record progress accounting, cron parsing and chart lifecycle batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `59e8e6a`）；本段 graphify 实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **26/2705** 个扫描文件（AST 缓存 0/170，170 枚未缓存文件全部重提取），重建 **44720 nodes / 94010 edges / 1665 communities**（b515 为 44689 / 93914 / 1692）；439 个已保存标签，270 个社区按 hub 重命名；warning 为 2 个 `.sql` 缺 `tree_sitter_sql` 及 2 个未产出符号文件（`stepby-vue/src/composables/useCron.test.ts`、`stepby-vue/src/utils/index.test.ts`）；`graphify-out/graph.json` **49,705,292 bytes**，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
