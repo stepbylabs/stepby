@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b516：进度条名额守恒、Cron 解析边界、外链判定大小写、文件大小与图表卸载竞态
+
+### 修复：前端（请求进度 / Cron 解析 / 通用工具 / 图表生命周期）
+
+- **进度条名额被 GET 与迟到回调错误消耗**（P1）：`progress.ts` 改为 token 登记表，`startProgress` 返回 token 并按 `config.timeout + 5000` 设置保险时限，`doneProgress(token)` 仅精确删除对应条目，已过期 token 的迟到归还为 no-op；`request.ts` 仅在请求真正放行前登记非 GET 请求，GET、取消、失败与重复提交拦截均不再误扣其它在途请求或路由切换名额。
+- **Cron 表达式静默错位与畸形列表值**（P2）：`parseCronExpression` 先 trim 再切分并限制 6/7 段，前导空白不再导致字段错位、多余字段返回 null；`parseList` 仅接受纯十进制非负整数 token，拒绝 `Infinity`、`1e3`、`0x10` 等写法。
+- **外链判定大小写不一致**（P2）：`isExternal` 正则补 `/i`，`HTTPS://`、`MAILTO:`、`TEL:` 与 `isHttp`/`isAbsoluteUrl` 判定统一。
+- **文件大小小于 1 字节输出 undefined**（P2）：`formatFileSize` 单位下标钳到非负，`0.5`、`0.99` 等正数落到 B 单位，不再出现 `"0.5 undefined"`。
+- **图表组件卸载后异步创建实例泄漏**（P1）：`useChart` 新增 `scopeDisposed`，在 `waitForRef`、`waitForContainerReady` 与 `getChart` 的等待边界和初始化入口短路，卸载后不再 `echarts.init` 或创建 `ResizeObserver`。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面 **9 files / 240 tests passed**；请求与守卫影响面合跑 **14 files / 108 tests passed**。
+- 12 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，22.96s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-516-2026-12-16.md`。
+
 ## 2026-12-16 — b515：同步抛错回滚、数据规则校验对齐、重定向控制字符与徽标加载边界
 
 ### 修复：前端（共享 composable / 数据规则 / 安全边界 / 展示工具）
