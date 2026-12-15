@@ -5,6 +5,56 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b502：缓存形状校验、写失败内存镜像与非法日期闸门
+
+### 修复：前端（本地缓存 / 日期展示 / 可靠性）
+
+- **写失败仍推进内存镜像**（P2）：`useSearchPersistence.updateQueryField` 把
+  `savedQuery.value` 的同一引用拿来改字段，再调用 `saveQuery`；配额满/隐私模式下写失败
+  返回 `false`，但镜像已多出新字段，界面会显示一条从未落盘的筛选。现在先复制再写，
+  只有落盘成功才由 `saveQuery` 推进镜像。
+- **保存引用污染镜像**（P2）：`saveQuery(data)` 直接把调用方的 `queryParams` 引用挂进
+  `savedQuery`，调用方后续编辑同一对象会让镜像跟着漂移。现在保存顶层快照，payload 与
+  内存镜像同源且不再共享调用方对象。
+- **搜索缓存包络不受检**（P2）：`loadQuery` 只判最外层对象。`{data:'admin'}` 会把字符串
+  当查询条件，`timestamp` 为 `'NaN'`/`0` 会退化成永不过期，远期未来时间戳会让
+  `elapsed` 恒负。现在校验 `data` 为 plain record、`timestamp` 为有限正数，未来超过
+  5 分钟按脏数据清理；`expireHours` 非有限/负数回退 24 小时。
+- **数组缓存元素级脏值**（P2）：`useMenuFavorites` / `useRecentViews` / `tagsView` 的
+  `getJSONArray` 只校验数组形状，`[null]`、`[42]`、缺 `path` 的对象会进入 `Navbar`
+  的 `v-for`、`recordVisit` 的 `.filter`、`addVisitedView`，直接抛 `TypeError`。
+  三个读取点全部补元素级归一：path 必须非空，title/fullPath 回退 path，非法时间戳归零，
+  可选字段只保留字符串；收藏/最近访问去重并写回清洗结果，标签页保留原顺序交给
+  `addVisitedView` 折叠，b131“最后一条 fullPath 生效”不破。
+- **列显隐布尔字段只做类型断言**（P3）：`RightToolbar` 里 `"false"`、`0`、`{}` 都会被
+  `as boolean` 放过，字符串 `"false"` 是 truthy，用户取消过的列下次仍然显示。现在只接受
+  真实布尔，其余脏值保持默认显隐。
+- **非法日期渲染 NaN**（P2）：`parseTime` 对 `0000-00-00`、脏串、失效 `Date` 仍走
+  `getFullYear/getMonth/...`，输出 `NaN-NaN-NaN`；`formatDate` 同理；`formatTime` 的
+  `diff` 为 `NaN` 时所有相对时间分支都不命中，最后渲染 `NaN`。三处都加 Invalid Date
+  闸门，非法输入返回 `null`/空串，由现有 `|| '-'` / `—` 兜底；`formatDateValue` 内核
+  再加一道防御。
+
+### 判据（变化面）
+
+- `useSearchPersistence.test.ts` 21 条：写失败镜像不推进、保存快照不被外部对象污染、
+  `data` 非对象/`timestamp` 非法/远期未来时间戳清键、正常读写保持。
+- `useMenuFavorites.test.ts` 17 条、`useRecentViews.test.ts` 12 条、`tagsView.test.ts`
+  32 条：元素级脏值与重复项清洗；标签页保留历史顺序。
+- `RightToolbar/index.test.ts` 8 条：字符串 `"false"`/数字 `0` 不改变默认显隐。
+- `stepby.time.test.ts` 41 条、`utils/index.test.ts` 25 条：非法日期返回 `null`/空串。
+- 变化面 **7 files / 156 tests passed**；持久化与日期影响面守卫
+  **4 files / 28 tests passed**。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 20.41s`，3676 modules）；体积预算 PASS
+  （首屏 JS 435.9/480KB，全部 JS 1905.4/1950KB，单 chunk 257.9/300KB，首屏 CSS
+  36.6/40KB，全部 CSS 114.3/120KB）。
+- 后端零改动（`459c3ac` 不变）。
+- 悬挂提交：提交前审计 **40 枚、无新增**；前端提交 `d7a587b` 的 lint-staged 备份
+  `20722ec` 与提交树相同（`tree=0d6d3a5`），已归档为 `584f9bd`；基线 `archived`
+  318 → **319**，提交后复审 40 枚、无新增。graphify 重建为
+  **44342 nodes / 92922 edges / 1733 communities**。
+
 ## 2026-12-15 — b501：错误监控初始快照、来源保真与按钮键盘契约
 
 ### 修复：前端（错误监控 / 可访问性 / 用户体验）
