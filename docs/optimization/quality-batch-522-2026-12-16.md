@@ -122,7 +122,10 @@
 - 前端提交：`5e61ae7b96e49d553dbb5334b44f65586cc8dca5` `fix(frontend,b522): namespace chunk reload marker in window.name`（2 文件，+30/−3，树 `37a2aa22bdaf74d76af485d6e03523b00b2cac5f`）。
 - 后端提交：`f738e55c1ee321d6867d8117dae77fea547aacdb` `fix(backend,b522): harden atomic temp names, mapped CIDR, query blank and IPv4 parsing`（6 文件，+227/−119，树 `3eab98b49cad24af20bfc084063680819ec62080`）。
 - 悬挂提交：前端提交触发 `lint-staged` 备份 `ad126554d91e891ac1890381f3137416d0fb33e7`（树 `37a2aa22bdaf74d76af485d6e03523b00b2cac5f` 与最终提交 `5e61ae7b` 逐字节相同）；已造归档 wrapper `3db477f4e3806a484abb1a90e5162f56be399ee7`（父提交为旧 wrapper `f98afef4095a12443d1a019fefc736f51452ce9f` 与本备份）接入 `refs/archive/lint-staged-backups`；baseline `archived.stepby-vue.commits` 345 枚、`dispositions` 411 条，`python scripts\dangling_audit.py --update-baseline` 通过。后端提交未触发 lint-staged 备份，后端无新增悬挂。
-- 根仓首次文档提交、文档门禁、graphify 与最终只读悬挂审计结果待执行后回填。
+- 文档门禁：写文档后执行 `python scripts\run-gates.py --only doc` **7 把全 PASS**（docgate 54.8s、dupdoc 0.6s、docdeltasynth 7.4s、docdelta 0.5s、metricsdoc 0.5s、docnumsynth 1.5s、docnum 0.2s，共 66s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`cef10d03051be1b199e414fbf411a0d327d84a35` `docs(b522): record router reload marker, atomic write, mapped CIDR, query blank and IPv4 batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `5e61ae7b` + 后端子模块指针 `f738e55c`，5 文件 +165/−4，树 `0583ec246b1b2708ddf738ae974288cbfdb726e7`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **22/2712** 个扫描文件（AST 缓存 0/55，55 枚未缓存文件全部重提取），重建 **44878 nodes / 94267 edges / 1641 communities**（b521 为 44851 / 94220 / 1615）；433 个已保存标签，270 个社区按 hub 重命名；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **49,822,113 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\dangling_audit.py` 输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用逐枚覆盖 **345 枚**；baseline 已登记 b522 备份（archived 345、dispositions 411）；无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
