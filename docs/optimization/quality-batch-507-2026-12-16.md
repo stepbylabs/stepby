@@ -128,8 +128,11 @@ b506 收口页面级 query 读取后，本轮转向页面共用工具层，重�
   与 `9075ca1`）接回 `refs/archive/lint-staged-backups`，并在 baseline `dispositions` 登记证据。
   最终 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；
   归档引用逐枚覆盖 **330 枚**；无新增不可达提交，审计绿灯。
-- graphify：提交后 `graphify update .` 增量重提取并记录 nodes / edges / communities 统计，
-  产物在 `.gitignore` 内不入库（统计追加在下一根仓提交）。
+- graphify：提交后 `graphify update .` 增量重提取 **22/2692** 个扫描文件，重建结果
+  **44472 nodes / 93308 edges / 1654 communities**（b506 为 44451 / 93232 / 1664）；
+  460 个已保存标签、1654 个社区，274 个按 hub 重命名；warning 仍是 2 个 `.sql` 缺
+  `tree_sitter_sql`，另有 4 个无符号测试文件提示；`graphify-out/graph.json` 49,283,628 bytes，
+  产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
