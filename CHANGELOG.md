@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b517：追踪号头大小写、轮询非有限间隔、命令回调隔离、状态精确校验、字符截断与 webhook 地址
+
+### 修复：前端（追踪号 / 轮询 / 命令回调）
+
+- **响应头追踪号大小写敏感**（P2）：`readTraceIdFromHeaders` 增加普通对象自有键的小写匹配，兼容 `X-Request-ID`、`x-REQUEST-id` 等形态，空白候选不遮蔽后续有效头。
+- **轮询间隔非有限值忙轮询**（P1）：`useVisiblePolling` 的 `shouldPoll` 与 `schedule` 要求间隔为有限正数，`Infinity` / `NaN` 按关闭处理；源码守卫锚点同步更新。
+- **命令执行回调异常污染状态机**（P1）：`useCommandRun` 用安全助手隔离 `onStarted` / `onProgress` 回调异常，展示回调失败不再被误记为轮询网络错误，也不中断已启动任务的终态收口。
+
+### 修复：后端（状态校验 / 文本截断 / 出站地址）
+
+- **yn 状态带空白放行后原样落库**（P1）：`ensure_yn_status` 改为逐字节精确匹配 `"0"` / `"1"`，带空白形态 400 拒绝，避免 `status = '0'` 精确过滤藏掉被污染的记录。
+- **多字节字符串恰好等于上限被误截断**（P1）：`text_limit::clamp_chars` 先按字符总数判断是否超限，多字节/emoji 恰好等于上限原样返回，不再把最后一个字符替换成省略号。
+- **出站 HTTP 地址判定过宽/过窄**（P2）：`webhook::url_is_http` 协议名大小写不敏感并拒绝空 authority 或含空白/控制字符的主机，配置段与 fuzz 不变量同步。
+
+### 判据（变化面 + 影响面）
+
+- 前端核心 4 文件 **45 tests passed**；变化面+影响面 11 文件 **102 tests passed**；下游 2 文件 **36 tests passed**（合计 13 文件 138 tests）。
+- 后端 6 组定向测试 **57 tests passed**（text_limit 5、yn_status 2、webhook 2、fuzz 不变量 1、status_enum_guard 5、config::settings 42）；`cargo fmt` PASS。
+- 前端 7 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，33.74s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-517-2026-12-16.md`。
+
 ## 2026-12-16 — b516：进度条名额守恒、Cron 解析边界、外链判定大小写、文件大小与图表卸载竞态
 
 ### 修复：前端（请求进度 / Cron 解析 / 通用工具 / 图表生命周期）
