@@ -5,6 +5,41 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b490：blob 直连下载不得把错误体当文件落盘
+
+### 修复：前端（下载可靠性）
+
+- **审计 CSV 与 AI 历史 xlsx 会把 HTTP 200 + JSON 错误体存成文件**（P2）：
+  `responseType: 'blob'` 的响应拦截器在 `code` 判断前直接返回 `res.data`，
+  直连出口又只调 `saveBlob`（只判空载荷）。服务端/网关回 `200 application/json`
+  时，用户得到 `audit_change_*.csv` / `ai_history_*.xlsx`，内容是一段错误 JSON，
+  页面还可能说“已发起下载”；真正的 `msg` 与 `trace_id` 从未进入 `errorHub`。
+- 新增 `utils/saveHttpBlob.ts`：先 `blobValidate`，错误体经 `readBlobErrorBody`
+  解析后上报（后端 `msg` 优先、按 `code` 映射兜底、带 `trace_id`），保存失败只报一次；
+  明确排除合法 JSON/JSONL 下载（租户包、归档、任意文件），不得套用。
+- `api/system/auditChange.ts` 改用该入口，返回类型由 `Promise<Blob>` 改为
+  `Promise<boolean>`；截断提示改为“保存成功且 `_truncated`”才提示。
+- `views/monitor/aiHistory/index.vue` 改用该入口；保存失败直接返回，不再补第二条提示，
+  截断/成功提示只在保存成功后出现。
+
+### 质量门禁
+
+- `tests/e2e/action-inventory.mjs:1386` 的 JSDoc 里 `/^\s*\*/` 的 `*/` 提前终止块注释，
+  后续说明被当成代码；改为 `/^\s*\*\//`。
+- `eslint.config.mjs` 补 `_*.cjs` 忽略（与 `.gitignore:84` 同义），根目录一次性取证件
+  不再贡献 6 条 console/转义警告；`npm run lint` 改为 `eslint . --max-warnings=0`。
+- `blobDownload` 接线反查表登记 `saveHttpBlob` 出口，import 判据随 `fn` 派生。
+
+### 判据（变化面）
+
+- `npx vitest run src/utils/saveHttpBlob.test.ts src/api/system/auditChange.test.ts
+  src/views/monitor/aiHistory/aiHistoryPage.test.ts`：**3 files / 15 tests passed**。
+- 下载族守卫：**4 files / 33 tests passed**（扫描面 599 / blob 站点 8 / 违规 0）。
+- `npm run lint`：0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 21.38s`），`npm run check:budget` PASS
+  （首屏 JS 435.1/480KB，全部 JS 1901.8/1950KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b489：导出端点 OpenAPI 请求体与运行时对齐
 
 ### 修复：后端（OpenAPI 契约）
