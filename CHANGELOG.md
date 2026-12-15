@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b518：排序方向白名单、data URL 字节解码、GIF 签名、挂载点最长前缀与编码查询键脱敏
+
+### 修复：前端（排序裁定 / 文件保存 / 图片校验）
+
+- **排序方向前缀误判**（P2）：`normalizeSortOrder` 改为只认 `asc`、`ascending`、`desc`、`descending` 四个完整字面量，`description`、`ascendingx`、`desc-anything` 等不再被误判为合法方向。
+- **非 base64 data URL 损坏二进制字节**（P2）：`saveDataUrl` 改为逐字节百分号解码 `%XX`，`%00%FF%80` 等非 UTF-8 载荷保持原始字节，畸形百分号序列返回 false 且不触发保存。
+- **前端放行伪造 GIF 头**（P2）：`verifyImageMagicBytes` 的 GIF 签名与后端 `detect_image_ext` 对齐为 5 字节 `GIF87` 与 `GIF89`，非法版本字节与 4 字节截断文件在上传前即拒绝。
+
+### 修复：后端（磁盘余量 / 操作日志与遥测脱敏）
+
+- **挂载点最长前缀并列与跨目录误匹配**（P1）：`disk_space` 抽出纯函数选择挂载点，按路径段边界过滤前缀并按挂载键长度取最长，修复 Unix 下 `/` 与 `/data` 计数并列及 `/data` 误匹配 `/database` 的问题。
+- **百分号编码凭据查询键绕过脱敏**（P1）：`redact` 新增统一解码判定助手，`sanitize_oper_url` 与 `sanitize_telemetry_page_url` 对 `access%5Ftoken`、`%74oken` 等编码键按解码后口径整对删除。
+
+### 判据（变化面 + 影响面）
+
+- 前端核心 3 文件 **95 tests passed**；影响面 6 文件 **32 tests passed**；合并 9 文件 **127 tests passed**。
+- 后端 2 组定向过滤 **27 tests passed**（disk_space 7、redact 20）；`cargo fmt -- --check` PASS。
+- 前端 6 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，25.71s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-518-2026-12-16.md`。
+
 ## 2026-12-16 — b517：追踪号头大小写、轮询非有限间隔、命令回调隔离、状态精确校验、字符截断与 webhook 地址
 
 ### 修复：前端（追踪号 / 轮询 / 命令回调）
