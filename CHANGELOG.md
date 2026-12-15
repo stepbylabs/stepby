@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b500：Web Vitals 采样口径与重复上报的真实收口
+
+### 修复：前端（性能可观测性 / 数据质量）
+
+- **同一次访问的重复 vital 采样**（P2）：`visibilitychange(hidden)` 与 `pagehide`
+  连续触发时，两个监听器都会 `flushVitals()`；旧 `send()` 没有同值判断，LCP/CLS/INP
+  会被重复入队、重复落库，Prometheus 直方图也多计一次。新增模块级
+  `lastVitalValues` 与 `emitVital()`：同指标同值不重发，指标增长时才补报更新值。
+- **CLS 用整页偏移累加，长会话页面被系统性高估**（P2）：旧实现把所有
+  `hadRecentInput=false` 的偏移直接相加。改为 Web Vitals 的**最大会话窗口**算法
+  （相邻偏移间隔 ≤1s、单窗口总长 ≤5s，排除近期输入），
+  `0.1@0 + 0.2@500 + 0.3@2000` 由错误的 `0.6` 修正为 `0.3`。
+- **INP 取所有 event 最大值且不区分 interactionId**（P2）：旧实现让非交互事件和
+  单次离群事件抬高 INP。改为按 `interactionId` 先取每个交互的最长事件，再取
+  **98 分位**；`interactionId=0` 的事件不参与，`1..100` 的样本由 `100` 修正为 `98`。
+- `stepby-vue/docs/performance.md` 同步记录 CLS/INP 算法与同值去重口径，
+  避免文档继续按旧公式解释采样。
+
+### 判据（变化面）
+
+- `frontendErrorReporter.test.ts` 新增 3 组判据：CLS 最大会话窗口（含 5s 边界）、
+  INP 98 分位（含空数组/NaN/负数）、同值去重与增长补报。
+- 变化面 **1 file / 16 tests passed**；`npm run typecheck` PASS；
+  `npm run lint` 0 errors / 0 warnings。
+- `npm run build:prod` PASS（`✓ built in 24.24s`）；体积预算 PASS
+  （首屏 JS 435.5/480KB，全部 JS 1904.8/1950KB，单 chunk 257.9/300KB）。
+- 仓库级扫描：Rust 卫生（602 文件）/ 占位能力位 / OpenAPI / 权限键 /
+  敏感路由 / 视图可达性全部通过；后端零改动。
+- 悬挂提交：前端提交 `57f7480` 的 lint-staged 备份 `66e12d0` 与提交树逐字符相同，
+  已归档为 `55d8c86`；基线 `archived` 316 → **317**，审计 **40 枚、无新增**。
+  graphify 重建为 **44291 nodes / 92826 edges / 1653 communities**。
+
 ## 2026-12-15 — b499：快捷键配置链路与会话兜底的真实收口
 
 ### 修复：前端（快捷键 / 会话可靠性 / 用户体验）
