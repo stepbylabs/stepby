@@ -25,8 +25,8 @@
   "JSON 内容 + octet-stream 必须保存" 1 条；下载守卫接线表改为 `saveHttpBlob`。
 - 变化面 **3 files / 19 tests passed**；受影响面 **6 files / 43 tests passed**。
 - `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
-  `npm run build:prod` PASS（`✓ built in 23.59s`）；体积预算 PASS
-  （首屏 JS 435.1/480KB，全部 JS 1901.7/1950KB）。
+  `npm run build:prod` PASS（`✓ built in 22.87s`）；体积预算 PASS
+  （首屏 JS 435.1/480KB，全部 JS 1901.6/1950KB）。
 - 后端零改动。
 
 ## 2026-12-15 — b490：blob 直连下载不得把错误体当文件落盘

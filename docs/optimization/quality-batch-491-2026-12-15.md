@@ -80,8 +80,8 @@ b490 的横向检索表把 `api/system/backup.ts::downloadBackup` 判为"不改"
 | 受影响面：上述 3 文件 + `downloadOutcome.guard` + `backupPage` + `capabilityGuard` | **6 files / 43 tests passed** |
 | `npm run lint` | 0 errors / 0 warnings（`--max-warnings=0`） |
 | `npm run typecheck` | PASS（`vue-tsc --noEmit` 无输出） |
-| `npm run build:prod` | PASS（`✓ built in 23.59s`） |
-| `npm run check:budget` | PASS（首屏 JS 435.1/480KB，全部 JS 1901.7/1950KB，单 chunk 257.9/300KB） |
+| `npm run build:prod` | PASS（`✓ built in 22.87s`） |
+| `npm run check:budget` | PASS（首屏 JS 435.1/480KB，全部 JS 1901.6/1950KB，单 chunk 257.9/300KB） |
 | `python scripts\doc_num_guard.py` | PASS（21 接线文件 / 30 接线点 / 18 入口 / 69 限流档位） |
 | `python scripts\prettier_ratchet.py` | PASS（跟踪面 1008 文件 / 不合规 0） |
 | 文档门禁 17 把（doc/heading/mdtable/nclaim/eol/prettier 及其 selftest） | **17 PASS / 0 FAIL / 0 UNRUN** |
