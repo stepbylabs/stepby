@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b524：HTTP(S) URL 语法统一、SSO/Settings 校验、WebAuthn origin 规范化、i18n panic 恢复与错误码误判
+
+### 修复：后端（URL 校验 / SSO / Settings / i18n / 数据库错误归类）
+
+- **WebHook 出站目标放行不可解析伪 URL**（P1）：新增 `common/url_check.rs` 作为 HTTP(S) URL 语法单一事实源，要求显式 `//authority`、host 非空、端口非 0、无空白/控制字符并拒绝 WHATWG 静默归一写法；`webhook::url_is_http` 委托该判据，`http://@/hook`、`http://host:99999`、`http://[::1` 等在配置期拒绝，同时消除 clippy `manual_contains` warning。
+- **SSO 客户端 URL 字段仅判前缀**（P1）：`validate_redirect_uris` 改用无 fragment 的完整 HTTP(S) URL 校验（RFC 6749 §3.1.2），`validate_logo_uri` 用大小写不敏感完整校验，`validate_sector_identifier` 强制可解析 https；`https://`、`https:///cb`、空格 host、非法端口与 fragment 不再入库。
+- **SSO_ISSUER 本地例外可被域名前缀绕过**（P1）：`is_valid_sso_issuer` 改为解析后按 host 精确匹配，仅 `localhost` 与 `127.0.0.1` 允许 http，且拒绝凭据/query/fragment；`http://localhost.evil.com` 与 `http://127.0.0.1.attacker.test` 不再绕过 HTTPS 要求。
+- **WebAuthn origin 未规范化且 rp_id 校验过松**（P1）：origin 必须为无凭据/路径/query/fragment 的 http(s) origin 并归一为浏览器序列化（`https://example.com:443/` 等价于 `https://example.com`），`rp_id` 拒绝任意空白/控制符与反斜杠、`@`。
+- **`with_locale_sync` 在 panic 展开与嵌套调用后污染线程 locale**（P1）：新增 `SyncLocaleGuard` 在 `Drop` 恢复进入前值，线程池复用时不再残留上一请求 locale，嵌套调用保留外层 locale。
+- **约束错误裸数字子串误判**（P1）：`db_error` 的 MySQL `1062`/`1451`/`1452` 改为带上下文锚点匹配，`Unknown column 'tag1062'` 等普通错误不再被误判为唯一/外键冲突；`sys_oauth_service` provider URL 校验同源收口到 `url_check`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 9 组定向过滤 **132 tests passed**（url_check 5、db_error 4、webhook 2、fuzz_invariants 4、sso_service 29、settings 41、settings::url_policy 3、i18n 26、sys_oauth_service 18）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib` 均 PASS 且零 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-524-2026-12-16.md`。
+
 ## 2026-12-16 — b523：SSRF IPv6 字面量、特殊地址段、重定向协议降级与空解析结果
 
 ### 修复：后端（SSRF 防护）
