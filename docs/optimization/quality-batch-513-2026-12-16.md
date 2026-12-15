@@ -105,11 +105,11 @@
 ## 8. 提交、悬挂提交与 graphify
 
 - 前端提交：`3e8dde6c8375a20dce85c16343a3dc9fd8495149` `fix(frontend,b513): harden consent/avatar fallbacks, export guards and dirty snapshot`。
-- 根仓首次提交：待回填（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `3e8dde6`）；§8 graphify 实测值回填后再做一次根仓文档提交。
+- 根仓首次提交：`3e292a36dad4f38783ae8a78ed5eb6244f447a27` `docs(b513): record consent, avatar, export sync and initial dialog guard batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `3e8dde6`）；本段 graphify 实测值回填后再做一次根仓文档提交。
 - 后端零改动，`459c3ac` 保持 clean。
-- 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `12549c8500bf89870be526ebeef141c6962a0315`（树 `69d472d6b568d729bd02246dcc62de1eb65fdd79` 与最终提交 `3e8dde6` 逐字节相同，`git diff HEAD 12549c8` 为空）；已造归档 wrapper `bd09fe2c421f985da7a538b0a016525130318dc7`（父提交为旧 wrapper `856dedd` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。最终只读悬挂审计结果待回填。
-- 文档门禁：待回填。
-- graphify：待首次根仓提交后执行 `graphify update .` 并回填节点/边/社区与产物大小。
+- 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `12549c8500bf89870be526ebeef141c6962a0315`（树 `69d472d6b568d729bd02246dcc62de1eb65fdd79` 与最终提交 `3e8dde6` 逐字节相同，`git diff HEAD 12549c8` 为空）；已造归档 wrapper `bd09fe2c421f985da7a538b0a016525130318dc7`（父提交为旧 wrapper `856dedd` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。最终 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；归档引用逐枚覆盖 **336 枚**（b512 为 335），无新增不可达提交，审计绿灯。
+- 文档门禁：`python scripts\run-gates.py --only doc` 7 把全 PASS（docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **26/2701** 个扫描文件，重建 **44637 nodes / 93752 edges / 1686 communities**（b512 为 44614 / 93691 / 1666）；445 个已保存标签，248 个社区按 hub 重命名；warning 为 2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **49,566,713 bytes**，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
