@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T08:27:06Z",
+  "generatedAt": "2026-12-15T08:46:54Z",
   "repos": {
     "": [
       {
@@ -52,6 +52,20 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "5cb2b06567e11eb97174cfa206d449a7c499c091",
+        "short": "5cb2b06",
+        "date": "2026-12-15T16:35:02+08:00",
+        "subject": "docs(b489): record export request-body contract and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "fdfa4290bb9f5248dbf5c8d9abacb9400af47944",
+        "short": "fdfa429",
+        "date": "2026-12-15T16:35:02+08:00",
+        "subject": "docs(b489): record export request-body contract and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "6bfdca85a8e931c10effdff3ca39db58901986bb",
         "short": "6bfdca8",
         "date": "2026-11-23T06:05:28+08:00",
@@ -65,6 +79,13 @@
         "short": "b31b86a",
         "date": "2026-12-02T13:26:30+08:00",
         "subject": "On main: b441-wip",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "bba1ab16bedce00cbda1e40b80b2c5805935efea",
+        "short": "bba1ab1",
+        "date": "2026-12-15T16:34:56+08:00",
+        "subject": "fix(backend,b489): document export filters as form request bodies",
         "ancestorOfHead": false
       },
       {
@@ -585,6 +606,9 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "5cb2b06567e11eb97174cfa206d449a7c499c091": "b489 根仓首次提交：随后两次 amend 分别补入 axum 终版指针（459c3ac）与台账终点行；与最终 b4e1504 的差异仅 docs/optimization/quality-batch-489 的 3 行头部/说明与 submodule 指针，正文与源码改动已完整落地最终提交，无独有内容缺失。",
+    "bba1ab16bedce00cbda1e40b80b2c5805935efea": "b489 axum 提交 amend 前的版本：与最终 459c3ac 仅差 tests/openapi_export_pagination.rs 的 $ref 解析改进（17+/10−，让 flow 的 $ref 请求体也进入分页断言）；改进已包含在最终提交，其余 13 个文件逐字节相同，无独有内容缺失。",
+    "fdfa4290bb9f5248dbf5c8d9abacb9400af47944": "b489 根仓提交 amend 前的版本：与最终 b4e1504 仅差台账头部的终点提交号一行（补上 axum 459c3ac / 根 fdfa429 的显式记录），文档正文与基线内容已完整落地最终提交，无独有内容缺失。",
     "82db50188418639331a499fd808d96d523c8b4e7": "b488 台账重写过程中的废弃草稿：与最终 HEAD 的差异仅在 CHANGELOG b488 段与 quality-batch-488 台账正文，删除行全部是旧表述（内联 disambiguate_operation_ids、『本机未跑通』、旧终点提交），最终版本已以独立 crate 方案重写并落地（根 9c26ca8 / 3250856）；子模块指针一行随最终提交更新。无独有内容缺失。",
     "d95b2054524ec50cd5395c7952b95001e05582c6": "b488 台账重写过程中的中间草稿：与 4766668 仅差 2 行、与最终 HEAD 的删除行同样只落在已被重写的 b488 段（旧函数位置与旧编译结论），最终台账与 CHANGELOG 已完整落地 HEAD；无独有内容缺失。",
     "47666688e0656dd2005172f5ec63222d5a846c6b": "b488 台账重写过程中的中间草稿：与 d95b205 仅差 2 行、与最终 HEAD 的差异全部位于已重写的 b488 文档段，最终版本已落地 HEAD（3250856）；无独有内容缺失。",

@@ -2,7 +2,8 @@
 
 - 日期：2026-12-15
 - 起点：根 `3250856` / axum `12c8493` / vue `5a9d90b`，三仓 clean
-- 终点：axum `459c3ac` / 根 `fdfa429` / vue `5a9d90b`（前端零改动）
+- 终点：axum `459c3ac` / 根 `b4e1504` / vue `5a9d90b`（前端零改动；根仓其后仅追加
+  一次悬挂基线补记提交，不再改代码或正文）
 - 范围：`stepby-axum/src/docs.rs`、14 个导出 handler 的 `#[utoipa::path]`、
   `stepby-axum/tests/openapi_export_pagination.rs`
 
@@ -142,6 +143,12 @@ request_body(
 按 b86 §12 的证据下限，把四枚的逐条判据写进
 `docs/optimization/dangling-audit-baseline.json` 的 `dispositions`，再执行
 `--update-baseline` 登记；复跑结果为 `合计 37 枚；基线=有 / ✅ 无新增不可达提交`。
+
+同一轮内为补入 `$ref` 测试改进与台账终点行做的两次 `--amend` 又产生 3 枚不可达提交
+（axum `bba1ab1`、根 `5cb2b06` / `fdfa429`）。逐条比对：`bba1ab1` 与最终 `459c3ac`
+仅差 `$ref` 解析那 17+/10− 行测试改动；两枚根仓草稿与最终 `b4e1504` 仅差台账头部
+与 submodule 指针。最终树均已包含其全部内容，同样以逐条证据登记进 baseline，
+不再做任何 amend（后续基线补记走独立提交，避免自造新的悬挂）。
 
 ## 8. 文件清单
 
