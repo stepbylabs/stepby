@@ -149,6 +149,8 @@ PUT    /monitor/webHook/{id}/status → put_monitor_web_hook_id_status
 
 最后一条是核心：它不测“函数返回值长什么样”，而是把 b487 真机的 `(method, path, operationId)` 全量清单喂进生产函数，对**真实重名分布**做端到端断言。
 
+该 crate 是 workspace 成员，CI 的 `cargo test --workspace` 会自动执行这 4 个测试，不需要在 `run-gates.py` 另立条目（那会让本地清单与 CI 覆盖面出现第二套事实源）。
+
 ### 5.2 主 crate 集成判据（CI）
 
 `stepby-axum/tests/openapi_export_pagination.rs` 新增 `operation_ids_are_unique_and_stable`：
