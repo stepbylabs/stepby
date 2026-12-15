@@ -38,6 +38,9 @@
 - `npm run lint`：0 errors / 0 warnings；`npm run typecheck` PASS；
   `npm run build:prod` PASS（`✓ built in 21.38s`），`npm run check:budget` PASS
   （首屏 JS 435.1/480KB，全部 JS 1901.8/1950KB）。
+- 提交后复跑变化面 + `blobDownload` 守卫：**4 files / 24 tests passed**。
+- 提交后 lint-staged 备份 `355bf54` 与 `000e413` 仅差两处末尾换行，已归档为 `dea905d`
+  并登记基线；悬挂审计 **40 枚、无新增**（`archived` 306 → 307，逐枚 `rev-list` 核对）。
 - 后端零改动。
 
 ## 2026-12-15 — b489：导出端点 OpenAPI 请求体与运行时对齐

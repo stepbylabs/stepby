@@ -127,9 +127,14 @@ Blob；`saveBlob` 只判空载荷（`src/utils/saveBlob.ts:34`），于是：
 
 ## 7. 悬挂提交
 
-`python scripts\dangling_audit.py`：**合计 40 枚；基线=有 / ✅ 无新增不可达提交**
-（composer 归档引用 refs/archive/lint-staged-backups 覆盖 306 枚，逐枚 rev-list 核对）。
-本轮未 amend 任何提交，基线未改。
+提交前基线 40 枚、无新增。提交后 lint-staged 产生 1 枚 WIP 备份 `355bf54`
+（`355bf54^{tree}` = `a65e847` 与 `000e413^{tree}` = `03c21ad` 只差两个文件末尾换行，
+`git diff 355bf54 000e413` 仅 2 行，无内容缺失）。已以旧归档 tip `2666baf` 与本枚为父
+生成归档包装 `dea905d`，`refs/archive/lint-staged-backups` 前移；`archived` 306 → **307** 枚、
+`dispositions` 371 → **372** 枚，逐枚 `rev-list` 核对。
+
+复跑：**合计 40 枚；基线=有 / ✅ 无新增不可达提交**
+（归档引用覆盖 307 枚）。本轮未 amend 已提交基线，备份登记走独立提交。
 
 ## 7.1 graphify
 
@@ -148,9 +153,12 @@ Blob；`saveBlob` 只判空载荷（`src/utils/saveBlob.ts:34`），于是：
 - 修改：`stepby-vue/src/api/system/auditChange.test.ts`
 - 修改：`stepby-vue/src/views/monitor/aiHistory/index.vue`
 - 修改：`stepby-vue/src/views/monitor/aiHistory/aiHistoryPage.test.ts`
+- 修改：`stepby-vue/src/utils/blobDownload.guard.test.ts`
 - 修改：`stepby-vue/eslint.config.mjs`
 - 修改：`stepby-vue/package.json`
 - 修改：`stepby-vue/tests/e2e/action-inventory.mjs`
+- 修改：`docs/optimization/dangling-audit-baseline.json`（归档 `355bf54` 与逐枚证据）
+- 文档：`CHANGELOG.md`、本台账
 
 ## 9. 复跑命令
 
