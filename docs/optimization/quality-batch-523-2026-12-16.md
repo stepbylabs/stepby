@@ -112,10 +112,10 @@
 
 - 后端提交：`9acb837d9522c95a0c89fffae093639c7b750191` `fix(backend,b523): harden SSRF IPv6 literals, redirect scheme and special ranges`（2 文件，+170/−44）；补充提交 `37a67c7fb90ffd36d705083550fc8c7ca2594c75` `fix(backend,b523): mark test-only IP helper cfg(test) to clear dead-code warning`（1 文件，+4）；后端最终树 `169b69bfbb8c8005e9db9be248853c3c0a05e3d7`。
 - 前端提交：本轮前端零改动，沿用起点 `5e61ae7b96e49d553dbb5334b44f65586cc8dca5`，未触发 lint-staged 备份，无新增悬挂。
-- 文档门禁（首次写入台账与 CHANGELOG 后）：`python scripts\run-gates.py --only doc` **7 把全 PASS**（docgate 57.1s、dupdoc 0.8s、docdeltasynth 7.6s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.7s、docnum 0.2s，共 69s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**。首次 docgate 输出 `is_private_ip` 死代码警告后已补 F4 修复，回填本段后复跑仍全绿。
-- 根仓文档首次提交：待首次提交后回填。
-- graphify：待根仓首次提交后执行并回填。
-- 只读悬挂审计（首次，提交后端后）：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 **345 枚**；baseline 已存在，无新增不可达提交，审计绿灯；最终审计待根仓提交后复核。
+- 文档门禁：写文档后首次与补 F4 后复跑 `python scripts\run-gates.py --only doc` 均 **7 把全 PASS**；复跑耗时 docgate 57.0s、dupdoc 0.6s、docdeltasynth 7.5s、docdelta 0.5s、metricsdoc 0.5s、docnumsynth 1.6s、docnum 0.3s，共 68s，docgate 输出已无任何 warning；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍全绿。
+- 根仓文档首次提交：`63474b0e5df5fe49ba09977e25390a3569f7fdbd` `fix(b523): harden SSRF IPv6/redirect guard and document batch`（本台账 + `CHANGELOG.md` + 后端子模块指针 `37a67c7f`，3 文件 +144/−1，树 `bb7bbfd1b40e1162048f5b5fc2864d1116f8d7b0`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **16/2713** 个扫描文件（AST 缓存 0/50），重建 **44901 nodes / 94294 edges / 1705 communities**（b522 为 44878 / 94267 / 1641）；428 个已保存标签，242 个社区按 hub 重命名；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **49,971,912 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\dangling_audit.py` 在提交后复核，输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用 `refs/archive/lint-staged-backups` 逐枚覆盖 archived 段登记的 **345 枚**；baseline 已存在且无新增不可达提交，无需 `--update-baseline`，审计绿灯。
 
 ## 9. 文件清单
 
