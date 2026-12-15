@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b492：HTML 网关错误页不得被存成表格/备份
+
+### 修复：前端（下载可靠性）
+
+- **HTTP 200 + `text/html` 网关/SPA 错误页会被存成 `.csv` / `.xlsx` / `.sql`**：
+  `saveHttpBlob` 此前只判 `application/json`，三个表格/备份直连出口都会把 HTML
+  当文件交给 `saveBlob`。用户双击看到 `<!doctype html>...`，且错误无法进入 `errorHub`。
+- 在 `saveHttpBlob` 按 MIME essence 拦截 `text/html` 与 `application/xhtml+xml`
+  （兼容 `;charset=UTF-8`）：不落盘，能解析后端 JSON 时仍用 `msg` / 业务码 /
+  `trace_id`，否则报一次通用下载失败。
+- 通用 `blobValidate` / `request.download` / `plugins/download` **不**跟着判 HTML：
+  HTML 文件可能是合法下载目标；判据只加在契约明确的三个直连出口。
+
+### 判据（变化面）
+
+- `saveHttpBlob.test.ts` 增加 2 条（HTML 错误页、XHTML/charset essence），合计 9 条；
+  变化面 **5 files / 30 tests passed**；扩展受影响面 **8 files / 54 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；`npm run build:prod` PASS。
+- 后端零改动。
+
 ## 2026-12-15 — b491：备份下载不得把 HTTP 200 错误体存成 .sql
 
 ### 修复：前端（下载可靠性）

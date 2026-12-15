@@ -122,9 +122,9 @@ b491 复核：上表对备份下载的"不改"结论把**合法 `.json` 包**与
 
 ## 6. 已知边界
 
-- `blobValidate` 只认 `application/json`；`text/html` 的网关错误页仍会被落盘。这是
-  通用通道的既有边界（`request.ts` 对 blob 分支刻意不判 HTML，避免误伤 HTML 文件下载），
-  本轮不扩大。
+- `blobValidate` 只认 `application/json`；通用下载通道的 `text/html` 网关错误页仍可能落盘
+  （`request.ts` 对 blob 分支刻意不判 HTML，避免误伤 HTML 文件下载）。b492 已让
+  `saveHttpBlob` 对 HTML/XHTML 单独判错；通用通道的该边界仍在。
 - `saveHttpBlob` 只适用于**成功响应 MIME 不是 `application/json`** 的端点。新增下载端点时
   必须先判断成功响应的 MIME，再决定是否套用；内容是否为 JSON 不是判据（b491 的备份
   下载就是 `application/octet-stream` 下发 `.json` 包）。模块文档已写明。

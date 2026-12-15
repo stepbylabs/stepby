@@ -98,8 +98,8 @@ b490 的横向检索表把 `api/system/backup.ts::downloadBackup` 判为"不改"
 
 ## 6. 已知边界
 
-- `blobValidate` 仍只认 `application/json`；`text/html` 网关错误页可能落盘（通用通道
-  既有边界，blob 分支刻意不判 HTML，避免误伤 HTML 文件下载）。
+- `blobValidate` 仍只认 `application/json`；通用下载通道的 `text/html` 网关错误页可能落盘
+  （b492 已让 `saveHttpBlob` 拒绝 HTML/XHTML，通用通道不判，避免误伤 HTML 文件下载）。
 - 若部署层把备份成功响应的 `Content-Type` 从 `application/octet-stream` 改写为
   `application/json`，租户 `.json` 包会被误判；当前后端 handler 显式设置该头，部署层
   不应覆盖。发现此类网关时必须改网关，不能回退成"JSON 一律放行"。
