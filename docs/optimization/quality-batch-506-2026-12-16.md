@@ -146,7 +146,10 @@ layout tour、gen、recording、editTable、login 七处页面接线反查。
   与 `1a08322`）接回 `refs/archive/lint-staged-backups`，并在 baseline `dispositions` 登记证据。
   最终 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；
   归档引用逐枚覆盖 **329 枚**；无新增不可达提交，审计绿灯。
-- graphify：本轮仅 10 个前端文件变化，提交后尝试增量更新；结果为内存受限时的最优产物（见提交说明）。
+- graphify：提交后 `graphify update .` 增量重提取 **24/2691** 个扫描文件，重建结果
+  **44451 nodes / 93232 edges / 1664 communities**（b505 为 44414 / 93107 / 1652）；
+  462 个已保存标签、1664 个社区，250 个按 hub 重命名；warning 仍是 2 个 `.sql` 缺
+  `tree_sitter_sql`；`graphify-out/graph.json` 49,311,092 bytes，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
