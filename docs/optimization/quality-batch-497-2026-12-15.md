@@ -109,9 +109,13 @@
 ## 7. 悬挂提交与 graphify
 
 - 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**。
-  归档引用 `refs/archive/lint-staged-backups` 覆盖 **313 枚**，逐枚 `rev-list` 核对通过，tip
-  `d8484a4`。
-- 本批提交若产生新的 lint-staged 备份，将在提交后按既有流程核树、归档并登记基线。
+  归档引用 `refs/archive/lint-staged-backups` 覆盖 **313 枚**，逐枚 `rev-list` 核对通过。
+- 本批前端提交 `e94ca72` 时 lint-staged 留下备份 `3854c29`（WIP on main: `f0e579c`）：
+  `3854c29^{tree}` 与 `e94ca72^{tree}` 同为 `711dd376…`，`git diff --name-only 3854c29 e94ca72`
+  为 0 文件；以旧归档 tip `d8484a4` 与本枚为父生成包装 `f28d02a`，
+  `refs/archive/lint-staged-backups` 前移，`merge-base --is-ancestor 3854c29` 核对可达。
+  基线 `archived` / `dispositions` 登记数 313 → **314**，提交后审计仍为 **40 枚、无新增**，
+  引用 tip 为 `f28d02a`。
 - `graphify update .`：**44195 nodes / 92644 edges / 1681 communities**；产物在
   `graphify-out/`（被 `.gitignore` 忽略，不入库）。warning 仍是 2 个 `.sql` 缺解析器、
   55 个非符号文件跳过；不影响 TS/Vue 图。
