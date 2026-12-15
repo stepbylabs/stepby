@@ -136,7 +136,8 @@
 - 后端零改动，`459c3ace132fba44defda9434161cfa2659eee22` 保持 clean。
 - 悬挂提交：前端提交时 `lint-staged` 留下 1 枚 pre-commit 备份 `141fdf54071d9fc308453b2cd46bb842a92f806e`（树 `9a7ff7939a3a814e0aad7e3cf94733b7f2cf01cd` 与最终提交 `691ca35` 逐字节相同，`git diff HEAD 141fdf5` 为空）；已造归档 wrapper `6d9eb965d3dcc91f889b2784a2c9ce162a784459`（父提交为旧 wrapper `ae6fbde586971874b2a27aed4fa794fa7ab6c0be` 与本备份）接入 `refs/archive/lint-staged-backups`，baseline `dispositions` 登记后执行 `--update-baseline`。只读 `python scripts\dangling_audit.py`：根仓 11、前端 26、后端 4，合计 **41 枚**；归档引用逐枚覆盖 **338 枚**（b514 为 337），无新增不可达提交，审计绿灯。
 - 文档门禁：`python scripts\run-gates.py --only doc` 7 把全 PASS（docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；11 把手写文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0；回填本段后复跑仍全绿。
-- 根仓文档提交与 graphify：首次根仓提交将本台账、`CHANGELOG.md`、baseline 与前端子模块指针 `691ca35` 入库；graphify 实测值待回填后再做一次根仓文档提交。
+- 根仓文档首次提交：`7d4ab06f41f824ec79ccdd177922d16a1f6c980a` `docs(b515): record sync throw recovery, data rule validation and URL safety batch`（本台账 + `CHANGELOG.md` + `docs/optimization/dangling-audit-baseline.json` + 前端子模块指针 `691ca35`）；本段 graphify 实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **33/2703** 个扫描文件，重建 **44689 nodes / 93914 edges / 1692 communities**（b514 为 44662 / 93841 / 1662）；442 个已保存标签，234 个社区按 hub 重命名；warning 为 2 个 `.sql` 缺 `tree_sitter_sql` 及 5 个未产出符号文件（`en-US/system.ts`、`zh-CN/system.ts`、`backupExport.test.ts`、`recordingCommandScope.test.ts`、`redirect.test.ts`）；`graphify-out/graph.json` **49,667,753 bytes**，产物被 `.gitignore` 忽略，不入库。
 
 ## 9. 文件清单
 
