@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b509：密码复杂度前后端对齐与工具边界加固
+
+### 修复：前端（共享工具 / 密码策略 / 异常边界）
+
+- **密码复杂度前端漏检**（P1）：后端 `validate_password_complexity` 要求同时包含 ASCII 字母和数字，前端四套规则因 `pwdChrtype` 回落旧规则只校验长度/非法字符，纯字母或纯数字先过前端再由接口 400。`PwdFormRules` 扩展为四元组，四套校验统一追加复杂度规则，prompt 校验同步执行该下限；弱口令黑名单仍由后端权威判定。
+- **图片类型校验三者不一致**（P1）：`verifyImageMagicBytes` 原来只用全局白名单校验扩展名、按 `allowedTypes` 匹配 magic，`.jpg` 装 PNG 且只允许 `png` 会被放行，大小写与前导点也不识别。现统一 canonical（jpg/jpeg、大小写、前导点），要求扩展名属于 `allowedTypes` 且 magic 与扩展示意一致；`readFileHeader` 补中止/同步抛错/结果类型保护。
+- **剪贴板降级可抛出拒绝**（P2）：`legacyCopy` 的创建/挂载在 `try` 外，body 缺失或 `appendChild` 抛错违背“绝不抛错”契约；现全部纳入保护并在 `finally` 分别保护节点清理与焦点恢复。
+- **Cookie 同意写入假成功**（P2）：`writeConsentState` 原来对 `document.cookie` 赋值不抛错即返回 true，静默拒绝 cookie 且 localStorage 失败时假成功。现写入后回读 cookie 验证目标值存在才置 true。
+- **菜单 query 非有限数与原型键**（P2）：`parseMenuQuery` 接受 `1e999` 解析出的 Infinity 并保留 JSON 自带 `__proto__`/`constructor`/`prototype` 键；现拒绝非有限数字、剔除原型键并复制数组值。
+- **Cron 预览无界枚举**（P2）：`nextFireTimes` 对非法 `from` 返回 `[]` 而非 null，`count=NaN` 会扫描 5 年全部匹配点、`Infinity` 无界增长；现校验表达式/参照时间/次数，非正/非有限次数返回空数组，向下取整并设 100 次预览上限。
+
+### 判据（变化面 + 影响面）
+
+- 核心判据 **6 files / 136 tests passed**；变化面与影响面合跑 **22 files / 384 tests passed**；密码与双语复核 **3 files / 70 tests passed**。
+- 12 个改动前端文件 `prettier` / `eslint --max-warnings=0` PASS；定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，24.10s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-509-2026-12-16.md`。
+
 ## 2026-12-16 — b508：PAT 到期异常态、看板配置结构校验与滚动收尾
 
 ### 修复：前端（工具边界 / 看板 / 上传守卫）
