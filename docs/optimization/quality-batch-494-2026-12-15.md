@@ -124,9 +124,9 @@
   ⇒ 无独有内容。以旧归档 tip `0f4a304` 与本枚为父生成归档包装 `b569d02`，
   `refs/archive/lint-staged-backups` 前移；baseline `archived` 段由 310 增至 311，
   `dispositions` 增加本枚逐条证据；最终审计覆盖 311 枚（逐枚 `rev-list` 核对）。
-- `graphify update .`：**43981 nodes / 92523 edges / 1685 communities**；产物在
+- `graphify update .`：**43981 nodes / 92527 edges / 1684 communities**；产物在
   `graphify-out/`，被 `.gitignore` 忽略，不入库。warning 仍是 2 个 `.sql` 缺解析器、
-  55 个非符号文件跳过、55 个变更文件无 AST 缓存；不影响 TS/Vue 图。
+  55 个非符号文件跳过、50 个变更文件无 AST 缓存；不影响 TS/Vue 图。
 - `scan_out.txt` 为扫描器临时输出，已在提交前删除，不入库。
 
 ## 8. 文件清单
