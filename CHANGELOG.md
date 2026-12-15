@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b522：路由兜底窗口名、原子写临时名、映射 CIDR、查询空白与 IPv4 解析
+
+### 修复：前端（路由错误兜底）
+
+- **宿主 `window.name` 永久抑制 chunk 自动刷新**（P1）：`routerError` 为兜底标记添加 `__stepby_router_chunk_reload__:` 前缀，读取时只把带前缀的值或兼容旧版的裸数字当标记，其余宿主页面窗口名忽略；写入不再覆盖裸窗口名，带前缀但损坏的时间戳仍 fail-closed。
+
+### 修复：后端（原子写 / IP 匹配 / 查询归一 / 归属地解析）
+
+- **同进程并发原子写临时文件重名截断**（P1）：`atomic_write` 临时名追加进程内单调序号并以 `create_new` 独占创建，碰撞换名重试最多 64 次；同步公有/私有档统一编排，异步私有档同步加固，失败清理临时文件。
+- **IPv4 映射 CIDR 前缀未换算导致网段失效**（P1）：`utils::ip` 新增 `cidr_as_ipv4`，对 `prefix_len >= 96` 的映射网段减去 96 位映射前缀，可信代理白名单与登录黑名单的 `::ffff:10.0.0.0/104` 等条目恢复命中。
+- **查询空白归一漏 ASCII VT/FF**（P2）：`query_norm::raw_value_is_blank` 补齐 `%0B` 与 `%0C`，`?status=%0C` 等空白值按未提交处理，与 trim 口径一致。
+- **xdb IPv4 解析接受非标准文本**（P2）：`xdb_reader::parse_ipv4_to_u32` 改用标准库 `Ipv4Addr` 解析，拒绝正号、前导零、空白与非 ASCII 数字。
+
+### 判据（变化面 + 影响面）
+
+- 前端变化面与守卫 3 文件 **34 tests passed**（routerError 20、fullPageReload.guard 5、webStorage.guard 9）；提交后复跑 **34 tests passed**。
+- 后端 5 组定向过滤 **26 tests passed**（atomic_write 8、ip 5、ip_matches_entry_tests 1、query_norm 6、xdb_reader 6）；`cargo fmt -- --check` PASS。
+- 前端 2 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，24.81s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-522-2026-12-16.md`。
+
 ## 2026-12-16 — b521：Quartz 周字段与年份步长、归属地映射 IP、遥测编码查询键与验证码兜底同源
 
 ### 修复：前端（遥测脱敏）
