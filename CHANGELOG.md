@@ -5,6 +5,40 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b496：单请求上传的完整生命周期取消域
+
+### 修复：前端（上传可靠性 / 用户体验）
+
+- **`uploadViaRequest` 四个消费点全部没有生命周期取消**（P2）：`FileUpload` /
+  `ImageUpload` / `Editor` / `ExcelImportDialog` 在弹窗关闭或切路由后，Element Plus 的
+  `http-request` 仍会继续上传。`UploadOnceInit` 新增 `signal`，四个组件统一用
+  `useUploadAbort` 创建 controller，并在卸载/失活时 abort；Excel 关闭对话框即中止在途导入。
+- **取消被 `uploadViaRequest` 折成业务失败**（P2）：取消现在原样抛出
+  `AbortError` / `CanceledError`，不再构造 `{ failed: true }`；调用方据
+  `isRequestAborted` 抑制红条，真实失败仍提示。
+- **`useUploadAbort` 存在“卸载后才 begin”的孤儿窗口**（P2）：新增 `disposed` / `inactive`
+  两态，`begin()` 在已卸载或 keep-alive 失活时返回已 abort 的 controller；
+  `onActivated` 恢复。异步 magic bytes 校验/选文件在卸载后到达也不会产生无人回收的请求。
+- **头像直传与 Markdown 批量插图是漏网的上传链**（P2）：`uploadAvatar(file, signal?)`
+  透传信号，头像弹窗关闭 abort、响应后先判信号；`MarkdownEditor` 批量插图共用 controller，
+  取消后停止剩余文件、不回调、不弹失败。
+- `FileUpload` / `ImageUpload` 的取消不再写 DEV 伪错误日志，但计数与列表收尾照常执行。
+- `MarkdownEditor` 的 a11y 测试补 `Range.getClientRects` 空实现，消除 CodeMirror 在 jsdom
+  的 stderr 噪声。
+
+### 判据（变化面）
+
+- 新增 `useUploadAbort.test.ts` 2 条、`FileUpload/singleAbort.test.ts` 3 条、
+  `ImageUpload/singleAbort.test.ts` 2 条、`MarkdownEditor/uploadAbort.guard.test.ts` 1 条、
+  `user.uploadAvatar.test.ts` 1 条、`userAvatar.uploadAbort.test.ts` 1 条；
+  `uploadRequest.test.ts` 增至 9 条、`Editor/uploadGuard.guard.test.ts` 增至 4 条、
+  `ExcelImportDialog/importResult.test.ts` 增至 8 条。
+- 变化面 + 扩展受影响面 **19 files / 68 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 22.10s`）；体积预算 PASS
+  （首屏 JS 435.3/480KB，全部 JS 1902.7/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b495：在飞请求的取消收口（PDF 预览 / 小文件上传）
 
 ### 修复：前端（请求生命周期 / 用户体验）
