@@ -101,7 +101,10 @@ MIME 判据单独放在 `utils/mime.ts`：`mimeEssence` / `isJsonMime` / `isMark
 ## 7. 悬挂提交与 graphify
 
 - 提交前 `python scripts\dangling_audit.py`：**合计 40 枚；基线=有；无新增不可达提交**，
-  归档引用覆盖 309 枚（逐枚 `rev-list` 核对）。
+  归档引用覆盖 310 枚（逐枚 `rev-list` 核对），dispositions 375 条。
+- lint-staged 备份 `2351e1d`（WIP on main: `586208b`）与提交 `affee83` 树逐字符相同
+  （`1677a17…`），`git diff --name-only` 为 0 文件；已以旧归档 tip `68d8fca` 与本枚为父
+  生成归档包装 `0f4a304`，`refs/archive/lint-staged-backups` 前移，可达性已核对。
 - graphify `0.9.130` 执行 `graphify update .`：**43944 nodes / 92484 edges / 1748 communities**。
   warning 仍是 2 个 `.sql` 缺解析器、55 个非符号文件与 2 个测试文件无导出符号；
   不影响 TS/Vue 图，`graphify-out/` 未入库。
