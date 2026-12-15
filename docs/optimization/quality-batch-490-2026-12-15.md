@@ -110,18 +110,24 @@ Blob；`saveBlob` 只判空载荷（`src/utils/saveBlob.ts:34`），于是：
 | --- | --- | --- |
 | `api/system/auditChange.ts` | CSV | **本轮修**：`saveHttpBlob` |
 | `views/monitor/aiHistory/index.vue`（`blobRequest`） | xlsx | **本轮修**：`saveHttpBlob` |
-| `api/system/backup.ts::downloadBackup` | `.sql` / `.zip` / **`.json`** | 不改：租户数据包合法 JSON，`blobValidate` 会误杀；错误响应由 HTTP 状态码通道处理 |
+| `api/system/backup.ts::downloadBackup` | `.sql` / `.zip` / **`.json`** | **b491 更正**：成功分支固定 `application/octet-stream`（`sys_backup_handler` 显式设置），已接 `saveHttpBlob`；租户 `.json` 包的 MIME 不是 `application/json`，不会被误杀 |
 | `api/system/file.ts::downloadFileBlob` | 任意文件 | 不改：用户可能下载 `.json` 文件 |
 | `api/monitor/operlog.ts::downloadArchiveFile` | JSONL | 不改：`.jsonl` 可能是 `application/json`；由页面保存前自行判空 |
 | `utils/request.download` / `plugins/download` | 表格/二进制 | 已有 `blobValidate`，本轮只抽公共 helper，不回改两处既有实现 |
+
+b491 复核：上表对备份下载的"不改"结论把**合法 `.json` 包**与**错误体的 `application/json`**
+混为一谈。后端下载 handler 对成功响应一律写 `Content-Type: application/octet-stream`
+（`stepby-axum/src/handler/sys_backup_handler.rs` 的 `download`），租户 `.json` 包也不会带
+`application/json`；因此该出口可以安全接 `saveHttpBlob`，由 b491 修正。
 
 ## 6. 已知边界
 
 - `blobValidate` 只认 `application/json`；`text/html` 的网关错误页仍会被落盘。这是
   通用通道的既有边界（`request.ts` 对 blob 分支刻意不判 HTML，避免误伤 HTML 文件下载），
   本轮不扩大。
-- `saveHttpBlob` 只适用于"必为表格/二进制"的端点。新增下载端点时必须先判断响应是否
-  允许 JSON，再决定是否套用；模块文档已写明。
+- `saveHttpBlob` 只适用于**成功响应 MIME 不是 `application/json`** 的端点。新增下载端点时
+  必须先判断成功响应的 MIME，再决定是否套用；内容是否为 JSON 不是判据（b491 的备份
+  下载就是 `application/octet-stream` 下发 `.json` 包）。模块文档已写明。
 - 审计 API 的返回类型由 `Blob` 改为 `boolean`。当前唯一消费方不读返回值；若未来新增
   消费方需要 Blob，应改为返回 `{ saved, blob }`，不得回退成"返回 Blob 就算成功"。
 

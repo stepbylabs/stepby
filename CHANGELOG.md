@@ -5,6 +5,30 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b491：备份下载不得把 HTTP 200 错误体存成 .sql
+
+### 修复：前端（下载可靠性）
+
+- **备份下载会把 `HTTP 200 + JSON 错误体` 存成打不开的 `.sql`**（P2）：
+  `api/system/backup.ts::downloadBackup` 直接调 `saveBlob`，而备份下载成功分支固定
+  `application/octet-stream`（后端 handler 显式设置，租户 `.json` / `.zip` 包也一样）。
+  错误体被存成 `backup-<id>.sql`，后端 `msg` 与 `trace_id` 从未进入 `errorHub`，
+  页面还可能提示"已开始下载"。
+- 改走 `saveHttpBlob`：`application/json` 错误体拒绝落盘并按后端 `msg` / 业务码 /
+  通用文案上报，`trace_id` 进入监控；保存失败只报一次，调用点不再重复提示。
+- 更正 b490 的横向检索结论：备份下载的"合法 JSON 会被误杀"前提不成立——合法租户包
+  的 MIME 是 `application/octet-stream`，内容是否为 JSON 不影响判据。
+
+### 判据（变化面）
+
+- 新增 `api/system/backupDownload.test.ts` 3 条；`saveHttpBlob.test.ts` 增加
+  "JSON 内容 + octet-stream 必须保存" 1 条；下载守卫接线表改为 `saveHttpBlob`。
+- 变化面 **3 files / 19 tests passed**；受影响面 **6 files / 43 tests passed**。
+- `npm run lint` 0 errors / 0 warnings；`npm run typecheck` PASS；
+  `npm run build:prod` PASS（`✓ built in 23.59s`）；体积预算 PASS
+  （首屏 JS 435.1/480KB，全部 JS 1901.7/1950KB）。
+- 后端零改动。
+
 ## 2026-12-15 — b490：blob 直连下载不得把错误体当文件落盘
 
 ### 修复：前端（下载可靠性）
