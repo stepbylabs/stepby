@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b506：页面级 query 标量收敛、重定向守卫与接线反查
+
+### 修复：前端（URL query / 深链 / 重定向类型）
+
+- **标记型 query 数组 truthy**（P1）：`layout/index.vue` 四处 `if (route.query.tour)` 会把
+  `?tour=a&tour=b`（vue-router 重复键数组）当成“重看引导”，`401.vue` 的 `noGoBack` 同形。
+  新增 `hasUrlQueryValue`（单个非空标量才算带了），两处统一接入。
+- **重定向类型谎言**（P1）：`oauthlogin.vue` 两处 `route.query.redirect as string` 与
+  `login.vue` 的 `as string | undefined` 把 `string[]` 伪装成 `string`。现在统一走
+  `readUrlQueryScalar`；`isSafeRedirect` 改为类型谓词 `path is string`，`resolveLoginTarget`
+  去掉 cast。`error`/`handoff`/`token`/`username` 一并改用同一标量读取。
+- **深链数字参数绕过闸门**（P1）：`tool/recording/index.vue` 的
+  `Number(Array.isArray(raw) ? raw[0] : raw)` 会把长数字串折成指数，并被
+  `routeParamNumber.guard.test.ts` 判红。改为 `readUrlQueryScalar` + `toPositiveInt`。
+- **手写标量副本**（P2）：`tool/gen/index.vue` 的 `t` 删除 `Array.isArray(raw) ? raw[0] : raw`，
+  改走 `readUrlQueryScalar`，重复键不再按第一项触发刷新。
+- **回列表透传数组**（P2）：`tool/gen/editTable.vue` 关闭编辑页时原样把 `route.query.pageNum`
+  写回 query；重复键会把数组继续传播，现改为先收单值标量。
+
+### 判据（变化面 + 影响面）
+
+- 核心判据 **2 files / 61 tests passed**；影响面 **7 files / 202 tests passed**；扩大影响面
+  **21 files / 159 tests passed**；对纯 TS 改动文件做定向 `vue-tsc` PASS。
+- 新增判据覆盖：`hasUrlQueryValue` 的标量/数组/对象/空串/`null` 值域，以及 oauthlogin、
+  401、layout tour、gen、recording、editTable、login 七处接线反查。
+- `npx prettier --check` 与 `npx eslint --max-warnings=0` 对 10 个改动文件 0 errors / 0 warnings；
+  `npm run build:prod` PASS（3676 modules，25.94s）；体积预算全 PASS（首屏 JS 437.4/480KB，
+  首屏 CSS 36.6/40KB，全部 JS 1907.2/1950KB，单 chunk 257.9/300KB，全部 CSS 114.3/120KB）。
+  整仓 `vue-tsc` 在当前 Windows 会话 OOM 沿用 b505 环境结论，非本轮类型改动。
+- 后端零改动（`459c3ac` 不变）；前端提交见批次台账；悬挂审计与 graphify 结果见
+  `docs/optimization/quality-batch-506-2026-12-16.md`。
+
 ## 2026-12-15 — b505：URL 查询标量收敛、重复键与页面级读取
 
 ### 修复：前端（URL query / 深链 / SSO 同意页）
