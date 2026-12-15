@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b499：快捷键配置链路与会话兜底的真实收口
+
+### 修复：前端（快捷键 / 会话可靠性 / 用户体验）
+
+- **快捷键偏好此前是“假入口”**（P2）：`views/tool/shortcuts` 声称可在“偏好设置 > 快捷键”
+  自定义，但 `UserPrefsDialog` 没有这个分区。新增 8 个动作的只读录入框，支持按键录入、
+  浏览器保留组合拒绝、冲突检测、单项恢复默认；`customHotkeys` 深拷贝，未保存不提前生效。
+- **`?` 帮助框与默认动作拦截写死默认键**（P2）：帮助框改为读取当前生效配置并做 HTML 转义；
+  `onEventFired` 改为拦截当前 `search` 组合，用户改成 `Ctrl+J` 后浏览器默认动作同样被拦住。
+- **快捷键只在 setup 解析一次**（P2）：保存自定义后旧键继续生效、新键没绑。改为登记动作 +
+  `applyBindings()`，`watch(hotkeys, ..., { deep: true })` 保存即重绑，无需刷新。
+- **帮助页维护第二份硬编码快捷键**（P3）：`commonShortcuts` 改为 computed，与偏好同源；
+  `formatHotkey` 下沉到零依赖的 `utils/hotkeys`，帮助页/快捷键页不再为格式化拖入
+  `@vueuse/core`、Element Plus 与 store。
+- **非法 `sessionTimeout` 静默关闭超时**（P2）：`NaN` / `Infinity` / 负数 / 空串 / 布尔值
+  一律回落默认 30 分钟；禁用只认显式 `0`。
+- **401 队列的 60s 兜底定时器正常 flush 后未清**（P3）：`Pending401` 记录 timer，
+  正常 flush / 超时自身 / 测试复位三路统一 `clear401Timer`，不再把闭包与 timer 句柄留到一分钟。
+- 修饰键包含关系（如 `ctrl_j` 与 `ctrl_shift_j`）也判为冲突：`useMagicKeys` 的 `ctrl_j`
+  在按住 Shift 时同样为真，只查完全相等会让两个全局动作同时触发。
+
+### 判据（变化面）
+
+- 旧实现先红：`useGlobalHotkeys` / `useSessionTimeout` 还原 HEAD 后 **5 failed / 37 passed**
+  （自定义帮助键位、`ctrl_j` 默认拦截、NaN/Infinity/-5 三条超时回落）；修复版全绿。
+- 变化面 **6 files / 69 tests passed**（含 401 死锁回归）；401 关联面 **2 files / 10
+  tests passed**；i18n **1 file / 46 tests passed**。
+- `npm run typecheck` PASS；`npm run lint` 0 errors / 0 warnings；
+  `npm run build:prod` PASS（`✓ built in 23.46s`）；体积预算 PASS
+  （首屏 JS 435.2/480KB，全部 JS 1904.6/1950KB，单 chunk 257.9/300KB）。
+- 后端零改动；`cargo clippy --all-targets -- -D warnings` PASS。
+
 ## 2026-12-15 — b498：会话超时登出的生命周期收口
 
 ### 修复：前端（会话可靠性 / 用户体验）
@@ -250,7 +282,7 @@
 ### 判据（变化面）
 
 - `npx vitest run src/utils/saveHttpBlob.test.ts src/api/system/auditChange.test.ts
-  src/views/monitor/aiHistory/aiHistoryPage.test.ts`：**3 files / 15 tests passed**。
+src/views/monitor/aiHistory/aiHistoryPage.test.ts`：**3 files / 15 tests passed**。
 - 下载族守卫：**4 files / 33 tests passed**（扫描面 599 / blob 站点 8 / 违规 0）。
 - `npm run lint`：0 errors / 0 warnings；`npm run typecheck` PASS；
   `npm run build:prod` PASS（`✓ built in 21.38s`），`npm run check:budget` PASS
@@ -1022,7 +1054,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 变异脚本：`stepby-axum/scripts/verify_b472_mutations.py`（业务 3 处）
 　　　　　`stepby-axum/scripts/verify_b472_scan_mutations.py`（采集面 3 处）
 
-
 ## 2026-12-04 — b471：`clean_expired(0)` 会删光整张审计表 + 配置键消费方对账
 
 ### 修复
@@ -1061,7 +1092,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - 真机脚本：`stepby-axum/scripts/verify_b471_audit_retention.py`。
 - 变异脚本：`stepby-axum/scripts/verify_b471_mutations.py`。
 
-
 ## 2026-12-04 — b470：审计归因缺口（三条 DELETE 路径答不出「谁」）
 
 ### 修复
@@ -1099,7 +1129,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - 台账：`docs/optimization/quality-batch-470-2026-12-04.md`。
 - 真机脚本：`stepby-axum/scripts/verify_b470_delete_attribution.py`。
 - 变异脚本：`stepby-axum/scripts/verify_b470_mutations.py`。
-
 
 ## 2026-12-04 — b469：schema→台账第三向对账（8 张漏登记表 + 一条假理由）
 
@@ -1140,7 +1169,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - 变异 3 处全部被捕获（删登记 / 改判 Governance / 采集面塌陷）。
 - 台账：`docs/optimization/quality-batch-469-2026-12-04.md`。
 - 变异脚本：`stepby-axum/scripts/verify_b469_mutations.py`。
-
 
 ### 修复（b463–b468：治理面审计一表一提交 + 审计台账）
 
@@ -1195,7 +1223,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
   「记录了有人改过限流，但说不出改成了多少」——**比不留痕更误导**。
   真机 F2 独立度量同一件事：把 `capacity` 从 5 改成 10000，从审计快照里**读出两个数值**。
 - **`TransactionTrait` 形状锁**（b462）：同一个编译错误（`no method named transaction
-  found for struct DatabaseConnection`）在 b459 / b461 / b462 **各撞一次**，修复只需一行
+found for struct DatabaseConnection`）在 b459 / b461 / b462 **各撞一次**，修复只需一行
   import，但**发现成本极高**（错误消息不提示缺 trait）。已做成形状锁
   `services_using_transactions_import_transaction_trait`。
 
@@ -1349,25 +1377,25 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
   全部被判"已过期"**（100%），`auto_purge_mode = on` 一开，上一秒刚删的行在下一轮就
   被物理删除——**回收站承诺的保留期完全失效**，且不可逆。
   修法四段：① 新增 `common::soft_delete_time::deleted_at_expr()` 作为 25 处仓储软删链
-  + 6 处 ActiveModel 路径的唯一写入物；② `DELETED_AT_EXPR` 从
-  `COALESCE(update_time, create_time)` **收窄为 `update_time`**（回退 `create_time`
-  不是"不完全准"，而是**结构上掩盖 `update_time IS NULL` 这条真信号**：`create_time`
-  几乎恒有值，回退分支永远命中）；`update_time` 为空 ⇒ 如实为 NULL ⇒ **永不自动删除**
-  （宁可留僵尸行，可手动彻底删除）；③ 存量由迁移
-  `m20261203_000002_soft_delete_time_backfill` + 启动兜底从 `sys_audit_change` 的
-  DELETE 留痕回填（取 `MAX(operated_at)`——`删→恢复→再删` 取首次会让保留期提前耗尽；
-  带 `EXISTS` 避免"写 NULL 一遍"让影响行数虚高）；真机 `fixed=47` 全补齐；
-  ④ 回收站列表排序修正：原实现 `ORDER BY {0} DESC, {1} DESC` 两处实参都是 `meta.pk`
-  ⇒ 第一排序键与并列兜底键是同一列、第二项完全无效，实际按主键排（与删除先后无关）。
-  改为 `CASE WHEN update_time IS NULL … ASC, update_time DESC, pk DESC`
-  （不押注方言：PG/SQLite 与 MySQL 对 `ORDER BY col DESC` 的 NULL 位置相反）。
-  前端 `deletedAt = null` 由破折号改为「未知（历史数据无删除时刻）」——破折号在别处
-  含义是"字段不存在"，而这里它是"该行删除时刻从未被记录"这个真事实。
-  判据 4 条新增：写侧**机械扫全仓**（采集面 ≥50 文件 / ≥20 条软删链，否则报塌陷）
-  + 读侧**双向**（含真机 SQL 反向控制组：`create_time=2020` 且 `update_time=NULL` 的行
-  必须不被判过期）+ 排序（主键序与时间序完全不同）+ 迁移回填面与
-  `RECYCLE_TABLES ∪ PURGE_ONLY` **双向同集合**。变异 4 处全红。真机 16 项 + 三表
-  多路径探针（部门 / 岗位 / 角色）全绿。
+  - 6 处 ActiveModel 路径的唯一写入物；② `DELETED_AT_EXPR` 从
+    `COALESCE(update_time, create_time)` **收窄为 `update_time`**（回退 `create_time`
+    不是"不完全准"，而是**结构上掩盖 `update_time IS NULL` 这条真信号**：`create_time`
+    几乎恒有值，回退分支永远命中）；`update_time` 为空 ⇒ 如实为 NULL ⇒ **永不自动删除**
+    （宁可留僵尸行，可手动彻底删除）；③ 存量由迁移
+    `m20261203_000002_soft_delete_time_backfill` + 启动兜底从 `sys_audit_change` 的
+    DELETE 留痕回填（取 `MAX(operated_at)`——`删→恢复→再删` 取首次会让保留期提前耗尽；
+    带 `EXISTS` 避免"写 NULL 一遍"让影响行数虚高）；真机 `fixed=47` 全补齐；
+    ④ 回收站列表排序修正：原实现 `ORDER BY {0} DESC, {1} DESC` 两处实参都是 `meta.pk`
+    ⇒ 第一排序键与并列兜底键是同一列、第二项完全无效，实际按主键排（与删除先后无关）。
+    改为 `CASE WHEN update_time IS NULL … ASC, update_time DESC, pk DESC`
+    （不押注方言：PG/SQLite 与 MySQL 对 `ORDER BY col DESC` 的 NULL 位置相反）。
+    前端 `deletedAt = null` 由破折号改为「未知（历史数据无删除时刻）」——破折号在别处
+    含义是"字段不存在"，而这里它是"该行删除时刻从未被记录"这个真事实。
+    判据 4 条新增：写侧**机械扫全仓**（采集面 ≥50 文件 / ≥20 条软删链，否则报塌陷）
+  - 读侧**双向**（含真机 SQL 反向控制组：`create_time=2020` 且 `update_time=NULL` 的行
+    必须不被判过期）+ 排序（主键序与时间序完全不同）+ 迁移回填面与
+    `RECYCLE_TABLES ∪ PURGE_ONLY` **双向同集合**。变异 4 处全红。真机 16 项 + 三表
+    多路径探针（部门 / 岗位 / 角色）全绿。
 - **写侧形状锁抓到我自己漏改的一处**（b456）：`sys_menu_service` 删菜单时级联软删
   `sys_tenant_menu`（`PURGE_ONLY` 表）也没写时刻——那批行会永远清不掉，而"永远清不掉"
   在清理报表里与"本来就没有积压"同形。
@@ -1564,8 +1592,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - 前端 `statsWindow.test.ts` +3 例：丢 `excludeSource` / 筛选入口退回裸 `handleQuery` /
   `handleQueryAll` 变空壳，三种变异必须被抓。
 
-
-
 - **注册页的验证码框会先渲染再撤回**（b449，**b448 的同类漏网**）：`register.vue` 的
   `captchaEnabled` 是 `ref<boolean>(true)`、模板 `v-if="captchaEnabled"`，与 b448 修掉的
   `login.vue` **逐字同形**。b448 的四维检索里"同一判据"只查了 `img.src !==`（头像），
@@ -1722,7 +1748,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 
 - **接线锁自己连踩四个坑，全部由盘上变异证伪**（b438）：① 切片取 `runSelftest` 的位置（它在文件前半）⇒ 切出空串假红；② 用 `includes('checkEvidencePromise()')` 判据自己的说明文字里就写着它 ⇒ 自吞，变异后仍绿；③ 改用 `indexOf('function main(')` 先命中判据自己的注释；④ 按行号剔除判据自身再切片，把 gate 锚点行一并剔掉 ⇒ 永久失效。**根因是"一个读自己源码的判据，观测对象里永远包含它自己"**。最终改成**行为锁 + 零成本文案证据**：gate 的失败文案必须恰好出现 1 次（判据自身那处用字符串拼接，不构成完整字面量）；`--verify-evidence-wire` 时把基线某承诺名抬高 999 真跑一次 gate，断言 exit≠0 且点名缩水——观测行为，不观测代码长相。
 
-- **JSDoc 块注释里的交互字样被当成了"点过"的证据**（b438，b437 埋的坑）：注释排除只认 `//`，而块注释的普通行以 ` * ` 开头 ⇒ 文档注释里写一句 `` `.click(` `` 就能给任意动作伪造证据。三分支一起改（`judge` / `isRealInteraction` / `countEvidencePoints` 的 judge）统一走 `isCommentOnlyLine`；连带修正 `main.mjs` / `deep-e2e.mjs` / `listLoadFailure` / `securityMessageBox` 里 4 处被当成证据的说明文字。
+- **JSDoc 块注释里的交互字样被当成了"点过"的证据**（b438，b437 埋的坑）：注释排除只认 `//`，而块注释的普通行以 `*` 开头 ⇒ 文档注释里写一句 `` `.click(` `` 就能给任意动作伪造证据。三分支一起改（`judge` / `isRealInteraction` / `countEvidencePoints` 的 judge）统一走 `isCommentOnlyLine`；连带修正 `main.mjs` / `deep-e2e.mjs` / `listLoadFailure` / `securityMessageBox` 里 4 处被当成证据的说明文字。
 
 - **证据点基线里 170 个"证据"是注释里的常用词**（b438）：接线生效后 gate 立刻红 36 个名字。查明 `重试` 在套件注释里出现 **95 次**（"重试语义""超时同样该重试""429 退避重试"…）——它是常用技术词，不是"这个按钮被点过"；三个名字 76 个点里 **35 个的动作名只出现在注释行**。`countEvidencePoints` 改为要求**动作名所在行也是代码行**，基线 661 → **491**（-170）。重建核对：**新增 11 名、零名消失**，降幅都是 -1 这类小量、无整块丢失 ⇒ 砍掉的是零散词汇巧合而非真证据。
 
@@ -1976,6 +2002,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **`.tmp` 孤儿文件清扫**（b324）：`atomic_write` 在进程硬杀（SIGKILL/OOM/断电）时残留在最终对象目录的临时文件此前无人清扫（失败路径清理帮不上这种死法、分片区目录级扫描碰不到它们）。`chunk_cleanup` 任务同轮追加 `sweep_stale_tmp_files`（24h 超龄线、复用 stale_verdict/classify_remove 单一判据、每数各自可归因 + needs_attention 可观测），配行为测试 3 + 形状锁 2（计数器递增点与 detail 可见性）。
 
 ### 修复
+
 - **vitest 门禁通道结构化修复（pwsh）——runner 探测问题首次电池内 PASS**（b390）：门禁电池的 vitest 把（node 通道 + PIPE stdout）稳定复现 "Vitest failed to find the runner/suite"（b380/b387/b390 三轮同型），此前靠"手动 pwsh 复跑闭环"——"vitest 走 pwsh 通道"的既有结论一直没落到门禁定义。run-gates.py 新增 **pwsh 通道**（pick_powershell：pwsh 7 回退 powershell 5.1；`need=="pwsh"` 分支；`{pwsh}`/`{cwd}` 占位符），vitest 条目改经 pwsh -NoProfile -NonInteractive 执行。**通道是执行方式不是判据**——与 bash 通道同一处置哲学（通道坏 = UNRUN/换通道，不是 FAIL）。改造后 vitest 门禁首次电池内 PASS（148s 全量 358 文件/3242 用例绿）。同轮 deps 治理：crypto-js 弃用包替换 @noble/hashes（锁屏签名 hex 逐字节兼容零迁移）；次新版批量升级中 `pnpm update --latest` 跨 major 逃逸重演（vitest 5.1.2/pwa 2.0.0/typescript 7.0.2）手动回退；vue-tsc 3.3.14 严格推断 TS7022 ×30 修（useTemplateRef FormInstance 泛型 ×45 文件，含连锁 open 15 处消失）；typescript-eslint 8.7x 新规则首扫（src 死赋值 6 处修复 + e2e 探针 139 处按豁免块既定哲学 off）；jsdom 31 游离元素 getComputedStyle 行为变化 ⇒ 指令测试补挂载语义（17 失败全清）。
 - **cargo deny advisories 三条公告清零（tokio 升级 + 两条攻击面定性豁免）**（b389）：首次跑 `cargo deny check`（策略全视角：advisories/bans/licenses/sources；此前批 380 只跑 cargo audit 漏洞视角）发现 advisories FAILED。处置分两类：① **tokio 1.53.2 → 1.54.1**（RUSTSEC-2026-0386 AsyncFd IO 安全 unsound，本仓零 AsyncFd 使用且有补丁版，patch 级升级 + 全量 lib 测试验证运行时兼容）；② **豁免登记带理由**：chrono/chrono-tz unmaintained（RUSTSEC-2026-0543/0555 维护状态声明无漏洞，与批 380 audit 定性一致，随 sea-orm 生态迁移复核）+ crypto-bigint 时序侧信道（RUSTSEC-2026-0387 vulnerability——经 jsonwebtoken→ecdsa/p256/p384 传递引入，**本仓 JWT 仅 RS256/HS256 零 ECDSA 路径实证**，公告针对 ECDSA 常时运算侧信道攻击面不适用，补丁需椭圆曲线族跨 major 升级，随 RustCrypto 族升级复核——与批六十二 rsa Marvin Attack 条目同模式）。复验四项全 ok。**方法论**：deny 与 audit 的差异是 deny 会因 unmaintained/unsound 公告（非漏洞）失败且 ignore 清单需逐条带理由登记——与 pnpm overrides 同为活文档，登记即取证（理由里的复评条件是下一轮的触发器）。
 - **WebSocket 入站帧无大小上限——认证用户内存放大面**（b388）：axum（tokio-tungstenite）默认 `max_message_size=64MiB / max_frame_size=16MiB`，服务端收大帧时把整帧读进缓冲再交处理循环；本端点入站语义只有 4 字节心跳 "ping"（其余消息一律忽略），64MiB 默认值等于允许认证用户以 20 连接（`MAX_WS_CONN_PER_USER`）× 64MiB ≈ 1.28GB 的量级做内存放大。修复：升级链 `.max_frame_size(4KiB).max_message_size(4KiB)`（合法心跳余量 1000+ 倍；异常大帧在 tungstenite 层直接断连不进处理循环）。形状锁 `ws_upgrade_pins_inbound_frame_limits`：以 `ws.protocols([p])` 为锚点取 600 字符窗口断言两方法必须紧随链上（链式调用重排丢方法即红）；变异实证删两方法 ⇒ 锁红点名，还原复绿。四维检索：HTTP body（DefaultBodyLimit）/上传（边读边累计）均已收口，WS 是唯一裸奔点。
@@ -2011,8 +2038,8 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **审计日志敏感键判据有三份手工副本且已漂移 ⇒ MaxMind 付费许可密钥明文进 `sys_oper_log`**（b371）：`middleware/oper_log.rs` 里「敏感键」有三处实现——`SENSITIVE_FLAT_KEYS`（兜底路径的**精确拼写**名单）、`is_sensitive_key`（子串布尔）、`sanitize_value` 内联四组布尔，注释明写「三处必须同批扩」，实测已漂移：`maxmindLicenseKey` / `accessKey` **三份全不命中**（`PUT /system/ipLocation/config` 的付费密钥明文落 `oper_param`，该表跨租户可读）；`contactEmail` / `notifyEmail` / `tokenUrl` / `tokenHashes` 等 8 键「判据认、名单没认」（JSON 路径脱了、截断体/form-encoded 的兜底路径不脱——结构性原因：前两处是子串判据，兜底是精确拼写，同批扩的成本天然不对称）。修法：判据收口成单一分类函数 `classify_sensitive_key() -> SensitiveKind`（优先序 Token→Phone→IdCard→Email→BankCard），`is_sensitive_key` 降为其派生视图，`sanitize_value` 重构为按类别派发（结构锁禁内联判据），兜底名单补 14 键并新增**闭合腿**——全仓请求体 DTO 中被判敏感的字段名（按 serde 线上拼写）必须在名单里，新增凭据漏登记兜底名单当场红。另修两处：字符串兜底通道在「截断恰好落在值的中间」时旧实现直接 `break` 把半截值原样留在审计里（最该抹的反而最常漏），改为 fail-closed 抹尾；`idTokenAlg`（JWT 签名算法名，排障必需）加精确名豁免不被 `contains("token")` 误伤。
 - **变异实证**：删掉判据里 `license_key` 两行 ⇒ 行为用例与真实栈集成用例**双红**，回显正是立案时的明文形态（`"maxmindLicenseKey":"MmLicKey-PLAINTEXT"`）；`cp`+`touch` 还原后复绿。全量 `cargo test --lib` 2780 passed / 0 failed。
 
-- **身份/标识字段从不做首尾归一化 ⇒ `"  "` 建出列表里看不见的账号、`"admin "` 与 `"admin"` 并成两个肉眼不可分的账号、粘贴带零宽字符的用户名登录必失败**（b370）：`UserAddDto.user_name` 只有 `length(chars, min = 2, max = 30)`，没有字符集约束，而**空格本身就是字符**——长度校验不表达"这个名字是不是空的"。修前实测：`userName: "  "` 返回 **HTTP 200「新增用户    成功」**（回显里那两格空白就是落库的名字）。三条后果：① 用户列表出现空行，点进去才知道登录名是两个空格；② `uk_sys_user_name` 按字节判等 ⇒ `"admin "` 与 `"admin"` 是两个账号但渲染不可分（仿冒面）；③ 登录按原串查库，从网页/工单复制出的尾随空格或 U+200B（富文本常见残留、浏览器不可见）让人只能得到「用户名或密码错误」。同类横向检索发现主数据的标识字段更松——`min = 1` 的 `post_code`/`dict_type`/`config_key` 一个空格就能过，`role_key`（**权限判据**）与 `config_key` 带空白副本会让"按名字挑角色/按键读配置"出现无法解释的差异，菜单 `path` 带尾随空格则让前端路由静默匹配不上。修法：新增 `utils::text_norm`（`trim_identity` = Unicode 空白 **或** 不可见零宽字符的复合判据，含 U+200B/200C/200D/2060/FEFF、U+00AD；复合而非两轮剥离，因为 `" \u{200B} "` 这类交替嵌套只剥一轮会留残），**18 个写入口 / 44 次调用**在 `i18n::validate` **之前**归一化（顺序反了等于按未归一化值判 `min`）；登录侧归一化后先按归一化名查、未命中且原串不同再按原串查一次（修复前已存在的带首尾空白账号不会被锁死），顺带让限流计数与失败次数归一到同一键。**刻意不做**：不 trim 中间空白（`"张 三"` 合法）、不 trim 密码（首尾空格可能是刻意的熵，去掉会让同一口令在登录/改密/API 三处算出不同哈希）、不把 `Some("")` 折成 `None`（编辑接口里 `None` = 不修改，折掉会让"想清空"变"保存成功但值没变"）。新增形状锁 `handler/identity_trim_guard.rs`（8 例）：18 个入口按调用**次数**钉住、登录必须保留历史回退、全仓按用户名查库的调用点集合闭合、零宽表只许住一处，配 4 个控制组；新增 6 条集成用例（含直接改库造出的历史脏数据仍可登录）。
-- **测试自身的缺陷（变异抓出，同批修掉）**：`identity_trim` 的载荷原先把邮箱从用户名派生，于是 `"  "` 对应的邮箱是 `@stepby.test`——`garde(email)` 抢在用户名判据之前返回 400，变异验证时该用例**仍然是绿的**（假通过）。改为从手机号派生后，变异（删掉 `add_user` 的四行归一化）立即判红并回显「实际: HTTP 200 新增用户    成功」。
+- **身份/标识字段从不做首尾归一化 ⇒ `"  "` 建出列表里看不见的账号、`"admin "` 与 `"admin"` 并成两个肉眼不可分的账号、粘贴带零宽字符的用户名登录必失败**（b370）：`UserAddDto.user_name` 只有 `length(chars, min = 2, max = 30)`，没有字符集约束，而**空格本身就是字符**——长度校验不表达"这个名字是不是空的"。修前实测：`userName: "  "` 返回 **HTTP 200「新增用户 成功」**（回显里那两格空白就是落库的名字）。三条后果：① 用户列表出现空行，点进去才知道登录名是两个空格；② `uk_sys_user_name` 按字节判等 ⇒ `"admin "` 与 `"admin"` 是两个账号但渲染不可分（仿冒面）；③ 登录按原串查库，从网页/工单复制出的尾随空格或 U+200B（富文本常见残留、浏览器不可见）让人只能得到「用户名或密码错误」。同类横向检索发现主数据的标识字段更松——`min = 1` 的 `post_code`/`dict_type`/`config_key` 一个空格就能过，`role_key`（**权限判据**）与 `config_key` 带空白副本会让"按名字挑角色/按键读配置"出现无法解释的差异，菜单 `path` 带尾随空格则让前端路由静默匹配不上。修法：新增 `utils::text_norm`（`trim_identity` = Unicode 空白 **或** 不可见零宽字符的复合判据，含 U+200B/200C/200D/2060/FEFF、U+00AD；复合而非两轮剥离，因为 `" \u{200B} "` 这类交替嵌套只剥一轮会留残），**18 个写入口 / 44 次调用**在 `i18n::validate` **之前**归一化（顺序反了等于按未归一化值判 `min`）；登录侧归一化后先按归一化名查、未命中且原串不同再按原串查一次（修复前已存在的带首尾空白账号不会被锁死），顺带让限流计数与失败次数归一到同一键。**刻意不做**：不 trim 中间空白（`"张 三"` 合法）、不 trim 密码（首尾空格可能是刻意的熵，去掉会让同一口令在登录/改密/API 三处算出不同哈希）、不把 `Some("")` 折成 `None`（编辑接口里 `None` = 不修改，折掉会让"想清空"变"保存成功但值没变"）。新增形状锁 `handler/identity_trim_guard.rs`（8 例）：18 个入口按调用**次数**钉住、登录必须保留历史回退、全仓按用户名查库的调用点集合闭合、零宽表只许住一处，配 4 个控制组；新增 6 条集成用例（含直接改库造出的历史脏数据仍可登录）。
+- **测试自身的缺陷（变异抓出，同批修掉）**：`identity_trim` 的载荷原先把邮箱从用户名派生，于是 `"  "` 对应的邮箱是 `@stepby.test`——`garde(email)` 抢在用户名判据之前返回 400，变异验证时该用例**仍然是绿的**（假通过）。改为从手机号派生后，变异（删掉 `add_user` 的四行归一化）立即判红并回显「实际: HTTP 200 新增用户 成功」。
 
 - **手写长度校验仍按字节：中文名被提前拒、文案还写着"字符"**（b369，b368 的同类检索补完）：b368 把 222 处 `garde` 长度上限从字节改成字符，但采集面只有 `#[garde(...)]` 属性——服务层**手写**判据不在里面。实测 11 处同缺陷：`sys_scim_group.display_name VARCHAR(255)` 按字符收 255 个，而 `display_name.len() > 255` 按字节判 ⇒ 86 个汉字就被拒（`scim_group_service.rs` 6 处 + `scim_service.rs` 3 处）；`common/flow_graph.rs` 的节点 id 判 `n.id.len() > 64`、报错却写「节点 id 非法（1-64 字符）」，22 个汉字就被拒；`op_recording::validate_step_path` 判 `p.len() > 512`、文案写「上限 512 字符」，170 个汉字就被拒。全部改为 `chars().count()`（`chars ≤ bytes`，只放宽；列宽本身按字符，不会引出超列宽 500）。
 - **新增形状锁 `handler/text_length_unit_guard.rs`**（b369，6 例 + 26 条登记）：腿① `.len()` 比较行 + 后 3 行内出现「数字 + 字符」的单位声明 ⇒ 红（卡"数字紧邻"以免误伤"请使用 ≥32 随机字符"这类建议文案）；腿② 接收者像文本（`*_name`/`remark`/`display_name`/`domain`/`secret`/`password`/`key` …）的 `.len()` 上限必须登记，登记为「按字符」的行实际形态必须是 `chars().count()`；登记表按「文件 + 接收者 + 期望行数」双向对账。26 条里 7 条按字符（覆盖 11 个判据点），19 条**刻意按字节**并给出理由（DNS label 63 字节、HTTP 头字节预算、密钥熵下限、ASCII 标识符）。
@@ -2067,7 +2094,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **登录锁定并发原子性 + 审计截断预算 + 导入邮箱第六面 + 敏感值三面掩码**（b349）：①local 档共享态自增是 SELECT→Rust 算→UPDATE 字面量回写——MySQL/PG 池化连接快照读下 N 个并发事务同读旧值各自回写（丢失更新），**账号锁定（≤5 次）与 login_ip 限流被并发坏密码稀释绕过**（默认零配置档即触发）；改旧值比对 CAS（落空回滚重试、耗尽 fail-closed 503），decr 同族连带（连接计数虚高泄漏），三方言语义一致。②审计截断函数先截满列宽再追加 14 字节标记 ⇒ VARCHAR(2000) 溢出 ⇒ MySQL STRICT 1406 重试 3 次后**整行审计丢弃**——恰恰是内容最"有料"的超长请求系统性缺行且防御代码是诱因；标记预算改从截断额内预留（结果恒 ≤ max_bytes，一处改全 6 调用点）。③批量导入用户无邮箱占用预检（b347 五面收口的漏网第六面）——持导入权限即可蹲占他人邮箱永久阻断 OAuth 自动建号；批内去重 + 一次 IN 占用预检（谓词与 find_by_email 同源含软删行），命中行报错不中断整批。④参数敏感值详情掩码而列表/导出明文直出（同一操作者两面口径自相矛盾，掩码仅剩 UI 装饰）——三面共用同一 is_sensitive_key 判定。⑤租户参数覆盖行 config_value=NULL 被折叠成"无覆盖"回落平台层（违反 Err/NULL 三态铁律：列表显示已覆盖、运行时静默回落）；读取侧 NULL 按 Some("") 显式空串生效 + 写入闸拒绝覆盖行 None 新建。⑥cache-aside 回填竞态（读请求提交前查 DB 旧值、提交后回填 ⇒ config 脏读 300s/字典 1800s）——失效单点加 1s 延迟二次删除，全部写路径继承。⑦操作日志补 user_agent 审计列（迁移四件套 + initialize 兜底 ensure + 中间件/权限拒绝/注册/SSO 四链提取 512B 截断；schema_equivalence_lock 当场抓到迁移侧↔兜底侧指纹漂移并闭环）——会话盗用后可按终端指纹与登录日志对账。⑧同设备并发登录竞态产生幽灵在线会话（孤儿 online 键以 JWT 寿命虚增在线人数）——列表侧与 user_sessions 指针交叉过滤。⑨限流桶内存护栏（trusted_proxies 下伪造 XFF 每请求新键 ⇒ local 档无界增长；10 万桶绝对硬顶 fail-closed 拒新键保存量）+ 部署语义文档（trusted_proxies 仅当反代重写 XFF 时可启用）。⑩登录黑名单 CIDR 双匹配（此前精确比对，按网段拉黑零拦截）；jwt.expire_hours TTL 推导单源钳制 1..=8760（负值/溢出折叠 0 曾让 online 键立即过期、三屏全空）。⑪前端：面包屑段切分连字符缺陷+隐藏路由回落；分片上传 fileName 契约断言（b274 同族漏网）；ImageUpload 上传中删除被静默回滚；useChart fallbackTimer 单槽互踩；IconSelect 大小写；Quill 可见 placeholder 随 locale 同步；**b348 遗留两处 vuetsc 错**（dashboard 漏 import + alert 字段名错——变化面假绿的教训）当轮闭环。⑫工程：SKIP 基线 26/26 锚点漂移 44-54 行校准+新增活性门禁腿（skipanchor/skipanchorsynth 配对，电池 127 把）；42 脚本 stdio 守卫单源化；台账断档登记（b181 并档/b227 跳号）+ memory b323 摘要补齐；AGENTS"80 把"过时表述改"以 --count 为准"。
 
 - **登录锁定键归一 + job cron 跨实例生效 + 树闸三口收敛 + 流程 resubmit 进闸**（b348）：①登录/TOTP 失败计数按原始用户名分键，而用户名查找的大小写折叠交由 DB collation——MySQL 部署（默认 `*_ci`）下 `Admin`/`ADMIN` 命中同一行却各自享有独立 5 次配额 ⇒ 账号锁定被大小写变体完全绕过。新增 `login_fail_key`（trim+lowercase）单一事实源，四处计数/清除共用。②`edit_job` 只热更编辑实例的调度器，其他实例的注册仍是旧 cron（b342 执行前重读不校验触发时刻）——管理员把 03:00 改成 04:00 后，其他实例在 03:00 照常**真实执行**（外部副作用）。触发闭包捕获 cron 快照并比对 DB 当前值：失配即跳过本次执行并经弱句柄 remove+add 自愈重注册（类型擦除边断开递归 future；形状锁四段断言）。③菜单/部门树 add 全程无闸（父行校验→插入 TOCTOU：并发删父 ⇒ 新节点永久不可达 + perms 幽灵授权面）、delete 走 rbac 闸与 edit 的树键互不互斥（换父校验与删父交错 ⇒ data_scope 漏整棵子树）——三写口收敛同一分片键（menu 全局/dept 按租户），delete 经新增 `acquire_named_lock` 通用形态持树键。④流程重新提交全程无闸（approve/countersign 都有）：双击重提交撞唯一键 500 或（主管换人时）同轮同节点两行 pending 幽灵待办——进 `flow_act_key` 闸内重读权威判定，幂等 400 而非 500。⑤看板保存与数据集列回写主键无条件整行覆盖 ⇒ 并发后写静默抹掉他人布局/旧模板列覆盖新模板行——补 `update_time` 快照 CAS（NULL 行 `is_null()`），落空 409 提示刷新。⑥AI 失败流量 token 用量随 Err 丢弃（失败留痕三列 NULL，守卫拒绝期成本观测失真）——失败携 `AiChatFailure{error, token_usage}` 如实落列。⑦公告邮件群发 fire-and-forget 零留痕（查询失败整批放弃、发送失败仅 WARN，公告照常"发布成功"）——新增批次汇总留痕行（不可重发语义），四个出口全留痕。⑧site 渠道非法 to_addr 此前**静默假成功**（status='0' 带发送时间、零投递且与真实成功同形；2026-09-26 S-2 契约就此反转，绊线用例职责达成）——非数字/非正数/目标用户不存在一律落 '2' 可归因进重试链。⑨M2 字段权限只裁列表：GET /system/user/{id} 兼任详情查看与编辑回显，被隐藏的手机号详情仍返回掩码形态——详情面接入同一隐藏集合（None 回显与"None=不修改"编辑语义兼容）。⑪**WS 连接停机臂与首帧的竞态（潜伏缺陷，b348 过滤跑实测暴露）**：`shutdown::subscribe` 在 `init` 未调用的进程里退化为裸临时通道——其 sender 即刻被丢弃 ⇒ `changed()` 立即返回 `Err(Dropped)` ⇒ select 的 shutdown 臂瞬间触发，与首帧到达赛跑：全量轮恰好帧赢、过滤跑/高负载时段 shutdown 臂赢，WS 全族测试按机器负载随机全红（b347 全量绿、b348 过滤跑全红的谜底）。修复：subscribe 自建共享通道收纳 sender，测试进程无人置位时 `changed()` 如实等待；生产语义（main 先 init）不变。
-⑩注册归属硬编码平台租户（HostTenant 上下文断链）——新增 `[register].tenant_from = platform|host` 模式开关（默认=现状等价）；租户运行时键 30 天 TTL 过期后停用态"键缺失⇒Active"原地复活——非 Active 态键改 10 年持久。
+  ⑩注册归属硬编码平台租户（HostTenant 上下文断链）——新增 `[register].tenant_from = platform|host` 模式开关（默认=现状等价）；租户运行时键 30 天 TTL 过期后停用态"键缺失⇒Active"原地复活——非 Active 态键改 10 年持久。
 
 - **邮箱占用收口五面写口 + OAuth 建号闸内三检 + TOTP 原子认领 + http-debug 入参硬上限**（b347）：①`update_profile` 无条件 Set email，且 `sys_user.email` 无唯一索引——自助资料页即可把邮箱改成他人/第三方账号的邮箱，而 OAuth 自动建号以 `find_by_email` 判 `email_conflict`，被蹲占的邮箱从此无法自动建号且**用户不可自修复**。新增 `ensure_email_available`（谓词与 OAuth 受害读侧同源：全局含软删行），add_user / edit_user / update_profile / SCIM create+PUT+PATCH 五面写口全部接线（add_user/edit_user 在 RBAC 闸内）；种子数据 admin 与 stepby 共用邮箱的历史遗留一并修正（stepby→stepby2@tzkj.net，fresh 库生效）。②OAuth 自动建号的"绑定不存在→建号"是闸外 check-then-act，且 `sys_oauth_user(provider, provider_user_id)` 无唯一索引——并发双回调原本撞 `uk_sys_user_name` 折 500，仅搬用户名查重进闸反而会让两路都建号成功（重复账号更糟）；闸覆盖范围扩为「绑定重查→邮箱重查→用户名生成→解析默认角色→插入→提交」，并发对手刚建完号时返回 400 `auto_create_conflict` 引导重新登录。③TOTP verify 的已启用检查与 `set_ex` 写入之间无互斥，并发 verify 双写 enabled、生效 secret 取决于写序——改 `set_nx_ex` 原子认领，认领失败与第 2 步同口径返回 `already_enabled`。④在线 HTTP 调试器入参完全无界（url/body/headers 无长度条数上限，10MB body + 数万头整段转发）——precheck 单点补硬上限（url≤2048B、headers≤32、单头 name/value≤256/4096B、body≤1MiB 与响应上限同源），全部在占闸与出网之前。附 3 个新集成测试 + 变异实证（移除 update_profile 校验精确转红还原）。
 - **前端守卫面补盲 + 时间/层叠/插值三处口径统一**（b347）：①通知详情抽屉 `fetchDetail` 无取数代次（b344 用户详情抽屉同族残留，慢响应会把公告 A 写进正在看 B 的抽屉）——接 `createLatestGuard` 三段判票，并新增 `layout/components` 取数守卫形状锁（既有锁只 walk views/，该目录是盲区；普查 20 组件确认无其他漏网）。②时间渲染：租户域名面板 `replace('T',' ')` 不转时区（与租户列表差 8 小时）、通知铃铛/详情裸渲染 ISO 串——统一 `parseTime`。③三个全局悬浮件（任务进度/Cookie 同意/录制徽标）z-index 硬编码恰压 EP 弹层基线，被任意后开对话框整体压住——改 `useZIndex()` **显示时取号**（后显示者在上，b321 同哲学；"浮层后现"场景仍在上层）。④i18n 位置插值整簇迁命名参数（tenant/scimGroup 12 调用点 + 双语言 13 键 `{0}/{1}`），新增"语言包禁 `{数字}` 占位"形状锁防回潮。
@@ -2089,7 +2116,6 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **手写列表页失败态不可见（b326，P1）**：`listFailureClearsRows` 守卫 CASES 硬编码 4 页，磁盘派生后发现 5 页（4 profile 页 + TenantDomainPanel）失败 catch 只置 `loadError=true` 不清行集 ⇒ 翻页刷新失败时旧行遮住 `#empty` 槽、失败态与重试完全不可见。守卫改磁盘派生 + 有/无 total 两型判据 + EXCLUDE 活性指纹 + 逐文件原地变异；5 页业务码连带清空行集（patToken 另归零 total）。
 - **confirm 重入闸与必填星号守卫语义洞（b326，P2）**：`confirmReentrancy` 三腿不检查置位 `= true`（删掉后早退成死代码仍绿）⇒ 加第四腿 + 反例夹具；`fakeRequiredField` 只认 prop 存在 + 整文件有 rules ⇒ 升级为规则对象键解析、required prop 必须有 `required: true` 规则，三型违规夹具。
 - **表单设计器 undefined 脏值 + 图标搜索残留（b326，P2）**：`RightPanel.setDefaultValue` 把种子 undefined 显示成字面文本，续写固化 `undefinedX` 进生成配置——空值折算为空显示 + drawingDefault 种子根因归一；`IconsDialog` 搜索词跨开关残留遮蔽图标全集——开窗复位。
-
 
 - **表格时间列把 UTC 裸串当本地时间显示**（b339）：后端统一 UTC 存储并序列化为带 `Z` 的
   RFC3339，而 21 个表格列直接 `prop` 绑定、9 处详情直接插值 ⇒ 屏幕上是
@@ -2388,7 +2414,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **身份/租户哨兵常量单一事实源**（b274，前端）：`tenantId === 0` 平台判断 6 处两种
   写法、`'admin'`/`'*:*:*'` 超管哨兵 8 处重复定义（横向检索揪出后合计 12 处）散落——
   新建 `constants/identity.ts`（`PLATFORM_TENANT_ID`/`SUPER_ADMIN_ROLE`/`ALL_PERMISSION`
-  + `isPlatformTenant()` 归一函数）全量替换，后端哨兵调整时不再有漂移面。
+  - `isPlatformTenant()` 归一函数）全量替换，后端哨兵调整时不再有漂移面。
 - **verify-chain 全链校验无界读**（b273）：`GET /monitor/operlog/verify-chain` 一次性
   载入保留期全部链行（含 detail 大字段，几十万行 ≈ 数百 MB 内存放大）。改 keyset 分批
   流式校验（1000 行/批，批间只携带前驱哈希与 oper_id 两个标量），`checked` 口径经一次
@@ -2527,7 +2553,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
 - **两把 SQL 门禁的宽窗洗绿/假红收口（b250）**：① `scripts/pg_placeholder_scan.py` 的 S2/S3 方言声明判据取"本函数前缀宽窗" `masked[fn起点:调用结束]`——同函数内一条无关的合法上游 `ph(...)` 构造或 `match backend` 会把**下游独立的裸 `?` SQL**洗绿（端到端合成复现：合法 S2 构造 sql1 后紧接一条 `"DELETE … ?"`，旧口径违规数 0、应为 1；S3 同形态亦假绿）。这是 b241/b242/b245 三次固定窗/跨函数洗绿的同类残留（窗从 1500 缩到函数体，仍覆盖兄弟语句）。改为按声明与调用的**直接关联**判定：S2 只认调用实参内的 `ph()`（上游构造 SQL 变量走 S0，无需背书）；S3 判调用点是否落在 `dialect_audit.backend_match_ranges` 的方言 arm 区间内——与方言审计本体共用单一事实源，两把门禁不再各算一套；删除失效的 `fn_scope_start`/`WIDE_FALLBACK_CHARS`。② `scripts/dialect_audit.py` 对 `let sql = format!("…$1…")` 的向前窗取 `pos - 300` 固定字符，长 `format!` 里距 `let` 超 300 的尾部 `$2` 找不到本函数的 let ⇒ **整条已被 `adapt_placeholders(backend, &sql)` 适配的 SQL 尾部假红**（端到端复现 findings=1、应 0）；新增 `function_scope_start`（与 `function_scope_end` 同为 `rust_mask_noise` 掩码视图口径），向前窗改止于本函数起点，既覆盖长串又不会拉进上一函数的同名 let。两个修复各带可证伪反例夹具：退化回旧口径立即红（pgscan 两反例 0 假绿 / dialect 长串 1 假红），新口径正确（1 / 0）。pgscan selftest 21 组、dialect selftest 26 类全绿，真树均 0 finding；四维度横查确认固定窗其余命中点（marker 220 窗为字面量兜底、行级上下文窗）语义不同，无同类漏网。
 - **数据集作用域 `!=` 跨租越权 + e2e 恒真断言漏判**（b248）：① 后端 `common/dataset_scope.rs` 的 tokenizer 在 `_ => i += 1` 吞掉 `!`/`<`/`>`，`tenant_id != :__scope_tid` 被洗成与 `=` 同形的 token 序列 ⇒ `analyze` 收为合法 scope、`violations` 为空 ⇒ 保存侧/执行侧放行，执行期 `!=` 返回**除本租户外的所有行**（跨租越权）。端到端探针坐实（`=` viol=[]、`!=` viol=[] 假绿、`<`/`>` 反而被拒）。新增 `TokKind::Op`，非空白运算符显式产 token，`tenant_id` 后遇 Op 即不匹配 ⇒ `covered=false` + uses≠terms 双保险拒绝；15 条单测全绿（含 5 运算符回归 + `=` 正控）、变异实证（退化 tokenizer 即红）、集成测试新增 11d（执行侧+保存侧双 400）。三处生产调用统一走 `enforce` 单一封装，一处修复全覆盖。② `scripts/e2e_assertion_scan.py` 的 `_literal_true_arg` 硬编码第三参为判据位，漏判两参 `record(name, passed, detail)` 签名——`mlevel-verify.mjs` 真树 8 处 `record('M7-x', true)` 恒真断言长期假绿（基线该文件的 0 是失明所致）。改为从 `function record(形参…)` 派生判据位（第二参是判定名 ⇒ index 1，否则 2），b194「按事实派生而非名单补丁」哲学延伸；8 处假断言改为真实判定表达式（零行为变化、可证伪）。selftest 含两参夹具、assertscan strict 0 处、node 语法 OK。
 - **强制改密页签传参错配 + 两把门禁漏扫 workspace 成员 crate**（b247）：① 前端 `permission.ts` 强制改密拦截重定向用 `query: { activeTab: 'resetPwd' }`，而路由是 `/user/profile/:activeTab?`（路径参数）、`user.ts` 三处引导与资料页读取都用 `params`——被强改用户点确认后被守卫改写成无路径段的 query URL，资料页读到 undefined 回落到「基本信息」页，看不到改密表单（后端 pwd_gate 又拦住其它业务，用户被卡住）。改为命名路由 + params（与 user.ts 同一口径），判据覆盖资料页任意页签避免死循环，资料页加 query 兜底兼容历史深链；`permission.test.ts` 决策表更新 + 变异实证（改回 query 即红）。② `metrics_doc_coverage` 与 `placeholder_flag_scan` 的代码侧采集面只扫根 crate `stepby-axum/src`，漏掉 Cargo workspace 成员 `governance`/`migration`——与 b191 libtest 漏成员 crate 同源，且 `prod_face.workspace_prod_rust_files` 本就是为这两把零容忍门禁准备的共用单源。两把都改接 workspace 全量（成员 crate 独立 fail-closed、rel 补仓根前缀保持 allow 表逐字符不变），各加一条成员 crate 合成夹具证明旧口径假绿；selftest 14/36 条双向、本体 45 族 0 缺失 / 557 文件 0 违规。
-- **两处门禁采集面盲区 + 窄屏抽屉盖帽**（b246）：深审坐实三类此前未覆盖的缺陷。① `sensitive_route_audit` 只扫硬编码的 `src/router/*.rs` + `src/audit/router.rs`，`middleware/ak_sign.rs` 里 `ak_protected_routes()` 注册的 `/open/v1/profile` 整条不在采集面（今天是 GET 无当前缺口，但与 b95 给 audit 路由立项同理——"文件不在视野里"会在下次加写端点时静默漏判）；改为全 `src` 递归扫描，在 `rust_mask_noise` 掩码视图上定位路由、`#[cfg(test)]` 截断去测试夹具，保留两个已知载体的存在性 fail-closed——路由数 438→439，ak_sign 路由进面、测试夹具不进面。② `py_console_discipline` 的 `os.listdir` 只看一层，`scripts/lib/*.py`（rust_lex/js_comment/sensitive_tiers/__init__）整族不在采集面，而前两者的 selftest 会打印中文且无编码守卫、GBK 控制台首条即 `UnicodeEncodeError`；改为递归遍历（排除 `__pycache__` 等），作用域 44→48 个脚本，并给四个 lib 文件补 UTF-8 输出守卫。③ 前端 `el-drawer` 的 `size` 走内联 width，4 个固定 px 抽屉（flow/report designer、scimGroup、TenantDomain 860px）在 ≤768px 屏整块溢出、关闭按钮不可达——dialog 早有全局 95% 盖帽而 drawer 漏网；在 `index.scss` 同一媒体查询补一条 `.el-drawer.ltr/.rtl { width:95% !important }`，一处覆盖当前与未来全部抽屉（逐个改 25 个属性是更差的方案）。新增 `drawerViewportCap.guard.test.ts` 5 条可证伪夹具。两门门禁 selftest + 变异实证、vitest/vuetsc/eslint 全绿。
+- **两处门禁采集面盲区 + 窄屏抽屉盖帽**（b246）：深审坐实三类此前未覆盖的缺陷。① `sensitive_route_audit` 只扫硬编码的 `src/router/*.rs` + `src/audit/router.rs`，`middleware/ak_sign.rs` 里 `ak_protected_routes()` 注册的 `/open/v1/profile` 整条不在采集面（今天是 GET 无当前缺口，但与 b95 给 audit 路由立项同理——"文件不在视野里"会在下次加写端点时静默漏判）；改为全 `src` 递归扫描，在 `rust_mask_noise` 掩码视图上定位路由、`#[cfg(test)]` 截断去测试夹具，保留两个已知载体的存在性 fail-closed——路由数 438→439，ak_sign 路由进面、测试夹具不进面。② `py_console_discipline` 的 `os.listdir` 只看一层，`scripts/lib/*.py`（rust_lex/js_comment/sensitive_tiers/**init**）整族不在采集面，而前两者的 selftest 会打印中文且无编码守卫、GBK 控制台首条即 `UnicodeEncodeError`；改为递归遍历（排除 `__pycache__` 等），作用域 44→48 个脚本，并给四个 lib 文件补 UTF-8 输出守卫。③ 前端 `el-drawer` 的 `size` 走内联 width，4 个固定 px 抽屉（flow/report designer、scimGroup、TenantDomain 860px）在 ≤768px 屏整块溢出、关闭按钮不可达——dialog 早有全局 95% 盖帽而 drawer 漏网；在 `index.scss` 同一媒体查询补一条 `.el-drawer.ltr/.rtl { width:95% !important }`，一处覆盖当前与未来全部抽屉（逐个改 25 个属性是更差的方案）。新增 `drawerViewportCap.guard.test.ts` 5 条可证伪夹具。两门门禁 selftest + 变异实证、vitest/vuetsc/eslint 全绿。
 - **三处门禁"固定窗洗绿/恒真断言"漏网**（b245）：深审端到端合成复现坐实三个判据假绿——① `pg_placeholder_scan` 的函数起点正则 `fn name\(` 匹配不上泛型/生命周期函数 `fn f<T>(`，这类函数里的裸 `?` SQL 会退回固定窗、误把上一个函数的方言分支当成本函数声明而放过（泛型 `findings=0`、改非泛型 `findings=1`）；② `dialect_audit` 的 SQL marker 判定取命中点前后固定 220 字符窗，长 SQL 里离 `UPDATE … SET` 超 500 字符的 `$1` 落在窗外被放过；③ `export_gate` 的"路由覆盖"断言只收 `ends_with("/export")` 的路由再断言 `is_export_path`（同一判据），**恒真**，抓不到新增的非规范导出端点。修法：① 函数起点改走掩码视图 `rfind("fn ")`（与 `dialect_audit.function_scope_end` 同口径）；② marker 改按"本字符串字面量"判定（跨串不互相背书），并补 `format!("…$1…").as_str()` 喂给 `adapt_placeholders` 的合法形态识别（真树 m20260801 迁移因此浮出又正确豁免）；③ 改收全部含 export 的路由，非 `/export` 后缀必须显式登记具名豁免（backup 两条流式 JSON 导出），豁免表自身也校对路由仍存在。三处均带可证伪夹具与变异实证；dialect selftest 25 类 / pgscan 19 组全绿、真树 0 finding、export_gate 2 单测通过。
 - **响应缓存键缺 query 维度的结构性加固**（b243）：`response_cache` 的键原来只含 `method/path/tid`、不含 query string——当前白名单唯一端点无查询参数故无当前受害者，但未来任何带参 GET 端点被加进白名单，`pageNum=1` 与 `pageNum=2` 就会共用同一 key 串数据。现把 query 纳入键并抽成单一事实源 `cache_key()`（空 query 退化为旧形状、逐字符兼容当前端点）；两把锁钉住"query 取值先于 req move"与"不同 query/租户/方法必分键"。13 个单测全绿。
 - **SQL 方言审计的跨函数适配口洗绿**（b242）：`dialect_audit` 对 `let sql = format!("…$n…")` 的方言豁免取固定 1500 字符向后窗找 `adapt_placeholders(backend, &sql)`，跨函数的同名变量会落进窗内把本函数未适配的裸 `$1` 洗绿（端到端合成复现：近邻 adapt `findings=0`、拉远/删除 `findings=1`）；与 b241 修的 pgscan S3 固定窗同族。改为在 `rust_mask_noise` 掩码视图上定位 `let` 所在函数体边界，豁免窗止于函数结束（无边界才退回固定窗），并把窗口内的 `let … = format!` 改取离命中点最近的一个（旧取第一个会把本函数的 `$n` 关联到上一函数的同名 `let`，造成假红）。真实树 5 处同函数合法豁免完整保留、659 文件 0 finding；新增跨函数反例夹具锁死该形态。
@@ -2796,7 +2822,7 @@ F7 的 `strip_test_code` 口径让判据扫不到测试段里的裸剥离（变�
   8 处构造点取不到客户端时按各自既有终态降级——webhook 仍写审计行并记 `rejected`（未发起出站不混进
   `error`）、oauth 回 500 + `error.oauth.tls_unavailable`、调试器回 `transport_error`。
   本项由 v0.3.0 本机打包的 arm64 容器冒烟实测照出（`thread 'main' panicked at
-  src/service/sys_oauth_service.rs:385`），非推断。
+src/service/sys_oauth_service.rs:385`），非推断。
 
 - **UI 上传的文件整体丢失**：axios 实例顶层默认 `Content-Type: application/json` 使 `FormData` 被
   `transformRequest` JSON 化，真实上线字节只有 `{"file":{"uid":…}}`，`POST /system/file/upload` 报
