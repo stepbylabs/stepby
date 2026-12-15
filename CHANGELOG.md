@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b512：PDF 列对齐与诚实结局、排序数组边界及 WebSocket 重连定时器
+
+### 修复：前端（导出链路 / 排序解析 / 实时连接）
+
+- **PDF 导出表头表体错列**（P1）：`exportTableToPdf` 旧实现只隐藏操作列与选择列的 `<th>`，body 的 `td` 循环为空实现；现按同一列下标同时隐藏 `th`、`colgroup > col` 与 `td`（colspan 展开行不误藏），操作日志等表格导出不再整体错列。
+- **PDF 导出丢失调用方钩子**（P2）：`exportTableToPdf` 不再覆盖 `options.onBeforeExport`，内置清理后继续执行调用方钩子。
+- **PDF 导出假成功**（P1）：`exportElementToPdf` / `exportTableToPdf` 目标缺失时返回 `false`，operlog 与合规报告仅在导出真正发起后提示成功，缺失目标改报失败。
+- **排序重复 query 数组被当方向**（P2）：`normalizeSortOrder` 只接受字符串，非字符串/数组一律 undefined；`resolveSortChange` 的同列判断不再 `String()` 强转数组列名，避免非法 URL 参数触发错误取反。
+- **WebSocket 孤儿重连定时器与计数虚增**（P1）：`scheduleReconnect` 排期前、`connect` 建连前与回调入口统一清理/置空单一重连句柄，退避窗口内手动重连不再叠出第二条重连链；心跳 `send` 同步抛错不再冒成全局未捕获异常。
+
+### 判据（变化面 + 影响面）
+
+- 核心变化面 **3 files / 42 tests passed**；变化面与影响面合跑 **14 files / 239 tests passed**。
+- 8 个改动前端文件 `prettier --check` / `eslint --max-warnings=0` PASS；6 个工具/判据 TS 文件定向 `vue-tsc` PASS；`npx vite build` PASS（3676 modules，23.73s）；性能预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-512-2026-12-16.md`。
+
 ## 2026-12-16 — b511：定时器墙钟与并发保险、认证失败归因及一次性凭据消费
 
 ### 修复：前端（共享工具 / 认证 / 存储 / 守卫）
