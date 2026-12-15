@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b507：时间解析入口统一与字典/路径工具口径收敛
+
+### 修复：前端（共享工具层 / 时间 / 字典 / 路径）
+
+- **长小数秒 ISO 解析失败**（P1）：`parseTime` 仅裁剪 3 位毫秒，6/9 位小数秒（数据库/chrono 常见）会残片成 Invalid Date，时间列空白。新增 `parseDateInput` 作为唯一解析入口，统一处理任意位数小数秒、空格 + Z、小写 `t`/`z`、无冒号偏移与首尾空白。
+- **三处时间解析口径漂移**（P1）：`formatDate`、`formatTime` 各自维护 `includes('T')` + 补 `Z` 逻辑，`formatTime` 对空格本地串直接 `+time` 返回空串；`formatDate(1704067200)` 还把 10 位秒级戳当毫秒显示成 1970。三者现统一走 `parseDateInput`。
+- **时区墙钟误判绝对时刻**（P2）：`formatZonedWallclock` 未识别空格 + `Z` 也未 trim，带时区的绝对时刻被当调度时区墙钟；现复用 `isIsoDateTimeText` 判定并 trim。
+- **字典 `null` 值渲染成 `"null"`**（P2）：`selectDictLabel` / `selectDictLabels` 补 `null` 入口守卫返回空串；`selectDictTagType` 类型签名同步补 `null`。
+- **多值字典重复输出与选行不一致**（P1）：`selectDictLabels` 未走 `pickDictRow`，同 `dict_value` 多行时输出多个 label（如 `"正常(旧行),正常"`），与单值/tag 口径分叉；现复用 `pickDictRow` 并修正空分隔符回退。
+- **路径规范化不彻底**（P2）：`getNormalPath` 只替换首个 `//`、只删一个尾斜杠；现折叠全部连续斜杠并去掉全部尾斜杠。
+
+### 判据（变化面 + 影响面）
+
+- 修复前基线 **8 failed / 126 passed** 逐条命中缺陷；核心判据 **6 files / 157 tests passed**；影响面 **17 files / 242 tests passed**（含字典选行守卫 6 文件 30 tests）；8 个改动文件定向 `vue-tsc` PASS。
+- 8 个改动文件 `prettier --check` 与 `eslint --max-warnings=0` 均 PASS；`npx vite build` PASS（3676 modules，27.40s）；体积预算全 PASS。
+- 后端零改动（`459c3ac` 不变）；台账、悬挂审计与 graphify 结果见 `docs/optimization/quality-batch-507-2026-12-16.md`。
+
 ## 2026-12-16 — b506：页面级 query 标量收敛、重定向守卫与接线反查
 
 ### 修复：前端（URL query / 深链 / 重定向类型）
