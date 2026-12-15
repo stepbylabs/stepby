@@ -5,6 +5,41 @@
 
 ## [Unreleased]
 
+## 2026-12-15 — b505：URL 查询标量收敛、重复键与页面级读取
+
+### 修复：前端（URL query / 深链 / SSO 同意页）
+
+- **布尔值往返不对称**（P1）：`buildUrlQuery` 把 `false` 写成 `'false'`，读侧却把字符串
+  原样写回 `boolean` 字段，得到 truthy 的 `'false'`。现在读值先经过
+  `coerceUrlQueryValue`，布尔字段只接受 `true`/`false`（及 URL 字面量 `'true'`/`'false'`），
+  回填后仍是布尔。
+- **重复键进入标量字段**（P1）：Vue Router 对 `?userName=a&userName=b` 给 `string[]`，
+  旧读侧会把它塞进字符串字段，请求层再展开成 `userName[0]`/`userName[1]`。现在数组、
+  对象一律不注入；数值/分页/字符串字段都得到声明类型。
+- **判定与注入不同源**（P1）：`hasOwnUrlQuery` 只判键存在，`?pageNum=abc` 会被当成
+  “带了”并压过保存搜索。现在它与 `readUrlQueryInto` 共用同一个收敛函数，只有真正
+  可注入的值才算“带了”。
+- **写侧非有限数/非标量**（P2）：`buildUrlQuery` 不再把 `NaN`/`Infinity` 写进地址栏；
+  existing 里的数组/对象也不会被折成 `a,b`/`[object Object]`。
+- **页面级读取**（P1）：新增 `readUrlQueryScalar`，SSO 同意页、操作日志、个人中心三处
+  单值读取共用；重复的 `scope` 不再让同意页 `.split` 抛错，重复的
+  `businessType`/`status` 不再变成 `'0,1'`。
+
+### 判据（变化面 + 影响面）
+
+- URL 与 SSO 同意页 **2 files / 55 tests passed**；URL 影响面 **3 files / 133 tests passed**。
+- 新增判据覆盖：非有限数、existing 数组/对象、布尔往返、重复键数组、数值/字符串字段的
+  数组/对象拒绝、畸形页码不触发保存搜索、`readUrlQueryScalar` 的值域，以及 SSO/operlog/
+  profile 三处接线反查。
+- `npm run lint` 0 errors / 0 warnings；`npm run build:prod` PASS（3676 modules）；
+  体积预算 PASS（首屏 JS 437.3/480KB，全部 JS 1907/1950KB，单 chunk 257.9/300KB，
+  首屏 CSS 36.6/40KB，全部 CSS 114.3/120KB）。`npm run typecheck` 在当前 Windows
+  会话因 `vue-tsc` 约 1.1GB 处 OOM 被阻断；已用改动前基线复现，非本轮代码引入；
+  仅含 `queryUrl` 相关文件的定向类型检查 PASS。
+- 后端零改动（`459c3ac` 不变）；前端提交 `23e1757`；悬挂审计 41 枚绿灯（归档 328 枚，
+  b505 lint-staged 的 5 枚自动备份已接回 `refs/archive/lint-staged-backups`）；
+  graphify 结果见批次台账。
+
 ## 2026-12-15 — b504：URL 查询边界、保存搜索恢复与签名碰撞
 
 ### 修复：前端（URL query / 保存搜索 / 深链）

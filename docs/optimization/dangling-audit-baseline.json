@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T15:39:58Z",
+  "generatedAt": "2026-12-15T16:09:00Z",
   "repos": {
     "": [
       {
@@ -307,6 +307,7 @@
         "03a50785f4319427c68ee3fc98cb1dd705742dcf",
         "03ef308c88894c8ca6907e34966df2f812ed460c",
         "0472b6850894a7edb6a8690803c1a7be8d736a80",
+        "049807aafc93ef8893dcd1134b2a2615de4e05e9",
         "070be813a646f295c9389429e7c8f8b76641c28d",
         "074ac153f95eef64ea344b6a8de5159d2e9f44bd",
         "08a0ab3cb28982bf63894f007832a3c86d6cfe66",
@@ -322,6 +323,7 @@
         "157d5c3f581ea9dc2c419d85a0ea17ed37caf6c4",
         "16b2d35ed686d719bf699e3fafa7ce942e233eb0",
         "16c46d0cdfa0ce687cd56ea9fb1dfb33f8ec9dc3",
+        "16d42939ce55e18df7a3ea51d38638af21e70ad6",
         "192ac2209c735f4198056a7bdd435f74bd6e4ac5",
         "1a57c9408b6816a9272f0cb36f3570a8dd615c3c",
         "1b91fd47ed5b57472ba2aea7c0f4cc56c2b9d56b",
@@ -410,6 +412,7 @@
         "5951e35012a1af21a4b41b2b4abf9c7fbe789b40",
         "59beea1fa2cb836a035d6c69d914aecc91bff74f",
         "5a2ba64437fe4b10562700c66b49fac9230ac002",
+        "5af1b996e922de0492d52c03c6d7a1d72bdfd65d",
         "5b45c45466371171ae90b74a2c180fbe90b31c23",
         "5c940c1ff23e59b78ffc32c2efa158f5d61c6f6d",
         "5cedd3e8fe18910553ac2c9a5c56fc8b219de041",
@@ -567,8 +570,10 @@
         "d3c8f421910c7a1d37912fabc8e5b8eab8aa38b5",
         "d3d42c8c47926a56b4a80d4f508e79e10fa45713",
         "d6ca04e035f3db141be13f1e630509e4f15be89b",
+        "d7b329cb0b9dad862b5e953cfab2147aad629c69",
         "d8cc708eea4d52ae8674b8755c8431d03f3dfffd",
         "d8ef439fa26dbeb1bf82589015e9a49486c7f97d",
+        "d9522569bafc7fd0d64164144890345c9858c17d",
         "dbfdcf6cd02e9103e75d9ed26be33970b9fc7ec4",
         "dc2d133a7d666f5e664e43232a9df9a60b7d4bc0",
         "dcad94f7081e691be8ad467ca7e37e23e136352c",
@@ -585,6 +590,7 @@
         "e54976d6f57c7d8f9d001d2e2bf6155af6448758",
         "e5667c85a5a360165585f014ef6b10c5d78d8ed4",
         "e5cf0bfe3f01d88e51c7d428207f07853d958d97",
+        "e5f1826928075045f1d9fcc8944a3d26c0c40df6",
         "e710a84b7b3ab89194126b1fde13ec4947b4da5d",
         "e72c52bef3d49714e1e20526087a1be093c83c88",
         "e7d8a039d0ac75d7cf1ac31841818fdc1f00c9c0",
@@ -1016,6 +1022,12 @@
     "20722ec401826c1c45da9c7a6ea74f988c946d99": "b503 起手前的 lint-staged 备份：树 0d6d3a5 与 d7a587b（b502）整树逐字节相同，内容已全部落地",
     "7b025b09c5527959a4c34858baa67de256567cf4": "归档包装提交：树 ea14700 与 422f7d4（b503）整树逐字节相同，无独立代码内容",
     "fc41b651a1eceb0df42a687f3c4736fe71cfacb1": "b503 的 lint-staged 备份：树 ea14700 与 422f7d4（b503）整树逐字节相同，内容已全部落地",
-    "bf441af403e931b45a5da914a008a49cb5061136": "b504 的 lint-staged 备份：树 aaa2d4b 与 dff3c8c（b504）整树逐字节相同，内容已全部落地"
+    "bf441af403e931b45a5da914a008a49cb5061136": "b504 的 lint-staged 备份：树 aaa2d4b 与 dff3c8c（b504）整树逐字节相同，内容已全部落地",
+    "d7b329cb0b9dad862b5e953cfab2147aad629c69": "b505 的临时 stash（仅用于改动前 typecheck 基线对照）：其中的源码与判据已全部由 b505 最终提交覆盖，归档保存仅为审计可复核；归档 wrapper 682a921 的末位父",
+    "049807aafc93ef8893dcd1134b2a2615de4e05e9": "b505 提交前 lint-staged 备份（首次 commit 因 eslint spawn 失败），改动已由前端 23e1757 覆盖；归档 wrapper 1c0e4b1",
+    "16d42939ce55e18df7a3ea51d38638af21e70ad6": "b505 提交前 lint-staged 备份（重试 commit），改动已由前端 23e1757 覆盖；归档 wrapper 1c0e4b1",
+    "5af1b996e922de0492d52c03c6d7a1d72bdfd65d": "b505 提交时 lint-staged 成功备份，改动已由前端 23e1757 覆盖；归档 wrapper 1c0e4b1",
+    "e5f1826928075045f1d9fcc8944a3d26c0c40df6": "b505 lint-staged 备份（并行任务 OOM 前），改动已由前端 23e1757 覆盖；归档 wrapper 1c0e4b1",
+    "d9522569bafc7fd0d64164144890345c9858c17d": "b505 lint-staged 自动备份 stash，改动已由前端 23e1757 覆盖；归档 wrapper 1c0e4b1"
   }
 }
