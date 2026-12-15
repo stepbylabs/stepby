@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T21:46:08Z",
+  "generatedAt": "2026-12-15T22:04:51Z",
   "repos": {
     "": [
       {
@@ -112,20 +112,6 @@
     ],
     "stepby-vue": [
       {
-        "sha": "35892721818ba28cc21fb1e9e0d541ee51e067dc",
-        "short": "3589272",
-        "date": "2026-11-27T11:16:44+08:00",
-        "subject": "WIP on main: 28248f6 fix(frontend,b349): 面包屑连字符+隐藏路由回落+分片fileName契约+删除回滚+fallbackTimer Map化等九项",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "5389967b87e7bddb058563e0a10b70746faa5e84",
-        "short": "5389967",
-        "date": "2026-11-19T12:36:01+08:00",
-        "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "010c9f4b4f757e56f3169352421a8fe2b5e0bd71",
         "short": "010c9f4",
         "date": "2026-11-27T13:08:34+08:00",
@@ -147,31 +133,10 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
-        "short": "cd8fb20",
-        "date": "2026-11-19T11:40:36+08:00",
-        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26",
-        "short": "a7979f5",
-        "date": "2026-12-02T15:05:42+08:00",
-        "subject": "WIP on main: 74d8dd8 fix(dict,b440): status 与 noticeType 共 8 处手写二元分支收敛到字典",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "bf1a7dbe64daf07447b16b16e1dbf29496982221",
         "short": "bf1a7db",
         "date": "2026-12-02T12:08:33+08:00",
         "subject": "WIP on main: 30b8541 test(b438): 承诺面看守接线到 --gate + 块注释自证三分支统一 + 证据点基线重建",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
-        "short": "a1aaee6",
-        "date": "2026-11-19T11:13:42+08:00",
-        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
         "ancestorOfHead": false
       },
       {
@@ -196,20 +161,6 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "07c21a26dec2aa451b8a92ae427b13c518dce04a",
-        "short": "07c21a2",
-        "date": "2026-11-26T16:12:40+08:00",
-        "subject": "archive: 2eea3c6 b342 lint-staged backup（树哈希尺：tree=f1021bd = HEAD 1163703 整树，diff 空输出）",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "ffc41ddbe62050bffafe245d7d88ceea48365e18",
-        "short": "ffc41dd",
-        "date": "2026-11-24T08:33:36+08:00",
-        "subject": "WIP on main: d8be667 fix(frontend,b290): role=button 容器键盘可达 + 守卫采集面扩展",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "524665895da60c8fe53cc9fb28a1df0d21b94785",
         "short": "5246658",
         "date": "2026-11-19T13:23:55+08:00",
@@ -228,6 +179,69 @@
         "short": "fe4a4ee",
         "date": "2026-11-19T01:24:34+08:00",
         "subject": "WIP on main: b839eb4 fix(frontend,b198): 租户导航取数接竞态守卫防跨租户写错",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "b86655c94ca693d28c5527d1fc5b074571f9bffb",
+        "short": "b86655c",
+        "date": "2026-11-22T22:16:36+08:00",
+        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "866cb9f39827c9c51470b78c8bea4bf1a8923665",
+        "short": "866cb9f",
+        "date": "2026-11-19T23:29:57+08:00",
+        "subject": "WIP on main: 9bc8e88 fix(frontend,b208): unfreeze option-array i18n labels across 7 sites",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "35892721818ba28cc21fb1e9e0d541ee51e067dc",
+        "short": "3589272",
+        "date": "2026-11-27T11:16:44+08:00",
+        "subject": "WIP on main: 28248f6 fix(frontend,b349): 面包屑连字符+隐藏路由回落+分片fileName契约+删除回滚+fallbackTimer Map化等九项",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5389967b87e7bddb058563e0a10b70746faa5e84",
+        "short": "5389967",
+        "date": "2026-11-19T12:36:01+08:00",
+        "subject": "WIP on main: 77bf034 fix(frontend,b203): tolerate UTF-8 BOM in SFC template scanners to close scan gaps",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "cd8fb20b57a496730c46d20e29e872447eb5d9b5",
+        "short": "cd8fb20",
+        "date": "2026-11-19T11:40:36+08:00",
+        "subject": "WIP on main: 7ad91dc fix(frontend,b202): add combobox listbox ARIA to header search for screen readers",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "a7979f51f3e24e6b46b901fb9a7dcbc582e96f26",
+        "short": "a7979f5",
+        "date": "2026-12-02T15:05:42+08:00",
+        "subject": "WIP on main: 74d8dd8 fix(dict,b440): status 与 noticeType 共 8 处手写二元分支收敛到字典",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "a1aaee64eadd4015fa91b2b0932d6bd5bd934ac0",
+        "short": "a1aaee6",
+        "date": "2026-11-19T11:13:42+08:00",
+        "subject": "WIP on main: 317d346 fix(frontend,b201): import partial-success refresh + command palette ARIA",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "07c21a26dec2aa451b8a92ae427b13c518dce04a",
+        "short": "07c21a2",
+        "date": "2026-11-26T16:12:40+08:00",
+        "subject": "archive: 2eea3c6 b342 lint-staged backup（树哈希尺：tree=f1021bd = HEAD 1163703 整树，diff 空输出）",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "ffc41ddbe62050bffafe245d7d88ceea48365e18",
+        "short": "ffc41dd",
+        "date": "2026-11-24T08:33:36+08:00",
+        "subject": "WIP on main: d8be667 fix(frontend,b290): role=button 容器键盘可达 + 守卫采集面扩展",
         "ancestorOfHead": false
       },
       {
@@ -270,20 +284,6 @@
         "short": "2fe2e2a",
         "date": "2026-12-02T13:08:36+08:00",
         "subject": "WIP on main: 6ed9247 fix(dict,b439): 登录状态列与筛选下拉同尺 + 个人中心性别补\"未知\"档",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "b86655c94ca693d28c5527d1fc5b074571f9bffb",
-        "short": "b86655c",
-        "date": "2026-11-22T22:16:36+08:00",
-        "subject": "WIP on main: eada57e fix(frontend,b261): 导出composable同步重入闸",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "866cb9f39827c9c51470b78c8bea4bf1a8923665",
-        "short": "866cb9f",
-        "date": "2026-11-19T23:29:57+08:00",
-        "subject": "WIP on main: 9bc8e88 fix(frontend,b208): unfreeze option-array i18n labels across 7 sites",
         "ancestorOfHead": false
       },
       {
@@ -627,6 +627,7 @@
         "f4f33929f31fb5d66ec4efb734758c1546ffc649",
         "f5140614dc781d80fa94ca33670754119a9d3939",
         "f563822b8c022640cc90aac650767ebca6d30f62",
+        "f65924ec2ba27a29fb99ad35cdc9bbf78a09a7c6",
         "f6786c0fac589d03b916787e5f1095b37b144172",
         "f6ac58ff79ec55709c511e8336e96648d1cbba9e",
         "f71999f9e5ea2bcac120cbc41481fb2c20cef185",
@@ -1056,6 +1057,7 @@
     "8735fbec008298694fe8ca873632454edde0d3a6": "b516 提交前 lint-staged 自动备份（pre-commit 快照，树 53eb139 与最终提交 59e8e6a 逐字节相同），改动已由前端 59e8e6a 覆盖；归档 wrapper e2e6e29",
     "828259d22f24aa006030f897fd3e5f17a4dc10ca": "b517 提交前 lint-staged 自动备份（pre-commit 快照，树 bc73e63 与最终提交 ee383d0 逐字节相同），改动已由前端 ee383d0 覆盖；归档 wrapper 1e2a8b3",
     "5e287b4a78c58785867245f5862a1d9b9cf84b43": "b518 提交前 lint-staged 自动备份（pre-commit 快照，树 dd8b396 与最终提交 defacae 逐字节相同），改动已由前端 defacae 覆盖；归档 wrapper ec65cf3",
-    "5ebc797ad4bac7b23f85de55c8da49374ecdb2c8": "b519 提交前 lint-staged 自动备份（pre-commit 快照，树 2ab6332 与最终提交 d6dc8bc 逐字节相同），改动已由前端 d6dc8bc 覆盖；归档 wrapper e51789a"
+    "5ebc797ad4bac7b23f85de55c8da49374ecdb2c8": "b519 提交前 lint-staged 自动备份（pre-commit 快照，树 2ab6332 与最终提交 d6dc8bc 逐字节相同），改动已由前端 d6dc8bc 覆盖；归档 wrapper e51789a",
+    "f65924ec2ba27a29fb99ad35cdc9bbf78a09a7c6": "b520 提交前 lint-staged 自动备份（pre-commit 快照，树 52aba68 与最终提交 c9489d4 逐字节相同），改动已由前端 c9489d4 覆盖；归档 wrapper 33a9936"
   }
 }

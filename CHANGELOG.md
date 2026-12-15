@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b520：分页硬上限、Unicode 文件名口径、多 @ 邮箱、编码查询键脱敏与 IPv4 映射地址
+
+### 修复：前端（分页 / 导出文件名）
+
+- **显式 maxRows 小于 pageSize 被抬回整页**（P1）：`paging.normalizeMaxRows` 对有限显式值按 `Math.max(1, Math.floor(value))` 归一，`maxRows: 5, pageSize: 100` 真正只返回前 5 行并标 `truncated`；非有限值仍回默认硬上限。
+- **Unicode 组合记号导致前后端导出文件名分叉**（P2）：`slugFilename` 保留字符由 `\p{L}` 改为 `\p{Alphabetic}`（与 `\p{N}` 并集），对齐 Rust `char::is_alphanumeric`，梵文/泰文 Other_Alphabetic 元音符不再被折叠成 `-`。
+
+### 修复：后端（邮箱 / 脱敏 / 代理 IP）
+
+- **多 `@` 邮箱被误判合法**（P1）：`common/contact.rs::is_valid_email` 拒绝 domain 中残留第二个 `@`，`a@b@example.com`、`a@@example.com` 等不再通过账号/联系邮箱严版校验。
+- **百分号编码查询键绕过自由文本脱敏**（P1）：`common/redact.rs::is_query_key_char` 纳入 `%`，`access%5Ftoken=SECRET`、`x%20y=2` 等参数值在错误文本与错误上报中同样替换为 `***`。
+- **双栈 IPv4 映射地址与 IPv4 白名单/黑名单失配**（P1）：`utils/ip.rs` 新增 `canonical_ip` 对 `::ffff:a.b.c.d` 归一，代理白名单、CIDR 匹配、黑名单匹配与 `extract_client_ip` 返回统一 IPv4 文本，真实 IPv6 地址不变。
+
+### 判据（变化面 + 影响面）
+
+- 前端核心 3 文件 **25 tests passed**；影响面 4 文件 **40 tests passed**；提交后复跑 4 文件 **40 tests passed**。
+- 后端 5 组定向过滤 **51 tests passed**（contact 11、redact 20、ip 6、contact_format_guard 5、outbound_error_body 9）；`cargo fmt -- --check` PASS。
+- 前端 4 改动文件 Prettier/ESLint PASS；`vite build` PASS（3676 modules，25.67s）；性能预算全 PASS。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-520-2026-12-16.md`。
+
 ## 2026-12-16 — b519：防抖撤销、favicon 默认图标恢复、跨列表格列名对齐、强制下线单飞与下载兜底/掩码/日志边界
 
 ### 修复：前端（远程下拉 / favicon / 移动卡片 / 会话事件）
