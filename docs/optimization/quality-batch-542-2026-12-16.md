@@ -87,7 +87,14 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待提交与门禁执行后回填。
+- 代码提交已完成：
+  - 后端 `26b657174dc3bd066523d81cfeae9a47dfb5a9c4` `fix(backend,b542): filter rich-text CSS and guard tree construction`（2 文件 +215/−19，树 `17bbc69b7670cc265f95d1817d8e6151776e0e14`）。
+  - 前端 `09ebcfd7cc84b816b87b32f2c67358ff5e5bcd8f` `fix(frontend,b542): treat resolved false confirmation as cancel`（2 文件 +17/−2，树 `a8bf65580168578e430043393683020c48ca38b1`）。
+  - 根仓首次提交 `0623ef91822ee7149075cbf363f7a58e5c16279f` `fix(b542): filter rich-text CSS, guard tree building and confirmation gate`（5 文件 +123/−4，树 `72a05dd629350bf20446873e746d456b5bf2c4b8`），含本台账、`CHANGELOG.md`、悬挂审计基线与两个子模块指针；后端 rustdoc 链接修正后由收尾文档提交同步最终子模块指针。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b542_docgate1.log`：**5 PASS / 1 FAIL / 1 UNRUN（共 7，88s）**；docgate FAIL(101) 74.8s 因模块文档 `[\`SAFE_STYLE_PROPERTIES\`]` 指向私有常量触发 `rustdoc::private_intra_doc_links`（`-D warnings` 视为错误），已改为纯反引号文本并 amend 后端提交（新哈希见上）；dupdoc PASS 1.4s、docdeltasynth PASS 8.9s、metricsdoc PASS 0.7s、docnumsynth PASS 1.6s、docnum PASS 0.3s；docdelta 0.3s UNRUN 因首次提交后本轮无未提交 `.md` 差异，已在收尾门禁复跑覆盖。
+- graphify 已执行 `graphify update . *> _b542_graphify.log`（EXIT=0）：增量重提取 18/2734 个扫描文件（AST cache 0/51），重建 45412 nodes / 94778 edges / 1664 communities（b541 为 45364 / 94666 / 1711）；保留 415 saved labels，256 communities 按 hub 重命名；warning 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
+- 前端 pre-commit 产生的新 lint-staged 备份 `7de1ad48317024cbf6de42d301483a6f26af849b`（两父为提交前 HEAD `5febb4739f06b3147a2a3a8cc04ad730cf6c5935` 与 index `bc825b10c6d2a20e2d23b6fb851aedde62358ce3`，树 `a8bf65580168578e430043393683020c48ca38b1`）与前端 HEAD `09ebcfd7` 整树一致，`git diff --name-only 7de1ad48 09ebcfd7` 输出为空；已生成归档包装 `3d4dd3cccf110e469b62cfcd74da3b73cf409721` 前移 `refs/archive/lint-staged-backups`（旧 tip `629b00894fd096ff824203829422bc3288115a30`），并写入 dispositions 后运行 `python scripts\dangling_audit.py --update-baseline`，`archived` 段由 356 枚升至 **357 枚**；只读审计 `python scripts\dangling_audit.py` 核查根仓 11 枚、后端 4 枚、前端 26 枚合计 41 枚，EXIT=0 无新增。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b542_docgate2.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7）**；docdelta 覆盖本轮未提交 `.md` 差异（本台账 §8、CHANGELOG）。11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
 
 ## 9. 文件清单
 
