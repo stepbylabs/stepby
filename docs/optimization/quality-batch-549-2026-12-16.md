@@ -83,7 +83,11 @@
 - 后台代码提交已完成：
   - 后端 `b60f6f18762b24f0002613d864a232693f765e2b` `fix(backend,b549): reject ambiguous SQL quote dialects and escape report HTML`（6 文件 +260/−7，树 `52269c2f501752390b0f1a36c01d6fd5b110a65a`）。
   - 前端无代码改动，HEAD 保持 `33b15d2cf102ab7eecf687501fca10241fff27a9`。
-- 根仓首提交与收尾、悬挂审计、graphify、文档门禁结果：待收尾更新。
+- 悬挂提交审计：只读 `python scripts\dangling_audit.py` 为 43 枚（根 11 / 后端 6 / 前端 26），EXIT=0；无新增不可达提交，前端归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 362 枚提交，`docs/optimization/dangling-audit-baseline.json` 无需变更；本轮无 lint-staged 备份需要归档。
+- graphify 已执行 `graphify update . *> _b549_graphify.log`（EXIT=0）：增量重提取 19/2743 个扫描文件，重建 45619 nodes / 95134 edges / 1689 communities（b548 为 45574 / 95044 / 1728）；保留 408 saved labels，341 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b549_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，218s）**；docgate 206.9s、dupdoc 1.0s、docdeltasynth 7.7s、docdelta 0.5s、metricsdoc 0.7s、docnumsynth 1.4s、docnum 0.2s 全部通过；11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
+- 根仓首提交 `f05c55eecc35b57e18e5e86409460e7e8311d0b9` `docs(b549): record SQL quote dialect guard and report HTML escaping fixes`（3 文件 +111/−1，树 `3728350121d3e646cb4e7ae670e20d060d43c2ba`），含本台账、`CHANGELOG.md` 与后端子模块指针。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b549_docgate2.log` 确认 **7 PASS / 0 FAIL / 0 UNRUN（共 7，15s）**（docgate 3.9s、dupdoc 0.6s、docdeltasynth 7.6s、docdelta 0.5s、metricsdoc 0.4s、docnumsynth 1.3s、docnum 0.2s）；11 项手工守卫（同首次清单）在收尾差异上复跑全部 EXIT=0；收尾文档提交后核对三仓 clean 且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
@@ -95,4 +99,4 @@
 - 修改：`stepby-axum/src/service/sys_report_service.rs`
 - 新增：`docs/optimization/quality-batch-549-2026-12-16.md`
 - 修改：`CHANGELOG.md`
-- 修改：`docs/optimization/dangling-audit-baseline.json`（按审计结果定）
+- 未改：`docs/optimization/dangling-audit-baseline.json`（只读审计 43 枚与既有基线一致，archived 段保持 362 枚）
