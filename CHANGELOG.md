@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b535：GDPR 擦除清理派生登录凭据、命令并发执行守卫隔离与轮询可中断
+
+### 修复：后端（GDPR 匿名化 / 活跃凭据清理）
+
+- **匿名化只停用 PAT 与吊销令牌，漏清第三方登录绑定和通行密钥**（P1 隐私/安全）：`service/user_erasure_service.rs` 旧事务统计了 `sys_oauth_user` 却未删除绑定行，也完全未处理 `sys_user_credential` 通行密钥；已擦除用户的 `provider_user_id`、认证器名称与公钥继续留库，外部身份还被占住无法再绑定新账号，与确认框「即时吊销全部凭据：PAT / 第三方登录绑定」不符。现在同一事务内按 `user_id` + `tenant_id` 物理删除 `sys_oauth_user` 与 `sys_user_credential` 行，新增 `passkey_count`（`passkeyCount`）报告字段并走同一 fail-soft 计数与 `counts_incomplete` 口径；审计留痕与 PAT 停用行保留契约不变。
+- **擦除集成测试未断言绑定清理**（P2 判据）：`integration_tests/user_erasure.rs` 夹具补一条通行密钥并断言报告 `passkeyCount=1`，执行后断言第三方绑定与通行密钥均无残留；服务内新增事务形状锁断言两条删除位于 commit 前且带 `tenant_id` 过滤。
+
+### 修复：前端（命令并发执行 / 擦除确认）
+
+- **同一工作台并发执行不同命令时，后启动命令会静默作废先前命令的终态**（P2 可靠性/UX）：`composables/useCommandRun.ts` 旧实现整个实例共用一个 `createLatestGuard()`，`runningCommandIds` 按 commandId 分键允许并行的两条 run 共用 `begin()` 票据——B 启动后 A 的轮询与成功/失败提示被丢弃。现在每条 run 自持独立 guard 并登记在 `activeRuns`，`invalidate()` 统一作废全部在途 run。
+- **作废后轮询仍须等满 2 秒才释放互斥**（P2 可靠性）：新增可唤醒等待 `waitForNextPoll`，`invalidate()` 立即 resolve 并清除定时器，关闭/切换后可即时释放模块级 running 键，不再误报同命令重复执行；已发出的在途网络请求由票据丢弃，不额外发送轮询。
+- **擦除确认框补通行密钥计数**（P2 透明度）：同步 ts-rs 生成类型 `UserErasureReport.passkeyCount`，中英文 `user.erasure.confirm` 增加 `{passkeys}` 占位，用户管理页传入 `report.passkeyCount ?? 0`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib service::user_erasure_service` **4 passed**，`fail_closed_guard` **11 passed**，`service::user_private_data::tests` **5 passed**；`cargo fmt -- --check`、`cargo clippy --lib --tests -- -D warnings` 均 EXIT=0 且零 warning；新增集成断言随 `--tests` 编译通过，Redis 集成执行受本机无 Redis 限制记录在台账。
+- 前端 `npm run typecheck` PASS；变化面 4 个测试文件 **72 tests passed**（useCommandRun 14 + i18n-keys 5 + i18n 46 + userViewDrawer 7）；改动源码 `eslint` 与 `prettier --check` 均 PASS。
+- 全量测试按每十轮一次约定未跑；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-535-2026-12-16.md`。
+
 ## 2026-12-16 — b534：SQL 模板租户谓词边界与引号隔离、列回退推断、Cron 步长边界、预存门禁债清理
 
 ### 修复：后端（SQL 模板校验 / 列推断 / 危险函数检测）
