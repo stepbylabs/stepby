@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T12:19:02Z",
+  "generatedAt": "2026-12-16T13:29:01Z",
   "repos": {
     "": [
       {
@@ -641,6 +641,7 @@
         "e8005072ffdc4b3432d066cc1f28d02c7269efdf",
         "e84db90d61a11f63fc40c4d05d1f2e2c0313f79a",
         "e918e62cd31db9fc9154d052c858528ab0be3c04",
+        "e9233c0a8d2ad23bf4bb56f95e18fd364b90a2d4",
         "e9da68ed5bfb20d290e9142658aaaca99a5333f7",
         "eb5de942bee396108507ea9a4e3111e5499d40f7",
         "ec45ca36c8787e3424041b9266516e69d09d0ebe",
@@ -683,6 +684,7 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "e9233c0a8d2ad23bf4bb56f95e18fd364b90a2d4": "b550 提交前端 2aff254 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse e9233c0^{tree} 与 HEAD 2aff254^{tree} 逐字符相同（6d2ce6b5eccefb1f2f291b1f2a29ee5c2e920940），git diff --name-only e9233c0 2aff254 为空 ⇒ 无独有内容缺失；已以旧归档 tip 9c58aca 与本枚为父生成归档包装 6323d3f（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "06cb7d46406f75e4b8004f4bba728f68d34676f3": "b528 提交前端 8277b7c 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse 06cb7d4^{tree} 与 HEAD 8277b7c^{tree} 逐字符相同（f87ae2b963ca4935e0d6c666acc3626f20ee00b7），git diff --name-only 06cb7d4 8277b7c 为空 ⇒ 无独有内容缺失；已以旧归档 tip 3db477f 与本枚为父生成归档包装 07b3369（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "eb2d1675dd78a4a945195ed5eedb340327232148": "b529 前端提交首次尝试时 lint-staged 自动备份：该快照保留被 ESLint no-control-regex 拒绝的字符类正则版本（tree 09c03e3925217dd775672fa73f905e088a20ac6d），与最终 HEAD 2cd70e9^{tree}（6e39a0ad1a76ba805edadbaede8628d37d8c7a4b）仅差 src/utils/emailRecipients.ts 的等价判定实现（正则改为 charCode 循环，Tests 30 passed 行为一致），被拒版本无独有内容缺失；已作为父并入归档包装 dac157a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移并逐枚 merge-base 核对可达。",
     "45aa0f7101f940afb232caa41dcb9e37ea65db39": "b529 前端提交 2cd70e9 成功时 lint-staged 备份：git rev-parse 45aa0f7^{tree} 与 HEAD 2cd70e9^{tree} 逐字符相同（6e39a0ad1a76ba805edadbaede8628d37d8c7a4b），git diff --name-only 为空 ⇒ 无独有内容缺失；已作为父并入归档包装 dac157a（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移并逐枚 merge-base --is-ancestor 核对可达。",

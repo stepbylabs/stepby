@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b550：上传暂存/清理根目录、合并取消重试与密码规则前后端对齐
+
+### 修复：后端（上传根目录解析统一）
+
+- **分片暂存与 `.tmp` 清扫写死 `"uploads"` 相对路径，配置/部署形态变化时解析到错误根目录**（P2 可靠性）：`handler/upload_chunk_handler.rs` 四处与 `scheduler/mod.rs` 都调用 `resolve_upload_dir("uploads")`；该函数对单段相对路径取 `parent()` 为空串，候选首项 `CWD.join("")` 即 CWD 且必然存在，于是直接返回 `CWD/uploads`。当 exe 与 `uploads` 同目录而 CWD 在别处时，最终对象落到 exe 侧 uploads，分片暂存与清理却落在 CWD 侧（甚至不同磁盘）；`upload.common_dir`/`avatar_dir` 配成绝对路径时更完全脱离配置。现 `common/upload.rs` 抽出共享 `upload_root_candidates` 与 `configured_upload_root`，让同步 `resolve_upload_root`、异步 `resolve_upload_dir` 与新增 `resolve_upload_root_async` 使用同一候选顺序（CWD → exe → exe 向上 5 级，绝对路径直通）；handler 四处与 scheduler 清扫统一改为配置派生根，新增异步根解析单测与接线静态守卫。
+
+### 修复：前端（分片合并取消与密码校验）
+
+- **分片合并重试把取消错误当可重试并空等固定退避**（P2 可靠性/UX）：`api/upload.ts::isRetryableCompleteError` 对无 `response.status` 的取消错误返回 `true`，`complete` 在飞时用户取消会被 `catch` 吞掉并进入固定 800ms 退避，`assertActive()` 的 `AbortError` 再被吞一次，取消最多拖约 1.6s 才抛错且延后服务端清理。现判据先识别 `isUploadAborted` 并返回 `false`；新增支持 `AbortSignal` 的退避等待，取消时清定时器立即拒绝，重试循环不再把取消当暂态失败；新增纯函数与在飞取消编排回归测试。
+- **密码规则叠加出无解约束、注册误拦后端接受的含特殊字符密码**（P2 一致性/UX）：`utils/passwordRule.ts` 无条件附「字母 + 数字」复杂度规则，chrtype 1/2 的纯数字/纯字母字符集与其交集为空，任何输入都会至少撞一条；注册页固定 chrtype 3 的 `[a-zA-Z0-9]+` 又会拦下后端 `validate_password_complexity` 接受的 `Stepby@2026` 等密码。现新增 `effectiveCharSetRule` 让 chrtype 1/2 回落到仅禁非法符号的 `rules['0']` 并由复杂度规则把关，注册页同样改为 `rules['0']` + 复杂度；同步更新并扩充密码规则单测。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`cargo test common::upload --lib` 74 passed、`handler::upload_chunk_handler` 5 passed、`scheduler::` 53 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 4 个测试文件 72 passed（最终格式化后改动 2 文件复跑 42 passed）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0；提交钩子 lint-staged 备份已归档进 `refs/archive/lint-staged-backups` 并登记基线。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-550-2026-12-16.md`。
+
 ## 2026-12-16 — b549：SQL 引号跨方言歧义绕过与报表 HTML 邮件转义
 
 ### 修复：后端（SQL 校验绕过与报表输出转义）
