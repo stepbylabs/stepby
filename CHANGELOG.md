@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b528：手机号归一 fail-closed、Cron 预览 Quartz 周字段口径对齐
+
+### 修复：后端与前端（联系方式校验 / Cron 预览）
+
+- **手机号归一先剥离再校验导致字母与非法字符被吞掉**（P1）：`normalize_phone_update` 先用 `filter` 只留 ASCII 数字与 `+` 再判合法，`abc13800138000`、`13800138000x`、`138/0013/8000` 均被静默清洗成合法 CN 号码并落库；前端 `normalizePhoneNumber` 的 `replace(/\D/g, '')` 同形，导致表单校验也放行。后端新增 `phone_chars_are_allowed` 白名单（ASCII 数字、`+`、空白、`-`、`(`、`)`、`.`），`normalize_phone_update` 与 `is_valid_phone` 在清洗前 fail-closed；前端同名归一在含非法字符时返回空串，真实拨号分隔符继续容忍。
+- **Cron 预览未按 Quartz `?` 表达式平移周字段，显示日期与真实调度相差一天**（P1）：后端 `cron_compat` 对含 `?` 的 Quartz 表达式把周字段 1..=7 平移为 croner 0..=6，前端 `nextFireTimes` 未平移，`0 0 0 ? * 1`（周日）被预览成周一，`? * 3` 被预览成周三而实际周二；且 `?` 在任意字段都被当作通配，后端会拒绝的 `0 ? 3 * * *` 被预览放行。前端移植同算法 `convertQuartzDowNumbers`，含 `?` 时周字段上限为 6、不含 `?` 保持 croner 0..=7 与 7→0，并将 `?` 限制为日/周整字段；同步修正日/周取 AND 的注释口径与测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端变化面 1 组 **11 tests passed**（contact），直接调用面 3 组 **56 tests passed**（contact_format_guard 5、sys_user_service 29、sys_tenant_service 22）；前端变化面与影响面 4 组 **67 tests passed**（phone 14、cronPreview 11、phonePattern.guard 4、useCron 38）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-528-2026-12-16.md`。
+
 ## 2026-12-16 — b527：流程图端点与默认边校验、自定义数据权限解析、Excel 工作表名净化
 
 ### 修复：后端（流程图 / 数据权限 / Excel 导出）
