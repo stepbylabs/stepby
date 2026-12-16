@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b545：分片上传入站字段边界与前端搜索高亮/外链协议相对地址修复
+
+### 修复：后端（分片上传与原始文件名边界）
+
+- **分片上传文本字段整段读入内存**（P2 可靠性/安全）：`upload_chunk_handler.rs::chunk_part` 的 `sessionId` 与 `partIndex` 仍用 `field.text().await`，无字段级上限，单个字段可占近 10 MiB body 后才校验。现新增 `read_text_field_limited` 流式读取并按 64/16 字节限长，超限立即拒绝且不继续累积，继续走 `multipart_rejected` 唯一出口并点名字段与上限；新增边界单测。
+- **原始文件名无长度/控制字符边界**（P2 可靠性/安全）：分片初始化 JSON 的 `file_name` 可携带近 10 MiB 字符串写入上传会话并回显，控制字符还会污染日志。现新增统一判据 `original_filename_is_acceptable`（非空、≤255 字符、无控制字符，UTF-8 字节长度先 O(1) 快速拒绝），在 `save_upload_bytes` 覆盖单文件四类上传入口，并在 `validate_init` 写会话前提前拒绝；新增单测覆盖 255 字符边界、emoji、换行与 NUL。
+
+### 修复：前端（搜索高亮与外链打开）
+
+- **搜索高亮拆坏 HTML 实体并误高亮**（P2 UX/正确性）：HeaderSearch 与 changelog 原先都先 `escapeHtml(text)` 再对转义结果跑关键词正则，关键词 `amp`/`lt`/`gt` 等命中 `&amp;`/`&lt;` 实体内部，输出 `&<span>amp</span>;` 使页面显示字面实体并高亮原文不存在字符。现新增共享 `utils/index.ts::highlightHtml`，在原文按字面关键词大小写不敏感匹配后逐段转义再包裹 `mark`/`span`，两处 `v-html` 高亮统一接入；新增 3 组工具断言与 HeaderSearch 防拆实体回归。
+- **协议相对外链主机名以 http 开头时被截断**（P2 正确性/UX）：HeaderSearch `change` 在 `isHttp` 已锚定后仍执行 `p.slice(p.indexOf('http'))`，`//httpbin.org/docs` 被截成 `httpbin.org/docs` 丢掉 `//` 当站内相对路径。现外链分支直接 `window.open(p, ...)` 整串打开，撤下 `externalLink.guard` 对 HeaderSearch 的偏移量豁免，并修正与 `isHttp` 锚定判据矛盾的旧测试期望，补充 `//httpbin.org/docs`、大写 `HTTP://` 与站内 `/proxy/http://...` 对照。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::upload::tests` 32 passed、`common::upload_chunk::tests` 36 passed、`handler::upload_chunk_handler::tests` 5 passed、`handler::sys_user_handler::tests` 3 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0。
+- 前端变化面 3 个测试文件 73 passed，外链/noopener 守卫 2 个文件 13 passed；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-545-2026-12-16.md`。
+
 ## 2026-12-16 — b544：出站 HTTP 响应体流式硬上限与 tar.gz 解压炸弹防护
 
 ### 修复：后端（出站 HTTP 响应体与 IP 库归档解压）
