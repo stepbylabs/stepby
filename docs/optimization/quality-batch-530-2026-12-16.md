@@ -113,10 +113,10 @@
 
 - 后端代码提交：`76f98cadc4d4b78f37272a37b88c976b720f0ef2` `fix(backend,b530): preserve guard cleanup across cancelled release awaits`（5 文件，+264/−20）；后端树 `342f9c382e412c6ae47988b7a69fd0a43fc6ee87`。
 - 前端代码提交：本轮零改动，仍为 `2cd70e949952344aa11cb13ebc1b4e8f45a3b9dc`。
-- 根仓文档提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 根仓文档首次提交：`7c03f54617253c50de394d7229bb9b144c2ee36c` `fix(b530): preserve async guard cleanup across cancelled release awaits`（本台账 + `CHANGELOG.md` + 后端子模块指针，3 文件 +145/−1，树 `e50d150d7dcf93a1882d9f857b4a6c3726d68cb5`）；本条实测值与悬挂基线回填后再做一次根仓文档提交。
+- 文档门禁：写文档后首跑 `python scripts\\run-gates.py --only doc` **7 把全 PASS**（docgate 103.0s、dupdoc 0.9s、docdeltasynth 7.3s、docdelta 0.4s、metricsdoc 0.4s、docnumsynth 1.3s、docnum 0.2s，共 114s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段与基线后复跑仍 **7/7 PASS** 且 11 把守卫全部 **EXIT=0**。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **18/2721** 个扫描文件（AST 缓存 0/55），重建 **45097 nodes / 94415 edges / 1714 communities**（b529 为 45064 / 94460 / 1666）；422 个已保存标签，1714 个社区按 hub 重命名 290 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,124,145 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计发现 1 枚新增不可达提交 `6b7cb405515d0fc83caa2b2040aa01aaf877f865`（后端 amend 前旧提交，基于 b529 后端 `9a881ee`，树 `b8e393b1`）；核对 `git diff 6b7cb40 76f98ca` 仅 `src/scheduler/mod.rs` 新增 26 行 JobLockGuard finish 顺序形状锁，生产代码逐项一致、无独有内容缺失，新提交 `76f98ca` 为其超集。以旧归档 tip `2373e451` 与该枚为父生成归档包装 `944129c8b210cc766d03d4f13e9823454000a00c`（tree=new HEAD 树），前移后端 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证可达；基线 `dispositions` 补入该枚证据后运行 `python scripts\\dangling_audit.py --update-baseline`，前端归档段仍登记 347 枚；终态只读审计：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
@@ -127,4 +127,4 @@
 - 修改：`stepby-axum/src/scheduler/mod.rs`
 - 新增：`docs/optimization/quality-batch-530-2026-12-16.md`
 - 修改：`CHANGELOG.md`
-- 修改：`docs/optimization/dangling-audit-baseline.json`（如本轮无新增悬挂则不改，见 §8）
+- 修改：`docs/optimization/dangling-audit-baseline.json`（登记 b530 amend 孤儿 `6b7cb40` 处置证据）
