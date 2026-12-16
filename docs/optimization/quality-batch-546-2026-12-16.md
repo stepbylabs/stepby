@@ -94,7 +94,8 @@
 - 悬挂提交审计：首次只读审计 42 枚（根 11 / 后端 5 / 前端 26）EXIT=0；前端备份归档与基线更新后复跑 `python scripts\dangling_audit.py` 为 42 枚（根 11 / 后端 5 / 前端 26），EXIT=0，无新增不可达提交，归档引用逐枚覆盖 archived 段登记的 360 枚提交。
 - graphify 已执行 `graphify update . *> _b546_graphify.log`（EXIT=0）：增量重提取 21/2738 个扫描文件，重建 45515 nodes / 94926 edges / 1765 communities（b545 为 45498 / 94887 / 1698）；保留 412 saved labels，284 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
 - 首次文档门禁 `python scripts\run-gates.py --only doc --log _b546_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，214s）**；docgate 201.3s、dupdoc 0.8s、docdeltasynth 8.9s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.6s、docnum 0.2s 全部通过；11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
-- 根仓首提交与收尾文档提交结果在收尾文档提交回填。
+- 根仓首提交 `e51e47f0b53b43c21969218b7189ff66b6942a9d` `fix(b546): guard async race results, locale boundary and shared size units`（5 文件 +134/−4，树 `a3518bbcde388a17404aee220da519a5247a0b12`），含本台账、`CHANGELOG.md`、悬挂审计基线更新与后端子模块/前端子模块指针。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b546_docgate2.log` 确认 **7 PASS / 0 FAIL / 0 UNRUN**；11 项手工守卫（同首次清单）在收尾差异上复跑全部 EXIT=0；收尾文档提交后核对三仓 clean 且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
