@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b540：Windows 网络共享磁盘余量、容量单位与前端工具边界修复
+
+### 修复：后端（Windows verbatim UNC 挂载点匹配与大容量单位）
+
+- **网络共享备份目录磁盘余量检查静默 fail-open**（P1 可靠性）：`common/disk_space.rs::mount_key` 只剥离 `\\?\`，Windows `canonicalize` 对 UNC 路径返回 `\\?\UNC\Server\Share\backups` 时归一成 `UNC\Server\Share\backups`，与 sysinfo 挂载点 `\\Server\Share` 前缀不匹配，`free_bytes_for` 返回 `None` 导致余量闸放行。现先识别 `\\?\UNC\` 与 `\\?\unc\` 还原为 `\\Server\Share`，保留盘符 verbatim、分隔符统一与 Windows 小写归一，并新增 Windows 单测覆盖 UNC 与盘符对照。
+- **容量文案单位表止于 TB**（P2 UX）：`human_bytes` 单位表扩展为 `B/KB/MB/GB/TB/PB/EB`，`u64::MAX` 显示为 `16.0 EB` 而非 `16777216.0 TB`，TB/PB/EB 边界均有断言。
+
+### 修复：前端（Cron 预览显式年份、数组字典标签、错峰动效与容量单位）
+
+- **显式年份在 5 年预览窗口外被误报无触发**（P2 正确性）：`utils/cronPreview.ts::nextFireTimes` 固定扫描未来 5 年，`2032` 等合法显式年份返回空数组。现在窗口延伸至最近一个不早于起始年的显式年份（无显式年份或年份在 5 年内时保持原窗口），并在循环中对非匹配年份整年跳过，兼顾远年份与计算成本。
+- **数组字典标签配自定义分隔符回显错误**（P2 正确性）：`utils/stepby.ts::selectDictLabels` 先 `join(',')` 再按分隔符切分，`['1','2']` 配 `-` 会变成未知 token 原样回显 `"1,2"`。现数组入参按元素直接查表、非数组仍按分隔符拆分；新增数组加 `-`、`|` 与部分命中用例。
+- **错峰动效产出负延迟或 NaN**（P2 可靠性与 UX）：`composables/useMotion.ts::staggerChildren` 未清洗参数，负索引产出负 `transition-delay`、`NaN` 污染配置。现对非有限/负索引归零，非法步长/上限回落默认 50/500，保证延迟恒为有限非负数并补五条边界断言。
+- **前端容量单位表与后端对齐**（P2 UX）：`utils/index.ts::formatFileSize` 的 `sizes` 扩展为 `B..EB` 七档，`1024 ** 5` 输出 `1 PB`、`1024 ** 6` 输出 `1 EB`，超过 EB 保持 `EB` 档显示。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `common::disk_space::tests` 9 passed（含新增 Windows UNC 用例与扩展容量断言）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 且零 warning。
+- 前端变化面 4 个测试文件 88 tests passed（`cronPreview.test.ts` 13、`stepby.dictTree.test.ts` 30、`useMotion.test.ts` 15、`index.test.ts` 30）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-540-2026-12-16.md`。
+
 ## 2026-12-16 — b539：上传实际扩展名白名单复检、文件名边界与缓存失效面修复
 
 ### 修复：后端（上传实际类型白名单复检与别名统一）
