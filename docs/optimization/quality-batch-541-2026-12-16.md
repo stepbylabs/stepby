@@ -10,7 +10,7 @@
 
 | 扫描面 | 结果 | 判定 |
 | --- | --- | --- |
-| `common/data_scope.rs::min_data_scope` | 仅 `filter_map(|s| s.parse::<i32>().ok()).min()`，未复用同文件 `is_valid_data_scope` 白名单 | 确认真实缺陷（P1 正确性）：库中历史脏值 `0`、负数、`02`、`+1` 可压过合法档位，权限落入兜底分支 |
+| `common/data_scope.rs::min_data_scope` | 仅按 `parse::<i32>()` 可解析结果取最小，未复用同文件 `is_valid_data_scope` 白名单 | 确认真实缺陷（P1 正确性）：库中历史脏值 `0`、负数、`02`、`+1` 可压过合法档位，权限落入兜底分支 |
 | `utils/ip.rs::extract_client_ip` | XFF 从右向左遍历时对解析失败 token 直接跳过，继续向左采信最左地址 | 确认真实缺陷（P1 安全/一致性）：畸形链（如 `spoof, garbage`）绕过可信代理边界，污染登录 IP、限流键与审计记录 |
 | `utils/stepby.ts::parseDateInput` | 纯数字字符串先 `parseInt` 再递归，前导零被抹掉后长度判断失效 | 确认真实缺陷（P2 正确性）：10 位秒级串被当成 9 位毫秒，跨 1970/2009 等时间语义错误 |
 | `utils/stepby.ts::handleTree` | 用普通对象 `{}` 做 `String(id)` 映射，且仅以 falsy 判断初始化 `children` | 确认真实缺陷（P2 可靠性）：`__proto__`/`toString`/`constructor` 命中原型链，truthy 非数组 `children` 在 `push` 时抛 TypeError |
@@ -28,7 +28,7 @@
 | 方案 | 做法 | 结论 |
 | --- | --- | --- |
 | A. `min_data_scope` 仅过滤 `0` 与负数（不采用） | 添加 `s > 0` 判断 | 不采用：`6`、`9`、`02`、`+1` 仍会进入聚合，且与同文件白名单继续漂移 |
-| B. 聚合前复用 `is_valid_data_scope` 白名单（采用） | 增加 `.filter(|s| is_valid_data_scope(s))` 再 `parse::<i32>()` 取最小；补可解析非法值与全脏值测试 | **采用**：与写入校验同源，只接受 `1..=5` 规范单字符档位；非法值全部忽略后返回 `None`，合法档位行为不变 |
+| B. 聚合前复用 `is_valid_data_scope` 白名单（采用） | 聚合前过滤 `is_valid_data_scope` 再 `parse::<i32>()` 取最小；补可解析非法值与全脏值测试 | **采用**：与写入校验同源，只接受 `1..=5` 规范单字符档位；非法值全部忽略后返回 `None`，合法档位行为不变 |
 | C. 将非法值改为归一到最窄档或最宽档（不采用） | 解析失败/越界时映射为固定档位 | 不采用：会改变旧数据语义，且最宽档可能意外提权；忽略非法值并让调用方按 `None` 兜底更安全 |
 | D. XFF 对坏 token 保留跳过但只信任最右非可信（不采用） | 保持现状仅调整遍历方向 | 不采用：仍然会把攻击者可控的左侧地址当作真实客户端 |
 | E. 整条 XFF 严格解析，任一 token 非法即回退 X-Real-IP/peer（采用） | `split(',')` 逐项 trim 并 `parse::<IpAddr>()` 收集为 `Option<Vec<_>>`；全部合法才按原语义右向左跳可信代理，全部可信取最左 | **采用**：畸形链整体不采信，保留合法链既有行为与 IPv4-mapped IPv6 归一；非法时继续既有 X-Real-IP→peer 回退 |
@@ -99,9 +99,12 @@
 - 三仓代码/文档首次提交已完成：
   - 后端 `0f17cf13d04139aa24b1df865ea8c97b0a3b1772` `fix(backend,b541): filter invalid data scopes and reject malformed XFF chains`（2 文件 +52/−14，树 `28a365922742383ee5988c087cb08429293ab689`）。
   - 前端 `5febb4739f06b3147a2a3a8cc04ad730cf6c5935` `fix(frontend,b541): preserve leading-zero timestamps and harden tree building`（3 文件 +67/−6，树 `46f049ab771131f52d7f6e9f3b132bf9bf7dc94c`）。
-  - 根仓首次提交见收尾回填：收录本台账、`CHANGELOG.md`、悬挂审计基线与两个子模块指针。
+  - 根仓 `38eaea551d407cfc749349d72ead017a0a4e58b6` `fix(b541): harden data scope whitelist, XFF chain parsing and frontend tool boundaries`（5 文件 +139/−4，树 `e1d677a27933d5b99de9a072e23cc2a7805f5369`），含本台账、`CHANGELOG.md`、悬挂审计基线与两个子模块指针。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b541_docgate1.log`：**6 PASS / 0 FAIL / 1 UNRUN（共 7，198s）**；docgate 183.0s PASS（`cargo doc` 在 `RUSTDOCFLAGS=-D warnings` 下零告警）、dupdoc 1.4s PASS、docdeltasynth 10.3s PASS、metricsdoc 0.7s PASS、docnumsynth 1.8s PASS、docnum 0.3s PASS；docdelta 0.3s UNRUN 因首次提交后本轮无未提交 `.md` 差异（其采集面要求提交前差异，已在收尾门禁复跑覆盖）。
+- graphify 已执行 `graphify update . *> _b541_graphify.log`（EXIT=0）：增量重提取 17/2732 个扫描文件（AST cache 0/50），重建 45364 nodes / 94666 edges / 1711 communities（b540 为 45362 / 94658 / 1704）；保留 415 saved labels，250 communities 按 hub 重命名；warning 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个测试文件无发出符号（`stepby-vue/src/utils/stepby.dictTree.test.ts`）；`graphify-out/graph.json` 50,363,867 bytes 已被 ignore，不纳入提交。
 - 前端 pre-commit 产生的新 lint-staged 备份 `cd8f8d0310ffda425b6fce356b19d4b603179da3`（树 `46f049ab771131f52d7f6e9f3b132bf9bf7dc94c`）与前端 HEAD 整树一致，`git diff --name-only cd8f8d03 5febb473` 输出为空；已生成归档包装 `629b00894fd096ff824203829422bc3288115a30` 前移 `refs/archive/lint-staged-backups`，并写入 dispositions 后运行 `python scripts\dangling_audit.py --update-baseline`，`archived` 段由 355 枚升至 **356 枚**；只读审计 `python scripts\dangling_audit.py` 核查根仓 11 枚、后端 4 枚、前端 26 枚合计 41 枚，EXIT=0 无新增。
-- graphify 与文档门禁结果见收尾回填。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b541_docgate2.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，18s）**；docgate 5.0s PASS、dupdoc 0.9s PASS、docdeltasynth 9.5s PASS、docdelta 0.5s PASS（覆盖本轮未提交 `.md` 差异）、metricsdoc 0.6s PASS、docnumsynth 1.5s PASS、docnum 0.2s PASS。
+- 基线更新后只读悬挂审计已复核为根仓 11 枚、后端 4 枚、前端 26 枚合计 41 枚，`archived` 356 枚逐枚 rev-list 覆盖，EXIT=0 无新增；表格字面竖线修正后复跑收尾文档门禁 7 PASS / 0 FAIL / 0 UNRUN（`_b541_docgate4.log`），11 项手工守卫全部 EXIT=0。
 
 ## 9. 文件清单
 
