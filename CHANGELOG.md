@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b547：Redis 键数解析、日志尾读符号链接、OAuth 协议信任与共享 watcher/图表定时器生命周期
+
+### 修复：后端（监控解析、日志文件类型与转发协议信任）
+
+- **Redis 运行指标 db_size 永远为空且多库结果不稳定**（P2 正确性/UX）：`handler/monitor_observability_handler.rs::redis_stats` 将 INFO `db0:keys=N` 行按冒号拆成键 `db0` 后又要求键名包含冒号，提取恒失败；`handler/monitor_cache_handler.rs` 另有一套 `.find` 解析，多库时依赖 HashMap 顺序。现抽出共享纯函数 `shared_store::info_db_size`，按 `db` 加纯数字键名选最小数字库并严格解析 `keys=<非负整数>`，两个 handler 共同调用，observability 无值保持空串、cache 回退 0，新增畸形键与多库选择单测。
+- **日志尾读跟随符号链接可绕过文件名白名单读取目录外文件**（P2 安全一致性）：`handler/monitor_log_handler.rs::tail` 用 `path.is_file()`/`std::fs::metadata`/`File::open` 均跟随符号链接，而列表用 `DirEntry::file_type()` 跳过符号链接；日志目录出现 `app.log.YYYY-MM-DD` 符号链接时可通过白名单检查并读取任意目标文件。现新增 `open_regular_log_file` 以 `symlink_metadata().file_type().is_file()` 拒绝符号链接/非普通文件，打开后用句柄 metadata 取读取上界，并补常规文件、目录/缺失与 Unix 符号链接回归用例。
+- **OAuth 回调无条件采信 X-Forwarded-Proto 且不校验协议值**（P2 安全）：`handler/sys_oauth_handler.rs::base_host_scheme` 对任意直连来源的协议头原样拼进动态 `redirect_uri` 与成功落地地址，畸形值也可注入。现从 `utils::ip` 抽出 `trusted_forwarded_proto`，仅在直连对端命中 `server.trusted_proxies` 时采信并只接受 http/https（大小写不敏感，其余回退 http）；SSO `base_url` 与 OAuth 授权/回调两处共用，Host 头同步 trim 空值回退 peer，新增信任边界单测。
+
+### 修复：前端（共享账号 watcher 生命周期与图表定时器）
+
+- **菜单收藏与最近访问的跨账号 watcher 在首个宿主组件卸载后失效**（P2 可靠性/隐私）：`composables/useMenuFavorites.ts` 与 `useRecentViews.ts` 在首次调用者组件 setup 中创建模块级 `watch(() => useUserStore().id, ...)`，绑定到该组件 effectScope，布局重建/卸载后 watcher 被停掉且哨兵仍非空无法重建，后续账号切换不再刷新共享列表并可能残留旧账号数据。现改为独立 `effectScope(true)` 托管共享 watcher，`__reset*ForTest` 停止 scope；两处均新增真实组件挂载→卸载→切换用户 id 的回归测试。
+- **useChart 显式释放未清理逐容器 fallback 定时器**（P2 生命周期/可靠性）：`composables/useChart.ts::dispose(el)` 漏清 `fallbackTimers`，`dispose()` 全量分支漏清 `fitTimers`/`fallbackTimers`；零尺寸容器的 500ms 回调在释放后若同容器重建图表会迟到清内联样式并 `resize()` 新实例。现两个 dispose 分支同步清理对应/全部定时器并移出映射，新增 2 条释放后重建图表的回归测试（推进 600ms 断言新旧实例均不被迟到 resize）。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`shared_store::tests` 5 passed、`handler::monitor_log_handler::tests` 4 passed（Windows 本机；Unix 符号链接用例由 `cfg(unix)` 启用）、`handler::monitor_cache_handler::tests` 15 passed、`utils::ip::tests` 7 passed、`handler::sys_oauth_handler::tests` 1 passed、`handler::sso_handler::tests::base_url` 1 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 3 个测试文件 74 passed（`useMenuFavorites.test.ts` 19、`useRecentViews.test.ts` 14、`useChart.test.ts` 41）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-547-2026-12-16.md`。
+
 ## 2026-12-16 — b546：异步响应作废复核、Accept-Language 边界与容量展示单一实现
 
 ### 修复：后端（语言协商边界与文件/日志容量展示）

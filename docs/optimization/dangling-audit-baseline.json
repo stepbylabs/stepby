@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T11:22:05Z",
+  "generatedAt": "2026-12-16T11:44:34Z",
   "repos": {
     "": [
       {
@@ -114,6 +114,13 @@
         "short": "cee113d",
         "date": "2026-12-16T17:15:41+08:00",
         "subject": "fix(backend,b542): filter rich-text CSS and guard tree construction",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "d2ea16d3b5cc43a1ecd17551341aeebf069d0aa0",
+        "short": "d2ea16d",
+        "date": "2026-12-16T19:42:21+08:00",
+        "subject": "fix(backend,b547): harden log tail and share redis db size and forwarded proto trust",
         "ancestorOfHead": false
       }
     ],
@@ -520,6 +527,7 @@
         "916c170c15fcc34b20fef9485649081c29e4111a",
         "919a990d6a32fc197d4114edf0a2bcb618a28c51",
         "9275b9b2501fc1d0731a20f6bffb656a34c7e52f",
+        "92842e9d4f4b7f450eff9a3b0c9c20facd9cab3f",
         "928725b2adfeede34501cdff72b97ee7171576d9",
         "9585c5f06150502533bb732f319864511a5750bc",
         "95e66a42d9d8d484c9a130bb7630483c8c4e0d95",
@@ -1102,6 +1110,8 @@
     "cee113deecb0d31a436e498ce080188c95096f1f": "b542 后端提交因修正 rustdoc 私有链接（模块文档中的 [`SAFE_STYLE_PROPERTIES`] 改为纯反引号文本）执行 git commit --amend：旧提交 cee113deecb0d31a436e498ce080188c95096f1f（树 aa31a3e81f078b944f1b36f418f1f0be1fc1d07a）被最终提交 26b657174dc3bd066523d81cfeae9a47dfb5a9c4（树 17bbc69b7670cc265f95d1817d8e6151776e0e14）取代；git diff --stat cee113de 26b65717 仅为 src/utils/sanitize.rs 1 行文档注释的链接写法（1 insertion / 1 deletion），两文件的全部代码与测试逐字相同，新提交为完整超集且已由根仓最终提交的 gitlink 指向，旧提交零独有内容。",
     "1315bf08cd068e0d857ecf65fd1c35277afe4147": "b543 提交 stepby-vue（0cd9b6e7）时 lint-staged 留下的备份 1315bf08（WIP on main: 09ebcfd7），两父为提交前 HEAD 09ebcfd7cc84b816b87b32f2c67358ff5e5bcd8f 与 index 0835b6150a29090386831634f88399e66e96c7ff；其 ^{tree}=ee405ec9f48f3ae68f7965ff54da85f00d43e9e1 与提交后 HEAD 0cd9b6e7f1970276630418976d1b0c5147b6297c 的 ^{tree} 逐字符相同，git diff --name-only 1315bf08 0cd9b6e7 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 3d4dd3cccf110e469b62cfcd74da3b73cf409721 与本枚为父生成归档包装 00c52f528eb5b348a9c2135c18e266bad1effc6d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
     "efc31d0d089b2d2e603bd3df664449b85601f3a5": "b545 提交 stepby-vue（e543bbed）时 lint-staged 留下的备份 efc31d0d（WIP on main: 0cd9b6e），两父为提交前 HEAD 0cd9b6e7f1970276630418976d1b0c5147b6297c 与 index 11e900500778015499869c04820b6a4542b6fb99；其 ^{tree}=9789187927ad9a4afcd13eec3d4db8246973bfc9 与提交后 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 的 ^{tree} 逐字符相同，git diff --name-only efc31d0 e543bbed 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 00c52f528eb5b348a9c2135c18e266bad1effc6d 与本枚为父生成归档包装 d4c316f4f9c361d5e2b8042a9b50edc320b4a263（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
-    "6b3dcecad5ad92bdd747a1159dc01bcd3ba567b9": "b546 提交 stepby-vue（3225e085）时 lint-staged 留下的备份 6b3dcec（WIP on main: e543bbed），两父为提交前 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 与 index 53af9253871a7cf004739e0b29e2788e7d969833；其 ^{tree}=8372cbe97801089f808629a00a9eb66450ab75ef 与提交后 HEAD 3225e0851276e570a9e9dc8986cd775787c0375b 的 ^{tree} 逐字符相同，git diff --name-only 6b3dcec 3225e085 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip d4c316f4f9c361d5e2b8042a9b50edc320b4a263 与本枚为父生成归档包装 4b6a75f4c2181cc14232cb7d12b5d4951395f3a3（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。"
+    "6b3dcecad5ad92bdd747a1159dc01bcd3ba567b9": "b546 提交 stepby-vue（3225e085）时 lint-staged 留下的备份 6b3dcec（WIP on main: e543bbed），两父为提交前 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 与 index 53af9253871a7cf004739e0b29e2788e7d969833；其 ^{tree}=8372cbe97801089f808629a00a9eb66450ab75ef 与提交后 HEAD 3225e0851276e570a9e9dc8986cd775787c0375b 的 ^{tree} 逐字符相同，git diff --name-only 6b3dcec 3225e085 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip d4c316f4f9c361d5e2b8042a9b50edc320b4a263 与本枚为父生成归档包装 4b6a75f4c2181cc14232cb7d12b5d4951395f3a3（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
+    "92842e9d4f4b7f450eff9a3b0c9c20facd9cab3f": "b547 提交 stepby-vue（d216de62）时 lint-staged 留下的备份 92842e9（WIP on main: 3225e08），两父为提交前 HEAD 3225e0851276e570a9e9dc8986cd775787c0375b 与 index 62cb2900a11f3ffb1ba57b5b256b27df4c88bc47；其 ^{tree}=2f80cc21dc609dba6d076084172388ffa9409226 与提交后 HEAD d216de62d663180e78bdbedc70becac49c6f3e16 的 ^{tree} 逐字符相同，git diff --name-only 92842e9 d216de62 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 4b6a75f4c2181cc14232cb7d12b5d4951395f3a3 与本枚为父生成归档包装 5f8b2060983320366ff9757c99a20f22baba1a49（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚与 index 62cb2900 均可达。",
+    "d2ea16d3b5cc43a1ecd17551341aeebf069d0aa0": "b547 后端首次提交 d2ea16d（树 0610a895d3dc68a6c0fcb3a27c98a171e618d1fb）只含 monitor_log_handler.rs、sso_handler.rs、sys_oauth_handler.rs 3 个文件；同批另外 4 个文件（src/shared_store/mod.rs、src/utils/ip.rs、src/handler/monitor_cache_handler.rs、src/handler/monitor_observability_handler.rs）因未入 index，随后以 git commit --amend 合并为最终提交 b2c14b1091517dccff564bcc8c400efc949baebf（树 419eb652b06b205ba17e1756b8e480057fa75c14）。git diff --stat d2ea16d b2c14b1 仅为这 4 个文件新增（133 insertions / 11 deletions），旧提交已含的 3 个文件在两提交间 diff names 为空（逐字相同）；最终提交为完整超集且已由根仓最终提交 gitlink 指向，旧提交零独有内容。"
   }
 }
