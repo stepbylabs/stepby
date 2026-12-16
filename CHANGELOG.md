@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b525：脱敏短值边界、上传限长精确边界、原子写并发与权限收敛、邮箱控制符与 SQL 占位符解析
+
+### 修复：后端（脱敏 / 上传 / 原子写 / 邮箱 / SQL 方言）
+
+- **日志脱敏等长边界零掩码**（P1）：`log_mask_phone` 恰好 7 位输出 `123****4567` 仍包含完整原值，`log_mask_bankcard` 恰好 8 位生成 0 个星号并原样返回卡号；阈值改为总长不大于保留位数之和时整值 `***`，补齐恰好 7/8 位反证测试。
+- **凭据短值掩码暴露过半**（P1）：`upload_config_service` 的 AK/SK 7/8 位由前 2 后 2 暴露 4 位改为 ≤8 整值同长星号；`ai::config_service` 的 API key 抽出 `mask_api_key`，总长不足 14 位整值掩码（8 位 key 不再输出 `123*5678` 暴露 7/8），长 key 保持前 3 后 4 形态。
+- **上传流式限长恰好超 1 字节漏过**（P1）：`read_field_limited` 原以 `max_size + 1` 作为剩余额度且仅 chunk 大于剩余才拒，总量恰好 `max_size + 1` 被放行；改为 `remaining = max_size`，补恰好等于上限放行、上限加 1 返回 413 的边界测试。
+- **流式私有文件覆盖既有 0644 文件权限未收敛**（P1）：Unix 下 `OpenOptions::mode(0600)` 只对新建文件生效，`create_private_file` 打开既有 0644 目标会沿用旧权限写全库明文；打开后显式 `set_permissions(0600)` 收敛，补 Unix 单测。
+- **Windows 并发原子写 rename 瞬时拒绝访问**（P1，既有偶发失败）：并发 `MoveFileEx` 替换同一目标会返回系统错误 5/32；`write_atomic_sync` 对这两类错误（目标为目录除外）做最多 64 次、每次 1ms 有界重试，耗尽仍清理临时文件并返回错误；既有并发用例压力循环 40/40 通过。
+- **严版邮箱放行控制字符**（P1）：`is_valid_email` 空白预检合并 `is_control()`，拒绝 NUL/BEL/DEL，与 `garde(email)` 及 HTML5 口径对齐。
+- **SQL 注释与双引号标识符内问号错位占位符**（P1）：`to_pg_placeholders` 扩展为词法状态机，处理单/双引号转义、行注释与嵌套块注释；这些区段内的 `?` 不再改写或占用 `$n` 序号，后续真实占位符保持连续。
+
+### 判据（变化面 + 影响面）
+
+- 后端 11 组定向过滤 **109 tests passed**（contact 11、masking 26、upload 29、sql_dialect 8、atomic_write 8、contact_format_guard 5、oper_log 掩码 8、用户导入邮箱 1、备份私有写守卫 1、upload_config_service 9、ai::config_service 3），并发原子写压力循环 40/40 通过；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-525-2026-12-16.md`。
+
 ## 2026-12-16 — b524：HTTP(S) URL 语法统一、SSO/Settings 校验、WebAuthn origin 规范化、i18n panic 恢复与错误码误判
 
 ### 修复：后端（URL 校验 / SSO / Settings / i18n / 数据库错误归类）
