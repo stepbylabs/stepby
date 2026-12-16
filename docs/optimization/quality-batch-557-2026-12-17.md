@@ -93,12 +93,15 @@
 - 后端代码提交 `be254824bc23d3e42a9e721fd52b6b3076f662cd` `fix(backend,b557): cap report stats days and clamp daily stats window`（2 文件 +39/−2）。
 - 前端代码提交 `b434bb9eadd67cb36c29487692982514c780b4e9` `fix(frontend,b557): reject loose Number coercion in dashboard layout and column width prefs`（4 文件 +63/−4；pre-commit 钩子对 4 个文件执行 `eslint --fix` 与 `prettier --write` 成功，提交后复跑变化面与影响面 46 passed）。
 - 悬挂提交审计：提交前只读审计 43 枚无新增（EXIT=0）；前端提交产生 1 枚 lint-staged 自动备份 `9d41675268c2bae7bc11f953cfc2e746a1642ac8`。按树哈希尺核对：`9d41675^{tree}` 与 HEAD `b434bb9^{tree}` 逐字符相同（`6a051a5055d93efa58767427db4b827c596a62e5`），`git diff --name-only 9d41675 b434bb9` 为空 ⇒ 无独有内容缺失；以旧归档 tip `1f49a3eb416cb245eef7d8db61174e6718c00a0c` 与备份枚为父生成归档包装 `8bb47ac46deee68ac6b47bca76326a85af058b93`（tree=HEAD^{tree}）并前移 `refs/archive/lint-staged-backups`，两枚 `merge-base --is-ancestor` 核对通过。证据已写入 dispositions，`--update-baseline` 后 archived 段由 370 增至 371，只读审计维持 43 枚 EXIT=0。
-- graphify 已执行 `graphify update . *> _b557_graphify.log`（结果见下节收尾记录）。
-- 文档门禁与收尾记录见下节。
+- graphify 已执行 `graphify update . *> _b557_graphify.log`（EXIT=0）：增量重提取 18/2755 个扫描文件，重建 45857 nodes / 95639 edges / 1721 communities（b556 为 45853 / 95640 / 1723）；保留 401 saved labels，242 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个 `tableColumnPersist.test.ts` 与 1 个 `dashboardLayout.test.ts` 无可提取符号；`graphify-out` 已被 ignore，不纳入提交。
+- 根仓首提交 `afd9f0092294a91117879ed0bcf87c54b286076a` `docs(b557): record report stats window cap and persisted layout coercion fixes`（本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针）。
+- 文档门禁首轮（`python scripts\run-gates.py --only doc --log _b557_docgate1.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 255s，EXIT=0；docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum 全 PASS）。
+- 首轮 11 项手工守卫逐项运行并打印 EXIT：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py` 全部 EXIT=0（日志 `_b557_guard_*.log`）。
 
 ### 收尾记录
 
-- 待根仓首提交、文档门禁与收尾守卫完成后回填。
+- 收尾文档门禁（`python scripts\run-gates.py --only doc --log _b557_docgate2.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 17s，EXIT=0）。
+- 收尾 11 项手工守卫逐项运行并打印 EXIT，全部 EXIT=0（日志 `_b557_guard_final_*.log`）；终态以根仓最终文档提交为准。
 
 ## 9. 文件清单
 
