@@ -81,7 +81,7 @@
 | 后端响应体读错明细 | 后端检索 `BodyLimitError::Read`、`read_response_limited`、`unreadable_sentinel` | `read_response_limited` 所有读取失败分支均已走 `sanitize_read_detail`；`outbound_error_body` 继续使用自己的可读失败哨兵与共享脱敏；`upload_scan`/`ip_location` 等非响应体读错不传带凭据 URL 到用户文本，未发现同族漏口 |
 | 前端遥测自由文本脱敏 | 前端检索 `redactTelemetryText(`、`QUERY_PAIR_RE`、`sanitizePageUrl` | 唯一正则已扩 `#`；`redactTelemetryText` 被 `frontendErrorReporter.ts` 与 `errorHub` 上报链复用，修复自动覆盖；`sanitizePageUrl` 仍按 URL 解析后丢弃 hash，不需改动 |
 | 前端分页截断判据 | 前端检索 `fetchAllPages(`、`truncated:`、`Math.max(total` | 分页合成仅 `utils/paging.ts` 一处，所有导出/列表 consumer 共用；无其它 totals 判断旁路；新增归一修复覆盖所有调用方 |
-| 前端 WS 订阅输入防御 | 前端检索 `wsService.on(`、`msg.data`、`handlers.get(` | `notification.ts` 三处裸访问已归一；`TaskProgress` 已有 `if (!data || !data.taskId)` 守卫，`flow/index.vue` 不读取 data，`wsSessionEvents.ts` 仅读 type；`websocket.ts` JSON.parse 已有兜底，无其它同族缺陷 |
+| 前端 WS 订阅输入防御 | 前端检索 `wsService.on(`、`msg.data`、`handlers.get(` | `notification.ts` 三处裸访问已归一；`TaskProgress` 已有 `data`/`taskId` 缺失早退守卫，`flow/index.vue` 不读取 data，`wsSessionEvents.ts` 仅读 type；`websocket.ts` JSON.parse 已有兜底，无其它同族缺陷 |
 | 监听注册与连接顺序 | 前端检索 `wsService.connect(`、`wsService.on(` | 生产调用仅在通知 store 首次初始化与重连路径/登出路径；本轮统一先挂监听再建连接，避免同步事件漏接 |
 
 ## 7. 已知边界
@@ -97,7 +97,11 @@
 - 起点基线三仓 clean：根 `bd1997871e86ac549afd0137e03c359c9885abd9`、后端 `1119e948948dac9dd4804a6dc0e303c8663302f8`、前端 `e9afc24f9a47999f14d8d7a5b22cbc2fe262c987`。
 - 后端代码提交 `22b809c4f0eeaf9dae82a46a42136aac840304cb` `fix(backend,b553): redact fragment credentials and sanitize body read errors`（2 文件 +53/−4）。
 - 前端代码提交 `b81ab5c2ecdb3db001ae66f4aca8b7498a40d35c` `fix(frontend,b553): redact fragment queries, fix paging truncation and harden WS frames`（6 文件 +80/−17）。
-- 根仓提交与门禁结果待本轮收尾回填。
+- 根仓首提交 `a452514ffd1466f03cf1ec308384effc68cf24d0` `docs(b553): record fragment redaction, body read sanitization and pagination/WS fixes`（5 文件 +139/−4），含本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b553_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，192s）**；docgate 173.1s、dupdoc 1.7s、docdeltasynth 13.2s、docdelta 0.9s、metricsdoc 0.8s、docnumsynth 2.1s、docnum 0.4s 全部通过；11 项手工守卫首次运行发现本台账 §6 表格单元格内代码片段含字面竖线（`md_table_guard` EXIT=1），已改为文字描述并复跑全部 11 项（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
+- 悬挂提交审计：前端新增 lint-staged 备份 `a6b1e31a63718257a6d3ea602224bfc51f145c6a`（`^{tree}` 与前端 HEAD `b81ab5c^{tree}` 相同 `647dd930bc3b2f98636f39c2e6bef0279cb981d1`，`git diff --name-only` 为空 ⇒ 无独有内容缺失）。已以旧归档 tip `c581b61f51460d7f997dee2a4efb38316e922005` 与本枚为父生成归档包装 `f5a4dd52014a50625f58c424cdca4947a77d7226`，`refs/archive/lint-staged-backups` 前移并核对可达；基线 dispositions 已登记证据并执行 `--update-baseline`，archived 段由 365 枚增至 366 枚，只读 `dangling_audit.py` 恢复 43 枚 EXIT=0。
+- graphify 已执行 `graphify update . *> _b553_graphify.log`（EXIT=0）：增量重提取 22/2748 个扫描文件，重建 45733 nodes / 95424 edges / 1691 communities（b552 为 45690 / 95323 / 1690）；保留 404 saved labels，246 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个 `telemetrySanitize.test.ts` 无声明符号；`graphify-out` 已被 ignore，不纳入提交。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b553_docgate2.log` 确认 **7 PASS / 0 FAIL / 0 UNRUN（共 7，19s）**（docgate 5.8s、dupdoc 0.9s、docdeltasynth 9.6s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.5s、docnum 0.2s）；11 项手工守卫（同首次清单）在收尾差异上复跑全部 EXIT=0；提交后核对三仓 clean 且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
