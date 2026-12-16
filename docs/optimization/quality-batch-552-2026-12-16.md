@@ -110,8 +110,11 @@
 - 后台与前端代码提交已完成：
   - 后端 `1119e948948dac9dd4804a6dc0e303c8663302f8` `fix(backend,b552): make async atomic writes nonblocking and saturate password expiry`（2 文件 +190/−48，树 `282ef64991121eca9cbac7fd53910caca0bebb49`）。
   - 前端 `e9afc24f9a47999f14d8d7a5b22cbc2fe262c987` `fix(frontend,b552): harden notice rollback, tab persistence and error reporting boundaries`（10 文件 +304/−32，树 `5786aa9a048d53109c78256d3b00de133433c3cc`）。
-- 根仓首提交、文档门禁、手工守卫与 graphify 结果待首轮提交后回填。
+- 根仓首提交 `226a58f90ee98180b10f11ba1c398fa59d4183cd` `docs(b552): record async atomic write, notice rollback and error monitoring fixes`（5 文件 +158/−4，树 `366664ac11def2d7a881467adaec9f0bf9a84ed9`），含本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b552_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，174s）**；docgate 159.8s、dupdoc 1.4s、docdeltasynth 9.3s、docdelta 0.6s、metricsdoc 0.8s、docnumsynth 1.5s、docnum 0.2s 全部通过；11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）在首轮文档差异上全部 EXIT=0。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b552_docgate2.log` 确认 **7 PASS / 0 FAIL / 0 UNRUN（共 7，18s）**（docgate 5.7s、dupdoc 0.9s、docdeltasynth 8.7s、docdelta 0.5s、metricsdoc 0.5s、docnumsynth 1.4s、docnum 0.2s）；11 项手工守卫（同首次清单）在收尾差异上复跑全部 EXIT=0；收尾文档提交后核对三仓 clean 且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 与子仓 HEAD 一致。
 - 悬挂提交审计：前端新增 lint-staged 备份 `e9163323aba941c21e0c577753ae2bca53b9eac7`（`^{tree}` 与前端 HEAD `e9afc24^{tree}` 相同 `5786aa9a048d53109c78256d3b00de133433c3cc`，`git diff --name-only` 为空 ⇒ 无独有内容缺失）。已以旧归档 tip `64add0090b8ddabe6e0a786b86d88350f8f23d57` 与本枚为父生成归档包装 `c581b61f51460d7f997dee2a4efb38316e922005`，`refs/archive/lint-staged-backups` 前移并核对可达；基线 dispositions 已登记证据并执行 `--update-baseline`，archived 段由 364 枚增至 365 枚，只读 `dangling_audit.py` 恢复 43 枚 EXIT=0。
+- graphify 已执行 `graphify update . *> _b552_graphify.log`（EXIT=0）：增量重提取 25/2746 个扫描文件，重建 45690 nodes / 95323 edges / 1690 communities（b551 为 45665 / 95271 / 1724）；保留 405 saved labels，246 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
 
 ## 9. 文件清单
 
