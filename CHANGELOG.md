@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b529：URL 反斜杠显式 authority、报表收件邮箱空白/控制字符
+
+### 修复：后端与前端（URL 校验 / 邮件收件人）
+
+- **URL 校验漏掉反斜杠导致 WHATWG 静默归一绕过显式 authority**（P1）：`common/url_check.rs::parse_http_url` 仅拒绝空白/控制字符与 `/`、`?`、`#` 起始的 authority；WHATWG 把 `\` 当 `/`，`http://\evil.com`、`http://\@evil.com`、`https://\evil.com/path` 被归一成 host `evil.com` 后放行，`http://evil.com\@attacker.com` 被解析成 host `evil.com` 加路径 `//@attacker.com`。现于解析前拒绝任何裸反斜杠（字面反斜杠应使用 `%5C`），WebHook/SSO/Settings/WebAuthn origin 共用入口同步 fail-closed，并补充对应拒绝用例。
+- **报表订阅收件邮箱放行空白与控制字符**（P1）：`sys_report_service::is_valid_recipient_email` 与前端镜像 `isRecipientValid` 仅拒半角空格，Tab、CR/LF（如 `a@example.com\r\nBcc: evil@example.com`）可通过保存校验并进入 SMTP 收件链路。后端改为拒绝任意 `char::is_whitespace()` 与 `char::is_control()`，前端同步以 `\s` 加 C0/C1 charCode 判定拦截；保留 `ops@mail`、`root@localhost`、`a@b@c` 等宽松合法形态，跨仓共享用例表与镜像守卫同步扩充。
+
+### 判据（变化面 + 影响面）
+
+- 后端 4 组定向过滤 **46 tests passed**（url_check 5、sys_report_service 34、url_format_guard 5、webhook 2）；前端 2 组 **30 tests passed**（emailRecipients 24、emailMirror.guard 6，提交钩子格式化后复跑仍 30 passed）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-529-2026-12-16.md`。
+
 ## 2026-12-16 — b528：手机号归一 fail-closed、Cron 预览 Quartz 周字段口径对齐
 
 ### 修复：后端与前端（联系方式校验 / Cron 预览）
