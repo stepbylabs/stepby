@@ -121,10 +121,13 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 后端代码提交：待首次提交后回填。
-- 前端：本轮无改动，保持 `9105ef02d0d8a3b7f8b23fccc1441369994171fd`。
-- 根仓文档首次提交：待首次提交后回填。
-- 文档门禁、手工守卫、graphify 与只读悬挂审计：待首次提交后回填。
+- 后端代码提交：`622f4c053bacca62466b98958666e121b53f42a3` `fix(backend,b537): saturate extreme time calculations and clamp retention windows`（19 文件，+402/−62）；后端树 `9d3ba7de9479f9363368f4e41a471e2349c27448`。
+- 前端：本轮无改动，保持 `9105ef02d0d8a3b7f8b23fccc1441369994171fd`（树 `a529d7b5938fc75d40fe9250cf0e431c57843513`）。
+- 根仓文档首次提交：`8509bf22d39242200a01bcdae55d58eb7e9c5385` `fix(b537): saturate extreme time calculations and clamp retention windows`（本台账 + `CHANGELOG.md` + 后端子模块指针，3 文件 +167/−2，树 `6adc896b554a2c92487dd3b847952d868ab485bb`）；本条回填实测值与门禁结果后做第二次根仓文档提交。
+- 文档门禁首次：`python scripts\run-gates.py --only doc --log _b537_docgate1.log` 为 **6 PASS / 0 FAIL / 1 UNRUN**（docgate 86.0s、dupdoc 0.7s、docdeltasynth 7.6s、docdelta UNRUN 0.2s、metricsdoc 0.6s、docnumsynth 1.4s、docnum 0.2s，共 97s）；`docdelta` 需在 `git commit` 前有未提交 `.md` 差异，故回填后复跑记录于本条末。
+- graphify：根仓首次提交后执行 `graphify update .`（`_b537_graphify.log`），增量重提取 **32/2728** 个扫描文件（AST 缓存 0/71），重建 **45287 nodes / 94716 edges / 1676 communities**（b536 为 45254 / 94713 / 1715）；417 个已保存标签，1676 个社区按 hub 重命名 240 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,298,081 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：本轮仅改后端与根仓文档、前端未改动，提交钩子未生成新的 lint-staged 备份；归档引用 `refs/archive/lint-staged-backups` 覆盖 baseline 登记 353 枚。只读运行 `python scripts\dangling_audit.py`（EXIT=0）：根仓不可达 **11**、后端 **4**、前端 **26**，合计 **41 枚**，基线一致，无新增不可达提交。
+- 回填后文档门禁与手工守卫复跑：`python scripts\run-gates.py --only doc --log _b537_docgate2.log` **7 把全 PASS**（docgate 2.7s、dupdoc 0.7s、docdeltasynth 7.4s、docdelta 0.4s、metricsdoc 0.4s、docnumsynth 1.3s、docnum 0.2s，共 13s）；11 把手工文档守卫全部 **EXIT=0**（md_table_guard 547 份、doc_entry_glue_scan 547 份 0 粘连、doc_dup_guard 547 文件 0 红、md_surface 三把同面 547 份、doc_delta_guard 本轮 1 份 .md 差异 0 缺失/0 抄本、doc_baseline_check 基线一致、n_claim_check 471 份、doc_num_guard 一致、n_ref_check 未在册 0、eol_discipline 三仓 OK）。
 
 ## 9. 文件清单
 
