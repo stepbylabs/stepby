@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b558：HTTP 调试超时下界、列显隐数组形态索引错配与 TreePanel 宽度严格解析
+
+### 修复：后端（HTTP 调试器超时参数）
+
+- **`timeoutSecs=0` 构造零时长超时导致每次调试必然立即失败**（P1 可靠性）：`service/sys_http_debug_service.rs::precheck` 只做 `.min(MAX_TIMEOUT_SECS)` 上界钳制，没有下界；传入 `0` 得到 `Duration::ZERO` 交给 reqwest，无论目标多快都按超时返回。现改为 `.clamp(1, MAX_TIMEOUT_SECS)`（与 webhook、回放、录制命令的 `1..=30` 同尺），DTO 注释标明范围 1..=30，并补 `Some(0) => 1s` 的 precheck 断言。
+
+### 修复：前端（RightToolbar 数组列显隐与 TreePanel 宽度偏好）
+
+- **RightToolbar 对数组形态列按 `col.key` 查找/解析，与 transferData 的数组下标坐标系错配**（P2 功能失效）：复选框分支 `checkboxChange` 拿 `String(item.key) === String(index)` 查找，列 key 为字符串（如 `userName`）时永远找不到列导致勾选无反应；穿梭框分支 `dataChange` 对 `col.key` 做 `parseInt`，字符串键得 `NaN`，`data.includes(NaN)` 恒 false，勾选隐藏不了任何数组列。现复选框优先按整数下标取列并保留显式列 key 兜底，穿梭框改为用下标 Set 设置 `visible`，transfer 初始化也统一按下标写入；补数组列复选/穿梭回归测试。
+- **TreePanel 本地宽度偏好用 `parseInt` 部分解析脏存档**（P2 输入归一）：`getSavedWidth` 会把 `280abc`、`1e2`、`0x100`、`+260` 解析成合法宽度。新增纯函数 `TreePanel/widthStorage.ts::parseSavedTreeWidth`：trim 后仅接受纯十进制数字串、安全整数且落在 `[minWidth, maxWidth]`；组件改走该函数并补 3 条解析边界单测。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `precheck` 单测 1 passed；`service::sys_http_debug_service::tests::` 模块 13 passed，0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端变化面 3 文件 16 passed（RightToolbar 10、widthStorage 3、resizeInterrupt 3）；影响面 `persistResult.guard`/`persistResult`/`StepTable`/`useTableColumns` 4 文件 50 passed；提交后复跑变化面 16 passed；`eslint`、`prettier --check`、`npm run typecheck` 均 EXIT=0。
+
 ## 2026-12-17 — b557：报表统计天数窗口封顶、仪表盘布局与列宽偏好强转缺陷收敛
 
 ### 修复：后端（报表登录统计窗口边界）
