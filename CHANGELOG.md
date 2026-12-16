@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b551：xlsx 导入流式限额与解压预检、多上传根清扫与前端作用域销毁后迟到任务
+
+### 修复：后端（Excel 导入边界与上传多根清扫）
+
+- **xlsx 导入行数硬顶在整表物化之后才生效，Zip bomb 与稀疏列跨度无界放大**（P2 可靠性/安全）：`common/excel.rs::read_xlsx_rows_limited` 先用 `worksheet_range` 把首工作表整表物化为 `Range`，再逐行判断 `max_rows`；`Xlsx::new` 在流式读取前还会解压共享字符串等条目，上传层 5 MiB 只限压缩体积。现交付 calamine 前用 `zip::ZipArchive` 逐条目实际读取预检（条目 512、单条目与总量 32 MiB），超限 400；读取改为 `worksheet_cells_reader` + `next_cell()` 流式逐格，行跨度超过 `max_rows` 或列跨度超过新增 `MAX_IMPORT_COLUMNS=256` 立即 400，不再先铺平矩形；结束后按旧 `Range` 包围盒语义补空，保持调用方矩阵形状与既有回读兼容。双语 locale 新增 `content_too_large` 与 `too_many_columns` 文案，补齐预检、稀疏行/列、包围盒与接线静态守卫单测。
+- **上传目录分属不同父目录时，分片暂存跟随头像根且 `.tmp` 清扫漏掉通用树**（P2 可靠性）：`common/upload.rs` 的 `configured_upload_root` 只取 `avatar_dir` 父目录，`scheduler` 也仅对单根清扫。现新增 `configured_upload_roots` 按 `common_dir` 在前、`avatar_dir` 在后去重收集；主根改由 `common_dir` 派生（分片合并最终落点），新增同步/异步多根解析函数 `resolve_upload_roots` / `resolve_upload_roots_async`；`scheduler` 遍历全部根清扫 `.tmp`，并用 `TmpSweep::combine` 汇总计数（根状态取最坏档，任一不可读不被掩盖）；新增多根解析、去重与合并单测。
+
+### 修复：前端（组合式销毁后迟到任务）
+
+- **Retry-After 倒计时在作用域销毁后仍可被迟到回调重新起表**（P2 生命周期/可靠性）：`composables/useRetryAfterLock.ts` 的 `onScopeDispose` 清理已有 timer，但没有 disposed 标志；异步失败回调在卸载后调用 `startSeconds` 会重建无人清理的 `setInterval`。现增加 `disposed` 标志，销毁后 `startSeconds`/`startFrom` 直接返回 `false`，不再改 ref 或创建定时器。
+- **远程搜索在作用域销毁后仍回填在飞响应，迟到调用会重新发请求/起防抖 timer**（P2 生命周期/可靠性）：`composables/useRemoteOptions.ts` 的 `onScopeDispose` 只取消防抖，未让 `createLatestGuard` 失效；销毁后在飞坏响应与迟到 `search`/`searchDebounced` 仍写状态或发查询。现销毁时同步置 `disposed`、`guard.invalidate()` 并取消 pending 防抖，销毁后的 `search`/`searchDebounced` 直接返回已解决 Promise；新增在飞回填与迟到调度回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::upload::` 35 passed、`common::upload_chunk::` 37 passed、`common::excel::` 31 passed、`scheduler::` 53 passed（合计 156 passed，0 failed）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 2 个测试文件 32 passed（`useRetryAfterLock.test.ts` 16、`useRemoteOptions.test.ts` 16）；`npm run typecheck`、`npm run lint`、改动 4 文件 `prettier --check` 均 EXIT=0；提交钩子 lint-staged 备份已归档进 `refs/archive/lint-staged-backups` 并登记基线。
+- 全量测试按既定节流约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-551-2026-12-16.md`。
+
 ## 2026-12-16 — b550：上传暂存/清理根目录、合并取消重试与密码规则前后端对齐
 
 ### 修复：后端（上传根目录解析统一）
