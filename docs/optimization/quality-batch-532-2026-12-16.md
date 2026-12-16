@@ -87,10 +87,10 @@
 
 - 前端代码提交：`7d8d7468c4f07c398672c372da299fc1cdb85c3a` `fix(frontend,b532): guard empty api cache prefix and LF CSV formula`（4 文件，+52/−5）；前端树 `eaf376dad909de8396dbe7227a02d1502ba900df`。
 - 后端代码提交：`303aced6530535d7d5e33ed151155dc85f33d14e` `fix(backend,b532): match exact mount point in disk headroom probe`（1 文件，+27/−0）；后端树 `d0d5dd123b97a778d7c6068385c1f0807ec39e00`。
-- 根仓文档首次提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 根仓文档首次提交：`342514b4f9a8807f107d44eaba3fdf3fc9e2db32` `fix(b532): improve disk headroom mount match, CSV LF and cache prefix guard`（本台账 + `CHANGELOG.md` + 前端/后端子模块指针，4 文件 +123/−2，树 `87bb657a4e8da1a2c9f8e7de5f41546e65532302`）；本条回填实测值与悬挂基线后做第二次根仓文档提交。
+- 文档门禁：写文档后首跑 `python scripts\\run-gates.py --only doc --log _b532_docgate1.log` **7 把全 PASS**（docgate 107.7s、dupdoc 1.4s、docdeltasynth 11.1s、docdelta 0.7s、metricsdoc 0.8s、docnumsynth 1.9s、docnum 0.3s，共 124s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段与基线后复跑仍 7/7 PASS 且 11 把守卫全部 EXIT=0。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **19/2723** 个扫描文件（AST 缓存 0/52），重建 **45133 nodes / 94490 edges / 1715 communities**（b531 为 45114 / 94444 / 1685）；420 个已保存标签，1715 个社区按 hub 重命名 252 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`、2 个改动测试文件 `apiCache.test.ts` / `csv.test.ts` 无符号产出（0.02 MB）；`graphify-out/graph.json` **50,133,610 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计发现 1 枚新增不可达提交 `240eebd1902fd71c90895bdf24670a306de61837`（前端 lint-staged 备份，两父为提交前 HEAD `fb3e1d56` 与 index `b23ac232`，树 `eaf376dad909de8396dbe7227a02d1502ba900df`）；核对 `git rev-parse 240eebd^{tree}` 与提交后 `7d8d7468^{tree}` 逐字符相同、`git diff --name-only 240eebd 7d8d7468` 为空（0 文件）⇒ 备份未携带任何未提交内容。以旧归档 tip `71038e51220e5098a6c265f5571f1af81d817530` 与该枚为父生成归档包装 `a87e99bdff55be046667acceb3408a59f442e07e`（tree=HEAD 树），前移前端 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证旧 tip、本枚与 index `b23ac232` 均可达；基线 `dispositions` 补入该枚证据后运行 `python scripts\\dangling_audit.py --update-baseline`，前端归档段登记由 348 枚增至 349 枚；终态只读审计：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
@@ -101,4 +101,4 @@
 - 修改：`stepby-vue/src/utils/apiCache.test.ts`
 - 新增：`docs/optimization/quality-batch-532-2026-12-16.md`
 - 修改：`CHANGELOG.md`
-- 修改：`docs/optimization/dangling-audit-baseline.json`（如悬挂审计产生处置更新）
+- 修改：`docs/optimization/dangling-audit-baseline.json`（登记 b532 lint-staged 备份 `240eebd` 处置证据并更新归档基线）
