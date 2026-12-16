@@ -97,10 +97,10 @@
 
 - 前端代码提交：`80ac7c2173019344f85618fde7bfb98147c5b94d` `fix(frontend,b533): harden response interceptor and preserve download MIME`（7 文件，+118/−17）；前端树 `3d4c8f8564488787dd687f3f78e52b42d6fa7da1`。
 - 后端代码提交：`e6f7784ca1143cea7d1c593493a2d98da2249ccb` `fix(backend,b533): sanitize download names before inheriting extension`（1 文件，+81/−5）；后端树 `4c67a5431b9de19cc8ebd3fa69d14819dd8f624e`。
-- 根仓文档首次提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 根仓文档首次提交：`564b67df456d2579d6dbb5551524ba0840964281` `fix(b533): harden download names, response interceptor and error hub`（本台账 + `CHANGELOG.md` + 前端/后端子模块指针，4 文件 +137/−2，树 `f828c21a5c7e4be1c3a734bf6fcfb9846c22b1d0`）；本条回填实测值与悬挂基线后做第二次根仓文档提交。
+- 文档门禁：写文档后首跑 `python scripts\run-gates.py --only doc --log _b533_docgate1.log` **7 把全 PASS**（docgate 86.0s、dupdoc 1.0s、docdeltasynth 7.7s、docdelta 0.5s、metricsdoc 0.5s、docnumsynth 1.4s、docnum 0.2s，共 97s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**（手工守卫合计约 10.4s，md_table_guard 扫描 543 份、doc_entry_glue_scan 与 md_surface 均为 543 份、doc_delta_guard 采集本轮 2 份未提交 .md 新增 135 行删除 0 行）。回填后复跑 `python scripts\run-gates.py --only doc --log _b533_docgate2.log` **仍 7 把全 PASS**（docgate 4.5s、dupdoc 1.0s、docdeltasynth 10.7s、docdelta 0.7s、metricsdoc 0.7s、docnumsynth 1.8s、docnum 0.3s，共 20s），11 把手工文档守卫全部 **EXIT=0**。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **22/2724** 个扫描文件（AST 缓存 0/163），重建 **45154 nodes / 94541 edges / 1647 communities**（b532 为 45133 / 94490 / 1715）；419 个已保存标签，1647 个社区按 hub 重命名 240 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,189,040 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计发现 1 枚新增不可达提交 `bb8011b104aa1f0420190083201ced58ef8b7b4a`（前端 lint-staged 备份，两父为提交前 HEAD `7d8d7468c4f07c398672c372da299fc1cdb85c3a` 与 index `fc71562b894b0d7ac5522be4a4bc3c89ce02b733`，树 `3d4c8f8564488787dd687f3f78e52b42d6fa7da1`）；`git rev-parse bb8011b^{tree}` 与提交后 `80ac7c2173019344f85618fde7bfb98147c5b94d^{tree}` 逐字符相同、`git diff --name-only bb8011b 80ac7c2173019344f85618fde7bfb98147c5b94d` 为空（0 文件）⇒ 备份未携带任何未提交内容。以旧归档 tip `a87e99bdff55be046667acceb3408a59f442e07e` 与该枚为父生成归档包装 `2124e8c5b017bd2d83d680b6b4bc7cc70a5b346a`（tree=HEAD 树），前移前端 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证旧 tip、本枚与 index `fc71562b` 均可达；基线 `dispositions` 补入该枚证据后运行 `python scripts\dangling_audit.py --update-baseline`（旧归档段 349 枚 → 新 350 枚），终态只读审计：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，无新增不可达提交，审计绿灯（EXIT=0）。
 
 ## 9. 文件清单
 
@@ -114,4 +114,4 @@
 - 修改：`stepby-vue/src/plugins/download.test.ts`
 - 新增：`docs/optimization/quality-batch-533-2026-12-16.md`
 - 修改：`CHANGELOG.md`
-- 修改：`docs/optimization/dangling-audit-baseline.json`（如悬挂审计产生处置更新）
+- 修改：`docs/optimization/dangling-audit-baseline.json`（登记 b533 lint-staged 备份 `bb8011b` 处置证据并更新归档基线）
