@@ -131,12 +131,15 @@
 ## 8. 提交、悬挂提交与 graphify
 
 - 起点基线三仓 clean：根 `5fd700cfe031d5177a8efaa87bc67aa102cdf145`、后端 `22b809c4f0eeaf9dae82a46a42136aac840304cb`、前端 `b81ab5c2ecdb3db001ae66f4aca8b7498a40d35c`。
-- 后端代码提交 `979dc298e7650dcb967f63adad9658d3fd43fdfc` `fix(backend,b554): close key rotation fallback and harden IP/masking/path logs`（9 文件 +890/−116）。
+- 根仓首提交 `ec1c29eb2e21116e36356c45bd62b39716d1acb2` `docs(b554): record key rotation fallback, header/redaction and route/command fixes`（本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针）。
+- 后端代码提交 `979dc298e7650dcb967f63adad9658d3fd43fdfc` `fix(backend,b554): close key rotation fallback and harden IP/masking/path logs`（9 文件 +890/−116）；随后 rustdoc 门禁检出公开文档链接私有项，已改为纯文本并提交 `d5c3dec5b64fd7bd77f984cab76d87b0f3d751bd` `docs(backend,b554): avoid private intra-doc link in rotation fallback docs`（1 文件 +1/−1；仅文档注释，无行为变化）。
 - 前端代码提交 `db8955c88e8f6c3a78ae7ee440b48bf01b750f22` `fix(frontend,b554): preserve absolute child routes and queue forced command reloads`（4 文件 +141/−15）。
 - 前端横向补丁提交 `7ec29076c94dec42d62d953c90ab2395cf63ab3f` `fix(frontend,b554): reuse shared route path join in TopNav children menus`（2 文件 +56/−20）。
 - 悬挂提交审计：首次只读审计基线 43 枚无新增；两枚 lint-staged 备份 `a78b74497bfd372b16b69ee563918e482b6fe03b` 与 `628b24d21ad402cbf2b339c0b28ba65482dc5ffb` 均按树哈希尺核对（tree 分别等于对应前端提交整树 `c4b22e996954e501fbe4dc29ccfc1479c8f10426` 与 `f92cc788f3cf5f8a7e054477dbb9b33869cc9ecf`，diff 均为空），先后以旧归档 tip 为父生成包装 `b4f80d3a650f5971a17867d29a454bb23a6defd8` 与 `5bbd4d901e4f16c2a2c75f781e8907cd6212b485` 并前移 `refs/archive/lint-staged-backups`；两枚证据已写入 dispositions，`--update-baseline` 后 archived 段由 366 增至 368，只读审计维持 43 枚 EXIT=0。
 - graphify 已执行 `graphify update . *> _b554_graphify2.log`（EXIT=0，终态覆盖 TopNav 横向补丁）：增量重提取 12/2748 个扫描文件，重建 45758 nodes / 95459 edges / 1673 communities（b553 为 45733 / 95424 / 1691）；保留 404 saved labels，205 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
-- 首次文档门禁、收尾文档门禁与 11 项手工守卫结果见收尾记录。
+- 首次文档门禁（`python scripts\run-gates.py --only doc --log _b554_docgate1.log`）：PASS 6 / FAIL 1（docgate 因 `src/utils/crypto.rs` 公开文档链接私有函数 `decrypt_with_rotation_fallback` 触发 `rustdoc::private_intra_doc_links` 失败；dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum 通过）；修复该 rustdoc 链接后复跑 `_b554_docgate2.log`：**PASS 7 / FAIL 0 / UNRUN 0**（docgate 93.5s、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum 合计 106s，EXIT=0）。
+- 11 项手工守卫逐项运行并打印 EXIT：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py` 全部 EXIT=0（日志 `_b554_guard_*.log`）。
+- 收尾文档门禁（`_b554_docgate3.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（20s，EXIT=0，docgate 5.3s、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum）；收尾 11 项手工守卫全部 EXIT=0（日志 `_b554_guard_final_*.log`）；终态以根仓最终文档提交为准。
 
 ## 9. 文件清单
 
