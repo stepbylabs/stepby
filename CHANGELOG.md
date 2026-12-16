@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b544：出站 HTTP 响应体流式硬上限与 tar.gz 解压炸弹防护
+
+### 修复：后端（出站 HTTP 响应体与 IP 库归档解压）
+
+- **多处出站响应体整段读入内存无上限**（P1 安全/可靠性）：`ip_location_service.rs` 的 P3TERX/MaxMind mmdb 下载直接 `response.bytes().await`；`sso_handler.rs` 同意页 logo 代理先 `resp.bytes().await` 再判断 256 KiB 上限；`sys_oauth_service.rs::exchange_token` 的令牌响应无上限且非 2xx 分支整段写日志；`common/upload_scan.rs` 成功响应 `resp.text().await` 无上限；`storage/s3.rs::list_all` 的 ListObjectsV2 XML 无上限。现新增公共 `common::http_body_limit::read_response_limited` 流式限长读取（先查 `Content-Length`，再逐 chunk 用 `checked_add` 累加，超限立即中止），按业务设硬上限（logo 256 KiB、扫描 256 KiB、OAuth token 1 MiB、S3 列表 8 MiB、IP 下载 256 MiB）；OAuth 错误日志同时走 `mask_and_clip` 遮蔽截断，并新增 4 条单测含本机 HTTP 服务验证。
+- **IP 库 tar.gz 解压无上限且阻塞 Tokio worker**（P1 安全/可靠性）：`extract_mmdb_from_tar_gz` 对 `.mmdb` 条目 `read_to_end` 无上限，解压炸弹可无限膨胀；同步解压还在 async 上下文中占住执行器线程。现新增 `extract_mmdb_from_tar_gz_limited`：`GzDecoder.take` 限制总解压流 512 MiB、`.mmdb` 条目 `take(max+1)` 限制 128 MiB、跳过非普通文件并拒绝空条目；解压移入 `spawn_blocking`，新增 3 条单测覆盖合法、条目超限、总流超限/缺条目/空条目。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::http_body_limit::tests` 4 passed、`service::ip_location_service::tests` 10 passed、`common::upload_scan::tests` 4 passed、`service::sys_oauth_service::tests` 18 passed、`storage::s3::tests` 12 passed、`handler::sso_handler::tests` 5 passed、`like_escape_tests` 9 passed、`first_attribute_wins_limitation_is_pinned` 1 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0。
+- 本轮无前端改动；全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-544-2026-12-16.md`。
+
 ## 2026-12-16 — b543：AK 时间戳溢出防护、验证码空结果 fail-closed 与 macOS 快捷键变体修复
 
 ### 修复：后端（开放接口验签与验证码链路）
