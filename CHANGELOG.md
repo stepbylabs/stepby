@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b532：挂载点精确匹配余量探针、CSV 公式 LF 前缀对齐、空前缀缓存失效防护
+
+### 修复：后端（磁盘余量探针）
+
+- **目标路径恰为挂载点本身时取错分区余量**（P2）：`common/disk_space.rs::mount_prefix_matches` 在 `probe_key` 等于非根挂载点（如 `/data`）时因长度越界判不匹配，回落到 `/` 根分区余量；数据盘将满时备份余量闸会误放行（写到 ENOSPC），根盘小而数据盘大时又会误拦合法备份。现先判精确相等即命中，仍保持 `/database` 不被 `/data` 误匹配与最长前缀选择。
+
+### 修复：前端（CSV 导出 / API 缓存）
+
+- **前端 CSV 导出漏掉 LF 开头的公式前缀**（P1 安全）：`utils/csv.ts::DANGEROUS_PREFIX` 缺少 `\n`，与后端 `audit::handler::csv_escape` 在 b317 已补齐的七类危险前缀不一致；AI 查询结果导出 CSV 时，换行开头后跟公式的单元格不会被前缀单引号中和。现同步补入 LF，保持“先中和再 RFC 4180 加引号”顺序与后端同口径。
+- **空前缀缓存失效退化为全站清缓存**（P2）：`utils/apiCache.ts::invalidateByPrefix` 对空前缀 `''` 会命中全部 key、删除全部缓存与在途 pending 并递增全局代次，等价隐式清空。现对非字符串/空前缀直接 no-op，不删缓存也不推进代次；显式全清仍走 `clearAllApiCache`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib disk_space` **8 passed**（新增精确挂载点判据）；`cargo test --lib sys_backup_service` **29 passed**；`cargo check --lib` 与 `cargo clippy --lib -- -D warnings` 均 EXIT=0；`cargo fmt -- --check` PASS。
+- 前端变化面 `csv.test.ts` 15 + `apiCache.test.ts` 27 = **2 files / 42 tests passed**；影响面 `user.test.ts` **23 passed**；`eslint` 与 `prettier --check` 改动 4 文件 PASS。
+- 全量测试按每十轮一次约定未跑；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-532-2026-12-16.md`。
+
 ## 2026-12-16 — b531：指定时区墙钟星期口径、存储 JSON 写与空前缀删除防护
 
 ### 修复：前端（时间格式化 / 存储通道）
