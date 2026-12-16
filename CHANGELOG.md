@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b541：数据权限档位白名单、畸形 XFF 链与时间/树工具边界修复
+
+### 修复：后端（数据权限聚合与客户端 IP 信任链）
+
+- **历史脏档位覆盖合法数据权限角色**（P1 正确性）：`common/data_scope.rs::min_data_scope` 只做 `i32::parse` 取最小，未复用同文件 `is_valid_data_scope` 白名单，库中 `0`、负数、`02`、`+1` 等可解析脏值会把合法 `1..=5` 档位压成兜底最窄权限，导致部门、角色、用户与流程权限范围意外收窄。现聚合前按白名单过滤，非法值全部忽略（全脏返回 `None`），并补 `0/-1/6/9/02/+1/空白` 组合回归测试。
+- **畸形 X-Forwarded-For 链被部分采信导致客户端 IP 可伪造**（P1 安全）：`utils/ip.rs::extract_client_ip` 旧逻辑对无法解析的 token 直接跳过继续向左取值，`spoof, garbage` 会越过可信代理边界返回最左侧伪造地址，污染登录 IP、限流键、操作日志与审计。现要求整条 XFF 全部 token 严格解析成功才采信；任一为空或非法即整链回退 X-Real-IP/peer，合法链的右向左跳可信代理逻辑不变，并新增畸形链回归测试。
+
+### 修复：前端（时间戳前导零与树构建健壮性）
+
+- **10 位带前导零秒级时间戳被误当毫秒**（P2 正确性）：`utils/stepby.ts::parseDateInput` 纯数字串先 `parseInt` 抹掉前导零，导致 `0123456789` 被当作 9 位毫秒落到 1970，且毫秒结果恰为 10 位时存在二次乘 1000 风险。现按 trim 后原始字面长度判定 10 位秒级并单次换算、直接构造 Date 校验有效，补 5 条含前导零与空白用例。
+- **树构建遇原型链键或非数组 children 崩溃**（P2 可靠性）：`utils/stepby.ts::handleTree` 使用普通对象映射 `String(id)`，`__proto__`/`toString`/`constructor` 会触发原型 setter 或命中原型函数，truthy 非数组 `children` 在 `push` 时抛 TypeError。现改用 `Map`，跳过 null/非对象脏项，并按 `Array.isArray` 保留合法数组、归一非法 children，补 4 条回归用例。
+
+### 判据（变化面 + 影响面）
+
+- 后端模块单测：`common::data_scope::tests` 7 passed、`utils::ip::tests` 6 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 且零 warning。
+- 前端变化面 2 个测试文件 80 tests passed（`stepby.time.test.ts` 46、`stepby.dictTree.test.ts` 34）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；前端 pre-commit 新 lint-staged 备份已合并进 `refs/archive/lint-staged-backups` 并登记悬挂审计基线，悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-541-2026-12-16.md`。
+
 ## 2026-12-16 — b540：Windows 网络共享磁盘余量、容量单位与前端工具边界修复
 
 ### 修复：后端（Windows verbatim UNC 挂载点匹配与大容量单位）
