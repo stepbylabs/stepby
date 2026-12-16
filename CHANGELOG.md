@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b552：后端原子写入异步化与口令天数饱和、前端通知回滚/标签页/错误监控边界
+
+### 修复：后端（异步私有落盘与口令过期边界）
+
+- **Windows 异步私有写退回同步落盘并缺少并发 rename 竞争重试**（P2 可靠性）：`common/atomic_write.rs::write_atomic_private_async` 在 `cfg(not(unix))` 下直接调用 `write_atomic_sync`，把备份加密产物/恢复临时明文的写盘与 `fsync` 跑在 tokio worker 线程上，且 Windows 并发替换目标时的 `ACCESS_DENIED`/`SHARING_VIOLATION` 没有异步重试。现统一改用 tokio 原语：`tokio::fs::OpenOptions`（Unix 保留 `0600` 私有权限）、`write_all`、`sync_all`、`tokio::fs::rename` 配 `RENAME_RETRY_LIMIT=64` 有界重试与 `tokio::time::sleep(1ms)` 非阻塞退避，失败清理 `.tmp`；新增并发原子写、失败清理与禁止同步回落/阻塞 sleep 的静态守卫测试。
+- **口令过期天数乘法可溢出绕过判据**（P2 可靠性/安全）：`common/pwd_policy.rs::password_expired` 用 `days * SECONDS_PER_DAY` 计算阈值，极大天数在 debug panic、release 回绕成负数误判。现改为 `days.saturating_mul(SECONDS_PER_DAY)`，新增 `i64::MAX` 饱和回归单测。
+
+### 修复：前端（通知并发回滚、标签页持久化与错误监控隔离）
+
+- **通知 store 刷新与乐观已读在并发/换号下互相覆盖**（P2 一致性/隐私）：`store/modules/notice.ts` 的旧会话刷新收尾会熄灭新会话 loading；`markRead`/`markBatchRead` 的失败回滚不判期间刷新落地会旧快照倒回，重复批量 ID 多扣未读，`markAllUnreadRead` 换号后仍驱动新会话刷新。现新增 `stateVersion` 并在刷新成功/清空时递增，收尾移入 `alive()`；已读回滚仅在 epoch 与 version 均未变时执行，批量去重并只回滚本批条目，换号后跳过补刷。
+- **标签页 `updateVisitedView` 不持久化且不同步 iframe 条目**（P2 一致性）：现更新后调用 `saveVisitedViews` 持久化新 fullPath/query/meta，并按 key 同步 `iframeViews`。
+- **资源错误去重表可突破 500 上限**（P2 可靠性）：`utils/frontendErrorReporter.ts` 新增 `MAX_REPORTED_ASSETS=500`，过期重报刷新插入顺序，超上限按 `Map.keys()` 插入顺序 FIFO 淘汰最旧项，`reset()` 同步清空。
+- **错误监控快照共享引用且 transport 抛错中断主链**（P2 可靠性）：`utils/errorHub.ts` 的 `issues`、订阅初始回调、每次 emit 与 record/report 返回均改为独立逐项克隆；`utils/errorReporter.ts` 用 `try/catch` 隔离 transport 同步抛错，保证 `errorHub.record` 继续执行；补齐资源上界、订阅者隔离与 transport 回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::atomic_write::` 11 passed、`common::pwd_policy::` 9 passed（合计 20 passed，0 failed）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 5 个测试文件 98 passed（`errorReporter.test.ts` 2、`errorHub.test.ts` 23、`notice.test.ts` 24、`frontendErrorReporter.test.ts` 17、`tagsView.test.ts` 32）；`npm run typecheck`、`npm run lint`、改动 10 文件 `prettier --check` 均 EXIT=0；提交钩子 lint-staged 备份已归档进 `refs/archive/lint-staged-backups` 并登记基线。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-552-2026-12-16.md`。
+
 ## 2026-12-16 — b551：xlsx 导入流式限额与解压预检、多上传根清扫与前端作用域销毁后迟到任务
 
 ### 修复：后端（Excel 导入边界与上传多根清扫）
