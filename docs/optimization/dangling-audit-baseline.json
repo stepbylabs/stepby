@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T10:49:08Z",
+  "generatedAt": "2026-12-16T11:22:05Z",
   "repos": {
     "": [
       {
@@ -459,6 +459,7 @@
         "67ad532af50301299c562ed766c3a86fa08486de",
         "6a9db8bcae25b53da3bb50255c4b8e93210a2907",
         "6acadb5c0cea3afed5d111a2798e2b0a0ff76b38",
+        "6b3dcecad5ad92bdd747a1159dc01bcd3ba567b9",
         "6be5bdb77f42f4e7629288af3fe1e774d3100b11",
         "6c11ed041047d71ca62115e9f064f8d4d626a995",
         "6d9c976eba6f76b758ed8ecf7be29e25f822899d",
@@ -1100,6 +1101,7 @@
     "7de1ad48317024cbf6de42d301483a6f26af849b": "b542 提交 stepby-vue（09ebcfd7）时 lint-staged 留下的备份 7de1ad4（WIP on main: 5febb473），两父为提交前 HEAD 5febb4739f06b3147a2a3a8cc04ad730cf6c5935 与 index bc825b10c6d2a20e2d23b6fb851aedde62358ce3；其 ^{tree}=a8bf65580168578e430043393683020c48ca38b1 与提交后 HEAD 09ebcfd7cc84b816b87b32f2c67358ff5e5bcd8f 的 ^{tree} 逐字符相同，git diff --name-only 7de1ad48 09ebcfd7 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 629b00894fd096ff824203829422bc3288115a30 与本枚为父生成归档包装 3d4dd3cccf110e469b62cfcd74da3b73cf409721（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
     "cee113deecb0d31a436e498ce080188c95096f1f": "b542 后端提交因修正 rustdoc 私有链接（模块文档中的 [`SAFE_STYLE_PROPERTIES`] 改为纯反引号文本）执行 git commit --amend：旧提交 cee113deecb0d31a436e498ce080188c95096f1f（树 aa31a3e81f078b944f1b36f418f1f0be1fc1d07a）被最终提交 26b657174dc3bd066523d81cfeae9a47dfb5a9c4（树 17bbc69b7670cc265f95d1817d8e6151776e0e14）取代；git diff --stat cee113de 26b65717 仅为 src/utils/sanitize.rs 1 行文档注释的链接写法（1 insertion / 1 deletion），两文件的全部代码与测试逐字相同，新提交为完整超集且已由根仓最终提交的 gitlink 指向，旧提交零独有内容。",
     "1315bf08cd068e0d857ecf65fd1c35277afe4147": "b543 提交 stepby-vue（0cd9b6e7）时 lint-staged 留下的备份 1315bf08（WIP on main: 09ebcfd7），两父为提交前 HEAD 09ebcfd7cc84b816b87b32f2c67358ff5e5bcd8f 与 index 0835b6150a29090386831634f88399e66e96c7ff；其 ^{tree}=ee405ec9f48f3ae68f7965ff54da85f00d43e9e1 与提交后 HEAD 0cd9b6e7f1970276630418976d1b0c5147b6297c 的 ^{tree} 逐字符相同，git diff --name-only 1315bf08 0cd9b6e7 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 3d4dd3cccf110e469b62cfcd74da3b73cf409721 与本枚为父生成归档包装 00c52f528eb5b348a9c2135c18e266bad1effc6d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
-    "efc31d0d089b2d2e603bd3df664449b85601f3a5": "b545 提交 stepby-vue（e543bbed）时 lint-staged 留下的备份 efc31d0d（WIP on main: 0cd9b6e），两父为提交前 HEAD 0cd9b6e7f1970276630418976d1b0c5147b6297c 与 index 11e900500778015499869c04820b6a4542b6fb99；其 ^{tree}=9789187927ad9a4afcd13eec3d4db8246973bfc9 与提交后 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 的 ^{tree} 逐字符相同，git diff --name-only efc31d0 e543bbed 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 00c52f528eb5b348a9c2135c18e266bad1effc6d 与本枚为父生成归档包装 d4c316f4f9c361d5e2b8042a9b50edc320b4a263（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。"
+    "efc31d0d089b2d2e603bd3df664449b85601f3a5": "b545 提交 stepby-vue（e543bbed）时 lint-staged 留下的备份 efc31d0d（WIP on main: 0cd9b6e），两父为提交前 HEAD 0cd9b6e7f1970276630418976d1b0c5147b6297c 与 index 11e900500778015499869c04820b6a4542b6fb99；其 ^{tree}=9789187927ad9a4afcd13eec3d4db8246973bfc9 与提交后 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 的 ^{tree} 逐字符相同，git diff --name-only efc31d0 e543bbed 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 00c52f528eb5b348a9c2135c18e266bad1effc6d 与本枚为父生成归档包装 d4c316f4f9c361d5e2b8042a9b50edc320b4a263（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
+    "6b3dcecad5ad92bdd747a1159dc01bcd3ba567b9": "b546 提交 stepby-vue（3225e085）时 lint-staged 留下的备份 6b3dcec（WIP on main: e543bbed），两父为提交前 HEAD e543bbed8aaa8be248514de0f783ae0731bec5e6 与 index 53af9253871a7cf004739e0b29e2788e7d969833；其 ^{tree}=8372cbe97801089f808629a00a9eb66450ab75ef 与提交后 HEAD 3225e0851276e570a9e9dc8986cd775787c0375b 的 ^{tree} 逐字符相同，git diff --name-only 6b3dcec 3225e085 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip d4c316f4f9c361d5e2b8042a9b50edc320b4a263 与本枚为父生成归档包装 4b6a75f4c2181cc14232cb7d12b5d4951395f3a3（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。"
   }
 }

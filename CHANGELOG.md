@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b546：异步响应作废复核、Accept-Language 边界与容量展示单一实现
+
+### 修复：后端（语言协商边界与文件/日志容量展示）
+
+- **Accept-Language 前缀回退越过语言子标签边界且 NaN q 破坏排序**（P2 正确性）：`middleware/locale.rs::negotiate` 用 `starts_with("zh")`/`starts_with("en")` 会把 `zhx`、`enx` 等非中文/英文标签误匹配；非有限 q（如 `NaN`）进入 `partial_cmp` 退化为 Equal 使排序不确定。现前缀匹配改为整标签相等或 `zh-`/`en-` 边界，q 解析过滤非有限值并按既有畸形 q 契约回退 1.0；新增边界与 NaN 回归单测。
+- **文件列表与日志列表容量格式仍各留一份 TB 封顶副本**（P2 一致性/UX）：`handler/file_handler.rs` 与 `handler/monitor_log_handler.rs` 的私有 `format_file_size` 单位表止于 TB，超过 1024 TB 仍输出超大 TB 数值，与 b540 扩展到 PB/EB 的共享 `common::disk_space::human_bytes` 和前端口径漂移。现删除两份副本，两个 handler 的 `fileSizeStr` 统一调用 `human_bytes`。
+
+### 修复：前端（异步作废与图表重绘竞态）
+
+- **快捷命令轮询在 getRun 在途期间被作废后仍落终态通知**（P2 正确性/UX）：`composables/useCommandRun.ts::runAndWatchInner` 在 `await getRun(...)` 恢复与 `catch` 分支未复核 `guard.isCurrent(ticket)`，切页/卸载触发 `invalidate()` 后迟到成功仍调 `onProgress` 并产 outcome，迟到失败仍落 `error` outcome 触发通知。现两条恢复路径均先判票，作废后静默返回 `{ started: true }` 无 outcome；新增 2 条迟到成功/迟到失败回归测试。
+- **报表图表卡并发重绘时旧 option 晚到覆盖新图**（P2 正确性/UX）：`views/report/components/ChartCard.vue::renderEcharts` 在 `await getChart(el)` 前构建 option，返回后未复核重绘票号与容器归属；属性面板快速改字段/切图型时旧重绘晚到会覆盖新图，分支切走还可能记错 `lastChartEl`。现新增独立 `renderGuard`，在 await 后要求票仍当前且 `chartRef` 仍为同一容器才设置 option，卸载时同步作废；新增字段快改乱序回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`middleware::locale::tests` 18 passed、`common::disk_space::tests` 9 passed、`handler::monitor_log_handler::tests` 3 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 3 个测试文件 38 passed（`useCommandRun.test.ts` 16、`chartCardFailure.test.ts` 11、`latestRequest.guard.test.ts` 11）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-546-2026-12-16.md`。
+
 ## 2026-12-16 — b545：分片上传入站字段边界与前端搜索高亮/外链协议相对地址修复
 
 ### 修复：后端（分片上传与原始文件名边界）
