@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b556：报表看板/数据集部分更新保护、图表行列对齐与强转缺陷、文件管理上传校验收敛
+
+### 修复：后端（报表看板/数据集编辑可选字段）
+
+- **看板/数据集编辑未传 `status` 或 `remark` 时被无条件覆盖**（P1 正确性）：`service/report_dataset_service.rs` 的 `save_dashboard` 与 `edit_dataset` 把可选字段直接写成默认 `"0"` / `Set(dto.remark)`。设计器保存载荷不含 `remark`，每次保存都会清空既有备注；只改布局/SQL 的调用还可能把停用看板/数据集悄悄改回启用。现两处在更新前保存 `existing_status`/`existing_remark`，未传保留现值，显式空串仍可清空备注，新建路径仍默认启用 `"0"`；补充两条 `migrated_db` 隔离库回归测试。
+
+### 修复：前端（报表设计器与文件管理上传）
+
+- **图表标签与数值分别过滤导致行错位、缺失值被 `Number()` 静默转成 0/1**（P1 可视化正确性）：`views/report/designer/chartOption.ts` 改为按行成对提取 `pickPairs`，逐行同步校验标签非空与数值有限；bar/line/pie 不再错位，pie 单行坏值不再整图消失；`null`/空串/空白/布尔不再被转成 0/1；gauge 与 stat 明确取首行，首行无效返回空态而不是跳到下一行或造 0。
+- **布局清洗用 `Number(raw)` 放行布尔/数组/浮点/空串**（P2 输入归一）：`views/report/designer/canvasLayout.ts` 新增 `toFiniteNumericInput`/`toPositiveInt`，`datasetId` 只接受正整数（含数字串，与后端 `as_i64 > 0` 同尺），`clampSpan` 对非法/非正值回退缺省 12；补充脏 JSON 清洗用例。
+- **文件管理页扩展名与 MIME 校验存在伪装缺口**（P2 上传校验）：`views/system/file/index.vue` 不再用 `split('.').pop()`（裸名 `pdf`/隐藏文件 `.pdf` 被放行），接入 `uploadPolicy` 的 `isAllowedFileExtension`；MIME 从「属于任意允许 MIME」改为与扩展名映射精确一致的 `isMimeTypeCompatible`（空 MIME 仍放行），`evil.pdf` 报 `image/png` 不再通过；新增纯函数测试与页面接线静态守卫。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测 `preserves_omitted_status_and_remark` 2 passed；模块 `report_dataset_service::tests::` 19 passed，0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端变化面 3 文件 32 passed（`uploadPolicy.test.ts` 8、`file/uploadPolicy.guard.test.ts` 2、`canvasLayout.test.ts` 22）；影响面 FileUpload/ImageUpload 复跑合计 43 passed；`eslint`、`prettier --check`、`npm run typecheck` 均 EXIT=0。
+
 ## 2026-12-17 — b555：字典写侧默认值/部分更新/旗标值域与前端上传策略、排序生命周期收敛
 
 ### 修复：后端（字典写侧数据契约）
