@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T22:48:00Z",
+  "generatedAt": "2026-12-16T02:19:46Z",
   "repos": {
     "": [
       {
@@ -308,6 +308,7 @@
         "03ef308c88894c8ca6907e34966df2f812ed460c",
         "0472b6850894a7edb6a8690803c1a7be8d736a80",
         "049807aafc93ef8893dcd1134b2a2615de4e05e9",
+        "06cb7d46406f75e4b8004f4bba728f68d34676f3",
         "070be813a646f295c9389429e7c8f8b76641c28d",
         "074ac153f95eef64ea344b6a8de5159d2e9f44bd",
         "08a0ab3cb28982bf63894f007832a3c86d6cfe66",
@@ -652,6 +653,7 @@
   "method": "git fsck --dangling --no-reflogs（只读，不带 --lost-found）；可达性一律 --branches --tags，绝不用 --all（refs/stash 会把被审对象算进参考集合，b86 §12 实测）；archived 段的引用逐枚 rev-list 核对",
   "note": "本基线记录的是'已做过内容回查、确认无内容缺失'的不可达提交集合；新增一枚必须先做 b86 §12 那套分层核对，并把逐枚证据写进 dispositions。清理（git gc --prune）不可逆，须人工裁定（b86 N-5）。",
   "dispositions": {
+    "06cb7d46406f75e4b8004f4bba728f68d34676f3": "b528 提交前端 8277b7c 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse 06cb7d4^{tree} 与 HEAD 8277b7c^{tree} 逐字符相同（f87ae2b963ca4935e0d6c666acc3626f20ee00b7），git diff --name-only 06cb7d4 8277b7c 为空 ⇒ 无独有内容缺失；已以旧归档 tip 3db477f 与本枚为父生成归档包装 07b3369（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
     "5cb2b06567e11eb97174cfa206d449a7c499c091": "b489 根仓首次提交：随后两次 amend 分别补入 axum 终版指针（459c3ac）与台账终点行；与最终 b4e1504 的差异仅 docs/optimization/quality-batch-489 的 3 行头部/说明与 submodule 指针，正文与源码改动已完整落地最终提交，无独有内容缺失。",
     "bba1ab16bedce00cbda1e40b80b2c5805935efea": "b489 axum 提交 amend 前的版本：与最终 459c3ac 仅差 tests/openapi_export_pagination.rs 的 $ref 解析改进（17+/10−，让 flow 的 $ref 请求体也进入分页断言）；改进已包含在最终提交，其余 13 个文件逐字节相同，无独有内容缺失。",
     "fdfa4290bb9f5248dbf5c8d9abacb9400af47944": "b489 根仓提交 amend 前的版本：与最终 b4e1504 仅差台账头部的终点提交号一行（补上 axum 459c3ac / 根 fdfa429 的显式记录），文档正文与基线内容已完整落地最终提交，无独有内容缺失。",

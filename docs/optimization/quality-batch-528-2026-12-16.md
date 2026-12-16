@@ -104,10 +104,10 @@
 
 - 后端代码提交：`412906dd76f5ffa0e9afc86dbf7ff4d5697505bd` `fix(backend,b528): reject letters in phone normalization before stripping`（1 文件，+40/−0）；后端树 `35504e8ce083ea686d72613bbfe3f022e483992a`。
 - 前端代码提交：`8277b7c4b75a1b786fde58e62f0113999e076502` `fix(frontend,b528): align cron preview with Quartz dow and fail-closed phone normalization`（4 文件，+85/−15）；前端树 `f87ae2b963ca4935e0d6c666acc3626f20ee00b7`；提交钩子 lint-staged 执行 eslint --fix 与 prettier --write，备份提交见悬挂审计。
-- 根仓文档首次提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 根仓文档首次提交：`2d95ad022c828d7ebc80008dc43988ef82f8abb1` `fix(b528): harden phone validation and align cron preview with Quartz dow`（本台账 + `CHANGELOG.md` + 后端与前端两个子模块指针，4 文件 +135/−2，树 `931c8d907f0dd3b296c9fb5823ef9d7e0f2e0c60`）；本条实测值及悬挂基线回填后再做一次根仓文档提交。
+- 文档门禁：写文档后执行 `python scripts\\run-gates.py --only doc` 首跑 **7 把全 PASS**（docgate 129.0s、dupdoc 1.2s、docdeltasynth 6.8s、docdelta 0.5s、metricsdoc 0.9s、docnumsynth 1.4s、docnum 0.2s，共 140s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段与基线后复跑仍 **7/7 PASS** 且 11 把守卫全部 **EXIT=0**。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **18/2719** 个扫描文件（AST 缓存 0/51），重建 **45045 nodes / 94430 edges / 1690 communities**（b527 为 45025 / 94399 / 1676）；425 个已保存标签，1690 个社区按 hub 重命名 251 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个代码文件无符号（`stepby-vue/src/utils/phone.test.ts`）；`graphify-out/graph.json` **50,049,766 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计因前端提交 8277b7c 触发 lint-staged 新增 1 枚备份提交 `06cb7d46406f75e4b8004f4bba728f68d34676f3` 判红；核对其 `^{tree}` 与 HEAD 8277b7c 的 `f87ae2b963ca4935e0d6c666acc3626f20ee00b7` 逐字符相同、`git diff --name-only` 为空，确认无独有内容缺失后以旧归档 tip 3db477f 与本枚为父生成归档包装 `07b3369ef3122854da550ed7a0720b676e9c3750`，前移 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 核对可达；补 dispositions 后 `--update-baseline` 更新基线。复核输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，归档引用覆盖 archived 段登记的 **346 枚**，baseline 无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
@@ -118,3 +118,4 @@
 - 修改：`stepby-vue/src/utils/cronPreview.test.ts`
 - 新增：`docs/optimization/quality-batch-528-2026-12-16.md`
 - 修改：`CHANGELOG.md`
+- 修改：`docs/optimization/dangling-audit-baseline.json`
