@@ -102,7 +102,15 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待本轮提交后补充：后端提交哈希与树、根仓首次/收尾提交哈希与树、文档门禁与 11 项手工守卫结果、悬挂审计结果（含 lint-staged 备份处理）、graphify 结果。
+- 代码提交已完成：
+  - 后端 `affc2470249778cd75d2920aed97b1e5647b0ba9` `fix(backend,b544): cap outbound HTTP bodies and tar.gz extraction`（7 文件 +363/−32，树 `da4f6edc3359ada5a8301d1a227874b6625b3e92`）。
+  - 前端本轮无改动，保持 `0cd9b6e7f1970276630418976d1b0c5147b6297c`，未触发前端 pre-commit，无新增 lint-staged 备份。
+- 悬挂提交审计：`python scripts\dangling_audit.py` 只读核查根仓 11 枚、后端 5 枚、前端 26 枚合计 42 枚，EXIT=0 无新增；归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 358 枚提交，本批无新增悬挂，无需更新 `dangling-audit-baseline.json`。
+- graphify 已执行 `graphify update . *> _b544_graphify.log`（EXIT=0）：增量重提取 20/2737 个扫描文件（AST cache 0/52），重建 45481 nodes / 94867 edges / 1676 communities（b543 为 45436 / 94806 / 1665）；保留 413 saved labels，259 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b544_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，152s）**；docgate 137.7s、dupdoc 1.3s、docdeltasynth 9.3s、docdelta 0.6s（采集本轮未提交 2 份 `.md`，新增 130 行）、metricsdoc 0.8s、docnumsynth 1.7s、docnum 0.2s 全部通过。
+- 11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）在首次门禁时全部 EXIT=0。
+- 根仓首次提交 `cbbb96f95d7f3c6eca76cc144590d7d1c207c76c` `fix(b544): cap outbound HTTP bodies and tar.gz extraction`（3 文件 +130/−1，树 `968caaec0aa931d7308b4412de9659e2a34e86e2`），含本台账、`CHANGELOG.md` 与后端子模块指针。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b544_docgate2.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，199s）**；docgate 185.1s、dupdoc 1.1s、docdeltasynth 9.4s、docdelta 0.9s、metricsdoc 0.9s、docnumsynth 1.7s、docnum 0.3s 全部通过；11 项手工守卫在收尾差异上复跑全部 EXIT=0。收尾文档提交后核对三仓 clean，且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 的 gitlink 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
