@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b559：SSO 客户端编辑可选字段回退与各服务编辑路径 remark 数据丢失
+
+### 修复：后端（SSO 客户端与编辑接口部分更新）
+
+- **SSO `edit_client` 未回传可选字段被重置为默认值/清空**（P1 正确性/身份连续性）：`service/sso_service.rs::edit_client` 注释承诺“算法与 subject 类型可选更新（未回传保留原值）”，但把 `None` 直接交给 `normalize_id_token_alg`/`normalize_subject_type`，只改名称的 PUT 会把 HS256 重置为 RS256、pairwise 重置为 public，并清空 sector_identifier_uri/logo_uri/remark、丢掉 refresh_token。现改为未传保留原值，显式传入仍校验并生效，显式空串仍清空；补真迁移库回归测试验证保留与显式清空两条路径。
+- **多个服务编辑路径未传 `remark` 时清空既有备注**（P1/P2 数据丢失）：通知公告、岗位、消息渠道/模板、定时任务、WebHook、第三方登录提供方、报表/订阅、流程定义与代码生成表编辑均已对其他可选字段做部分更新保护，却仍无条件 `Set(dto.remark)`。现统一在消费 `existing` 前快照 `existing_remark`，未传保留现值、显式空串仍清空；补通知与岗位真库回归测试，并清理代码生成表编辑中重复的 `update_by`/`update_time` 赋值。
+
+### 判据（变化面）
+
+- 后端新增定向测试 3 项均 passed；受影响模块测试 9 个合计 166 passed、0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。前端本轮只读扫描无改动；完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+
 ## 2026-12-17 — b558：HTTP 调试超时下界、列显隐数组形态索引错配与 TreePanel 宽度严格解析
 
 ### 修复：后端（HTTP 调试器超时参数）
