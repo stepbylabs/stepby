@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b527：流程图端点与默认边校验、自定义数据权限解析、Excel 工作表名净化
+
+### 修复：后端（流程图 / 数据权限 / Excel 导出）
+
+- **流程图 `end` 出边与多默认边造成死分支/路由歧义**（P1）：`FlowGraph::validate` 此前放行 `end → approve`，BFS 把后续节点误算为可达，而 `route_graph` 到 `end` 即停止导致审批永不执行；同一节点多条无条件出边也只采用声明序第一条。保存期现拒绝指向 `start`、从 `end` 出发以及同节点多条无条件默认出边，并新增对应单测。
+- **字符串条件值配有序比较符保存成功但提交必失败**（P2）：`EdgeCondition::validate` 对字符串值只允许 `=` 与 `!=`，与 `evaluate` 的 fail-closed 语义对齐，错误提前到流程图保存期。
+- **自定义数据权限残缺 AND 被静默接受**（P1）：`split_and_fragments` 丢弃空片段，`status = '0' AND  AND dept_id = 1` 被解析成两条有效条件；改为保留空片段交由 `parse_single` 拒绝，连续/首尾残缺 `AND` 均返回解析错误。
+- **自定义数据权限合法字面量被关键字黑名单误拒**（P2）：`parse_single` 原对整条片段大写后查 `SELECT`/`OR`/括号/逗号等，`'Rock OR Roll'`、`'SELECT'`、`'Acme (Beijing), Ltd.'` 均被误判注入；新增引号感知扫描仅检查字面量外文本，值仍参数化绑定，注入载荷照常拒绝。
+- **Excel 工作表名首尾单引号与控制字符导致导出 500**（P2）：`sanitize_sheet_name` 增加首尾单引号剥离、控制字符替换、截断后二次剥引号与 `Sheet1` 兜底，两个 `set_name` 入口同步受益。
+
+### 判据（变化面 + 影响面）
+
+- 后端变化面 3 组定向过滤 **91 tests passed**（flow_graph 32、custom_scope 35、excel 24），直接调用面 4 组 **43 tests passed**（flow_definition_service 1、sys_flow_service 20、repository::sys_user 6、report_dataset_service 16），守卫与不变量 4 组 **40 tests passed**（api_contract_guard 24、url_format_guard 5、no_panic_guard 7、fuzz_invariants 4）；`cargo fmt -- --check`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-527-2026-12-16.md`。
+
 ## 2026-12-16 — b526：数据集 SQL 函数内子查询、SSRF 精确网段、出站失败脱敏、UNC 路径与过期 URL 守卫
 
 ### 修复：后端（数据集模板 / SSRF / 脱敏 / URL 守卫）
