@@ -5,7 +5,21 @@
 
 ## [Unreleased]
 
-## 2026-12-16 — b536：HTTP 调试器跨源重定向凭据隔离与超时预算、最近访问与菜单收藏跨实例共享
+## 2026-12-16 — b537：极值时间运算饱和保护、保留期上限夹取与失效测试修复
+
+### 修复：后端（时间边界 / 清理可靠性与有效期）
+
+- **极大保留期配置触发清理轮 panic**（P1 可靠性）：`*_retention_days` 仅拒绝 `<= 0`，`i64::MAX` 等正数会进入 `now - Duration::days(...)` 触发 panic 并中断整个每日清理轮；直接服务调用负数/零则把 cutoff 推到未来存在误删风险。现在配置访问器将超过 `MAX_RETENTION_DAYS = 36500` 的保留期 WARN 后夹到安全上限，调度器与 7 个日志/回收站服务清理入口统一改用 `days_ago_saturating`/`cutoff_days_ago`，非法或溢出时 fail-closed 到 `NaiveDateTime::MIN` 不删任何行。
+- **流程超时与升级提醒极值溢出**（P1 可靠性/正确性）：`FlowConfig.timeout_hours` 的 4 处 `now + Duration::hours(...)` 改为 `add_hours_saturating`；`remind_escalate_days` 的 `u64 as i64` 回绕会让升级条件立即成立，现在 `should_escalate` 与超时候选 cutoff 改用 `elapsed_at_least_days` 与饱和回溯，超出范围视为不升级。
+- **PAT 无上限配置下极大有效期 panic**（P1 可靠性）：`resolve_expiry` 改为返回 `Result`，用 `Duration::try_days`/`checked_add_signed` 校验，无法表示时返回 400 与新增中英文文案 `error.pat.expire_days_too_large`，不再崩溃或静默改写到期日。
+- **JWT 签发未共享有效期钳制**（P1 可靠性）：`generate_token` 裸用 `config.expire_hours`，极大正数会在签发 `exp` 时 panic、负数签发已过期令牌，且与 `effective_expire_secs` 的 `[1, 8760]` 钳制不一致；新增 `JwtConfig::effective_expire_hours` 作为单一事实源，签发与在线 TTL 共用。
+- **告警静默期、OAuth `expires_in` 与租户宽限期防御性饱和**（P2 可靠性）：告警静默期改用 `minutes_ago_saturating`；外部 OAuth `expires_in` 改用 `checked_add_seconds`，越界时 `expires_at` 保留 `None` 而非 `as i64` 回绕或 panic；租户宽限期加法改用 `checked_add_signed` 并饱和到 `NaiveDateTime::MAX`。
+- **修复预存 OAuth URL 测试失效**（P2 工程门禁）：b524 统一 `common::url_check` 后已拒绝缺少显式 authority 的 `https:///only-path`，旧测试仍断言成功导致模块测试 17 passed / 1 failed；现改为断言裸主机名合法、畸形 URL 返回 400 且点名字段，模块测试恢复全绿。
+
+### 判据（变化面 + 影响面）
+
+- 新增共享饱和时间助手单测与 JWT 极端有效期单测，扩展保留期/回收站/流程升级/PAT/租户状态既有用例；11 条精确单测逐条 PASS，`common::datetime::tests` 46 passed、`sys_pat_service::tests` 10 passed、`sys_flow_service::tests` 19 passed、`sys_oauth_service::tests` 18 passed，双语 i18n key 一致性测试 PASS；`cargo fmt -- --check`、`cargo clippy --lib --tests -- -D warnings` 均 EXIT=0 且零 warning。
+- 本轮无前端改动，前端未跑测试；全量测试按每十轮一次约定未跑。悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-537-2026-12-16.md`。
 
 ### 修复：后端（HTTP 调试代理 / 出站安全与错误分类）
 
