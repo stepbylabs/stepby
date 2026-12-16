@@ -95,12 +95,12 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 后端代码提交：待根仓首次提交后回填。
-- 前端代码提交：待根仓首次提交后回填。
-- 根仓文档首次提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 后端代码提交：`9a881ee38d044f4a18d0aaf88e64f8e7eeb08031` `fix(backend,b529): reject backslash URLs and whitespace in recipient emails`（2 文件，+27/−6）；后端树 `3327ba4dbaff8151fae9d31ee38df2043fd1fc17`。
+- 前端代码提交：`2cd70e949952344aa11cb13ebc1b4e8f45a3b9dc` `fix(frontend,b529): reject whitespace and control chars in recipient emails`（2 文件，+25/−4）；前端树 `6e39a0ad1a76ba805edadbaede8628d37d8c7a4b`；提交钩子 lint-staged 执行 eslint --fix 与 prettier --write，初次尝试因 ESLint `no-control-regex` 拒绝正则写法而失败，改用 charCode 判定后提交成功，两枚自动备份 `eb2d167`、`45aa0f7` 见悬挂审计。
+- 根仓文档首次提交：`49a49ceb966d53c374a8b66f2e043b43a2124b12` `fix(b529): reject backslash URLs and harden report recipient emails`（本台账 + `CHANGELOG.md` + 悬挂基线 + 后端与前端两个子模块指针，5 文件 +132/−3，树 `b6c15e1f250435a3000fb3a74a00f6b5053b43b4`）；本条实测值回填后再做一次根仓文档提交。
+- 文档门禁：写文档后首跑 `python scripts\run-gates.py --only doc` **7 把全 PASS**（docgate 199.7s、dupdoc 1.6s、docdeltasynth 12.4s、docdelta 0.8s、metricsdoc 1.3s、docnumsynth 1.9s、docnum 0.3s，共 218s）；11 把手工文档守卫首跑 `md_table_guard` 因方案表单元格含字面 `||` 判红，改为文字表述后复跑 7/7 PASS（共 25s：docgate 7.8s、dupdoc 1.5s、docdeltasynth 11.9s、docdelta 0.8s、metricsdoc 1.0s、docnumsynth 1.9s、docnum 0.3s）且 11 把手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段与基线后复跑仍 **7/7 PASS** 且 11 把守卫全部 **EXIT=0**。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **18/2720** 个扫描文件（AST 缓存 0/53），重建 **45064 nodes / 94460 edges / 1666 communities**（b528 为 45045 / 94430 / 1690）；425 个已保存标签，1666 个社区按 hub 重命名 267 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,105,718 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计因前端提交钩子产生 2 枚新备份 `eb2d167`（首次失败尝试的 pre-commit 快照，tree `09c03e39` 仅含被 ESLint 拒绝的字符类正则版本，与最终 HEAD 树只差 `src/utils/emailRecipients.ts` 的等价判定实现）与 `45aa0f7`（成功提交备份，tree `6e39a0ad` 与 HEAD 树逐字符相同、diff 为空）判红；核对两枚均无独有内容缺失后，以旧归档 tip `07b3369`、`eb2d167`、`45aa0f7` 为父生成归档包装 `dac157afd8c834654f5d851d409dd636d789d5a8`（tree=HEAD 树），前移 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 核对可达；基线 `dispositions` 补入两枚证据后运行 `--update-baseline`，archived 段自动并集登记 **347 枚**。终态只读审计：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
