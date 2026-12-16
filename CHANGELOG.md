@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b542：HTML 净化 CSS 白名单、树构建防膨胀与行内确认返回语义修复
+
+### 修复：后端（富文本入库净化与通用树构建）
+
+- **公告富文本入库净化放行未过滤的危险内联样式**（P1 安全）：`utils/sanitize.rs::sanitize_html` 白名单放行 `style` 属性，但 ammonia 4 默认 `style_properties: None`，仅设置 `add_generic_attributes(["class", "style"])` 不会过滤任何 CSS 声明，`position:fixed`、`background-image:url(...)`、`display:none`、`@import` 等可原样进入公告正文并与模块承诺相反。现显式配置 `filter_style_properties` 的 29 项展示类属性白名单（排除定位覆盖与外链资源属性），修正文档/测试注释，并新增危险样式、`@import` 与未列属性被移除的回归测试。
+- **通用树构建遇重复 ID/自引用可指数克隆膨胀**（P2 可靠性）：`utils/tree.rs::build_tree` 仅有深度 30 上限，`build_children` 每层按父 ID 整批克隆全表匹配节点，重复 ID 且父指向该 ID 时最多 k^30 次克隆。现根 ID 去重，并携带祖先路径与同父 ID 去重，阻断自引用、成环与重复兄弟扇出，同时保留正常父子结构与深度上限兜底，新增 3 条树构建单测。
+
+### 修复：前端（行内动作确认闸）
+
+- **确认回调 resolve `false` 仍执行真实投递/写库动作**（P2 正确性）：`composables/useRowActionGuard.ts::guarded` 只把 `confirmed()` reject 当取消，布尔型确认器 resolve `false` 时继续执行 `action()`。现严格 `=== false` 与 reject 一同按取消返回 `false` 并释放同步锁，其余 resolve 值保持既有通过语义；补充 `resolve(false)` 不执行动作、锁可复用的回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端模块单测：`utils::sanitize::tests` 17 passed、`utils::tree::tests` 3 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 结果见 `docs/optimization/quality-batch-542-2026-12-16.md`。
+- 前端变化面测试 `src/composables/useRowActionGuard.test.ts` 13 passed；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-542-2026-12-16.md`。
+
 ## 2026-12-16 — b541：数据权限档位白名单、畸形 XFF 链与时间/树工具边界修复
 
 ### 修复：后端（数据权限聚合与客户端 IP 信任链）
