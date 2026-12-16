@@ -100,7 +100,13 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待提交后回填。
+- 后端代码提交：`188e3353d6e86a0290d9976a5cfc02f70ec120a8` `fix(backend,b539): recheck actual image ext and trim filename tail`（4 文件，+117/−11）；后端树 `c51287ce6747eecac37ce70933072d16ee854537`。
+- 前端代码提交：`2a8072cddac1d114acb6f4dbe59943eb139e94b7` `fix(frontend,b539): align identifier regex, filename truncate, and cache invalidation`（6 文件，+87/−14）；前端树 `9bcf364a5a425be015982a995e5fb2676e42f0ab`。
+- 根仓文档首次提交：`ea23dc6a4905e3856a674ef4ebacbac3c4d43cc0` `fix(b539): recheck image whitelist, filename truncation, identifier and cache invalidation`（本台账 + `CHANGELOG.md` + 两子模块指针，4 文件 +146/−2，树 `a0ee7de3d9d5c00edee7d0bc6fd7c32bb1ac9c79`）；本条回填实测值与门禁结果后做第二次根仓文档提交。
+- 文档门禁首次：`python scripts\run-gates.py --only doc --log _b539_docgate1.log` 为 **6 PASS / 0 FAIL / 1 UNRUN**（docgate 89.1s、dupdoc 0.9s、docdeltasynth 7.4s、docdelta UNRUN 0.2s、metricsdoc 0.5s、docnumsynth 1.3s、docnum 0.2s，共 100s）；`docdelta` 需在 `git commit` 前有未提交 `.md` 差异，故回填后复跑记录于末条。
+- 前端 pre-commit 钩子产生新 lint-staged 备份 `0b936218c455f4530582c71bb4fffc370da3308b`（树 `9bcf364a5a425be015982a995e5fb2676e42f0ab` 与前端提交树逐字节相同，6 文件改动已全部落地）；只读悬挂审计首次因此新增 1 枚报红。已按归档约定用 `git commit-tree` 以旧归档 tip `6018b44...` 与备份为双父创建归档提交 `a46e78fa04813bccf598586eae2561064fbdf5a6` `archive: lint-staged backup 0b93621 (b539)` 并更新 `refs/archive/lint-staged-backups`，在基线 `dispositions` 写入整树 diff 为空的逐枚证据后执行 `python scripts\dangling_audit.py --update-baseline` 登记 `archived` 段（353→354 枚）；复跑只读审计 EXIT=0，根仓 11 / 后端 4 / 前端 26 合计 **41 枚**，基线一致无新增。
+- graphify：根仓首次提交后执行 `graphify update .`（`_b539_graphify.log`），增量重提取 **23/2731** 个扫描文件（AST 缓存 0/60），重建 **45341 nodes / 94618 edges / 1718 communities**（b538 为 45315 / 94595 / 1694）；416 个已保存标签，1718 个社区按 hub 重命名 246 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`、2 个测试文件无符号；`graphify-out/graph.json` **50,356,378 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 回填后文档门禁与手工守卫复跑：`python scripts\run-gates.py --only doc --log _b539_docgate2.log` **7 把全 PASS**（docgate 2.4s、dupdoc 0.6s、docdeltasynth 6.7s、docdelta 0.5s、metricsdoc 0.4s、docnumsynth 1.2s、docnum 0.2s，共 12s）；11 把手工文档守卫全部 **EXIT=0**（md_table_guard 549 份、doc_heading_guard 无重号/悬空引用、doc_entry_glue_scan 549 份 0 粘连、doc_dup_guard 549 文件 0 红、md_surface 三把同面 549 份、doc_delta_guard 本轮 2 份 .md 差异 0 缺失/0 抄本、doc_baseline_check 基线一致、n_claim_check 473 份 quality-batch、doc_num_guard 一致、n_ref_check 未在册 0、eol_discipline 三仓 OK）。
 
 ## 9. 文件清单
 
@@ -114,5 +120,6 @@
 - 修改：`stepby-vue/src/utils/dataRuleRules.guard.test.ts`
 - 修改：`stepby-vue/src/utils/apiCache.ts`
 - 修改：`stepby-vue/src/utils/apiCache.test.ts`
+- 修改：`docs/optimization/dangling-audit-baseline.json`
 - 新增：`docs/optimization/quality-batch-539-2026-12-16.md`
 - 修改：`CHANGELOG.md`

@@ -29,7 +29,7 @@
 
 - 后端模块单测：`common::upload::tests` 31 passed、`common::upload_chunk::tests` 35 passed、`service::op_recording::tests` 11 passed、`service::data_rule_service::tests` 7 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 且零 warning。
 - 前端变化面 3 个测试文件 45 tests passed（`apiCache.test.ts` 29、`slugFilename.test.ts` 9、`dataRuleRules.guard.test.ts` 7）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
-- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-539-2026-12-16.md`。
+- 全量测试按每十轮一次约定未跑；前端 pre-commit 产生的新 lint-staged 备份已合并进 `refs/archive/lint-staged-backups` 并登记悬挂审计基线，悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-539-2026-12-16.md`。
 
 ## 2026-12-16 — b538：数据库备份连接串解析、IPv6 地址拼接与脱敏形态识别修复
 
