@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b533：下载文件名清洗与扩展名继承顺序、响应拦截器空体/适配器稳健性、下载 MIME 保留与错误中心订阅隔离
+
+### 修复：后端（下载响应头）
+
+- **脏文件名先生成隐藏文件 `.xlsx` 而不是回落兜底名**（P2）：`common/http_download.rs::apply_download_headers` 旧顺序先 `ensure_extension` 再在响应头构造函数里 `sanitize_filename`。引号/CRLF 或纯空白的文件名先被当作非空基名补上 `.xlsx`，清洗后变成隐藏文件 `.xlsx`；尾随空格基名得到 `report .xlsx`，带空白的 fallback 还会把尾随空白带进扩展名。现在入口先清洗 filename 与 fallback 再继承扩展名，两个响应头仍共用同一最终名。
+
+### 修复：前端（响应拦截器 / 下载 MIME / 错误中心）
+
+- **合法空 JSON 响应或缺失适配器字段会让成功拦截器抛 TypeError**（P1）：`utils/request.ts` 成功拦截器直接读 `res.data.code`，2xx `null` / `undefined` 响应体会在成功分支抛错；二进制分支直接读 `res.request.responseType`，fetch 或自定义适配器未提供 `res.request` 时下载必失败；截断与文件名侧道写入也未判对象。现在非对象响应体按缺省 `code=200` 继续并返回原值，`responseType` 回落 `res.config.responseType`，侧道仅在 `res.data` 为对象时写入。
+- **下载重包 Blob 丢失 MIME 类型**（P2）：`utils/request.ts::download` 与 `plugins/download.ts::runDownload` 使用 `new Blob([...])` 未传 `{ type }`，把所有导出/资源响应的 Content-Type 清空。现在重包继承原响应 Blob 的 `type`，`zip()` 显式传入的 `application/zip` 仍优先。
+- **错误中心单个订阅者异常会中断后续通知并反向抛给上报方**（P2）：`utils/errorHub.ts` 的 `subscribe` 立即回调与 `emit` 遍历均未隔离异常，`issues` getter 还暴露内部数组。现在回调统一经 `notify` try/catch 隔离，`issues` 返回快照，坏订阅者不会影响后续订阅者或 `record`/`report` 调用点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib http_download` **12 passed**（新增先清洗再继承扩展名判据）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 前端变化面 14 个请求/错误中心/下载相关测试文件 **153 tests passed**；影响面 3 个 errorHub 消费方测试文件 **35 tests passed**；改动 7 文件 `eslint` 与 `prettier --check` 均 PASS（提交钩子 lint-staged 通过）。
+- 全量测试按每十轮一次约定未跑；悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-533-2026-12-16.md`。
+
 ## 2026-12-16 — b532：挂载点精确匹配余量探针、CSV 公式 LF 前缀对齐、空前缀缓存失效防护
 
 ### 修复：后端（磁盘余量探针）
