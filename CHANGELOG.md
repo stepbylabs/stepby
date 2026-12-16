@@ -5,6 +5,32 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b539：上传实际扩展名白名单复检、文件名边界与缓存失效面修复
+
+### 修复：后端（上传实际类型白名单复检与别名统一）
+
+- **图片按 magic bytes 覆盖扩展名后绕过运维白名单**（P1 安全/一致性）：`common/upload.rs::save_upload_bytes` 仅校验声明扩展名，图片分支识别出实际类型 `detected` 后直接作为落盘扩展名，运维只放行 `jpg` 时声明 `jpg` 却携带 PNG 字节会以 `.png` 成功落盘。现已新增 `is_ext_allowed` 按 `common::image::normalize_ext` 归一大小写与 `jpg`/`jpeg` 别名，并在识别 `detected` 后复检 `DANGEROUS_EXTS` 与 `allowed_exts`，未配置类型返回 400 且不写入存储后端；保留“实际类型与声明不一致时以实际类型保存”的既有语义。
+- **分片 init 与保存入口的白名单口径漂移**（P2 一致性）：`common/upload_chunk.rs::validate_init` 改为复用 `is_ext_allowed`，配置 `jpeg` 时声明 `jpg` 与保存入口同口径放行，同时不放宽到未配置的图片类型。
+- **新增与扩展单测**：新增 `save_upload_bytes_rejects_detected_image_outside_whitelist`、`save_upload_bytes_treats_jpg_jpeg_as_same_whitelist_alias`、`test_validate_init_accepts_jpg_jpeg_alias_consistently`。
+
+### 修复：跨端（录制导出文件名截断尾部连字符）
+
+- **截断落在分隔符上生成尾部 `-`**（P2 UX/跨端一致性）：后端 `service/op_recording.rs::sanitize_filename` 与前端 `utils/slugFilename.ts::slugifyFilename` 旧实现为“折叠 → trim → 60 UTF-8 字节截断”，输入 59 个 `a` 加 `" b"` 时截断后以 `-` 结尾，违反“首尾 `-` 去掉”的共同契约。两端现均在字节截断后再次去掉尾部 `-`（空值保留 `recording` 兜底），并各补 ASCII、恰好边界与中文字节边界测试。
+
+### 修复：前端（数据权限标识符白名单对齐）
+
+- **表单误拒后端合法的下划线开头标识符**（P2 正确性）：后端 `is_valid_identifier` 只要求非空、非数字开头且仅 `[a-z0-9_]`，前端 `utils/dataRuleRules.ts::IDENTIFIER_PATTERN` 却要求 `a-z` 开头，导致 `_audit`、`_id` 在提交前被拒。正则改为 `/^[a-z_][a-z0-9_]*$/`，守卫测试补 `_user` 与 `_` 断言，后端 `validate_rejects_bad_identifier` 同步补 `_audit` / `_id` 通过断言。
+
+### 修复：前端（API 缓存无命中失效不扩大失效面）
+
+- **无命中前缀与不存在 key 仍递增全局代次**（P2 可靠性与性能）：`utils/apiCache.ts::invalidateByPrefix` 对任意非空前缀、`invalidateApiCache` 对任意 key 都会 `sessionEpoch++`，即使无任何缓存/在途对象命中，也会让同时段无关在途请求放弃回写缓存。现在 `invalidateByPrefix` 先采集 `cacheMap ∪ pendingMap` 命中 key，无命中直接返回；`invalidateApiCache` 在 key 既无缓存也无 pending 时直接返回；有实际失效对象才递增代次。补充两条回归用例，并让既有 b258 无僵尸 pending 用例先写入真实命中前缀以保留既有语义。
+
+### 判据（变化面 + 影响面）
+
+- 后端模块单测：`common::upload::tests` 31 passed、`common::upload_chunk::tests` 35 passed、`service::op_recording::tests` 11 passed、`service::data_rule_service::tests` 7 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 且零 warning。
+- 前端变化面 3 个测试文件 45 tests passed（`apiCache.test.ts` 29、`slugFilename.test.ts` 9、`dataRuleRules.guard.test.ts` 7）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-539-2026-12-16.md`。
+
 ## 2026-12-16 — b538：数据库备份连接串解析、IPv6 地址拼接与脱敏形态识别修复
 
 ### 修复：后端（数据库备份 / 连接串与外部命令参数）
