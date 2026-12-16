@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b549：SQL 引号跨方言歧义绕过与报表 HTML 邮件转义
+
+### 修复：后端（SQL 校验绕过与报表输出转义）
+
+- **数据集与 AI SQL 校验被 MySQL 反斜杠转义/PostgreSQL dollar-quote 奇偶错位绕过**（P1 安全）：`common/dataset_sql.rs`、`common/dataset_scope.rs` 与 `ai/sql_guard.rs` 抹白字符串时只按「引号先结束」单一方言口径切边界；`'a\'b'` 在 MySQL 中是一个字符串，在标准 SQL 中闭引号后的内容才是真实 SQL，奇偶翻转会把 `UNION SELECT`、分号多语句与额外表引用藏进扫描器认为仍在字面量内的区域，`SELECT $$it's$$ UNION ...` 同样可通过 dollar-quote 隐藏后续查询。现新增共享 `common::sql_quotes::ensure_sql_quotes_safe`，每个引号片段同时按标准双写与反斜杠转义口径求闭合位置，不一致即 fail-closed 并提示改用双写引号；引号外 `$$`/`$tag$` 直接拒绝；三个校验入口统一先过守卫，新增单元与跨方言回归测试。
+- **报表 HTML 渲染未转义报表名称与类型**（P2 安全）：`service/sys_report_service.rs::render_report_html` 只对快照正文替换 `& < >`，`report_name` 与 `report_type` 原样进入标签内容。现统一改用 `utils::sanitize::html_escape`（含引号与换行）并扩充回归断言覆盖 `<img onerror>` 与 `<script>`。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`cargo test sql_quotes --lib` 3 passed、`common::dataset_sql` 36 passed、`common::dataset_scope` 16 passed、`ai::sql_guard` 19 passed、`sys_report_service` 34 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 影响面 `cargo test report_dataset --lib`：21 passed，6 项集成用例因本机测试 Redis 127.0.0.1:6379 不可达超时失败，与改动无关并已在台账记录；本轮无前端改动，全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-549-2026-12-16.md`。
+
 ## 2026-12-16 — b548：AI SQL 围栏解析、树形排序在途编辑竞态与会话超时警告框续期
 
 ### 修复：后端（AI 问数 SQL 提取）
