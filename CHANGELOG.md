@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b536：HTTP 调试器跨源重定向凭据隔离与超时预算、最近访问与菜单收藏跨实例共享
+
+### 修复：后端（HTTP 调试代理 / 出站安全与错误分类）
+
+- **跨源重定向继续转发用户凭据头**（P1 安全）：`service/sys_http_debug_service.rs` 旧手动逐跳重定向把用户填写的全部请求头原样应用到下一跳，A 站 302 到 B 站（或 https 降 http、换端口）时 `Authorization`、`Cookie`、`X-Api-Key`、`X-Auth-Token` 等会泄露给第三方。现在新增 `is_cross_origin`（scheme、host、有效端口任一变化）与 `is_sensitive_redirect_header`（按 `auth`、`cookie`、`token`、`api-key`、`apikey`、`secret`、`password`、`signature` 识别凭据类头），循环维护永久 `strip_credentials`，首次离源后每跳剥离凭据头并保留普通业务头；同源重定向仍保留用户显式填写的凭据。
+- **客户端管理头 `Content-Length` 可被伪造**（P2 正确性）：`HOP_BY_HOP_HEADERS` 由 9 项扩为 10 项加入 `content-length`，与 `host`、`connection` 等管理字段统一过滤，避免与实发 body 冲突或 301/302 转 GET 后残留旧长度。
+- **非法请求头被静默丢弃**（P2 UX）：`precheck` 现在校验非空名称请求头的 `HeaderName` 与 `HeaderValue`，非法返回 400「请求头格式非法（名称或值包含不允许的字符）」；空名称行仍按未填写跳过。
+- **重定向链总超时失真与出网失败分类不一致**（P2 可靠性）：`execute` 改为 `deadline = start + timeout`，每跳以剩余预算作为 `.timeout(remaining)`，预算耗尽返回 `transport_error`；`read_capped_bytes` 失败由 400 改为返回 200 加 `error` 字段的 `transport_error` 并保留 `OutboundGuard` 失败结局；`transport_error` 接收 `redirected`，失败时如实报告已跟随跳数。
+- 新增 5 条单测并扩展既有 hop-by-hop 与 transport 形状测试，模块单测由 8 条增至 13 条；模块头文档同步说明跨源剥离凭据、客户端管理字段与总超时预算。
+
+### 修复：前端（最近访问 / 菜单收藏）
+
+- **最近访问与菜单收藏多实例互相覆盖且清空后复活**（P2 可靠性/一致性）：`composables/useRecentViews.ts` 与 `composables/useMenuFavorites.ts` 旧实现每次调用各自 `ref(load...)` 并各自注册用户 watcher；布局层 `router.afterEach` 的记录不会进入已挂载 Navbar 与工作台，工作台清空后布局层下一次写入把旧列表整份写回复活，收藏增删清空也互不可见。现在改为模块级共享 `sharedRecentViews` 与 `sharedFavorites` 单例 ref，配单例用户切换 watcher 懒启动，所有实例读写同一份列表并在用户变化时同步重载；测试导出重置函数并新增跨实例共享与清空不复活用例。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib sys_http_debug_service` **13 passed**（0 failed），`cargo fmt -- --check`、`cargo clippy --lib --tests -- -D warnings` 均 EXIT=0 且零 warning。
+- 前端 `npm run typecheck` PASS；变化面 3 个测试文件 **34 tests passed**（useRecentViews 13 + useMenuFavorites 18 + workbenchRender 3）；改动 4 文件 `eslint --max-warnings=0` 与 `prettier --check` 均 PASS。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-536-2026-12-16.md`。
+
 ## 2026-12-16 — b535：GDPR 擦除清理派生登录凭据、命令并发执行守卫隔离与轮询可中断
 
 ### 修复：后端（GDPR 匿名化 / 活跃凭据清理）
