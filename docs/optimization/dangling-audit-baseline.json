@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T04:26:25Z",
+  "generatedAt": "2026-12-16T05:12:56Z",
   "repos": {
     "": [
       {
@@ -367,6 +367,7 @@
         "2eea3c6575d8c6f6b1e63138d6aca79e3903c08c",
         "311679a37358d384eb203900c8f5d2b773eb5245",
         "312cc423cd5784bb6b57255cc36d3ea2154591fa",
+        "323d565ca57e853dd3c0e1fff79dca95f8ed5586",
         "32754b6ddceca4e79fbd1505d51309f03d5741c2",
         "32d24a416413645dadd15cd70e65aaf5468dd6d1",
         "3411ebd75303918712150844d71d9cb50732fa4e",
@@ -1074,6 +1075,7 @@
     "6b7cb405515d0fc83caa2b2040aa01aaf877f865": "b530 后端 amend 前旧提交（6b7cb40，基于 9a881ee，树 b8e393b1）。git diff 6b7cb40 76f98ca 仅 src/scheduler/mod.rs 新增 26 行 JobLockGuard finish 顺序形状锁，生产代码逐项一致、无独有内容缺失；新提交 76f98ca 为超集。已以旧归档 tip 2373e45 与本枚为父生成归档包装 944129c，refs/archive/lint-staged-backups 前移并逐枚核对可达。",
     "ec67d55ff2bd825b4fc4f8423f57f699c4ee36ab": "b531 提交 stepby-vue（fb3e1d56）时 lint-staged 留下的备份 ec67d55（WIP on main: 2cd70e9），两父为提交前 HEAD 2cd70e94 与 index f1ddf174；其 ^{tree}=0f0f19ff0b8b1702e50e51929b6b2d7857ee384e 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only ec67d55 fb3e1d56 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip dac157af 与本枚为父生成归档包装 71038e51（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 逐枚核对可达。",
     "240eebd1902fd71c90895bdf24670a306de61837": "b532 提交 stepby-vue（7d8d7468）时 lint-staged 留下的备份 240eebd（WIP on main: fb3e1d5），两父为提交前 HEAD fb3e1d56 与 index b23ac232；其 ^{tree}=eaf376dad909de8396dbe7227a02d1502ba900df 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 240eebd 7d8d7468 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 71038e51 与本枚为父生成归档包装 a87e99bd（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚与 index b23ac232 均可达。",
-    "bb8011b104aa1f0420190083201ced58ef8b7b4a": "b533 提交 stepby-vue（80ac7c21）时 lint-staged 留下的备份 bb8011b（WIP on main: 7d8d746），两父为提交前 HEAD 7d8d7468 与 index fc71562b；其 ^{tree}=3d4c8f8564488787dd687f3f78e52b42d6fa7da1 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only bb8011b 80ac7c21 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip a87e99bd 与本枚为父生成归档包装 2124e8c5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚与 index fc71562b 均可达。"
+    "bb8011b104aa1f0420190083201ced58ef8b7b4a": "b533 提交 stepby-vue（80ac7c21）时 lint-staged 留下的备份 bb8011b（WIP on main: 7d8d746），两父为提交前 HEAD 7d8d7468 与 index fc71562b；其 ^{tree}=3d4c8f8564488787dd687f3f78e52b42d6fa7da1 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only bb8011b 80ac7c21 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip a87e99bd 与本枚为父生成归档包装 2124e8c5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚与 index fc71562b 均可达。",
+    "323d565ca57e853dd3c0e1fff79dca95f8ed5586": "b534 提交 stepby-vue（31e753d4）时 lint-staged 留下的备份 323d565（WIP on main: 80ac7c2），两父为提交前 HEAD 80ac7c21 与 index f387eb3a；其 ^{tree}=20862297da652732030752adf0417b13314bea76 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 323d565 31e753d4 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 2124e8c5 与本枚为父生成归档包装 fca05ee4（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚与 index f387eb3a 均可达。"
   }
 }
