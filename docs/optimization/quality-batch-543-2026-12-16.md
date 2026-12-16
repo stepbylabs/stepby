@@ -95,7 +95,8 @@
 - graphify 已执行 `graphify update . *> _b543_graphify.log`（EXIT=0）：增量重提取 20/2735 个扫描文件（AST cache 0/54），重建 45436 nodes / 94806 edges / 1665 communities（b542 为 45412 / 94778 / 1664）；保留 413 saved labels，272 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
 - 首次文档门禁 `python scripts\run-gates.py --only doc --log _b543_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，100s）**；docgate 87.2s、dupdoc 0.9s、docdeltasynth 9.3s、docdelta 0.6s（采集本轮未提交 2 份 `.md`，新增 124 行）、metricsdoc 0.7s、docnumsynth 1.5s、docnum 0.2s 全部通过。
 - 11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
-- 收尾阶段复核三仓最终 clean 状态与子模块指针一致性在根仓提交后记录。
+- 根仓首次提交 `3b5a46e465cd89be1cb18762f0013f3babebfbf1` `fix(b543): guard AK timestamp, captcha fallback and macOS hotkeys`（5 文件 +132/−4，树 `02edac8028a55c09d37bfa440a88d5384e16ecd6`），含本台账、`CHANGELOG.md`、悬挂审计基线与两个子模块指针。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b543_docgate2.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7）**，docdelta 覆盖本节收尾 `.md` 差异；11 项手工守卫在收尾差异上复跑全部 EXIT=0。收尾文档提交后核对三仓 clean，且根仓 `git ls-tree HEAD stepby-axum stepby-vue` 的 gitlink 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
