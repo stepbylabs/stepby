@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b530：异步释放守卫取消安全、WS 连接计数不丢递减
+
+### 修复：后端（锁守卫 / 幂等槽位 / 调度锁 / WS 连接计数）
+
+- **锁与幂等槽位在释放 await 前提前 disarm，取消窗口清理丢失**（P1）：`common/held_lock.rs::HeldLock::release`、`common/idempotency_slot.rs::IdempotencySlot::release`（含 `HeldKeyLease`）与 `scheduler/mod.rs::JobLockGuard::finish` 原先把 `armed = false` 放在清理 await 之前。客户端断开、外层 120s 止损层或运行时收尾丢弃 future 时，Drop 看到守卫已解除而不再补发，导致分布式锁空等 TTL（600s/90s）、幂等槽位挂满 24h TTL 且同 key 重试恒 409。现在三处均等待 CAS/DEL 返回后再 disarm；取消期间由 Drop 补发同 token/同 key 清理，与显式路径幂等共存，失败告警语义不变。
+- **WS 连接计数在关闭与超限回滚 await 上被取消会漏减**（P2）：`handler/ws_handler.rs` 正常关闭先 `disarm()` 再直接 await DECR，超限回滚也直接 await DECR；取消时计数永久虚高，极端情况把用户计数卡在超限值并阻断后续建连。新增 `spawn_decr_ws_conn_count`，经 `background::spawn_tracked` 派生独立递减任务并等待 JoinHandle：取消 await 只 detach 不取消任务，恰好递减一次；收尾 `WsConnGuard::finish()` 与 Drop、超限回滚三处统一入口，正常关闭仍等待递减完成。
+- **取消语义与回归用例**：`background` 新增「等待方丢弃 JoinHandle 后已 spawn 任务仍完成」行为测试；`HeldLock` 与 `IdempotencySlot` 新增取消后仍保持 armed、Drop 补发清理的行为测试；`ws_handler` 与 `scheduler` 新增形状锁分别钉住独立任务回滚/派发顺序与先 await 后 disarm 顺序。
+
+### 判据（变化面 + 影响面）
+
+- 后端变化面与影响面 8 组定向过滤 **66 tests passed**（held_lock 6、idempotency_slot 6、background 6、ws_handler 17、scheduler job_lock_guard 3、write_guard 12、middleware idempotency 11、execute_with_logging 5）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-530-2026-12-16.md`。
+
 ## 2026-12-16 — b529：URL 反斜杠显式 authority、报表收件邮箱空白/控制字符
 
 ### 修复：后端与前端（URL 校验 / 邮件收件人）
