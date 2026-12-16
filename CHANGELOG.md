@@ -5,6 +5,36 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b538：数据库备份连接串解析、IPv6 地址拼接与脱敏形态识别修复
+
+### 修复：后端（数据库备份 / 连接串与外部命令参数）
+
+- **数据库连接串查询参数、百分号编码、IPv6 与缺省端口解析错误**（P1 正确性）：`service/sys_backup_service.rs::parse_db_conn_info` 旧手写切分把 `?sslmode=require`、`?charset=utf8mb4` 混入库名，未解码用户名/密码/库名中的 `%40`、`%3A`、`%2F`，把裸 IPv6 URL 误拆成 host `[:` + port `1]` 或把方括号传给 `pg_dump --host`，缺端口时还产出空 `--port`。现改用 `url::Url` 解析 `postgres/postgresql/mysql`，提取 `url::Host` 并输出不带方括号的 IPv6 主机文本，按方言回落默认端口（PG 5432 / MySQL 3306），用 `percent_encoding::percent_decode_str` 解码 user/password/db，隔离 query 参数，并提前拒绝空 host、空库名、端口 0 与不支持的 scheme。
+- **数据库类型与 SQLite 路径大小写不一致**（P2 一致性）：`parse_db_kind`、`parse_sqlite_file_path` 改为 trim 后按 scheme 大小写不敏感匹配，与 `url::Url` 及 `POSTGRES://` 等合法大写 scheme 保持一致。
+- **MySQL 客户端协议与选项顺序**（P1 可靠性）：`mysqldump_args` 增加 `--protocol=TCP` 防止 `--host=localhost` 时客户端改走 Unix socket 连到另一实例，并把 `--result-file <file>` 移到库名之前避免库名后的选项被解析为表名；`mysql_restore_args` 同步增加 `--protocol=TCP`，与字符集参数同源对齐。
+- **新增与扩展单测**：新增 `db_conn_info_parses_percent_query_ipv6_and_default_ports`、`db_kind_and_sqlite_path_accept_case_insensitive_scheme`，扩展 `mysql_args_align_charset_and_are_replayable` 断言协议、首选项顺序与库名位置。
+
+### 修复：后端（IPv6 字面量 host:port 拼接）
+
+- **裸 IPv6 监听地址拼接失败导致服务无法启动**（P1 可靠性）：`main.rs` 旧 `format!("{}:{}", host, port)` 在 `[server].host` 为 `::` / `::1` 时生成 `:::8080` / `::1:8080`，`TcpListener::bind` 解析失败。新增 `common/net_addr.rs::format_host_port`，统一按 `[v6]:port` 格式化，支持裸 IPv6、已带方括号 IPv6 与含冒号的 zone id 形式，接入 `main.rs`。
+- **DNS 解析器 IPv6 nameserver 被拼成歧义地址**（P1 可靠性）：`utils/dns_txt.rs::normalize_resolver` 复用 `format_host_port`，修复 `/etc/resolv.conf` 中 IPv6 `nameserver` 与 `TENANT_DNS_RESOLVERS=::1` 生成 `::1:53` 导致无法作为带端口地址解析的问题；更新既有测试期望并补充 `2001:db8::1`、`[::1]` 断言。
+- **横向检索**：确认其余 `format!("{}:{}", ...)` 命中均为日志/错误格式化，`storage/s3.rs::parse_authority` 已用 `url::host_str()` 自带 IPv6 方括号，无需改动。
+
+### 修复：后端（脱敏形态识别 / 合法邮箱保留）
+
+- **含 `*` 的合法邮箱被误判为掩码值而静默丢弃修改**（P1 正确性/UX）：`utils/masking.rs::is_masked` 旧实现仅检查 `s.contains('*')`，而 RFC 5322 邮箱本地部分可合法包含 `*`（如 `a*b@example.com`、`ops*@example.com`）。`sys_user_service::edit_user` 会把用户新填的这类合法邮箱判为“未改动掩码值”并置 `None`，导致修改静默不生效。现改为：整值 `***` 仍视为掩码；含 `@` 时仅当本地部分为 1 个字符加至少 3 个连续 `*` 才判为掩码（兼容 3 星与 4 星脱敏输出，域名中的 `*` 不影响判断）；非邮箱形态保留原判定。扩展 `test_is_masked` 覆盖合法含 `*` 邮箱、域名含 `*` 与部分星号反证。
+
+### 修复：后端（预存单测与形状锁失效）
+
+- **校验错误消息断言过期**（P2 工程门禁）：`common/extract.rs::tests::validation_failure_returns_400` 仍断言消息含原始字段名 `name`，但 b482 已本地化为展示名“名称”；已改为检查“名称”与 `age`，与现行字段展示名机制一致。
+- **形状锁使用裸 `#[cfg(test)]` 切分**（P2 工程门禁）：`router/mod.rs::cors_exposes_pagination_clamp_headers` 与 `scheduler/mod.rs::job_lock_guard_finish_disarms_only_after_release_await` 被 `bare_cfg_test_stripping_is_not_used_in_judges` 判红；两者均改用 `prod_scan::cut_at_test_attr` 剥生产视图，并消除随之产生的 clippy `needless_borrow` 告警。
+
+### 判据（变化面 + 影响面）
+
+- 后端模块单测：`common::net_addr` 2 passed、`utils::dns_txt` 9 passed、`utils::masking` 26 passed、`service::sys_backup_service` 31 passed、`common::extract::tests` 14 passed、`common::prod_scan::selftests` 19 passed；精确单测 `masked_values_are_recognizable_for_edit_skip`、`cors_exposes_pagination_clamp_headers`、`job_lock_guard_finish_disarms_only_after_release_await`、`bare_cfg_test_stripping_is_not_used_in_judges` 均 PASS。
+- 后端 `cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 且零 warning。
+- 本轮无前端代码改动，前端保持 b537 提交基线 clean；全量测试按每十轮一次约定未跑，本机无 Redis 限制沿用既有记录。悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-538-2026-12-16.md`。
+
 ## 2026-12-16 — b537：极值时间运算饱和保护、保留期上限夹取与失效测试修复
 
 ### 修复：后端（时间边界 / 清理可靠性与有效期）
