@@ -106,7 +106,16 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待首次提交后回填。
+- 三仓代码/文档首次提交已完成：
+  - 后端 `4c373fcf81891d5740450aaed496adced4f04146` `fix(backend,b540): normalize verbatim UNC mount keys and extend capacity units`（1 文件 +35/−2，树 `ed3d697e08363b8fbd8b0ac5fd9365baaeb1af16`）。
+  - 前端 `080cd81aeac52b29a15f3e7e178ef98e0327f9a0` `fix(frontend,b540): extend cron year preview, dict labels, motion delay and size units`（8 文件 +77/−21，树 `72e3fe2bc7660c75dec1204176b72f2ae04158c7`）。
+  - 根仓 `201c90224c565a15637aa0f0d3176762c56df265` `fix(b540): normalize UNC disk headroom, capacity units and frontend tool boundaries`（4 文件 +146/−2，树 `9d4e2f17c2b02f48e6bb62c7a05309a1bd245eb7`），含本台账、`CHANGELOG.md` 与两个子模块指针。
+- 首次文档门禁 `python scripts\run-gates.py --only doc --log _b540_docgate1.log`：**6 PASS / 0 FAIL / 1 UNRUN（共 7，120s）**；docgate 109.2s PASS（`cargo doc` 在 `RUSTDOCFLAGS=-D warnings` 下零告警）、dupdoc 1.0s PASS、docdeltasynth 7.8s PASS、metricsdoc 0.7s PASS、docnumsynth 1.3s PASS、docnum 0.2s PASS；docdelta 0.2s UNRUN 因首次提交后本轮无未提交 `.md` 差异（其采集面要求提交前差异，已在收尾门禁复跑覆盖）。
+- graphify 已执行 `graphify update . *> _b540_graphify.log`（EXIT=0）：增量重提取 23/2732 个扫描文件（AST cache 0/62），重建 45362 nodes / 94658 edges / 1704 communities（b539 为 45341 / 94618 / 1718）；保留 415 saved labels，310 communities 按 hub 重命名；warning 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、2 个测试文件无发出符号（`stepby-vue/src/utils/index.test.ts`、`stepby-vue/src/utils/stepby.dictTree.test.ts`）；`graphify-out/graph.json` 50,349,646 bytes 已被 ignore，不纳入提交。
+- 只读悬挂审计首次 `python scripts\dangling_audit.py`（EXIT=1）：根仓 11 枚、后端 4 枚、前端 27 枚合计 42 枚，基线 archived 段 354 枚；唯一新增为前端 `73a2b55c50c17ed1ffcd059b336d09863110fe78`（`WIP on main: 2a8072cd`），两父为 `2a8072cddac1d114acb6f4dbe59943eb139e94b7` 与 `007fad2e1d88e6ea508ad22273606b032cc93bd2`，其 `^{tree}` = `72e3fe2bc7660c75dec1204176b72f2ae04158c7` 与前端 HEAD `080cd81a` 的 `^{tree}` 逐字符相同，`git diff 73a2b55 HEAD --name-only` 输出为空（0 文件）⇒ 备份无未提交内容。
+- 已以旧归档 tip `a46e78fa04813bccf598586eae2561064fbdf5a6` 与备份为父生成归档包装 `fb25340467832d2390eecdf43c530bc72fe65d2c`（tree = 前端 HEAD tree），`refs/archive/lint-staged-backups` 由旧 tip 前移至该包装；`merge-base --is-ancestor` 核对旧 tip 与 `73a2b55c50c17ed1ffcd059b336d09863110fe78` 均可达（EXIT=0）。在基线 `dispositions` 写入该枚完整证据后执行 `python scripts\dangling_audit.py --update-baseline`，archived 段自动并集登记至 **355 枚**。
+- 基线更新后只读悬挂审计 `python scripts\dangling_audit.py`：根仓 11 枚、后端 4 枚、前端 26 枚合计 **41 枚**；`archived` 段 355 枚逐枚 rev-list 核对覆盖，`✅ 无新增不可达提交`，EXIT=0。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b540_docgate2.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，20s）**；docgate 5.2s PASS、dupdoc 1.0s PASS、docdeltasynth 10.6s PASS、docdelta 0.7s PASS（覆盖本轮未提交 `.md` 差异）、metricsdoc 0.7s PASS、docnumsynth 1.8s PASS、docnum 0.3s PASS。
 
 ## 9. 文件清单
 
