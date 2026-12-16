@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b557：报表统计天数窗口封顶、仪表盘布局与列宽偏好强转缺陷收敛
+
+### 修复：后端（报表登录统计窗口边界）
+
+- **报表 config 的 `days` 无上限，超大值触发无界循环/分配甚至 panic**（P1 可靠性）：`service/sys_report_service.rs::config_days` 只校验 `d > 0`，用户可写 `report.config` 传入 `i64::MAX` 或超大天数，进入 `daily_stats` 后 repository 先算 `Duration::days(days - 1)` 再 `for i in 0..days` 逐日回填桶，极端值令 chrono panic，大值耗尽内存/CPU。新增 `service/sys_logininfor_service.rs::MAX_DAILY_STATS_DAYS = 365` 与 `normalize_daily_stats_days`，`config_days` 解析后封顶到 365，`SysLogininforService::daily_stats` 入口再做 `1..=365` 归一作为所有调用方的最后防线；补 `config_days` 边界用例与窗口归一单测。
+
+### 修复：前端（仪表盘布局与表格列宽偏好清洗）
+
+- **仪表盘布局宽度清洗用 `Number()` 把脏值变成 0/1，覆盖卡片默认宽度**（P2 输入归一）：`views/dashboard/dashboardLayout.ts::clampSpan` 会令 `null`/空串/空白/`true`/负数/数组命中 8 档，`loginTrend` 默认 16、`userTrend`/`recentOperLog` 默认 12 被脏 localStorage 错缩成 8。新增 `toFiniteNumericInput` 仅接受有限 number 或 trim 后非空数字串，非法/非正值回退各卡片 `fallback`，保留 `'12'` 数字串合法语义；补脏值回归用例。
+- **表格列宽偏好 `sanitizeWidth` 接受数组/对象等非标量来源**（P2 输入归一）：`utils/tableColumnPersist.ts` 原 `Number(raw)` 会把 `[100]`、带 `valueOf` 对象解析成合法宽度进入 layout。现仅接受 number 与 trim 后非空数字串，其余类型直接丢弃；补来源类型用例。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测 `config_days` 1 passed、`normalize_daily_stats_days` 1 passed；模块 `service::sys_report_service::tests::` 34 passed，0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端变化面 2 文件 42 passed（`dashboardLayout.test.ts` 9、`tableColumnPersist.test.ts` 33）；影响面 `useDashboardLayout.test.ts`/`StepTable/index.test.ts`/`persistResult.guard.test.ts` 3 文件 31 passed；提交后复跑 3 文件 46 passed；`eslint`、`prettier --check`、`npm run typecheck` 均 EXIT=0。
+
 ## 2026-12-17 — b556：报表看板/数据集部分更新保护、图表行列对齐与强转缺陷、文件管理上传校验收敛
 
 ### 修复：后端（报表看板/数据集编辑可选字段）
