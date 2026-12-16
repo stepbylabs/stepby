@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b526：数据集 SQL 函数内子查询、SSRF 精确网段、出站失败脱敏、UNC 路径与过期 URL 守卫
+
+### 修复：后端（数据集模板 / SSRF / 脱敏 / URL 守卫）
+
+- **数据集模板函数括号藏子查询绕过租户过滤**（P1）：`dataset_sql::validate_parens` 只回看 `(` 紧邻前导词，`ARRAY(SELECT … FROM sys_user)` 的 `ARRAY` 不在黑名单而放行，`dataset_scope` 又整体跳过括号内 token 导致关系列表为空；新增引号感知括号扫描与 `words_with_depth`，全句只许一个 `SELECT` 且括号内禁止 `TABLE` 表表达式，`ARRAY(SELECT …)`、`ARRAY(TABLE …)` 全部 fail-closed，同时修复带括号的引号列别名被误判括号不配对。
+- **SSRF 特殊网段误封相邻公网**（P2）：`is_blocked_ipv4` 的 `192.0.0.0/24` 与 `198.51.100.0/24` 误写成 /16、`192.0.2.0/24` 误判第三段为 `2`；改为精确四段判定，`192.2.0.1`、`192.0.1.1`、`198.51.0.1` 等正常公网目标恢复放行，TEST-NET/协议保留地址继续拦截。
+- **出站响应体读失败绕过脱敏**（P1）：`read_error_body` 失败分支直接记录 `reqwest::Error` 并拼进 `unreadable_sentinel`，可能泄露带凭据 URL 或部署路径；新增 `sanitize_failure_detail` 统一路径折叠、查询值遮蔽、单行化与 160 字符截断，日志与哨兵共用。
+- **Windows UNC 共享路径未折叠**（P2）：`redact::ABS_PATH_RE` 补充 `\\\\server\\share` 分支，`fold_abs_paths` 与 `contains_abs_path` 同源覆盖网络盘部署目录。
+- **b524 遗留 URL 守卫红灯**（P1）：`url_format_guard` 仍钉旧 `starts_with("http://")`/`Url::parse` 字样导致测试失败；同步钉 `url_check::is_http_url` 单一事实源并反向断言旧手写判据不得回潮。
+
+### 判据（变化面 + 影响面）
+
+- 后端变化面与直接调用面 9 组定向过滤 **175 tests passed**，额外影响面守卫 4 组 **38 tests passed**（含 api_contract_guard 24、sys_http_debug_service 8、upload_scan 4、webhook 2）；`cargo fmt -- --check`、`cargo check --lib`、`cargo clippy --lib -- -D warnings` 均 PASS 且零 warning。
+- 本轮前端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-526-2026-12-16.md`。
+
 ## 2026-12-16 — b525：脱敏短值边界、上传限长精确边界、原子写并发与权限收敛、邮箱控制符与 SQL 占位符解析
 
 ### 修复：后端（脱敏 / 上传 / 原子写 / 邮箱 / SQL 方言）
