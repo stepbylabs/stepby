@@ -113,9 +113,10 @@
 
 - 后端代码提交：`ecb339481e8daba7ba10f5cfd7d7ac33cea35d7a` `fix(backend,b527): harden flow graph validation, custom scope parsing and sheet names`（3 文件，+210/−31）；后端树 `4b5dc2ec0a0cad45fcef802235c61a04ce5fa94d`。
 - 前端提交：本轮前端零改动，沿用起点 `5e61ae7b96e49d553dbb5334b44f65586cc8dca5`，未触发 lint-staged 备份，无新增悬挂。
-- 文档门禁与根仓提交：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 文档门禁：写文档后执行 `python scripts\\run-gates.py --only doc` 首跑 **7 把全 PASS**（docgate 50.2s、dupdoc 0.9s、docdeltasynth 5.8s、docdelta 0.4s、metricsdoc 0.5s、docnumsynth 1.2s、docnum 0.2s，共 59s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段后复跑仍 **7/7 PASS** 且 11 把守卫全部 **EXIT=0**。
+- 根仓文档首次提交：`7281f9a0ec8d8e3242b64a45cc4264645f3f5525` `fix(b527): harden flow graph, custom scope and excel sheet names with batch ledger`（本台账 + `CHANGELOG.md` + 后端子模块指针 `ecb33948`，3 文件 +143/−1，树 `35e69b26882f31653358ddf0b46d71c5100b41f5`）；本段实测值回填后再做一次根仓文档提交。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **16/2718** 个扫描文件（AST 缓存 0/49），重建 **45025 nodes / 94399 edges / 1676 communities**（b526 为 45000 / 94346 / 1689）；427 个已保存标签，1676 个社区按 hub 重命名 252 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,101,827 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：`python scripts\\dangling_audit.py` 在提交后复核，输出根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**；归档引用 `refs/archive/lint-staged-backups` 逐枚覆盖 archived 段登记的 **345 枚**；baseline 已存在且无新增不可达提交，无需 `--update-baseline`，审计绿灯；回填提交后终态复核仍为 41 枚、baseline 未改。
 
 ## 9. 文件清单
 
