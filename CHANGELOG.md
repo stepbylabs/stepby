@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b543：AK 时间戳溢出防护、验证码空结果 fail-closed 与 macOS 快捷键变体修复
+
+### 修复：后端（开放接口验签与验证码链路）
+
+- **AK 时间戳窗口用未认证请求头做有符号减法可溢出 panic**（P1 可靠性/安全）：`middleware/ak_sign.rs::verify_and_inject` 将 `X-CA-Timestamp` 解析为 `i64` 后执行 `(now - ts).abs() > 300`，提交 `i64::MIN` 等极端值在 debug 构建触发算术溢出 panic，release 回绕后判断也不可靠。现改用 `timestamp_in_window`（`now.abs_diff(ts)` 返回 `u64`）做 ≤300s 判断，极值安全拒绝且 ±300s 边界语义不变，新增极值/边界单测。
+- **验证码极端空结果可被空输入匹配绕过**（P1 安全）：`utils/captcha.rs::generate_captcha` 在全轮字体/编码器失败时可能返回空 `code`/空图片，`AuthService::generate_captcha` 未校验即写入存储并下发；登录与注册仅比较 `to_lowercase()`，空存储码与 DTO 允许的空输入相等，同时用户只看到空白图片。现新增 `is_usable_captcha`，生成后、写存储前 `ensure_usable_captcha` 拒绝空明文/空图片并返回 500 `error.auth.captcha_gen_failed`；新增 `captcha_matches` 要求空存储/空输入永不匹配并使用 ASCII 大小写不敏感比较，登录 `verify_captcha` 与 `register` 两处统一接入，补 2 条回归单测。
+
+### 修复：前端（macOS 全局快捷键）
+
+- **macOS 仅 Cmd+K 生效，其它 Ctrl 动作未绑定 Cmd 变体**（P2 UX）：`composables/useGlobalHotkeys.ts` 注释与实现约定 macOS 下 Cmd 等效 Ctrl，但只有搜索调用 `bindWithMeta`，全屏/锁屏/暗黑/设置/侧边栏仍调用普通 `bind`，导致 Cmd+Shift+F/L/D/S/, 无响应。现将全部 `ctrl_*` 默认动作统一走 `bindWithMeta`（非 macOS 仍仅注册 Ctrl，自定义 ctrl_* 配置同步受益），新增 macOS UA 测试锁定 6 个 `meta_*` 键与 14 个 handler。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`utils::captcha::tests` 3 passed、`service::auth_service::tests::test_captcha_matches` 与 `test_ensure_usable_captcha` 各 1 passed、`middleware::ak_sign::tests` 8 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0。
+- 前端变化面测试 `src/composables/useGlobalHotkeys.test.ts` 25 passed；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-543-2026-12-16.md`。
+
 ## 2026-12-16 — b542：HTML 净化 CSS 白名单、树构建防膨胀与行内确认返回语义修复
 
 ### 修复：后端（富文本入库净化与通用树构建）
