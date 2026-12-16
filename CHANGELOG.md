@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b548：AI SQL 围栏解析、树形排序在途编辑竞态与会话超时警告框续期
+
+### 修复：后端（AI 问数 SQL 提取）
+
+- **LLM 输出的合法 SQL 围栏块被误判提取失败**（P2 正确性/UX）：`ai/service.rs::extract_sql` 只查找固定小写 `sql` 围栏并仅取首个围栏块，遇到 `SQL`/`Sql` 标签、`mysql`/`postgresql` 标签、开闭三反引号与 SQL 同行的单行围栏或首个块不是 SQL 时会返回 `None`、丢弃 SQL 或把闭合反引号带入语句。现改为扫描全部反引号围栏并拆分可选语言标签（大小写不敏感识别常见 SQL 方言，普通语言标签块剥离首行，无标签且首行直接是 SELECT 的块不误剥），优先 SQL 标签非空块，其次正文以 SELECT 关键字开头的块，最后逐行回落并剥离行内/尾部围栏；新增 3 条单测覆盖 7 种围栏形态、非 SQL 首块与回落边界。
+
+### 修复：前端（树排序在途编辑与会话超时）
+
+- **树形排序保存成功/失败会覆盖在飞期间的其它编辑**（P2 可靠性/数据一致性）：`composables/useTreeTableSort.ts::handleSaveSort` 成功回调对整棵当前树调用 `recordOriginalOrders`，把请求在飞期间用户新改、后端未保存的行也写成新基线；失败回调则整表回滚，吞掉在飞期间的新编辑。现收集变更时记录提交快照 `id → {submitted, previous}`，成功后只把本次提交 id 的基线推进到实际发送值，失败时只回滚当前值仍等于提交值的行；在飞期间对其它行或同一行的新编辑继续保留脏态，下次保存可再次提交。新增 3 条回归测试。
+- **会话超时警告框打开期间的活动事件使倒计时失效并悬挂弹框**（P2 安全/UX）：`composables/useSessionTimeout.ts::handleUserActivity` 在警告框显示时仍刷新 `lastActivity`，但弹框文案固定不刷新且 `warningShown` 阻止再次弹框，导致原定登出被推迟、框停留至下一次完整超时。现警告框打开期间活动事件不再续期，唯一续期入口保持为确认按钮，取消/超时仍走原登出链路；新增回归测试断言打开警告框后的鼠标/键盘/点击活动不会推迟到点登出与关框。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`cargo test extract_sql --lib` 3 passed、`cargo test 'ai::service' --lib` 14 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面 3 个测试文件 41 passed（`useTreeTableSort.test.ts` 15、`useSessionTimeout.test.ts` 23、`deptRace.test.ts` 3）；`npm run typecheck`、`npm run lint`、改动文件 `prettier --check` 均 EXIT=0。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-548-2026-12-16.md`。
+
 ## 2026-12-16 — b547：Redis 键数解析、日志尾读符号链接、OAuth 协议信任与共享 watcher/图表定时器生命周期
 
 ### 修复：后端（监控解析、日志文件类型与转发协议信任）
