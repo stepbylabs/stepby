@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b531：指定时区墙钟星期口径、存储 JSON 写与空前缀删除防护
+
+### 修复：前端（时间格式化 / 存储通道）
+
+- **指定时区墙钟的星期几错一天且午夜可能渲染为 24 时**（P2）：`utils/stepby.ts::formatZonedWallclock` 的年月日时分秒取自目标时区 `Intl.formatToParts`，星期几却用 `new Date(guess).getDay()` 取浏览器本地日期；目标时区与本地跨日期线时，同一输出串里的日期与星期自相矛盾。现由目标时区的 y/m/d 构造 UTC 日期取 `getUTCDay()`，并将 `Intl.DateTimeFormat` 选项改为 `hourCycle: 'h23'`，稳定输出 00..23。
+- **存储 JSON 写入对不可序列化值抛穿或假成功**（P1）：`utils/webStorage.ts::setJSON` 承诺不抛、失败返回 `false`，但循环引用/BigInt 会让 `JSON.stringify` 抛穿；`undefined`/函数/symbol 序列化结果为 `undefined`，被 `Storage.setItem` 强转成字符串 `"undefined"` 并返回成功，随后 `getJSON` 解析失败删除该键，写入方却已推进内存镜像。现对序列化抛错与结果非字符串统一返回 `false` 且不改动旧键。
+- **空前缀批量删除会清空整个存储空间**（P2）：`utils/webStorage.ts::removeByPrefix` 对空前缀 `''` 命中全部键，登出清理传空 pageKey 时会把布局、锁屏签名、偏好等一并误删。现拒绝非字符串/空前缀并返回 0，正常前缀清理口径不变。
+
+### 判据（变化面 + 影响面）
+
+- 前端改动前基线 2 组 **24 tests passed**；变化面 7 组 **155 tests passed**（stepby 32、stepby.time 45、webStorage 18、cache 24、zonedWallclock 10、webStorage.guard 9、persistResult 17）；影响面 9 组 **159 tests passed**（crossTab 10、cookieConsent 17、selectDictTagType 15、stepby.dictTree 29、layoutSnapshot 10、opRecordingCapture 25、lock 12、settings 34、templateUndefined 7）；`eslint` 与 `prettier --check` 改动 4 文件均 PASS。
+- 本轮后端零改动；全量测试按每十轮一次约定未跑。
+- 悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-531-2026-12-16.md`。
+
 ## 2026-12-16 — b530：异步释放守卫取消安全、WS 连接计数不丢递减
 
 ### 修复：后端（锁守卫 / 幂等槽位 / 调度锁 / WS 连接计数）
