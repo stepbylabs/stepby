@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b554：密钥轮换回退/回填、多行转发头与日志脱敏、路由拼接和命令强制刷新
+
+### 修复：后端（密钥轮换闭环、转发头与日志隐私）
+
+- **密钥轮换窗口内旧密钥密文无法回退解密且回填跳过存量**（P1 可靠性）：`utils/crypto.rs` 文档承诺 `enc3:k1`/legacy 信封与备份可零停机轮换，但旧写侧恒写 `enc3:k1`，轮换后 `decrypt_config_value_with_previous` 只按 key_id 用新主密钥、不回退 `previous`；`initialize/oauth_sso.rs` 的 v5-E6 回填见 `enc3:` 直接跳过且漏掉手写敏感字段。现新增双密钥回退（v3 k1、v2、v1 与二进制 SBEN1 旧 k1 备份均在当前密钥失败后重试旧密钥）、幂等重写助手 `rewrap_encrypted_value_with_previous`；启动回填覆盖 EncryptedString 列、`sys_config` 四个敏感键、`sys_oauth_client.id_token_secret`/`rsa_private_key`、`sys_pat.secret_key` 及 Redis `totp:enabled:*`（明文补封、旧信封重写为当前 `enc3:k1`，保留原 TOTP TTL）；补充 crypto 与 initialize 集成回归单测。
+- **多行同名 `X-Forwarded-For`/`X-Forwarded-Proto` 只读第一行可被伪造**（P2 安全）：`utils/ip.rs` 旧实现用 `headers.get` 取首行，可信代理追加在后续行的真实客户端链被忽略。现改用 `get_all` 按逗号合并全部同名行后走既有整链校验，任一行非 UTF-8 或任一 token 非法整链 fail-closed 回退 peer；补充多行伪造首行、畸形第二行与非 UTF-8 回归测试。
+- **xdb/mmdb 文件日志与 reload 错误回显绝对路径**（P2 隐私）：`utils/xdb_reader.rs` 四条 tracing 与 `utils/ip_location.rs::reload` 改只输出 basename 结构化 `file` 标签，错误串保留文件名但不含目录；补充 reload 错误脱敏断言。
+- **日志脱敏未先 trim 导致短串整值掩码被空白绕过**（P2 隐私）：`utils/masking.rs` 四个 `log_mask_*` 先 trim 再做短串阈值与保留位计算，避免 `" 1234567 "` 输出保留中间数字而泄露全部号码；新增空白/multibyte 回归单测。
+
+### 修复：前端（路由拼接与强制刷新排队）
+
+- **ParentView/TopNav 路由拼接产生双斜杠并破坏绝对子路径**（P2 正确性/UX）：`store/modules/permission.ts` 新增共享纯函数 `joinRoutePath`，`filterChildren` 拍平与 `noRedirect` 重定向共用；`layout/components/TopNav/index.vue` 同步改用该函数并去掉根路径特判，http 外链在任意父路径下保持原样。补充 permission 与 TopNav 绝对子路径、父尾斜杠、根路径及 query 保留回归测试。
+- **录音命令 store 在途时 `load(true)` 被吞且旧响应覆盖新状态**（P2 一致性/可靠性）：`store/modules/recordingCommand.ts` 新增 `inFlight` 共享 Promise 与 `reloadQueued` 补拉标记，在途期间 force 刷新排队并在同一 Promise 内完成补拉；`clearLocal` 清理在途/排队状态并递增 epoch 作废旧响应。补充在途 force 排队与 clearLocal 竞态回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`utils::crypto` 29 passed、`utils::masking::` 27 passed、`utils::ip::` 9 passed、`utils::xdb_reader::` 6 passed、`utils::ip_location::` 7 passed、`initialize::tests::b554_` 2 passed、`initialize::encrypted_backfill_contract` 4 passed（合计 84 passed，0 failed）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面与影响面测试 44 passed（`permission.test.ts` 18、`recordingCommand.test.ts` 9、`TopNav/index.test.ts` 17）；`npm run typecheck`、改动 6 文件 `eslint` 与 `prettier --check` 均 EXIT=0；两枚提交钩子 lint-staged 备份已归档进 `refs/archive/lint-staged-backups` 并登记基线。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-554-2026-12-16.md`。
+
 ## 2026-12-16 — b553：URL fragment 凭据脱敏、出站读错明细脱敏、分页截断兜底与 WS 帧防御
 
 ### 修复：后端（脱敏口径补齐与出站错误文本边界）
