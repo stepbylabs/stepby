@@ -100,7 +100,8 @@
 - 悬挂提交审计：首次只读核查因上述新备份报 43 枚（根 11 / 后端 5 / 前端 27）；归档与基线更新后复跑 `python scripts\dangling_audit.py` 为 42 枚（根 11 / 后端 5 / 前端 26），EXIT=0，无新增不可达提交；前端归档引用逐枚覆盖 archived 段登记的 359 枚提交。
 - graphify 已执行 `graphify update . *> _b545_graphify.log`（EXIT=0）：增量重提取 20/2737 个扫描文件，重建 45498 nodes / 94887 edges / 1698 communities（b544 为 45481 / 94867 / 1676）；保留 413 saved labels，270 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个测试数据文件无符号；`graphify-out` 已被 ignore，不纳入提交。
 - 首次文档门禁 `python scripts\run-gates.py --only doc --log _b545_docgate1.log`：**7 PASS / 0 FAIL / 0 UNRUN（共 7，204s）**；docgate 189.4s、dupdoc 1.2s、docdeltasynth 10.2s、docdelta 0.7s（采集本轮未提交 2 份 `.md`，新增 131 行）、metricsdoc 0.9s、docnumsynth 1.8s、docnum 0.3s 全部通过；11 项手工守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 EXIT=0。
-- 根仓首次提交与收尾文档门禁待收尾阶段补记并复核。
+- 根仓首次提交 `2cfe58d63f056c5981302c482c6e6f2afdeee2a2` `fix(b545): bound upload fields and fix search highlight/external links`（5 文件 +142/−4，树 `ba30322b7281e3f743623c2a95a20f62521113e1`），含本台账、`CHANGELOG.md`、悬挂审计基线更新与后端子模块/前端子模块指针。
+- 收尾文档门禁 `python scripts\run-gates.py --only doc --log _b545_docgate2.log` 与最终差异门禁 `_b545_docgate3.log` 均确认 7 PASS / 0 FAIL / 0 UNRUN；11 项手工守卫在收尾差异上复跑全部 EXIT=0；收尾文档提交后核对三仓 clean 且根仓 gitlink 与子仓 HEAD 一致。
 
 ## 9. 文件清单
 
