@@ -109,7 +109,13 @@
 
 ## 8. 提交、悬挂提交与 graphify
 
-- 待首次提交后回填三仓提交哈希、文档门禁结果、graphify 增量与只读悬挂审计实测值。
+- 后端代码提交：`dbacf4cc794d455aacda43300497611f1c6aa720` `fix(backend,b538): parse db urls, format IPv6 host ports, and preserve star emails`（9 文件，+291/−63）；后端树 `5ee9487bb9837d189e073769dc49723e95caa4b3`。
+- 前端：本轮无改动，保持 `9105ef02d0d8a3b7f8b23fccc1441369994171fd`（树 `a529d7b5938fc75d40fe9250cf0e431c57843513`）。
+- 根仓文档首次提交：`58b468f551735fcf216534b95345fe5664b92614` `fix(b538): parse db urls, format IPv6 host ports, and preserve star emails`（本台账 + `CHANGELOG.md` + 后端子模块指针，3 文件 +157/−1，树 `29bd1c69e59c3ea2eb3cf032cee19145b25c3e75`）；本条回填实测值与门禁结果后做第二次根仓文档提交。
+- 文档门禁首次：`python scripts\run-gates.py --only doc --log _b538_docgate1.log` 为 **6 PASS / 0 FAIL / 1 UNRUN**（docgate 95.7s、dupdoc 1.1s、docdeltasynth 8.5s、docdelta UNRUN 0.2s、metricsdoc 0.6s、docnumsynth 1.3s、docnum 0.2s，共 108s）；`docdelta` 需在 `git commit` 前有未提交 `.md` 差异，故回填后复跑记录于本条末。
+- graphify：根仓首次提交后执行 `graphify update .`（`_b538_graphify.log`），增量重提取 **22/2730** 个扫描文件（AST 缓存 0/57），重建 **45315 nodes / 94595 edges / 1694 communities**（b537 为 45287 / 94716 / 1676）；416 个已保存标签，1694 个社区按 hub 重命名 249 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,268,679 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：本轮仅改后端与根仓文档、前端未改动，提交钩子未生成新的 lint-staged 备份；归档引用 `refs/archive/lint-staged-backups` 覆盖 baseline 登记 353 枚。只读运行 `python scripts\dangling_audit.py`（EXIT=0）：根仓不可达 **11**、后端 **4**、前端 **26**，合计 **41 枚**，基线一致，无新增不可达提交。
+- 回填后文档门禁与手工守卫复跑：`python scripts\run-gates.py --only doc --log _b538_docgate2.log` **7 把全 PASS**（docgate 4.0s、dupdoc 0.7s、docdeltasynth 8.8s、docdelta 0.6s、metricsdoc 0.6s、docnumsynth 1.6s、docnum 0.2s，共 17s）；11 把手工文档守卫全部 **EXIT=0**（md_table_guard 548 份、doc_entry_glue_scan 548 份 0 粘连、doc_dup_guard 548 文件 0 红、md_surface 三把同面 548 份、doc_delta_guard 本轮 1 份 .md 差异 0 缺失/0 抄本、doc_baseline_check 基线一致、n_claim_check 472 份 quality-batch、doc_num_guard 一致、n_ref_check 未在册 0、eol_discipline 三仓 OK）。
 
 ## 9. 文件清单
 
