@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b555：字典写侧默认值/部分更新/旗标值域与前端上传策略、排序生命周期收敛
+
+### 修复：后端（字典写侧数据契约）
+
+- **新增字典类型未传 `status` 时显式写 NULL 导致按启用态过滤隐身**（P1 正确性）：`service/sys_dict_service.rs::add_dict_type` 直接 `Set(dto.status)` 绕过列默认 `'0'`，列表按 `status='0'` 查询即看不到新建类型。现未传时落默认启用 `"0"`，与字典数据默认语义对齐。
+- **编辑字典类型/数据未传 `remark` 时误清空原备注**（P1 正确性）：两处 DTO 均为部分更新语义，`status`/`css_class`/`list_class` 会保留现值，唯独 `remark` 直接覆盖。现在读取 `existing` 时保存 `existing_remark`，未传时保留原值，显式空串仍可清空。
+- **字典数据 `is_default` 的 Y/N 值域缺少写侧校验**（P1 契约一致性）：`char(1)` 列在 SQLite 照存任意值、严格方言 500。`common/yn_status.rs` 新增 `ensure_yes_no_flag`，新增与编辑字典数据均在赋值前校验仅允许 `Y`/`N`（`None` 放行），非法值 400 并点名字段；补充双语错误文案与边界/回归单测。
+
+### 修复：前端（上传策略统一与拖拽生命周期）
+
+- **三处上传入口的大小上限边界与 `fileSize=0` 语义分叉**（P2 UX/一致性）：`FileUpload`、`ImageUpload`、`Editor` 各自计算 `<` 上限而文案是“不超过”，恰好等于上限的文件被拒；`Editor` 粘贴分支用 `>` 且未把 `fileSize=0` 当不限制。新增 `utils/uploadPolicy.ts::isFileTooLarge`（字节闭区间、0/负/空表示不限制），三入口统一改用。
+- **FileUpload 扩展名校验大小写敏感且误收裸文件名**（P2 输入校验）：新增 `isAllowedFileExtension`（空白名单不限制、大小写不敏感、配置可带前导点、拒绝裸文件名/隐藏文件/尾点），替换 `split('.')` 末段比较；补充纯函数与两组件行为回归测试。
+- **ImageUpload baseUrl 前缀判定与剥离误伤中间同片段路径**（P2 正确性）：归一从 `indexOf(baseUrl)` 改为仅按开头前缀判断，回写新增 `stripBaseUrl` 仅剥离开头一段，不再用 `replace(baseUrl, '')` 替换 URL 中间子串；补外链与嵌套路径回归。
+- **FileUpload/ImageUpload 的 Sortable 在 `nextTick` 窗口残留过期实例**（P2 可靠性）：新增 `sortableToken` 代次与 `destroySortable`，回调内校验代次、`drag/disabled` 与元素 `isConnected`；`onEnd` 校验索引与空元素后再移动；补充 disabled 竞态与销毁回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::yn_status::` 3 passed、`sys_dict_service::b555_tests` 4 passed、`sys_dict_service::` 8 passed、`status_enum_guard` 5 passed（均 0 failed）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成测试 `integration_tests::sys_config_dict::` 因本机 Redis 6379 未启动均在 fixture 初始化 panic，非业务断言失败，记入台账已知边界。
+- 前端变化面与影响面测试 4 文件 22 passed（`uploadPolicy.test.ts` 5、`fileSizeGate.test.ts` 8、`ImageUpload/policy.test.ts` 5、`uploadGuard.guard.test.ts` 4）；`npm run typecheck`、改动 8 文件 `eslint` 与 `prettier --check` 均 EXIT=0；提交钩子 lint-staged 备份按树哈希尺归档并登记基线。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-555-2026-12-17.md`。
+
 ## 2026-12-16 — b554：密钥轮换回退/回填、多行转发头与日志脱敏、路由拼接和命令强制刷新
 
 ### 修复：后端（密钥轮换闭环、转发头与日志隐私）
