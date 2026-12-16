@@ -130,7 +130,8 @@
 - graphify 已执行 `graphify update . *> _b555_graphify.log`（EXIT=0）：增量重提取 26/2753 个扫描文件，重建 45823 nodes / 95563 edges / 1667 communities（b554 为 45758 / 95459 / 1673）；保留 402 saved labels，267 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个 `uploadPolicy.test.ts` 无可提取符号；`graphify-out` 已被 ignore，不纳入提交。
 - 文档门禁（`python scripts\run-gates.py --only doc --log _b555_docgate1.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 230s，EXIT=0；docgate 204.5s、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum 全 PASS）。
 - 11 项手工守卫逐项运行并打印 EXIT：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py` 全部 EXIT=0（日志 `_b555_guard_*.log`）。
-- 根仓收尾提交：待本轮根仓提交后回填。
+- 根仓首提交 `0b8a306d32195d7d891f73e0c2bff0a6bdd543fa` `docs(b555): record dict write contracts, upload policy unification and dangling audit`（本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针）。
+- 收尾文档门禁（`_b555_docgate2.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 179s，EXIT=0）；收尾 11 项手工守卫逐项 EXIT=0（日志 `_b555_guard_final_*.log`）；终态以根仓最终文档提交为准。
 
 ## 9. 文件清单
 
