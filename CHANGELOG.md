@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b534：SQL 模板租户谓词边界与引号隔离、列回退推断、Cron 步长边界、预存门禁债清理
+
+### 修复：后端（SQL 模板校验 / 列推断 / 危险函数检测）
+
+- **租户谓词只按 token 形状识别，可被非合取或非真值表达式绕过**（P1 安全）：`common/dataset_scope.rs::analyze` 旧实现不校验前缀与后缀边界，`IS NOT TRUE`、`IS FALSE`、`IS NULL`、链式 `= 0`、`+ 100`、`CASE WHEN` 等都可能被当作合法租户覆盖；现只接受 `WHERE`/`AND`/`ON` 引出的合取项，后缀仅允许子句边界、末尾分号或可选 PG 类型转换 `::type`/`::schema.type`，与 `ai/sql_guard.rs::tenant_filter_matches` 严格边界口径一致。
+- **`SELECT` 前缀误放行非法片段且双引号/反引号语义未隔离**（P1/P2）：`common/dataset_sql.rs` 首词改为严格等于 `SELECT`（词边界含 `$`），拒绝 `SELECTED`/`SELECT1`/`SELECT_x`/`SELECT$FROM`；`skip_quoted` 统一支持单引号、双引号、反引号双写转义，新增 `blank_quoted_segments` 与顶层定位 helper，`split_top_level_commas`、分号/关键字/注释扫描、占位符提取、`mask_params_as_null` 与 `bind_named_params` 全链路跳过引号片段。`report_dataset_service.rs::infer_columns` 探针失败回退改为纯函数 `infer_columns_from_sql` 顶层定位，修复跨行 FROM、函数内 FROM/点号、引号别名逗号导致的错误 `columns_meta`。
+- **引号包裹危险函数名漏检**（P2 安全防线准确性）：`common/sql_funcs.rs::contains_func_call` 在函数名后跳过空白与引号字符，命中 `"pg_read_file"`、反引号 `` `load_file` `` 等写法，不再依赖括号校验偶然拒绝。
+- **顺带清理预存测试告警**（P2 工程门禁）：`common/i18n.rs` b524 嵌套 locale 测试去掉冗余闭包，`cargo clippy --lib --tests -- -D warnings` 恢复零告警。
+
+### 修复：前端（Cron 预览 / 类型门禁）
+
+- **Cron 预览放行后端保存必失败的 slash 步长**（P2 用户体验）：`utils/cronPreview.ts::parseField` 删除空起点静默当通配的分支，`/5` 不再预览成功；步长要求安全整数且范围 `1..=65535`，与后端 croner `handle_stepping` 的 `u16` 口径一致，`*/99999`、`*/65536` 与超长数字均判非法。
+- **预存类型检查失败**（P2 工程门禁）：`utils/saveBlob.ts::decodePercentEncodedData` 返回类型收窄为 `Uint8Array<ArrayBuffer>`，修复 `new Blob([bytes])` 的 TS2322，`npm run typecheck` 恢复 PASS，运行时行为不变。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib b534` **6 passed**，`dataset_sql` 35 + `dataset_scope` 16 + `sql_funcs` 5 + `report_dataset_service` 17 + `i18n` 26 全部 PASS；`cargo fmt -- --check`、`cargo clippy --lib --tests -- -D warnings` 均 EXIT=0 且零 warning。
+- 前端 `npm run typecheck` PASS；变化面 `cronPreview.test.ts` 12 + `saveBlob.test.ts` 11 = **2 files / 23 tests passed**；影响面 monitor/job 3 个测试文件 **19 passed**；改动 3 文件 `eslint`、`prettier --check` 与提交钩子 lint-staged 均 PASS。
+- 全量测试按每十轮一次约定未跑；后端集成测试依赖本机 Redis 的环境限制、悬挂归档与 graphify 结果记录在 `docs/optimization/quality-batch-534-2026-12-16.md`。
+
 ## 2026-12-16 — b533：下载文件名清洗与扩展名继承顺序、响应拦截器空体/适配器稳健性、下载 MIME 保留与错误中心订阅隔离
 
 ### 修复：后端（下载响应头）
