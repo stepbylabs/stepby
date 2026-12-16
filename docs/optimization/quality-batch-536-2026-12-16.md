@@ -109,9 +109,10 @@
 
 - 后端代码提交：`1c9f50f4d02796de22f08f263a672102164ec4a3` `fix(backend,b536): harden HTTP debugger redirect headers and timeout budget`（1 文件，+307/−40）；后端树 `92d858354d4b777f026d8160aafdd9641a776f65`。
 - 前端代码提交：`9105ef02d0d8a3b7f8b23fccc1441369994171fd` `fix(frontend,b536): share live recent views and menu favorites across instances`（4 文件，+117/−19）；前端树 `a529d7b5938fc75d40fe9250cf0e431c57843513`。
-- 根仓文档首次提交：待回填（本台账 + `CHANGELOG.md` + 两子模块指针 + 悬挂基线）；本条回填实测值后做第二次根仓文档提交。
-- 文档门禁与 11 把手工守卫：待回填。
-- graphify：待回填。
+- 根仓文档首次提交：`e0c08519f2e1382ca98ceb2f14e116b390915e96` `fix(b536): harden HTTP debugger redirects and share recent views across instances`（本台账 + `CHANGELOG.md` + 两子模块指针 + 悬挂基线，5 文件 +152/−4，树 `ef9e8d08877cf761cb759ae1ceb2ef076541302a`）；本条回填实测值与门禁结果后做第二次根仓文档提交。
+- 文档门禁：根仓首次提交后首跑 `python scripts\run-gates.py --only doc --log _b536_docgate1.log` 为 **6 PASS / 0 FAIL / 1 UNRUN**（docgate 100.5s、dupdoc 0.9s、docdeltasynth 9.2s、docdelta UNRUN 0.3s、metricsdoc 0.7s、docnumsynth 1.8s、docnum 0.3s，共 114s）；`docdelta` 提示需在 `git commit` 前有未提交 `.md` 差异，故写回填段后复跑记录于本条末。
+- graphify：根仓首次提交后执行 `graphify update .`（`_b536_graphify.log`），增量重提取 **19/2727** 个扫描文件（AST 缓存 0/52），重建 **45254 nodes / 94713 edges / 1715 communities**（b535 为 45217 / 94642 / 1663）；417 个已保存标签，1715 个社区按 hub 重命名 215 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,321,520 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 回填后文档门禁与手工守卫复跑：`python scripts\run-gates.py --only doc --log _b536_docgate2.log` **7 把全 PASS**（docgate 3.0s、dupdoc 0.6s、docdeltasynth 8.2s、docdelta 0.5s、metricsdoc 0.6s、docnumsynth 1.5s、docnum 0.2s，共 15s）；11 把手工文档守卫全部 **EXIT=0**（md_table_guard 546 份、doc_entry_glue_scan 546 份 0 粘连、doc_dup_guard 546 文件 0 红、md_surface 三把同面 546 份、doc_delta_guard 本轮 1 份 .md 新增 4 行删除 3 行 0 缺失/0 抄本、doc_baseline_check 基线一致、n_claim_check 470 份、doc_num_guard 一致、n_ref_check 未在册 0、eol_discipline 三仓 OK）。
 - 只读悬挂审计：前端提交钩子 lint-staged 产生备份 `a32c3853a0a634dd7e915d619820a52b155f3fce`（WIP on main: `22a1cd90`），两父为提交前 HEAD `22a1cd903e7fc5580a3a37c95ad985404d077a33` 与 index `158caabc23b851ee726e3fcdd8210420e9300c01`；其树 `a529d7b5938fc75d40fe9250cf0e431c57843513` 与提交后前端 HEAD 树逐字符相同，`git diff --name-only a32c385 9105ef02` 输出为空（0 文件）⇒ 备份未携带任何未提交内容。以旧归档 tip `748e009616f6067284c99b4674c408dfd6e9a2d5` 与该枚为父生成归档包装 `6018b44a73e95464b49c1195bd9862b6d976e08c`，前移 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证旧 tip、本枚、index 与归档包装均可达；基线 `dispositions` 补入完整 sha 与证据后运行 `python scripts\dangling_audit.py --update-baseline`（archived 段 352 → 353 枚）；终态只读审计：根仓 **11**、后端 **4**、前端 **26**，合计 **41 枚**，无新增不可达提交（EXIT=0）。
 
 ## 9. 文件清单
