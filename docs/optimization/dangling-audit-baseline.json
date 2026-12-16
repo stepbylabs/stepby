@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T14:26:59Z",
+  "generatedAt": "2026-12-16T14:51:44Z",
   "repos": {
     "": [
       {
@@ -552,6 +552,7 @@
         "a32c3853a0a634dd7e915d619820a52b155f3fce",
         "a4d188d84210c63c50f0c402b4d49a3f8630a12b",
         "a6a4a079b65bad13aa87e6a548bb79099e1efbe2",
+        "a6b1e31a63718257a6d3ea602224bfc51f145c6a",
         "a6e9aabf1bfaf98f18c0f02d414e161093cc0a91",
         "a7b0271c5282f8cade66b00ff841ad047a78b979",
         "a7cac2e36cfa45a1d4187524e8a1069e9b6d6a58",
@@ -1120,6 +1121,7 @@
     "d2ea16d3b5cc43a1ecd17551341aeebf069d0aa0": "b547 后端首次提交 d2ea16d（树 0610a895d3dc68a6c0fcb3a27c98a171e618d1fb）只含 monitor_log_handler.rs、sso_handler.rs、sys_oauth_handler.rs 3 个文件；同批另外 4 个文件（src/shared_store/mod.rs、src/utils/ip.rs、src/handler/monitor_cache_handler.rs、src/handler/monitor_observability_handler.rs）因未入 index，随后以 git commit --amend 合并为最终提交 b2c14b1091517dccff564bcc8c400efc949baebf（树 419eb652b06b205ba17e1756b8e480057fa75c14）。git diff --stat d2ea16d b2c14b1 仅为这 4 个文件新增（133 insertions / 11 deletions），旧提交已含的 3 个文件在两提交间 diff names 为空（逐字相同）；最终提交为完整超集且已由根仓最终提交 gitlink 指向，旧提交零独有内容。",
     "8412a5b75b14dd9d92552dbf4c9b660d1e48e587": "b548 提交 stepby-vue（33b15d2c）时 lint-staged 留下的备份 8412a5b（WIP on main: d216de6），两父为提交前 HEAD d216de62d663180e78bdbedc70becac49c6f3e16 与 index 63b039e461d0a3108ccf24a42d1999807340eaae；其 ^{tree}=fdf501ade1bf54d5f3e6186b04bb179d85fbb542 与提交后 HEAD 33b15d2cf102ab7eecf687501fca10241fff27a9 的 ^{tree} 逐字符相同，git diff --name-only 8412a5b 33b15d2 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 5f8b2060983320366ff9757c99a20f22baba1a49 与本枚为父生成归档包装 9c58acadcdac155190d52a57377f3c8e0bc37d27（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
     "4d5a8ad2efe1a2b2b7aaf205cce823919dadb535": "b551 提交前端 ce3e82c 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse 4d5a8ad^{tree} 与 HEAD ce3e82c^{tree} 逐字符相同（1fbd34c118971d081106acdb688e0e304c8d07d7），git diff --name-only 4d5a8ad ce3e82c 为空 ⇒ 无独有内容缺失；已以旧归档 tip 6323d3f 与本枚为父生成归档包装 64add00（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
-    "e9163323aba941c21e0c577753ae2bca53b9eac7": "b552 提交前端 e9afc24 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse e916332^{tree} 与 HEAD e9afc24^{tree} 逐字符相同（5786aa9a048d53109c78256d3b00de133433c3cc），git diff --name-only e916332 e9afc24 为空 ⇒ 无独有内容缺失；已以旧归档 tip 64add00 与本枚为父生成归档包装 c581b61（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
+    "e9163323aba941c21e0c577753ae2bca53b9eac7": "b552 提交前端 e9afc24 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse e916332^{tree} 与 HEAD e9afc24^{tree} 逐字符相同（5786aa9a048d53109c78256d3b00de133433c3cc），git diff --name-only e916332 e9afc24 为空 ⇒ 无独有内容缺失；已以旧归档 tip 64add00 与本枚为父生成归档包装 c581b61（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。",
+    "a6b1e31a63718257a6d3ea602224bfc51f145c6a": "b553 提交前端 b81ab5c 时 lint-staged 自动备份（pre-commit 快照）：git rev-parse a6b1e31^{tree} 与 HEAD b81ab5c^{tree} 逐字符相同（647dd930bc3b2f98636f39c2e6bef0279cb981d1），git diff --name-only a6b1e31 b81ab5c 为空 ⇒ 无独有内容缺失；已以旧归档 tip c581b61 与本枚为父生成归档包装 f5a4dd5（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，逐枚 merge-base --is-ancestor 核对可达。"
   }
 }

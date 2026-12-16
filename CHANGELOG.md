@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## 2026-12-16 — b553：URL fragment 凭据脱敏、出站读错明细脱敏、分页截断兜底与 WS 帧防御
+
+### 修复：后端（脱敏口径补齐与出站错误文本边界）
+
+- **自由文本查询脱敏漏掉 URL fragment 凭据**（P2 隐私/安全）：`common/redact.rs::redact_query_values` 只认 `?`/`&` 起始的查询对且无二者时提前返回，OAuth 回调等 `#access_token=...` / `#token=...` 片段凭据会原样进入错误日志与响应文本。现将 `#` 与 `?`/`&` 同权纳入起始符与提前返回判据，保留键名只遮蔽值且保持幂等，补充 fragment 凭据、`?` 后接 `#` 与普通文本反证单测。
+- **出站响应体读失败错误文本直接透传 `reqwest::Error`**（P2 安全/隐私）：`common/http_body_limit.rs` 文档声明已脱敏，实际却 `BodyLimitError::Read(e.to_string())`，可能暴露带查询/fragment 凭据的 URL 与绝对路径。现新增 `sanitize_read_detail` 复用 `fold_abs_paths` 与 `redact_query_values` 并压成单行，所有 `chunk()` 读错统一经此出口，新增脱敏回归单测。
+
+### 修复：前端（遥测脱敏、分页截断与通知 WS 帧边界）
+
+- **前端遥测自由文本脱敏漏掉 fragment 查询凭据**（P2 隐私/安全）：`utils/telemetrySanitize.ts::redactTelemetryText` 的 `QUERY_PAIR_RE` 只匹配 `[?&]`，与后端同源漏遮 `#access_token=...`。现将起始符扩为 `[?&#]`，补齐 fragment、单参数与 CSS 色值反证用例，`frontendErrorReporter` 等复用链自动受益。
+- **分页合成在服务端 total 小于实际行数时静默丢行并误报未截断**（P2 正确性/UX）：`utils/paging.ts::fetchAllPages` 用原始 `total` 判截断却用 `capped.length` 兜底总数，首屏行数超过 `maxRows` 时 `truncated=false`。现新增 `observedTotal = Math.max(total, rows.length)` 并据此返回总数与截断标记，补充矛盾 total 的截断与完整返回用例。
+- **通知 store 的单条畸形 WS 帧可抛错中断事件派发且监听晚于连接**（P2 可靠性）：`store/modules/notification.ts` 的 `onNotice`/`onOperLog`/`onSystem` 直接读取 `msg.data.*`，缺 data/非对象时抛 `TypeError`；`init()` 先 `connect()` 再挂监听。现新增 `messageData`/`messageTimestamp` 归一兜底并调整为先注册全部监听再连接，补充畸形帧与监听顺序回归测试。
+
+### 判据（变化面 + 影响面）
+
+- 后端定向单测：`common::redact::` 20 passed、`common::http_body_limit::` 5 passed、`common::outbound_error_body::` 10 passed（合计 35 passed，0 failed）；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 前端变化面与影响面 4 个测试文件 72 passed（`frontendErrorReporter.test.ts` 17、`telemetrySanitize.test.ts` 14、`paging.test.ts` 11、`notification.test.ts` 30）；`npm run typecheck`、`npm run lint`、改动 6 文件 `prettier --check` 均 EXIT=0；提交钩子 lint-staged 备份已归档进 `refs/archive/lint-staged-backups` 并登记基线。
+- 全量测试按每十轮一次约定未跑；悬挂归档、graphify 与文档门禁结果记录在 `docs/optimization/quality-batch-553-2026-12-16.md`。
+
 ## 2026-12-16 — b552：后端原子写入异步化与口令天数饱和、前端通知回滚/标签页/错误监控边界
 
 ### 修复：后端（异步私有落盘与口令过期边界）
