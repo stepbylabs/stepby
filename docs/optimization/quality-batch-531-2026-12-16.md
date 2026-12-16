@@ -87,10 +87,10 @@
 
 - 前端代码提交：`fb3e1d56d3a2684987e74c9f967fbb52c5c42441` `fix(frontend,b531): correct zoned weekday and harden storage JSON/prefix`（4 文件，+76/−8）；前端树 `0f0f19ff0b8b1702e50e51929b6b2d7857ee384e`。
 - 后端代码提交：本轮零改动，仍为 `76f98cadc4d4b78f37272a37b88c976b720f0ef2`。
-- 根仓文档首次提交：待回填。
-- 文档门禁：待回填。
-- graphify：待回填。
-- 只读悬挂审计：待回填。
+- 根仓文档首次提交：`f5398382477c9664bd16fadd16431d6872902559` `fix(b531): correct zoned weekday and harden storage JSON/prefix`（本台账 + `CHANGELOG.md` + 前端子模块指针，3 文件 +118/−1，树 `30c79b415cf69a4706e4a2cef5c2edad9a823551`）；本条回填实测值与悬挂基线后做第二次根仓文档提交。
+- 文档门禁：写文档后首跑 `python scripts\\run-gates.py --only doc --log _b531_docgate1.log` **7 把全 PASS**（docgate 4.1s、dupdoc 0.8s、docdeltasynth 9.1s、docdelta 0.5s、metricsdoc 0.6s、docnumsynth 1.5s、docnum 0.2s，共 17s）；11 把手工文档守卫（md_table_guard、doc_heading_guard、doc_entry_glue_scan --gate、doc_dup_guard --gate、md_surface --consistency、doc_delta_guard、doc_baseline_check --gate、n_claim_check、doc_num_guard、n_ref_check --gate、eol_discipline）全部 **EXIT=0**；回填本段与基线后复跑仍 7/7 PASS 且 11 把守卫全部 EXIT=0。
+- graphify：根仓首次提交后执行 `graphify update .`，增量重提取 **18/2722** 个扫描文件（AST 缓存 0/51），重建 **45114 nodes / 94444 edges / 1685 communities**（b530 为 45097 / 94415 / 1714）；422 个已保存标签，1685 个社区按 hub 重命名 250 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out/graph.json` **50,094,023 bytes**，产物被 `.gitignore` 忽略，不入库。
+- 只读悬挂审计：首次审计发现 1 枚新增不可达提交 `ec67d55ff2bd825b4fc4f8423f57f699c4ee36ab`（前端 lint-staged 备份，两父为提交前 HEAD `2cd70e9` 与 index `f1ddf174`，树 `0f0f19ff0b8b1702e50e51929b6b2d7857ee384e`）；核对 `git rev-parse ec67d55^{tree}` 与提交后 `fb3e1d56^{tree}` 逐字符相同、`git diff --name-only ec67d55 fb3e1d56` 为空（0 文件）⇒ 备份未携带任何未提交内容。以旧归档 tip `dac157afd8c834654f5d851d409dd636d789d5a8` 与该枚为父生成归档包装 `71038e51220e5098a6c265f5571f1af81d817530`（tree=HEAD 树），前移前端 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证可达；基线 `dispositions` 补入该枚证据后运行 `python scripts\\dangling_audit.py --update-baseline`，前端归档段登记由 347 枚增至 348 枚；终态只读审计：根仓 **11**、前端 **26**、后端 **4**，合计 **41 枚**，无新增不可达提交，审计绿灯。
 
 ## 9. 文件清单
 
@@ -100,4 +100,4 @@
 - 修改：`stepby-vue/src/utils/zonedWallclock.test.ts`
 - 新增：`docs/optimization/quality-batch-531-2026-12-16.md`
 - 修改：`CHANGELOG.md`
-- 修改：`docs/optimization/dangling-audit-baseline.json`（如悬挂审计产生处置更新）
+- 修改：`docs/optimization/dangling-audit-baseline.json`（登记 b531 lint-staged 备份 `ec67d55` 处置证据并更新归档基线）
