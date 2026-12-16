@@ -98,10 +98,11 @@
 
 - 后端代码提交：`a5154b7583ec398766a6e1406a26ac7f07485385` `fix(backend,b535): purge OAuth bindings and passkeys during user erasure`（2 文件，+154/−14）；后端树 `9fc7b7af4f3d435767a3562912998b046dd00a72`。
 - 前端代码提交：`22a1cd903e7fc5580a3a37c95ad985404d077a33` `fix(frontend,b535): isolate concurrent command runs and show passkey erasure count`（6 文件，+133/−52）；前端树 `6ae55856758222b6be33709d5c01fa27a1415792`。
-- 根仓文档首次提交：待回填（本台账 + `CHANGELOG.md` + 两子模块指针 + 悬挂基线）；本条回填实测值后做第二次根仓文档提交。
-- 文档门禁与 11 把手工守卫：待回填。
-- graphify：待回填。
+- 根仓文档首次提交：`3cb4541484bca85010ce3d13b5b13ebe775b758b` `fix(b535): purge erasure credentials, isolate command runs and record b535`（本台账 + `CHANGELOG.md` + 两子模块指针 + 悬挂基线，5 文件 +143/−4，树 `251044f505801c4df19e64191be1efb66d75a613`）；本条回填实测值与悬挂审计后做第二次根仓文档提交。
+- 文档门禁：根仓首次提交后首跑 `python scripts\run-gates.py --only doc --log _b535_docgate1.log` 为 **6 PASS / 0 FAIL / 1 UNRUN**（docgate 89.8s、dupdoc 1.0s、docdeltasynth 8.4s、docdelta UNRUN 0.2s、metricsdoc 0.6s、docnumsynth 1.4s、docnum 0.2s，共 102s）；`docdelta` 提示需在 `git commit` 前有未提交 `.md` 差异，故写回填段后复跑记录于本条末。
+- graphify：根仓首次提交后执行 `graphify update .`（`_b535_graphify.log`），增量重提取 **22/2726** 个扫描文件（AST 缓存 0/55），重建 **45217 nodes / 94642 edges / 1663 communities**（b534 为 45194 / 94602 / 1736）；417 个已保存标签，1663 个社区按 hub 重命名 243 个；warning 为 55 个无受支持扩展名文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`、2 个 i18n locale TS 未产出符号；`graphify-out/graph.json` **50,210,467 bytes**，产物被 `.gitignore` 忽略，不入库。
 - 只读悬挂审计：前端提交钩子 lint-staged 产生备份 `d851e084e51265069b4693a746c44e888468a72d`（WIP on main: `31e753d4`），两父为提交前 HEAD `31e753d4f3c62644c2cb90c287f94801c6cfaffc` 与 index `4fa374ca47ab535082b4b500477208bba0db1950`；其树 `6ae55856758222b6be33709d5c01fa27a1415792` 与提交后前端 HEAD 树逐字符相同，`git diff --name-only d851e08 22a1cd90` 输出为空（0 文件）⇒ 备份未携带任何未提交内容。以旧归档 tip `fca05ee41ca9b01a0d99d615aa6108b1a8a050ad` 与该枚为父生成归档包装 `748e009616f6067284c99b4674c408dfd6e9a2d5`，前移 `refs/archive/lint-staged-backups` 并逐枚 `merge-base --is-ancestor` 验证旧 tip、本枚、index 与归档包装均可达；基线 `dispositions` 补入完整 sha 与证据后运行 `python scripts\dangling_audit.py --update-baseline`（archived 段 351 → 352 枚）；终态只读审计：根仓 **11**、后端 **4**、前端 **26**，合计 **41 枚**，无新增不可达提交（EXIT=0）。
+- 回填后文档门禁与手工守卫复跑：`python scripts\run-gates.py --only doc --log _b535_docgate2.log` **7 把全 PASS**（docgate 2.7s、dupdoc 0.6s、docdeltasynth 7.1s、docdelta 0.4s、metricsdoc 0.4s、docnumsynth 1.3s、docnum 0.2s，共 13s）；11 把手工文档守卫全部 **EXIT=0**（md_table_guard 545 份、doc_entry_glue_scan 545 份 0 粘连、doc_dup_guard 545 文件 0 红、md_surface 三把同面 545 份、doc_delta_guard 本轮 1 份 .md 新增 4 行删除 3 行 0 缺失/0 抄本、doc_baseline_check 基线一致、n_claim_check 469 份、doc_num_guard 一致、n_ref_check 未在册 0、eol_discipline 三仓 OK）。
 
 ## 9. 文件清单
 
