@@ -94,11 +94,14 @@
 - 前端代码提交 `205a0261c520bd30a26638cae9f01e0c5e1f3884` `fix(frontend,b558): fix array-column toolbar visibility and strict tree width prefs`（5 文件 +117/−15；pre-commit 钩子 5 文件 `eslint --fix` + `prettier --write` 成功，提交后复跑变化面 16 passed）。
 - 悬挂提交审计：提交前只读审计 43 枚无新增（EXIT=0）；前端提交产生 1 枚 lint-staged 自动备份 `2d41e86f545ab974888962d8e357cb439abeb3e2`。树哈希尺核对：`2d41e86^{tree}` 与 HEAD `205a026^{tree}` 均为 `8bc81a569e0ed8b302d2c0a2f1b320af7754c6bd`，`git diff --name-only 2d41e86 205a026` 为空 ⇒ 无独有内容；以旧归档 tip `8bb47ac46deee68ac6b47bca76326a85af058b93` 与备份枚为父生成归档包装 `4739b4e0d6c2d7af11a3656baf38a5df8e84bd64`（tree=HEAD^{tree}）并前移 `refs/archive/lint-staged-backups`，两枚 `merge-base --is-ancestor` 均 EXIT=0。证据写入 dispositions，`--update-baseline` 后 archived 段由 371 增至 372，只读审计维持 43 枚。
 - graphify 已执行 `graphify update . *> _b558_graphify.log`（EXIT=0）：增量重提取 18/2758 个扫描文件，重建 45875 nodes / 95677 edges / 1698 communities（b557 为 45857 / 95639 / 1721）；保留 401 saved labels，242 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`、1 个 `TreePanel/widthStorage.test.ts` 无可提取符号；`graphify-out` 已被 ignore，不纳入提交。
-- 根仓首提交与文档门禁、收尾记录见下节。
+- 根仓首提交 `87ad190e7edf7c04bbf2417b2ee3679062a9b4f6` `docs(b558): record HTTP debug timeout floor and toolbar/tree prefs fixes`（本台账、`CHANGELOG.md`、悬挂基线归档登记与两个子模块指针）。
+- 文档门禁首轮（`python scripts\run-gates.py --only doc --log _b558_docgate1.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 201s，EXIT=0；docgate、dupdoc、docdeltasynth、docdelta、metricsdoc、docnumsynth、docnum 全 PASS）。
+- 首轮 11 项手工守卫：`md_table_guard.py` 先抓到台账横向检索表内代码正则含字面竖线（1 处列数不一致），改写为文字描述后复跑全部 11 项逐项 EXIT=0（`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`）。
 
 ### 收尾记录
 
-- 待根仓首提交、文档门禁与收尾守卫完成后回填。
+- 收尾文档门禁（`python scripts\run-gates.py --only doc --log _b558_docgate2.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 17s，EXIT=0）。
+- 收尾 11 项手工守卫逐项运行并打印 EXIT，全部 EXIT=0（日志 `_b558_guard_final_*.log`）；台账定稿后复跑文档门禁确认全部通过，终态以根仓最终文档提交为准。
 
 ## 9. 文件清单
 
