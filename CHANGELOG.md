@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b574：角色管理写并发、唯一冲突、软删幂等与授权绑定真实 diff 审计
+
+### 修复：后端（角色写闸、CAS/行数校验、唯一冲突文案、软删存活过滤与审计快照守卫登记）
+
+- **角色管理写并发覆盖、复活与审计幂等**（P1 角色并发/审计）：角色新增/编辑/启停/数据权限/单删/批删与三个授权绑定入口统一复用 `rbac_bind` 全局共享写闸，并把抢闸提前到读取角色/唯一预检/授权校验之前。`edit_role` / `update_role_status` / `update_data_scope` / `delete_role` / `delete_roles` 改为显式 `SysRoleActiveModel` 仅写可更新列，事务内 `SysRoleEntity::update_many()` + `update_time` 快照 CAS（含存量 NULL）+ `role_alive_condition()` 存活过滤 + `rows_affected == 1`，落空回读区分 400 `error.role.conflict` / 404 已删，成功回读写审计；`add_role` / `edit_role` 将唯一索引冲突映射 400 `error.role.perm_key_exists`，菜单 JSON 数组先按长度上限校验再去重保序；`delete_role` / `delete_roles` 事务内重读活跃行与用户关联，成功后才写 DELETE 审计与级联清理，混入已删角色整体 404 不部分删除。
+- **角色授权绑定真实 diff 审计**（P1 假审计/并发）：`cancel_auth_user` 补 `rbac_bind` 并仅对真实解绑写 DELETE 审计、校验删除影响行数；`cancel_all_auth_users` 把抢闸提前到角色读取之前并仅对实际解绑用户写审计、校验批删行数；`select_all_auth_users` 抢闸提前、拒绝给已软删角色授予（404），事务内按用户前后角色集合 diff 仅对真实新增绑定写 INSERT 审计；未变更保持幂等成功且不失效缓存，已删角色的历史脏绑定仍可由取消入口清理。
+- **角色仓储活跃读与软删过滤**（P2 删除幂等/存量 NULL）：`repository/sys_role.rs` 新增 `find_active_by_id` / `find_active_by_id_conn` / `find_active_by_ids_conn` / `find_by_role_key_in_tenant_conn`，`soft_delete` 补 `role_alive_condition()`，重复/并发软删不再命中已删行。
+- **预存契约守卫登记漂移修复**（P2 守卫基线）：`handler/api_contract_guard.rs` 的 `SNAPSHOT_WIRING` 同步移除已迁移到 `audit_insert/audit_update/audit_delete` 辅助函数的 `sys_config_service` / `sys_dict_service` / `sys_notice_service` 三条过期直接消费者登记（18 → 15 文件 / 60 处），`handler::api_contract_guard::` 恢复 24 passed。
+- **测试**：新增真迁移库回归 `b574_role_writes_cas_delete_and_audit_on_migrated_db`、`b574_role_auth_bindings_audit_only_real_changes_on_migrated_db` 与仓储回归 `b574_active_reads_and_soft_delete_alive_filter_on_migrated_db`；新增中英文 `error.role.conflict` 文案。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `repository::sys_role::` 3 passed、`service::sys_role_service::` 7 passed、`handler::api_contract_guard::` 24 passed、`handler::status_enum_guard::` 5 passed、`handler::identity_trim_guard::` 8 passed、`handler::json_id_list_cap_guard::` 6 passed、`common::i18n::` 26 passed、`common::write_guard::` 18 passed、`common::batch_ids::` 9 passed、`integration_tests::rbac_binding_integrity::` 静态守卫 2 passed，均 0 failed（4 个依赖本机 Redis 6379 的 `test_b338_*` 沿用环境边界）；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b573：岗位管理与定时任务管理写并发、唯一冲突与软删幂等
 
 ### 修复：后端（岗位/任务写闸、CAS/行数校验、唯一冲突文案与软删存活过滤）
