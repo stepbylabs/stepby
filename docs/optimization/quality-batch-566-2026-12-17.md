@@ -99,7 +99,14 @@
 - 后端提交 `ace9365e2830c3663b44edb4d55d61291c388692` `fix(backend,b566): guard report and subscription writes against concurrent mutations`（3 文件 +446/−34）。
 - 前端无代码改动，未产生新的 lint-staged 备份；`dangling_audit.py` 复判 EXIT=0：不可达维持 43 枚，archived 维持 375 枚，无新增不可达提交。
 - graphify 已执行 `graphify update . *> _b566_graphify.log`（EXIT=0）：增量重提取 15/2766 个扫描文件，重建 46053 nodes / 95856 edges / 1752 communities（b565 为 46032 / 95817 / 1701）；保留 395 saved labels、262 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
-- 根仓文档与子模块指针提交：本台账、`CHANGELOG.md`、`stepby-axum`（提交后由收尾记录列入完整 hash）。
+- 根仓文档与子模块指针提交：`ff9ac33b526e888fe0e8e29e30a3afddf4977ddb` `docs(b566): record report and subscription concurrency guards`（本台账、`CHANGELOG.md`、`stepby-axum`；3 文件 +126/−1）。
+
+### 收尾记录
+
+- 根仓首提交 `ff9ac33b526e888fe0e8e29e30a3afddf4977ddb` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b566_docgate2.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 126.3s、`dupdoc` 1.0s、`docdeltasynth` 6.3s、`docdelta` 0.6s、`metricsdoc` 0.7s、`docnumsynth` 1.5s、`docnum` 0.2s，共 137s）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `ace9365e2830c3663b44edb4d55d61291c388692` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
