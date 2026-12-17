@@ -86,7 +86,15 @@
 - 前端提交 `9ca10d5486c5573dc01e9172dd3295533e435b3e` `fix(frontend,b564): expose publish for draft flow and scope diff by tenant`（pre-commit lint-staged 产生备份 `d1e21649792dd8bb49b989568ebf861e20122e7e`，与最终提交仅差 2 处 prettier 换行/引号格式，无语义差异）。
 - 悬挂处置：`d1e21649` 以旧归档 tip `f3a5fc3b33eb4aeae4b7de2ff7d6e4e71068f233` 与本枚为父生成归档包装 `fc915466dfd2740d349f02ab8aa7425eb5509012`（tree=HEAD^{tree}），`refs/archive/lint-staged-backups` 前移；`dispositions` 写入逐枚树哈希/差异证据，`dangling_audit.py --update-baseline` 通过，`archived` 373 → **374** 枚；复判不可达提交维持 43 枚（根 11 / 后端 6 / 前端 26），EXIT=0。
 - graphify 已执行 `graphify update . *> _b564_graphify.log`（EXIT=0）：增量重提取 17/2764 个扫描文件，重建 46011 nodes / 95783 edges / 1752 communities（b563 为 45989 / 95762 / 1689）；保留 395 saved labels、227 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
-- 根仓文档、子模块指针与悬挂基线提交：本台账、`CHANGELOG.md`、`docs/optimization/dangling-audit-baseline.json`、`stepby-axum`、`stepby-vue`（提交后由收尾记录列入完整 hash）。
+- 根仓文档、子模块指针与悬挂基线提交：`099372887d8e564acf2108d2fc7acdd64c07cba9` `docs(b564): record flow publish guard fixes and archive lint-staged backup`（本台账、`CHANGELOG.md`、悬挂基线、`stepby-axum`、`stepby-vue`；5 文件 +121/−4）。
+
+### 收尾记录
+
+- 根仓首提交 `099372887d8e564acf2108d2fc7acdd64c07cba9` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b564_docgate2.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 159.9s、`dupdoc` 1.0s、`docdeltasynth` 5.9s、`docdelta` 0.4s、`metricsdoc` 0.6s、`docnumsynth` 1.3s、`docnum` 0.2s，共 169s）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`（其中 5 项单参数守卫首次因 PowerShell 单元素数组切片重复传脚本路径误报 usage，修正调用后复跑全部 EXIT=0）。
+- 后端 `cargo clippy --all-targets -- -D warnings` 在测试断言扩展后复跑第三次：`CLIPPY3_EXIT=0`，36.91s 零 warning（`_b564_clippy3.log`）。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `edca603fd4b115cb481a9f3b9f73b95afd7cf2e5` / `9ca10d5486c5573dc01e9172dd3295533e435b3e`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 374 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
