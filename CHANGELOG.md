@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b584：平台配置与 OAuth 同意 upsert 原子化及配置写治理收口
+
+### 修复：后端（IP 库配置收口共享原子 upsert/写闸/缓存失效、OAuth 同意原生 upsert 显式列更新）
+
+- **IP 库配置保存旁路写与旧快照覆盖**（P1 并发/配置治理）：`IpLocationService::save_config` 原先在事务内先查 `sys_config` 再整行 `ActiveModel.update`，并发首写撞唯一索引 500、旧快照覆盖管理面编辑的展示/治理元数据、绕过参数配置写闸、提交后不失效平台默认层缓存。现仓库新增 `PlatformConfigWrite` / `SysConfigRepository::upsert_platform_value_conn`（`(tenant_id, config_key)` 冲突只更新 `config_value/update_time/update_by`，新行写完整元数据与 fail-closed 治理列），`SysConfigService::upsert_platform_row` 与 IP 库单键写共同委托；`SysConfigService::invalidate_platform_cache_keys` 复用统一立即+延迟缓存失效；`IpLocationService` 注入 `Store` 并在 `save_config` 抢配置写闸、4 键同事务原子 upsert、提交后失效实际写入键缓存，返回类型改为 `Result<(), ServiceError>` 以透传 429/503。同步更新 4 处构造组装点。
+- **OAuth 同意记录先查后整行写/并发首写唯一冲突**（P2 并发授权）：`SysOauthConsentRepository::upsert` 改为 `Entity::insert(...).on_conflict((user_id, client_id)).update_columns(scopes/client_name_snapshot/consented_at/del_flag/update_time)`，消除并发首次授权唯一冲突 500 与陈旧整行快照回写，兼容历史软删行重新同意复用原 `consent_id`；修正 `revoke_user_grant` 注释为物理删除。
+- **测试**：`ip_location_service` 新增形状锁 + 真迁移 SQLite 回归（写闸 429 不落库/不清缓存、释放后保存成功、既有元数据保留、缺失键补建 fail-closed 治理列、缓存失效）；`sys_oauth_consent` 新增形状锁 + 真迁移 SQLite 回归（首次插入、历史软删复活保留 create_time、并发首写两成功仅一行且字段成对一致）；同步更新既有 b284 形状锁事务锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::ip_location_service::` 12 passed、`repository::sys_oauth_consent::tests::` 2 passed、`service::sys_config_service::` 13 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed，全 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite 回归与纯形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`；悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b583：共享态 S1 吊销 max 原子写与密码版本并发递增治理
 
 ### 修复：后端（吊销权威层条件 max upsert、数据库原子改密递增、历史 NULL 版本单调收敛）
