@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b577：SSO 客户端与消息渠道/模板配置写并发、快照 CAS 治理
+
+### 修复：后端（SSO 客户端编辑/启停快照 CAS、密钥写存活与时间一致性；消息渠道/模板编辑快照 CAS 与冲突文案）
+
+- **SSO 客户端编辑/启停并发覆盖、已删行写入与审计失真**（P1 授权配置并发/审计）：`edit_client` 改为显式 `ClientActiveModel` 仅写可编辑列，事务内经新增 `update_client_if_snapshot_unchanged` 以 `sso_client_id` + `del_flag!='2'` + `update_time` 快照（含 NULL）做 CAS；落败在事务内回读区分 409 `error.sso.client_conflict`（仍存活）与 404 `error.sso.client_not_found`（已删）；成功回读权威行写同事务 UPDATE 审计，再按落库后的 `saved.enabled` 级联吊销令牌。`toggle_client` 同步改显式写 `enabled`/`update_by`/`update_time` 并复用同一 CAS，提交后按落库状态与 `client_id` 执行按客户端粒度的吊销，不再按陈旧入参判断。
+- **SSO 密钥轮换/清空补存活过滤与时间推进**（P1 凭据写一致性）：`rotate_client_secret` / `clear_previous_client_secret` 显式推进 `update_time` 并同步审计 after 快照；`update_client_if_secret_unchanged` 补 `del_flag!='2'` 过滤，并发软删后不再改写已删行。
+- **消息渠道/模板编辑按主键回写与并发删除竞态**（P1 通知配置并发/审计）：`edit_channel` 去掉重复预读，改为单次 Model 读取并显式构造 `SysMsgChannelActiveModel`（仅写可编辑列，保留 config_json 部分更新与显式清空语义）；`edit_template` 改显式 `SysMsgTemplateActiveModel` 写全部可编辑列。两者在既有 `acquire_msg_channel_refs` 全局引用闸内新增 `update_channel_if_snapshot_unchanged` / `update_template_if_snapshot_unchanged`，过滤主键 + `del_flag='0'` + `update_time` 快照（含 NULL），成功回读权威行写同事务 UPDATE 审计；落空回读区分 404 已删与 400 并发冲突（中英文新增 `error.msg.channel_conflict` / `error.msg.template_conflict`）；渠道改名级联模板仍在同一事务、渠道更新之后执行。
+- **测试**：SSO 新增真迁移库回归 `b577_client_edit_and_toggle_use_snapshot_cas` 与形状锁 `b577_client_edit_toggle_and_secret_writes_are_guarded`；消息新增真迁移库回归 `b577_msg_edits_use_snapshot_cas` 与形状锁 `b577_msg_edit_writes_are_snapshot_cas_and_conflict_guarded`，并同步更新 b336 渠道改名级联事务形状锁的错误类型与 CAS 锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sso_service::` 41 passed、`service::sys_msg_service::` 30 passed、`common::i18n::` 26 passed、`handler::status_enum_guard::` 5 passed、`service::sys_alert_service::tests::alert_rule_cas_claim_guard_and_notify_reference_lifecycle_work_on_migrated_db` 1 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite + `LocalStore` 回归覆盖同一服务链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b576：PAT 凭据写并发与租户域名写闸、复活 CAS 治理
 
 ### 修复：后端（PAT 凭据分片写闸、显式列 CAS、幂等与域名全入口串行化/存活过滤）
