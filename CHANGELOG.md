@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b580：SCIM 组写并发、幂等删除、管理端审计与守卫锚点治理
+
+### 修复：后端（SCIM 组快照 CAS、管理端绑定更新审计、删除幂等、守卫锚点与长度登记）
+
+- **SCIM 组写入口整行回写与并发覆盖**（P1 组信息并发/复活/审计）：新增 `update_group_if_snapshot_unchanged`（`group_id` + `del_flag` 存活条件 + `update_time` 快照等值/NULL）与落败裁决 `classify_group_write_miss`（活跃 409 冲突 / 不存在或已删 404 `Group not found`）。`put_group` / `patch_group` 固化事务外快照后用显式 `GroupAM` 列写走 CAS，落败整事务回滚不复活已删组，成功后重读存活权威行执行成员 diff/写审计；`patch_group` 改显式 `display_name` 列更新并用权威 `saved` 行构造 after 快照，移除整行 `am.update(txn)`。
+- **管理端改映射/绑定缺少版本推进与审计留痕**（P1 权限变更审计）：`admin_update` 递增去重 `binding_target_ids`，无写项直接返回详情不空跑事务；有写项时显式列 CAS 推进组 `update_time`，事务内复检 `mapping_type` 变更前绑定为空，读取改前/改后成员与绑定集合，构造含 `_members` 与 `_binding_targets` 的 `scim_group_admin_update_before/after` 复合快照写 UPDATE 审计并记录真实管理员操作人；提交后失效权限缓存。`sys_scim_group_handler::edit/remove` 同步传入真实操作人 ID 与用户名。
+- **SCIM 组删除重复执行与批量删除审计失真**（P1 删除幂等/审计）：`teardown_group` 改为先读活跃组行再以显式列快照 CAS 软删并释放 externalId 唯一键，落败裁决 409/404，CAS 命中后才清理本组 source 授权/兼职、成员与绑定；`delete_group` / `admin_delete` / `admin_batch_delete` 重复删除返回 404 且不重复写 DELETE 审计；`admin_batch_delete` 逐组读活跃行且整批原子回滚，DELETE 审计记录真实操作人。
+- **预先存在守卫锚点失配与长度登记缺口**（P1 静态守卫）：`soft_delete_policy` 同步 `sys_user` 显式列 `scim_external_id` 释放锚点（`anchor2` 覆盖单删/批量删）与 `sys_dict_type` `freed_key(&dict_type, ...)` 锚点；`text_length_unit_guard` 登记 `common/upload.rs` `file_name` UTF-8 字节快速拒绝（真正上限由 `chars().count()` 判定）并移除已改为等值比较的 `captcha.rs code` 陈旧字节登记。
+- **测试**：新增真迁移 SQLite 回归 `b580_group_write_snapshot_cas_only_hits_matching_row`、`b580_delete_group_is_idempotent_and_audited_once`、`b580_admin_update_bindings_and_delete_are_audited_with_operator`、`b580_admin_batch_delete_audits_operator_and_rejects_already_deleted`，以及形状锁 `b580_group_writes_use_snapshot_cas_and_admin_update_is_audited`；同步更新 b472 patch 权威当前行锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::scim_group_service::` 13 passed、`common::soft_delete_policy::` 7 passed、`handler::text_length_unit_guard::` 6 passed、`service::scim_service::` 8 passed、`common::tenant::` 31 passed、`common::page::` 22 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed、`handler::json_id_list_cap_guard::` 6 passed、`handler::no_panic_guard::` 7 passed、`common::alive::` 2 passed，均 0 failed；`rbac_binding_integrity` 两条静态守卫通过（4 条测试 Redis HTTP 用例沿用环境边界）；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集成用例沿用环境边界未执行；本批以真迁移 SQLite + `LocalStore` 服务回归与纯形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b579：用户全写面与代码生成表快照 CAS、显式列与并发冲突治理
 
 ### 修复：后端（sys_user 全部写入口/CAS 与 RBAC 闸、SCIM/注销擦除复用、gen_table 更新/删除 CAS 与冲突文案）
