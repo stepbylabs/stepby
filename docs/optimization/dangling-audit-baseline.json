@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T17:19:02Z",
+  "generatedAt": "2026-12-17T18:01:36Z",
   "repos": {
     "": [
       {
@@ -522,6 +522,7 @@
         "86816c3b08fcb6103a08b37cef7b11251098d83c",
         "8735fbec008298694fe8ca873632454edde0d3a6",
         "882652ca22aa0abd969b0201b7c6614955806c16",
+        "88a1a365993840db965e9db2ac7f91333475628a",
         "893cf7a986408bae16618a277b39221ad34c8fa8",
         "8a9cf4ec234e998899288590b5b944ca49736435",
         "8af3bd0d6aac806ed3b835a43b5c7ba34b74e08e",
@@ -1146,6 +1147,7 @@
     "6124608e1d81d89c8e8ae99256b01d6861d96b59": "b560 提交 stepby-vue（51ae706812a4e12161273b0b56ef3d49c54e6550）时 lint-staged 留下的备份 6124608e1d81d89c8e8ae99256b01d6861d96b59（WIP on main: 205a0261）：其 ^{tree}=34b84b357009ea4318e49cd5096967b959defbce 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 6124608 51ae706 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip 4739b4e0d6c2d7af11a3656baf38a5df8e84bd64 与本枚为父生成归档包装 f3a5fc3b33eb4aeae4b7de2ff7d6e4e71068f233（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "d1e21649792dd8bb49b989568ebf861e20122e7e": "b564 提交 stepby-vue（9ca10d5486c5573dc01e9172dd3295533e435b3e）时 lint-staged 留下的备份 d1e21649792dd8bb49b989568ebf861e20122e7e（WIP on main: 51ae706）：其 ^{tree}=3f3daf7142c9c348a5e3e721c545c3e9f79ad82f 与提交后 HEAD^{tree}=e282386554e551b4484c438ae94d202df4698e0c 仅差 index.vue 与 isLatestContract.guard.test.ts 的 prettier 换行/引号格式（git diff d1e2164 9ca10d5 逐行仅为 2 处格式变化，无语义或独有内容）⇒ 备份内容均已落入 9ca10d5。已以旧归档 tip f3a5fc3b33eb4aeae4b7de2ff7d6e4e71068f233 与本枚为父生成归档包装 fc915466dfd2740d349f02ab8aa7425eb5509012（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "cfaf8975f23b9b7cecb91cfcb98a3ffabdc4e2ca": "b565 提交 stepby-vue（b2a66e38f14c5fca76fb430621c4aa02333b5c71）时 lint-staged 留下的备份 cfaf8975f23b9b7cecb91cfcb98a3ffabdc4e2ca（WIP on main: 9ca10d5）：其 ^{tree}=1d50f825f526c45ecf016f29b2e34954a604e739 与提交后 HEAD^{tree}=1d50f825f526c45ecf016f29b2e34954a604e739 逐字符相同，git diff --stat cfaf897 b2a66e3 输出为空（0 文件）⇒ 备份未携带任何未提交内容。已以旧归档 tip fc915466dfd2740d349f02ab8aa7425eb5509012 与本枚为父生成归档包装 56badd86a5bda98b129e0e39611efcb5a4d492ab（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
-    "ff5691dffb6c88a79dd6f9c130efe478dc378a0d": "b588 提交 stepby-vue（3593ab3367d6d661bc7050706eac8f44a63b6433）时 lint-staged 留下的备份 ff5691dffb6c88a79dd6f9c130efe478dc378a0d（WIP on main: b2a66e3）：其 ^{tree}=e27e432a7324e7f794669f7ac0605a2d6597fadc 与提交后 HEAD^{tree}=cf1c8b69467c3ab19b9e16cd9ba3c37ef593d225 仅差 ipLocationPage.test.ts 的 prettier 行折叠（git diff --numstat ff5691d HEAD 为 1 增 3 删，逐行看为一条 find(...) 断言由三行折成一行，语义与内容均已落入 HEAD，无独有内容）⇒ 备份未携带任何未提交内容。已以旧归档 tip 56badd86a5bda98b129e0e39611efcb5a4d492ab 与本枚为父生成归档包装 14dd443ff3a7e9f5b7c68f8345fdb8e19db7a483（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "ff5691dffb6c88a79dd6f9c130efe478dc378a0d": "b588 提交 stepby-vue（3593ab3367d6d661bc7050706eac8f44a63b6433）时 lint-staged 留下的备份 ff5691dffb6c88a79dd6f9c130efe478dc378a0d（WIP on main: b2a66e3）：其 ^{tree}=e27e432a7324e7f794669f7ac0605a2d6597fadc 与提交后 HEAD^{tree}=cf1c8b69467c3ab19b9e16cd9ba3c37ef593d225 仅差 ipLocationPage.test.ts 的 prettier 行折叠（git diff --numstat ff5691d HEAD 为 1 增 3 删，逐行看为一条 find(...) 断言由三行折成一行，语义与内容均已落入 HEAD，无独有内容）⇒ 备份未携带任何未提交内容。已以旧归档 tip 56badd86a5bda98b129e0e39611efcb5a4d492ab 与本枚为父生成归档包装 14dd443ff3a7e9f5b7c68f8345fdb8e19db7a483（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "88a1a365993840db965e9db2ac7f91333475628a": "b592-b601 提交 stepby-vue（81f42f13eb4ca4f9bb45829b9fe9dda23565c5c4）时 lint-staged 留下的备份 88a1a365993840db965e9db2ac7f91333475628a（WIP on main: 2f77706）。git rev-parse 88a1a36^{tree} 与提交后 HEAD^{tree} 逐字符相同（均为 4235e7cbf1d1def9e62657361f1360f2c175669b），git diff --name-only 88a1a36 HEAD 为空输出；已以旧归档 tip 8992a02 与备份为父生成归档包装 2a93a8d 并前移 refs/archive/lint-staged-backups，旧 tip 与备份均经 merge-base --is-ancestor 核对可达。"
   }
 }

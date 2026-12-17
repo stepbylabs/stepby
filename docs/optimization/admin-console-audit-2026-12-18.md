@@ -324,3 +324,31 @@
 - 修改：`stepby-vue/src/i18n/locales/zh-CN/tool.ts`
 - 修改：`stepby-vue/src/i18n/locales/en-US/tool.ts`
 - 修改：`CHANGELOG.md`
+
+## 10. b592–b601 十轮循环追加核查与落地
+
+### 10.1 追加核查发现
+
+| 编号线索 | 链路与真实缺口 | 影响面 | 处置 |
+| --- | --- | --- | --- |
+| 岗位时间筛选 | 后端查询 DTO 已声明 `begin_time` / `end_time`，但服务层和仓储层从未读取，前端曾存在未生效的筛选控件 | 岗位列表、岗位导出与所有复用 `PostQueryDto` 的调用方 | b592 补齐仓储闭区间、服务层 `parse_query_range`、前端日期区间与排序，列表/导出同口径并测 400 倒置区间 |
+| 任务时间筛选 | 定时任务 `JobQueryDto` 缺时间字段，仓储无创建时间条件，前端也没有创建时间列 | 任务列表与任务导出 | b595 补齐 DTO 别名、仓储闭区间、列表/导出同口径；前端新增日期区间、创建时间列与排序 |
+| 文件筛选输入 | 文件名包含匹配区分大小写且不 trim，扩展名输入 `.PDF` 或带空白会失配，空串处理分散 | 文件列表所有筛选请求 | b596 后端统一归一化，空白与孤立 `.` 视作未指定，大小写不敏感且去前导点 |
+| OAuth 上游日志 | `error_description` 从未进入日志，原始 `error` 直接记录，第三方可控文本可注入换行或灌长日志 | OAuth 回调排障与日志安全 | b597 新增日志归一化函数，控制字符转空格、折叠空白、字符截断，仅记录已归一化字段 |
+| 列表表头排序 | 参数设置、字典类型、OAuth 提供商、WebHook 后端白名单已支持动态排序，但前端未接入 `supportsSort`，部分页面还保留本地 `resetQuery` 覆盖 | 四类列表的分页排序、URL 状态与重置行为 | b593、b594、b599、b600 统一接入 `useCrudTable.supportsSort`、`handleSortChange`、`useSortArrow`，移除本地重置覆盖；字典 `dictType` 补 `prop` |
+| 公告时间筛选 | 公告后端已支持时间区间，前端缺少日期区间控件与空态判断接入 | 公告列表查询、重置与空态展示 | b598 前端新增 `dateRange`、`addDateRange`、`hasQueryFilter` 纳入与 `onReset` 清空 |
+| 查询 DTO 接线复发风险 | 多个页面曾出现“DTO 有字段但服务层没使用”的假控件形态，缺少统一机械判据 | 所有生产查询 DTO | b601 新增 `query_dto_filter_guard`，要求时间字段伴随规范区间解析、排序字段伴随白名单列解析，并用合成正反对照验证 |
+
+### 10.2 方案比较与取舍
+
+- 列表时间筛选统一采用“后端 `parse_query_range` + 仓储闭区间 + 列表/导出同入口”，不在前端做当前页本地过滤，避免 total、分页与导出结果三者不一致。
+- 表头排序统一复用既有后端白名单与前端 `useCrudTable.supportsSort` / `useSortArrow`，不新建页面级排序状态或第二套参数名；所有改动均为可选参数，旧客户端不传时行为不变。
+- 文件筛选归一化放在后端入口，保证接口直调与前端调用同口径；OAuth 描述日志采用有上限的归一化字符串，不改变 RFC 6749 白名单响应文案。
+- 护栏识别 `parse_query_range` 与日志清理专用 `parse_cleanup_range` 两类真实解析函数；首跑实际检出两个清理 DTO，核实其真实接线后修正判据，避免误报导致门禁失效。
+- 仍未纳入本批的项与第 5、6 节结论一致：分布式链路追踪、Office 在线预览、字段级国密、全链路传输加密、通用异步导入导出平台等均需基础设施或产品规则专项，不在本轮以占位或半成品实现。
+
+### 10.3 验证与收尾
+
+- 后端：目标测试 `post_page_and_export_apply_create_time_range` 1 passed、`job_page_and_export_apply_create_time_range` 1 passed、`handler::file_handler::` 7 passed、`oauth_upstream_log_sanitizer_folds_control_chars_and_truncates` 1 passed、`handler::query_dto_filter_guard::` 2 passed，共 12 passed、0 failed；`cargo fmt -- --check` EXIT=0；`cargo clippy --all-targets -- -D warnings` EXIT=0。
+- 前端：7 个页面守卫文件 13 passed；`npm run lint`、`npm run typecheck`、`npm run build:prod` EXIT=0；变更文件 Prettier 检查通过。
+- 详细十轮台账、横向排查、验证证据与最终提交/文档门禁/悬挂审计记录见 `docs/optimization/quality-loop-10-2026-12-18.md`。

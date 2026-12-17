@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b592–b601：十轮质量循环（列表筛选/排序全链路补齐、筛选归一化、OAuth 日志脱敏与 DTO 接线护栏）
+
+### 增强与修复：后端
+
+- **岗位创建时间筛选闭环**（b592，P0 可靠性/功能补齐）：`sys_post` 仓储 `find_page_filtered` 增加创建时间闭区间，`SysPostService::get_post_page` 与 `export_posts` 统一调用 `common::datetime::parse_query_range` 并传入边界，列表与导出同口径；非法/倒置区间返回 400；新增真迁移 SQLite 测试 `post_page_and_export_apply_create_time_range`。
+- **定时任务创建时间筛选闭环**（b595，P0 可靠性/功能补齐）：`JobQueryDto` 增加 `begin_time` / `end_time` 并兼容 `params[beginTime]` / `params[endTime]`；仓储增加闭区间过滤，`get_job_page` 与 `export_jobs` 统一解析并传入；新增真迁移 SQLite 测试 `job_page_and_export_apply_create_time_range`。
+- **文件列表筛选归一化**（b596，P1 一致性/UX）：文件处理器新增 `normalize_file_name_filter`（trim 后为空视作未指定，有值转小写做包含匹配）与 `normalize_ext_filter`（trim、去前导点、转小写，空白或孤立 `.` 视作未指定），修复大小写、空白、`.pdf` 输入导致的无意失配或假筛选；新增单测 `normalize_file_filters_trims_and_normalizes_ext_dot`。
+- **OAuth 回调上游错误日志归一化**（b597，P1 可观测性/安全）：新增 `sanitize_oauth_upstream_log`，控制字符转空格、折叠连续空白、按字符截断（错误 128 / 描述 512，超长追加省略号）；回调日志记录归一化后的 `error` 与 `error_description`，空描述不输出字段；响应文案仍走既有白名单映射；新增单测 `oauth_upstream_log_sanitizer_folds_control_chars_and_truncates`。
+- **查询 DTO 过滤/排序接线护栏**（b601，P1 防复发）：新增 `handler/query_dto_filter_guard.rs` 并注册模块，扫描生产源码中名称含 `Query` 的结构体：`begin_time` / `end_time` 必须成对声明且所在文件调用 `parse_query_range` 或 `parse_cleanup_range`，`order_by_column` 必须伴随 `resolve_column` 或 `camel_to_snake` 解析；含合成违规与合规对照测试。
+
+### 增强：前端列表排序与日期筛选对齐
+
+- **岗位管理**（b592）：新增创建时间日期区间、`orderByColumn` / `isAsc`、可排序列（`postId` / `postCode` / `postName` / `postSort` / `createTime`），列表与导出经 `addDateRange` 传参，`onReset` 清空区间；类型与中英文文案补齐，新增页面守卫测试。
+- **参数设置与字典类型**（b593 / b594）：启用 `useCrudTable.supportsSort`、`handleSortChange`、`useSortArrow` 与表头 `sortable="custom"`，移除本地 `resetQuery` 覆盖以统一清理排序态；字典 `dictType` 列补全 `prop`；各新增页面守卫测试。
+- **定时任务管理**（b595）：新增创建时间日期区间与创建时间列，启用表头排序（`jobId` / `jobName` / `jobGroup` / `invokeTarget` / `cronExpression` / `status` / `createTime`），列表与导出带日期区间与排序参数；类型与守卫测试补齐。
+- **公告管理**（b598）：新增创建时间日期区间与 `addDateRange` 传参，`dateRange` 纳入 `hasQueryFilter`，重置清空；类型与中英文文案补齐，新增页面守卫测试。
+- **OAuth 提供商与 WebHook**（b599 / b600）：启用 `useCrudTable.supportsSort` 与表头排序列（提供商：`providerCode` / `providerName` / `providerType` / `clientId` / `displayOrder` / `enabled` / `createTime`；WebHook：`id` / `hookName` / `eventTypes` / `targetUrl` / `contentType` / `timeoutSecs` / `status` / `createTime`），移除提供商页本地重置覆盖，保留 WebHook 自定义事件类型查询/重置与导出参数逻辑；各新增页面守卫测试。
+
+### 核查与文档
+
+- 新增十轮循环台账 `docs/optimization/quality-loop-10-2026-12-18.md`，并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 b592–b601 核查结论与落地明细。
+- 本轮仅执行变化面/影响面测试：后端目标测试 12 passed，`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` EXIT=0；前端目标 Vitest 7 文件 13 passed，`npm run lint`、`npm run typecheck`、`npm run build:prod` 与变更文件 Prettier 检查均通过；未执行全量测试，Redis 集成环境边界沿用既有说明。
+
 ## 2026-12-18 — b591：后台管理全链路核查与文件列表排序/修改时间筛选增强
 
 ### 增强：文件管理列表表头排序与修改时间区间筛选（真实实现）
