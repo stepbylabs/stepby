@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b589：本地文件读列竞态、上传删除幂等、备份目录权限收敛与路径脱敏治理
+
+### 修复：后端（存在性检查→IO 竞态收口、上传删除并发幂等、备份目录既有权限收紧、日志/错误路径脱敏）
+
+- **本地存储与日志目录 exists→IO 竞态**（P2 并发/可靠性）：`storage/local.rs::read` 与 `collect_top_level_files` 删除 `.exists()` 前置判断，直接按 `std::fs::read` / `std::fs::read_dir` 的 `NotFound` 分支返回幂等缺失/空列表，其它 IO 错误仍上抛；`monitor_log_handler.rs` 抽出 `collect_log_files` helper 同口径改造，消除目录在检查后消失把空列表误报 500。`storage/local.rs::list` 截断告警改用 `file_name_of(&dir)` 加 `tenant_id`，不再输出完整目录路径。
+- **上传删除 canonicalize→remove 竞态与错误路径**（P2 幂等/脱敏）：`common/upload.rs::delete_upload_file` 对 `remove_file` 的 `NotFound` 按幂等成功处理（与函数文档一致），其它错误继续上抛；缺失根目录错误文案不再拼入 `{root}` 绝对路径。
+- **日志清理错误串/告警泄露绝对路径**（P2 脱敏）：`common/log_file.rs::cleanup_expired_log_files` 目录读取失败错误串改用目录名 + `fold_abs_paths`；单文件删除失败 WARN 改为 `file` 文件名 + 折叠错误字段，不再 `display()` 完整路径。
+- **备份目录既有 0755 权限未收紧**（P1 权限收敛/竞态）：`sys_backup_service.rs::ensure_backup_dir` 删除 `if !dir.exists()` 门控，改为无条件调用幂等的 `ensure_private_dir`（抽 `ensure_backup_dir_at` 便于测试），使升级前既有 0755 备份目录每次调用都收敛到 0700；`TempPlainFileGuard` 告警、加密产物 info、磁盘余量 WARN 改 `file_name_of`/`fold_abs_paths` 脱敏。
+- **健康探针告警输出完整路径**（P2 脱敏）：`health_probes.rs::writable_probe` 清理失败 WARN 改为探针文件名 + 折叠错误串，与公开 `/health` 响应 detail 脱敏口径一致。
+- **测试**：后端新增/扩展 8 条行为回归与形状锁（缺失/目录分流、日志列表 helper、日志清理脱敏、上传目录目标与竞态形状、备份目录权限收敛与生产段禁 `.exists()`/`.display()`、健康探针告警脱敏）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `storage::local::` 9 passed、`handler::monitor_log_handler::` 6 passed、`common::log_file::` 7 passed、`common::upload::` 37 passed、`service::sys_backup_service::` 40 passed、`handler::health_probes::` 13 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed，全 0 failed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo doc --no-deps` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `3593ab3367d6d661bc7050706eac8f44a63b6433`；依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b588：IP 库更新热加载一致性、阻塞 IO、错误折叠与页面防重入治理
 
 ### 修复：后端（单次装载替换运行态、文件替换与时序清理、非阻塞热加载/探测、路径脱敏）与前端（刷新/立即更新同步占闸）
