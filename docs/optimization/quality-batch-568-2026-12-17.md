@@ -102,6 +102,13 @@
 - 前端无代码改动，未产生新的 lint-staged 备份；`dangling_audit.py` 初判 EXIT=0：不可达维持 43 枚，archived 维持 375 枚，无新增不可达提交。
 - graphify 已执行 `graphify update . *> _b568_graphify.log`（EXIT=0）：增量重提取 15/2768 个扫描文件，重建 46107 nodes / 95960 edges / 1662 communities（b567 为 46079 / 95896 / 1724）；保留 395 saved labels、1662 communities 按 hub 重命名 266 个；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
 
+### 收尾记录
+
+- 根仓首提交 `77debc8599ee45c69767301f8c5dbb8396b8144e` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b568_docgate2.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 137.0s、`dupdoc` 1.2s、`docdeltasynth` 6.6s、`docdelta` 0.5s、`metricsdoc` 0.7s、`docnumsynth` 1.2s、`docnum` 0.2s，共 147s）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `e88813d560916692938d86e40ae7f9dededd1aa9` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
+
 ## 8. 文件清单
 
 - 修改：`stepby-axum/src/common/write_guard.rs`
