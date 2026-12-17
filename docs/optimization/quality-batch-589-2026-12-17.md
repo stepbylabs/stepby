@@ -95,6 +95,17 @@
 
 - 起点基线三仓 clean：根 `bfd58da3cb29990058fa7a1445a5d02a595430b5`、后端 `8c3583473ef100e683c5e3da96fbfc0137e9ecf6`、前端 `3593ab3367d6d661bc7050706eac8f44a63b6433`。
 - 后端提交 `07ebeffe0dc00dd8b981b2ec9ee6218dec7c461a` `fix(backend,b589): make file IO idempotent and sanitize path logs`（6 文件 +412/−76）。
+- 根仓首提交 `0c463a7df8377ba3a6c8d000ee7131dbb6abc00f` `docs(quality,b589): record file IO and path redaction governance batch`（3 文件 +125/−1，含 CHANGELOG、台账与后端 gitlink 更新至 `07ebeffe0dc00dd8b981b2ec9ee6218dec7c461a`）。
+- 收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+
+### 收尾记录
+
+- 后端修复提交 `07ebeffe0dc00dd8b981b2ec9ee6218dec7c461a` 与根仓首提交 `0c463a7df8377ba3a6c8d000ee7131dbb6abc00f` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- `python scripts/run-gates.py --only doc --log _b589_docgate.log`：**PASS 7 / FAIL 0 / UNRUN 0（282s）**；`docgate` 270.6s、`dupdoc` 1.5s、`docdeltasynth` 7.2s、`docdelta` 0.5s、`metricsdoc` 0.7s、`docnumsynth` 1.6s、`docnum` 0.2s；`docdelta` 采集面为 1 份未提交 .md（新增 6 行 / 删除 0 行），R1 缺失标题 0 处、R2 无出处抄本 0 处。
+- `graphify update .`：EXIT=0；增量重提取 20/2790 文件，AST 缓存 0/52（52 全量提取），重建后 46747 nodes / 96872 edges / 1684 communities，375 保存标签保留、按 hub 重命名 282 个社区，curated graph 已备份到 `2026-12-17/`；2 个 `.sql` 因未安装 `tree_sitter_sql` 未入图（既有依赖告警）。
+- 悬挂审计：初始运行 EXIT=0，三仓不可达提交根仓 11 / 后端 6 / 前端 26 共 43 枚均在既有基线内；归档引用 `refs/archive/lint-staged-backups` 覆盖 archived 段登记的 376 枚逐枚 `rev-list` 核对通过。本批未改前端文件、无新 lint-staged 备份，基线 JSON 无需变更。
+- 11 项手工守卫复跑：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py` 均 EXIT=0。
+- 收尾提交前状态：后端工作树 clean（HEAD `07ebeffe0dc00dd8b981b2ec9ee6218dec7c461a`）、前端 clean（HEAD `3593ab3367d6d661bc7050706eac8f44a63b6433`）；根仓待提交本台账收尾记录，根仓 gitlink 已指向后端 `07ebeffe0dc00dd8b981b2ec9ee6218dec7c461a`、前端 `3593ab3367d6d661bc7050706eac8f44a63b6433`。
 
 ## 8. 文件清单
 
