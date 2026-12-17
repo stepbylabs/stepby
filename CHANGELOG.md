@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b561：录制编辑状态回退、快捷命令可选字段清空与报表创建人被覆盖
+
+### 修复：后端（录制/快捷命令部分更新与报表审计元信息）
+
+- **录制编辑未传 `status` 把归档录制重置为 `ready`、未传 `description` 清空原说明**（P1 正确性/数据丢失）：`service/op_recording.rs::update` 原以 `unwrap_or("ready")` 回落状态并直接覆写说明。现未传 `status`/`description` 保留现值，显式空白说明清空、显式状态才变更；事务内重读并按租户范围过滤，找不到行回滚返回 404，审计继续同事务取 before/after。
+- **快捷命令编辑只提交部分字段会清空图标/回放参数并重置启停、放置位置、作用域、排序**（P1 功能配置丢失）：`service/recording_command_service.rs::CommandWriteDto` 新增/编辑共用但字段带新增默认值，编辑省略可选字段即回落默认。现将 `placement`/`scope`/`enabled`/`sort` 改为 `Option`，新增仍取原默认值，编辑逐字段保留现值，显式空串可清空 `icon`/`optionsJson`；事务内重读属主行，缺失返回 `None`。
+- **报表定义编辑把 `create_by` 覆盖为当前操作人**（P2 审计元信息漂移）：`service/sys_report_service.rs::edit_report` 删除 `am.create_by` 写入，保留创建人并仅刷新 `update_time`；补真迁移库回归测试验证创建人保持与未传 `status`/`remark` 保留。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::op_recording::tests::` 12 passed、`service::recording_command_service::tests::` 1 passed、`service::sys_report_service::tests::` 35 passed、`sort_range_guard` 4 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端只读扫描零改动；悬挂审计维持 43 枚不可达提交且 EXIT=0，无需更新 baseline。
+
 ## 2026-12-17 — b560：数据权限规则部门子树求值失效、编辑状态回退与组合校验同源
 
 ### 修复：后端（数据权限规则求值、写入组合与编辑/软删保护）
