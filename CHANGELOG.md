@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b587：备份/探针失败折叠、调度注册自愈与重载一致性治理
+
+### 修复：后端（临时视图探针清理可观测、备份头读错 fail-closed、余量查询降级留痕、调度注册统一安全替换）
+
+- **临时视图探针吞错并跳过清理**（P2 可观测性/资源清理）：`report_dataset_service::probe_columns_via_temp_view` 原先读列 `txn.query_all_raw(...).await.ok()?` 把数据库故障静默折成 `None` 且跳过显式 DROP，DROP 失败与提交失败结果也被丢弃。现先保存查询结果并无条件执行显式 DROP 与 commit，三条失败臂均记录 WARN（错误文本经路径脱敏截断）后再回退词法推断或返回已取到的列。
+- **加密备份头读取失败误判明文**（P1 安全）：`sys_backup_service::is_encrypted_backup_file` 原先 `f.read(&mut head).await.unwrap_or(0)` 将读取失败折成 0 字节并判为明文；现改为 `?` 上抛，由恢复/下载入口映射为 internal，保持 at-rest 加密 fail-closed。
+- **磁盘余量估计静默降级**（P2 可观测性）：`latest_backup_size_hint` 原先 `.ok()?` 把数据库故障、记录缺失与无历史备份折成同一 `None`，负体积脏数据也静默忽略；现逐分支记录 WARN 后保持原 `None` 保底余量口径。
+- **调度器 cron 失配自愈忽略 remove 错误导致双注册/丢注册**（P1 调度一致性）：新增 `update_job_erased` 复用 `update_job` 的「先加新、成功后再 remove 旧，失败回滚」语义，替换自愈分支先忽略 `remove_job` 错误再 `add_job_erased` 的写法。同步修复同族三处残留：`reload_jobs` 改为先成功摘除调度器注册再删 `running_jobs` 记账（失败保留记账并继续）；`load_from_db_with` 改走 `update_job` 安全替换残留旧注册；`sys_job_service::change_status` 暂停→运行改走 `update_job`，避免旧暂停摘除失败时 `add_job` 覆盖记账产生孤儿旧注册。
+- **测试**：新增探针 SQLite 真实清理回归与形状锁、备份余量真迁移 SQLite 回归与加密头真文件回归/形状锁、调度器 `update_job_erased` 成功替换与失败保留旧 guid 真运行时回归；同步更新 cron 失配、`reload_jobs`、`change_status` 三处形状锁并保持变异正控。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::report_dataset_service::` 20 passed、`service::sys_backup_service::` 39 passed、`scheduler::` 54 passed、`service::sys_job_service::` 20 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed，全 0 failed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo doc --no-deps` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite/真文件/调度器运行时回归与形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`；悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b586：共享态本地档 KV 原子 upsert、集合索引 CAS 重试与 SSO 会话索引兜底治理
 
 ### 修复：后端（本地档 KV 单语句 upsert、JSON 集合旧值 CAS、跨端拉黑 `online:` 扫描兜底）
