@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b563：消息渠道删除与模板绑定引用竞态、并发删除重复审计
+
+### 修复：后端（消息渠道/模板引用一致性与写入口幂等）
+
+- **渠道删除与模板绑定/改码存在跨事务引用竞态**（P1 引用完整性/并发正确性）：`service/sys_msg_service.rs` 的 `delete_channel` 在事务外检查模板占用，`add_template`/`edit_template` 在另一事务校验渠道存在后写入，`edit_channel` 改码级联期间也可与删除交错，终态可能留下指向已删渠道的启用模板导致通知静默失败。现新增全局消息渠道-模板引用写闸 `write_guard::msg_channel_ref_key()` / `acquire_msg_channel_refs`（复用唯一 `acquire_named_lock` 三档语义），`add_channel`/`edit_channel`/`delete_channel`/`add_template`/`edit_template`/`delete_template` 六入口全部在抢闸后再读库校验并完成写入，同时把 `add_channel` 的编码预检与插入串行化，避免撞唯一索引返回 500。
+- **并发删除重复写审计**（P2 审计幂等）：`delete_channel` 与 `delete_template` 原先忽略 `delete_by_ids_conn` 的 `DeleteResult.rows_affected`；现事务内校验实际影响行数等于预期，不足时返回 404 回滚且不写 DELETE 审计。新增形状锁 `msg_channel_reference_writes_share_the_guard` 覆盖六入口抢闸顺序与两处删除影响行数校验。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_msg_service::tests::` 28 passed、`common::write_guard::` 12 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端只读扫描零改动；悬挂审计维持 43 枚不可达提交且 EXIT=0，无需更新 baseline。
+
 ## 2026-12-17 — b562：域名验证并发响应失真、启停旧快照覆盖与告警启停日志旧值
 
 ### 修复：后端（租户域名写链路并发与响应一致性、告警启停可观测性）
