@@ -82,8 +82,17 @@
 
 - 起点基线三仓 clean：根 `a21302098a36647281f76ec7f89dd7cc7af24867`、后端 `c151519163d008ef56771d083d6ccca72935393e`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `07b276324e7bcc051ea5ce796e976a1327781a42` `fix(backend,b586): make local store kv and set writes atomic`（3 文件 +631/−92）。
-- 根仓首提交：待首提交后回填。
+- 根仓首提交 `ca3101bb44e815fcb6f5ced1ecfd7f6999aa77bf` `docs(quality,b586): record shared store atomic write governance batch`（3 文件 +110/−1，含后端 gitlink 更新至 `07b276324e7bcc051ea5ce796e976a1327781a42`）。
 - 收尾复跑在追加本段与收尾记录形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+
+### 收尾记录
+
+- 后端修复提交 `07b276324e7bcc051ea5ce796e976a1327781a42` 与根仓首提交 `ca3101bb44e815fcb6f5ced1ecfd7f6999aa77bf` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b586_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 235.4s、`dupdoc` 1.3s、`docdeltasynth` 7.2s、`docdelta` 0.5s、`metricsdoc` 0.9s、`docnumsynth` 1.5s、`docnum` 0.2s，共 247s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异（新增 5 行 / 删除 1 行）并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`（收尾记录写入后复跑仍全部 EXIT=0）。
+- graphify 已执行 `graphify update .`（EXIT=0）：增量重提取 16/2787 个扫描文件（AST 缓存 0/49，49 个重提取），重建 46667 nodes / 96701 edges / 1723 communities；warning 为 55 个不支持扩展文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；社区标签集变化提示重命名 267 个社区（`graphify-out` 已被 ignore）。
+- 悬挂审计初判与终检均 EXIT=0：不可达 43 枚（根仓 11、后端 6、前端 26），archived 375 枚，无新增不可达提交；前端无代码改动，未产生新的 lint-staged 备份。
+- 终态核验：三仓 `git status --short` 均空；根仓 `git ls-tree HEAD stepby-axum stepby-vue` 分别指向 `07b276324e7bcc051ea5ce796e976a1327781a42` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致。
 
 ## 8. 文件清单
 
