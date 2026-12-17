@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b573：岗位管理与定时任务管理写并发、唯一冲突与软删幂等
+
+### 修复：后端（岗位/任务写闸、CAS/行数校验、唯一冲突文案与软删存活过滤）
+
+- **岗位管理写并发覆盖与审计幂等**（P1 岗位并发/审计）：岗位新增/编辑/删除复用全局 RBAC 绑定写闸 `rbac_bind`，与用户岗位分配严格互斥。`add_post` 抢闸后唯一预检并将 INSERT 唯一冲突映射 400 `error.post.code_exists`；`edit_post` 改为显式 `SysPostActiveModel` 仅写可更新列并刷新 `update_time`，事务内 `SysPostEntity::update_many()` + `update_time` 快照 CAS（含存量 NULL）+ `del_flag` 存活过滤 + `rows_affected == 1`，唯一冲突映射 400 `error.post.code_exists`，落空回读区分 400 `error.post.conflict` / 404 已删，成功回读写 UPDATE 审计；`delete_posts` 去重与空列表早退，逐项 `soft_delete_with_rename_conn` 校验 `rows_affected == 1`，不足 404 整批回滚不重复写 DELETE 审计。
+- **定时任务管理跨实例写并发、唯一冲突与审计幂等**（P1 并发/审计 + P2 错误语义）：新增全局任务管理写闸 `write_guard::job_write_key()`（`lock:job:write`）与 `acquire_job_write`；`SysJobService` 注入 `SharedStore`（`state.rs`、`initialize/mod.rs` 接入）。`add_job` / `edit_job` / `delete_jobs` / `change_status` / `resync_jobs_after_restore` 统一锁序为进程内 `JOB_SCHED_GATE` 先、共享写闸后。`add_job` 补齐 `create_time`/`update_time`/`update_by` 并在闸内查重、唯一冲突映射 400 `error.job.name_exists`；`edit_job` 改名/改组先预检唯一性，显式 ActiveModel 刷新 `update_time` 并保留缺省部分更新字段，事务内 `update_many()` + `update_time` 快照 CAS + 存活过滤 + 行数校验，唯一冲突 400 `error.job.name_exists`，落空区分 400 `error.job.conflict` / 404 已删，成功回读写 UPDATE 审计；`delete_jobs` 逐项校验软删影响行数不足 404 整批回滚。
+- **软删 SQL 存活过滤**（P2 删除时刻/幂等）：`sys_post` 与 `sys_job` 仓储的 `soft_delete` / `soft_delete_conn` / `soft_delete_with_rename_conn` 全部补 `del_flag_alive_condition` 过滤，并新增事务内 `find_active_by_id_conn` 供 CAS 落空回读区分 404/400。
+- **测试**：新增形状锁 `post_writes_share_rbac_guard_cas_and_delete_row_count_contract`、`job_writes_share_guard_cas_unique_and_delete_rows_contract`，写闸键独立测试 `job_write_key_is_distinct_and_readable`，真迁移库回归 `b573_post_writes_unique_cas_delete_and_audit_on_migrated_db`、`b573_job_writes_unique_cas_delete_and_audit_on_migrated_db`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_post_service::` 7 passed、`service::sys_job_service::` 20 passed、`common::write_guard::` 18 passed、`common::i18n::` 26 passed、`handler::status_enum_guard::` 5 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b572：通知公告与字典管理写并发、引用完整性与软删幂等
 
 ### 修复：后端（公告/字典写闸、CAS/行数校验、已读与类型引用完整性）
