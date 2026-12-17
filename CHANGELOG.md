@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b562：域名验证并发响应失真、启停旧快照覆盖与告警启停日志旧值
+
+### 修复：后端（租户域名写链路并发与响应一致性、告警启停可观测性）
+
+- **域名验证 CAS 未命中时响应仍回传本地失败结论**（P2 响应一致性/UX）：`service/sys_tenant_domain_service.rs::verify` 在并发赢家已置 `'1'` 后，失败请求仍返回 `verified=false`、`verifyStatus=2`、`verifiedAt=None`，与库内状态矛盾。现提交后重读域名行，以持久化 `verify_status`/`verified_at` 生成响应（行被并发删除时才回退本地结果）；新增纯函数 `verification_outcome` 与三组断言。
+- **域名启停用事务外整行 ActiveModel 覆盖并发验证/设主结果**（P1 并发正确性）：`change_status` 原先把事务外读到的 `model` 转整行 ActiveModel 回写，可能覆盖并发 `verify` 写入的 `verify_status`/`verified_at` 或 `set_primary` 写入的 `is_primary`。现事务内重读 before/after，只更新 `status`/`update_by`/`update_time` 三列并同事务写审计；`remove` 同时检查 `soft_delete_conn` 的 `affected`，并发重复删除为 0 时返回 404 且不写第二条审计/不触发证书移除。
+- **告警启停日志打印切换前旧状态**（P2 可观测性）：`service/sys_alert_service.rs::change_enabled` 在移动 `dto.enabled` 前保存 `next_enabled`，日志记录目标状态而非 `existed.enabled`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_tenant_domain_service::tests::` 10 passed、`service::sys_alert_service::tests::` 13 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端只读扫描零改动；悬挂审计维持 43 枚不可达提交且 EXIT=0，无需更新 baseline。
+
 ## 2026-12-17 — b561：录制编辑状态回退、快捷命令可选字段清空与报表创建人被覆盖
 
 ### 修复：后端（录制/快捷命令部分更新与报表审计元信息）
