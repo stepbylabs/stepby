@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b567：WebHook 写路径与 SSO 客户端批量软删并发竞态
+
+### 修复：后端（快照 CAS、存活过滤、重复删除幂等与审计）
+
+- **WebHook 编辑/启停/删除并发竞态**（P1 并发正确性与审计）：`sys_web_hook_service` 的 `edit` 原在事务内按主键无条件 `update_conn`，`change_status` 直更状态不校验影响行数，`remove` 先物理删日志再按 id 集合无校验软删。并发删除后仍可改写已删回调并写 UPDATE 审计，并发启停/编辑互相覆盖，并发双删重复写 DELETE 审计。现 `edit`/`change_status`/`remove` 统一为事务内 `update_many` + `update_time` 快照 CAS（含存量 NULL）+ `del_flag != '2'` + `rows_affected == 1`；落空回读存活行区分 404 已删 / 409 并发改（新增 `error.web_hook.conflict`）；`remove` 逐行认领成功后才物理清理推送记录并写 DELETE 审计，任一行失败整批回滚；`edit` 成功回读库内真值行写 UPDATE 审计。
+- **重复删除已软删 SSO 客户端重复写 DELETE 审计**（P1 审计幂等）：`sys_oauth_client::find_by_pks_conn` 原漏 `del_flag != '2'` 过滤，已软删客户端仍被当作存活行返回。现补齐存活过滤，并只被 `delete_clients` 调用。
+- **SSO 客户端批量软删竞态**（P1 凭据/授权一致性）：`sso_service::delete_clients` 原按主键集合无校验 `soft_delete_by_ids_conn`。现逐行事务内 CAS 软删（`del_flag='2'`、`update_time=now`，WHERE `sso_client_id` + `del_flag != '2'` + 快照匹配）；影响行数为 0 时回读存活：已删行幂等跳过（不删同意记录、不加入待吊销集、不写审计），仍存活返回 409 `error.sso.client_conflict` 并整批回滚；仅对本次真正认领的 `claimed` 行清理同意记录、收集待吊销项、逐行写 DELETE 审计。
+- **文案**：新增 `error.web_hook.conflict` 与 `error.sso.client_conflict` 中英文案。
+- **测试**：后端新增形状锁 `webhook_writes_use_cas_and_verify_affected_rows`、`delete_clients_and_client_lookup_use_alive_cas_guards`，以及真迁移库回归 `webhook_edit_status_and_repeat_remove_keep_single_audits_and_refresh_snapshot`、`delete_clients_repeat_is_idempotent_and_single_audit`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_web_hook_service::tests::` 30 passed、`service::sso_service::tests::` 32 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b566：报表定义与订阅编辑/启停/删除并发竞态
 
 ### 修复：后端（报表与订阅写路径统一快照 CAS、删除逐行认领、审计回读真值）
