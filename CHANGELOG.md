@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b582：租户套餐能力位写并发 CAS、软删防复活与缺失文案治理
+
+### 修复：后端（套餐能力位显式列快照 CAS、存活过滤、冲突/缺失裁决与错误文案）
+
+- **套餐能力位整行无条件回写导致并发覆盖/已软删套餐复活**（P1 并发/幂等）：`SysTenantService::set_package_features` 原先把预读套餐整行 `into()` 后按主键 `SysTenantPackage::update(am)`，陈旧快照会覆盖并发改名/menu_ids/停用，也会把并发软删的 `del_flag` 写回 `'0'` 复活套餐。现新增 `update_package_if_snapshot_unchanged`：仅写 `features/update_by/update_time` 显式列，过滤 `package_id` + `del_flag_alive_condition` + `update_time` 快照（含 NULL），按 `rows_affected` 判据落笔；落败时区分行仍在线的 409 `error.tenant.package_conflict` 与已删/缺失的 404 `error.tenant.package_not_found`，事务整体回滚不写审计/不改授权/不提前清缓存。
+- **缺失/已删套餐误报“租户不存在”**（P2 UX 文案）：`load_package` 与事务 before 快照统一使用存活过滤和套餐专属文案 `error.tenant.package_not_found`（中英文已有“指定套餐不存在或已停用”）。
+- **文案**：`locales/zh-CN.yml` / `en-US.yml` 新增 `error.tenant.package_conflict`。
+- **测试**：新增真迁移 SQLite 回归 `b582_package_features_snapshot_cas_only_hits_matching_row`、真服务链路回归 `b582_set_package_features_updates_only_feature_columns_and_rejects_deleted`、形状锁 `b582_package_features_write_uses_snapshot_cas_and_conflict_guard`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_tenant_service::` 27 passed（含新增 3 条，0 failed）、`common::i18n::` 26 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed、`common::soft_delete_policy::` 7 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite 服务回归与纯形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b581：备份日志生命周期状态机 CAS、在途删除保护与错误文本钳制治理
 
 ### 修复：后端（备份日志状态机 CAS、权威重读与孤儿清理、在途删除拒绝、错误文本列宽）
