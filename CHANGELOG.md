@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b579：用户全写面与代码生成表快照 CAS、显式列与并发冲突治理
+
+### 修复：后端（sys_user 全部写入口/CAS 与 RBAC 闸、SCIM/注销擦除复用、gen_table 更新/删除 CAS 与冲突文案）
+
+- **用户服务按主键无条件回写与并发覆盖**（P1 用户账号并发/审计）：新增 `update_user_if_snapshot_unchanged`（`user_id` + 存活条件 + `update_time` 快照含 NULL）与落败裁决 `classify_user_write_miss` / `user_write_miss_error`。`edit_user` / `delete_user` / `delete_users` / `update_profile` / `reset_user_pwd` / `update_user_password` / `update_user_status` / `upgrade_password_hash` / `update_avatar` / `import_users` 全部改为显式 `SysUserActiveModel` 列写 + 快照 CAS，落败区分 409 `error.user.conflict` 与 404 `error.user.not_found`（批量删除保留带用户 ID 文案）；成功路径在事务内回读权威行写 UPDATE/DELETE 审计。`reset_user_pwd` / `update_user_password` / `upgrade_password_hash` / `update_avatar` 显式推进 `update_time`（`upgrade_password_hash` 仍不刷新 `pwd_update_time` 以保留口令过期满豁免语义）；`import_users` 更新行落败计入 `error_list` 且不计 success，只对 CAS 成功且停用的行收集撤权集合并在提交后执行。
+- **用户写面与 RBAC 关联闸互斥**（P1 引用完整性）：`delete_user` / `delete_users` 入口新增 `acquire_rbac_bind` 写闸；`reset_user_pwd` / `update_user_status` 在昂贵哈希之后、垂直越权校验之前抢同一闸，与角色/部门绑定写入口统一串行；`rbac_binding_integrity` 静态登记表由 23 项扩到 27 项。
+- **SCIM 与注销擦除复用用户快照 CAS**（P1 旁路写并发/审计）：`scim_service::put_user` / `patch_user` / `delete_user` 在构造显式列 `ActiveModel` 前固化 `update_time` 快照，统一经 `write_user_with_audit` 落 CAS（落败 409 冲突 / 404 `User not found`），事务内回读权威行写审计并返回调用方裁决停用撤权；`user_erasure_service::anonymize_user_locked` 改显式擦除列快照 CAS，落败映射冲突/不存在，成功回读权威行写 `user_erasure_after` 审计。两者不再整行 `Model.into()` 回写，避免覆盖登录信息等旁路列。
+- **代码生成表更新/删除按主键无条件写**（P1 配置并发/审计）：`gen_table_service::update_table` 改显式 `GenTableActiveModel`，经新增 `update_gen_table_if_snapshot_unchanged` 以 `table_id` + `update_time` 快照含 NULL 做 CAS，落败区分 409 `error.gen.conflict` / 404 `error.gen.table_not_found`，成功事务内回读权威行写审计；`delete_tables` 逐表经 `delete_gen_table_if_snapshot_unchanged` 按快照 CAS 删除，落败区分 409 冲突 / 404 `error.gen.table_id_not_found`，事务整体回滚且审计 before 与命中行一致。
+- **并发冲突文案**：`locales/zh-CN.yml` / `en-US.yml` 新增 `error.user.conflict` 与 `error.gen.conflict` 中英文案。
+- **测试**：新增真迁移 SQLite 回归 `b579_user_write_snapshot_cas_only_hits_matching_row`、`b579_gen_table_update_snapshot_cas_only_hits_matching_row`，以及形状锁 `b579_sys_user_writes_use_snapshot_cas_and_conflict_guards`、`b579_gen_table_update_uses_snapshot_cas_and_conflict_guard`、`b579_scim_user_writes_use_snapshot_cas`、`b579_anonymize_user_uses_snapshot_cas`；同步更新 `pwd_policy` 写站点活性测试的显式列锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `b579` 6 passed、`service::sys_user_service::` 31 passed、`service::gen_table_service::` 14 passed、`service::scim_service::` 8 passed、`service::user_erasure_service::` 5 passed、`common::pwd_policy::` 9 passed、`common::i18n::` 26 passed、`rbac_binding_integrity` 两条静态守卫各 1 passed、代码生成无 panic 守卫 1 passed，均 0 failed；`handler::status_enum_guard::` 5、`api_contract_guard::` 24、`fail_closed_guard::` 11、`contact_format_guard::` 5 均通过；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集成用例沿用环境边界未执行；`integration_tests::i18n_keys::` 2 passed、1 failed 为 `middleware_rejection_messages_follow_negotiated_locale` 连接 Redis 超时（非代码缺陷）。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b578：租户生命周期写并发、根部门同步与快照 CAS 治理
 
 ### 修复：后端（租户新增回填、编辑/删除/恢复显式列快照 CAS、根部门同步 CAS 与冲突文案）
