@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b566：报表定义与订阅编辑/启停/删除并发竞态
+
+### 修复：后端（报表与订阅写路径统一快照 CAS、删除逐行认领、审计回读真值）
+
+- **报表定义/订阅并发删除后可被改写并写错审计**（P1）：`sys_report_service` 的 `edit_report`、`change_report_status`、`edit_sub`、`change_sub_status` 原在事务外读行、事务内按主键无条件覆盖（`update_conn`/`update_status_conn`），并发删除提交后会改写已删行并写 UPDATE 审计，并发编辑则静默丢更新。现统一为事务内 `update_many` + `update_time` 快照 CAS（含存量 NULL）+ `del_flag != '2'` + `rows_affected == 1`；落空回读存活行区分 404 已删 / 409 并发改，失败回滚不写审计；成功回读库内真值行写审计；启停同时刷新 `update_time`（订阅含 `update_by`）。
+- **报表/订阅批量删除重复写 DELETE 审计**（P1）：`delete_report`、`delete_sub` 原逐行/批量软删只按主键/ID 集合过滤，无存活条件与影响行数校验。现逐行以 `update_time` 快照 + `del_flag != '2'` 条件认领，任一行落空即 404/409 并回滚整批（含已执行级联订阅软删/前面行更新与审计），成功后逐行写 DELETE 审计。
+- **文案**：新增 `error.report.conflict` 与 `error.report_sub.conflict` 中英文案。
+- **测试**：新增后端形状锁 `report_and_sub_writes_use_cas_and_verify_affected_rows` 与真迁移库回归 `report_and_sub_delete_emit_single_audit_under_repeat_delete`（重复删除报表/订阅均 404 且各自 DELETE 审计仅 1 条）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_report_service::tests::` 37 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 本批未改前端文件，报表页既有行操作守卫不变。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新为 46053 nodes / 95856 edges / 1752 communities。
+
 ## 2026-12-17 — b565：数据权限规则编辑/删除并发竞态与前端删除连点
 
 ### 修复：后端与前端（数据权限规则 CAS 认领、删除审计幂等、删除按钮同步互斥）
