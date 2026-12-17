@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b569：OAuth 提供商配置并发写入与绑定引用生命周期竞态
+
+### 修复：后端（OAuth 提供商引用写闸、管理写 CAS、绑定回读与唯一冲突文案）
+
+- **OAuth 提供商删除/改码与登录绑定竞态**（P1 引用完整性/并发）：`sys_oauth_provider.provider_code` 全局唯一且被 `sys_oauth_user.provider` 字符串引用，旧实现管理写与登录回调/人工绑定之间无互斥。新增全局 OAuth 提供商引用写闸 `write_guard::oauth_provider_refs_key()`（`lock:oauth:provider:refs`）与 `acquire_oauth_provider_refs`（复用统一 `acquire_named_lock` 三档语义）；`add_provider` / `edit_provider` / `delete_providers` / `toggle_provider` / `oauth_callback` / `bind_oauth` 在读库前抢同一把闸。`oauth_callback` 闸内回读最新 provider，已删/停用拒绝登录，改名后按新码继续；`bind_oauth` 消费 handoff 前抢闸并校验提供商仍存活，拒绝已删/改码前旧 handoff 不留孤儿绑定；`auto_create_and_bind` 由调用方持闸后仅抢 `rbac_bind`（锁序 `oauth_provider -> rbac_bind`）。
+- **提供商管理写覆盖与审计幂等**（P1 并发正确性/审计）：`edit_provider` / `toggle_provider` 原事务内按主键无条件 `update_conn`，并发删除后仍可更新 0 行并写 UPDATE 审计，并发编辑互相覆盖；现统一为事务内 `update_many` + `update_time` 快照 CAS（含存量 NULL）+ `rows_affected == 1`，落空回读存活区分 404 已删 / 409 并发改（新增 `error.oauth.provider_conflict`）。`delete_providers` 事务内先清绑定再删主体并校验实际删除行数等于去重后待删数量，不足即 404 整批回滚（含绑定清理与审计），消除并发双删重复写 DELETE 审计与改码交错留下孤儿绑定；`edit_provider` 改码级联绑定仍在同一事务内先于主体 CAS 执行。
+- **提供商编码唯一冲突具体文案**（P2 错误语义/UX）：`add_provider` / `edit_provider` 预检失败返回 400 `error.oauth.provider_code_exists`；INSERT 与主体 CAS 更新处兜底识别唯一索引冲突并映射同一具体文案，不再退化为通用重复错误；失败改名回滚且不刷新 `update_time`。
+- **测试**：新增形状锁 `oauth_provider_lifecycle_and_binding_writes_share_reference_guard`、写闸键独立测试 `oauth_provider_refs_key_is_distinct_and_readable`，真迁移库回归 `oauth_provider_admin_cas_cascade_and_bind_guard_work_on_migrated_db`（重复编码/改名撞码文案、失败改名零改动、改码级联、启停 CAS、删除清绑定与单条 DELETE 审计、重复删除/删后编辑启停 404、旧 handoff 拒绝与正向绑定）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_oauth_service::tests::` 20 passed、`common::write_guard::` 14 passed、`handler::status_enum_guard::` 5 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b568：报表配置编码并发、订阅孤儿引用与级联删除时刻
 
 ### 修复：后端（配置-订阅引用写闸、唯一冲突文案、级联软删过滤）
