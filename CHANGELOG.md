@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b585：操作录制步骤编辑/删除/清空链路原子化与归档写闸治理
+
+### 修复：后端（步骤显式列单事务更新、删步/清空与序号/计数原子化、归档 TOCTOU 收口）
+
+- **步骤编辑整行旧快照回写与抬头非原子**（P1 并发/事务）：`OpRecordingRepository::update_step_fields` 原先 `find` 后 `model.into()` 整行 `am.update` 回写全部列（含 `seq/headers_json/content_type/create_time` 等），再另起自动提交更新抬头 `update_time`；并发编辑互相覆盖、与归档/重排交错时旧快照污染，且两步不原子。现改为单事务：新增 `guard_recording_writable` 条件更新抬头行（`status <> 'archived'` + 租户收敛，同时作为跨实例行锁并写 `update_time`），步骤改用显式列条件 `UPDATE` 只写 `method/path/query_string/body/extract_json/expect_status/note` 七列，事务内重读模型返回；归档命中返回专用标记由 service 折 400，跨租户/缺失回滚折 404。
+- **删步/清空拆事务与并发重排竞态**（P1 事务/并发/归档）：移除 `compact_seq`（`begin()` 前取快照）、`recount_steps`、`delete_steps_of` 拆段路径；`delete_step` 与 `clear_steps` 改为单事务内完成抬头写闸、删行、事务内重读并按负区间两轮收敛 `seq`、事务内 `COUNT` 写回 `step_count`，并拒绝已归档录制（400）。`clear_steps` 移除无归档校验的预读；`delete_step` 返回事务内重算后的真实剩余步数。
+- **接口文档与测试**：`remove_step`/`clear_steps` OpenAPI 响应补齐 400/404；新增 6 条测试（仓储/服务形状锁、真库编辑与删清回归、真迁移 SQLite 并发删步回归、服务归档/恢复/租户链路回归），更新既有删步测试为原子方法。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib op_recording` 62 passed（含新增 6 条，0 failed）、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite 并发回归、形状锁与服务链路回归覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`；悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b584：平台配置与 OAuth 同意 upsert 原子化及配置写治理收口
 
 ### 修复：后端（IP 库配置收口共享原子 upsert/写闸/缓存失效、OAuth 同意原生 upsert 显式列更新）
