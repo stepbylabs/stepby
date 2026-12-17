@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b568：报表配置编码并发、订阅孤儿引用与级联删除时刻
+
+### 修复：后端（配置-订阅引用写闸、唯一冲突文案、级联软删过滤）
+
+- **报表订阅孤儿引用竞态**（P1 引用完整性/并发）：`add_sub` / `edit_sub` 的 `validate_sub` 在事务外读目标报表存活，`delete_report` 在另一事务读存活报表并级联软删订阅，两侧可交错。删除方读完存活后，订阅方写入/改挂并提交，终态留下指向已删报表的存活订阅（定时推送空转）。新增全局报表配置/订阅引用写闸 `write_guard::report_config_refs_key()`（`lock:report:config:refs`）与 `acquire_report_config_refs`（复用统一 `acquire_named_lock` 三档语义）；`add_report` / `edit_report` / `delete_report` / `add_sub` / `edit_sub` 在读库校验前抢同一把闸，`delete_report` 的级联读取-删除与订阅方校验-写入互斥。
+- **报表编码唯一性并发撞库文案**（P2 错误语义/UX）：`add_report` / `edit_report` 的 `exists_by_code` 预检与写事务现在被写闸串行化；并在 INSERT / UPDATE CAS 处兜底识别唯一索引冲突，映射为带具体编码的 400 `error.report.code_duplicate`，不再退化为通用“数据已存在”或其他错误；编辑失败不消耗/不改写原行且不刷新 `update_time`。
+- **级联软删改写已删订阅删除时刻**（P2 审计/数据口径）：`sys_report_sub::soft_delete_by_report_ids_conn` 原先对报表下全部订阅无条件写 `del_flag='2'` 与 `update_time=now`，删报表会覆盖此前已单独删除的订阅删除时刻。现加 `del_flag != '2'` 过滤，保留首次删除的 `update_time` 快照（与 b566 删除审计/CAS 口径一致）。
+- **测试**：新增形状锁 `report_config_writes_share_reference_guard_and_specific_duplicate_errors`、写闸键独立测试 `report_config_refs_key_is_distinct_and_readable`，真迁移库回归 `report_code_conflicts_return_specific_error_and_delete_keeps_cascade_consistent`（编码重复具体文案、失败改名零改动、已删订阅时刻保留、删后不可挂订阅、删后编码可复用）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_report_service::tests::` 39 passed、`common::write_guard::` 13 passed、`handler::status_enum_guard::` 5 passed、`service::dashboard_service::tests::` 9 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0（clippy 44.81s 零 warning）。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b567：WebHook 写路径与 SSO 客户端批量软删并发竞态
 
 ### 修复：后端（快照 CAS、存活过滤、重复删除幂等与审计）
