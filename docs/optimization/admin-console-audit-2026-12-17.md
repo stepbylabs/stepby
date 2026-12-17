@@ -305,6 +305,16 @@
 - 前端：目标 Vitest（`api/system/file.test.ts`、`views/system/file/index.guard.test.ts`、`utils/textPreview.test.ts`、`api/blobTimeout.guard.test.ts` 等）、ESLint、类型检查与生产构建按变化面执行（结果见收尾记录）。
 - 文档与提交：更新本方案与 `CHANGELOG.md`，检查悬挂提交与三仓 gitlink 一致性后分别提交后端/前端/根仓（结果见收尾记录）。
 
+### 收尾记录
+
+- 后端验证：`cargo test --lib handler::file_handler::` 3 passed；`middleware::permission::` 59 passed；`handler::api_contract_guard::` 24 passed；`handler::fail_closed_guard::` 11 passed；`docs::` 1 passed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo doc --no-deps` 均 EXIT=0；`scripts/perm_key_audit.py`、`scripts/openapi_route_audit.py` 均通过。
+- 集成测试环境边界：新增 `integration_tests::file_common::test_file_batch_download_zip_chain` 编译通过，但本机 `TestContext::new()` 依赖的 Redis 6379 不可达（重试 3 次超时），运行结果为 0 passed / 1 failed；失败发生在测试脚手架启动阶段而非断言，具备 Redis 的环境可直接执行该真实上传→ZIP→错误分支→清理链路。
+- 前端验证：变更文件 ESLint 无输出、`npm run lint` 通过、`npm run typecheck` 通过、`npm run build:prod` EXIT=0；核心 Vitest 5 文件 42 passed（file API 10、页面守卫 7、textPreview 5、blob 超时守卫 12、PDF 预览生命周期 8），扩展 8 个守卫文件另 55 passed。
+- 提交：后端 `b3fb6a9040391b7ddc8bff2507576d209c5f2cf9` `feat(backend,b590): add batch zip download for common files`；前端 `d4c0445126a44b5c879e598152c37615458df478` `feat(frontend,b590): add file batch download and txt preview`；根仓首提交 `b2175238dfaa6d24444ba98b4eb42ba9eeb0abd3` `docs(quality,b590): record admin console audit and file management enhancements`（含 CHANGELOG、本方案、悬挂基线与两个子仓 gitlink）。
+- 悬挂提交审计：前端提交时 lint-staged 生成备份 `623123b2262855df11f8244e7b3d183728dc1de3`（tree `ae19cca59873eca993991e78c12c63a5cade8bc7`，与前端 HEAD 的 tree 完全一致，`git diff --name-only 623123b d4c0445` 为空）；以旧归档 tip `14dd443ff3a7e9f5b7c68f8345fdb8e19db7a483` 与备份为父生成归档包装 `bd99316657822341dffcc28edd7a6a7a4a7f756e` 并前移 `refs/archive/lint-staged-backups`，两枚均经 `merge-base --is-ancestor` 核对可达；在 `docs/optimization/dangling-audit-baseline.json` 写入逐枚证据并执行 `dangling_audit.py --update-baseline`（archived 段登记前端 377 枚），复跑 `dangling_audit.py` EXIT=0，三仓不可达提交共 43 枚全部在既有基线内。
+- 收尾提交前状态：后端工作树 clean（HEAD `b3fb6a9040391b7ddc8bff2507576d209c5f2cf9`）、前端工作树 clean（HEAD `d4c0445126a44b5c879e598152c37615458df478`），根仓 gitlink 已同步指向上述子仓 HEAD；根仓首个提交已落库，本收尾记录将随根仓收尾提交入库。
+- 文档门禁：`python scripts/run-gates.py --only doc --log _b590_docgate.log`：**PASS 7 / FAIL 0 / UNRUN 0（263s）**；`docgate` 251.8s、`dupdoc` 1.0s、`docdeltasynth` 7.3s、`docdelta` 0.6s、`metricsdoc` 0.8s、`docnumsynth` 1.4s、`docnum` 0.2s；11 项手工守卫（`md_table_guard.py`、`doc_heading_guard.py`、`eol_discipline.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`doc_num_guard.py`、`n_claim_check.py`、`md_surface.py --consistency`、`doc_baseline_check.py --gate`、`n_ref_check.py --gate`、`doc_delta_guard.py`）复跑均 EXIT=0。
+
 ## 9. 文件清单
 
 - 新增：`docs/optimization/admin-console-audit-2026-12-17.md`
