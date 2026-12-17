@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b581：备份日志生命周期状态机 CAS、在途删除保护与错误文本钳制治理
+
+### 修复：后端（备份日志状态机 CAS、权威重读与孤儿清理、在途删除拒绝、错误文本列宽）
+
+- **备份日志整行无条件回写与并发覆盖/已删行复活**（P1 备份并发/幂等）：`SysBackupLogRepository` 删除整行 `update`，新增 `finish_running(backup_id, status, error_msg, Option<file_size>)` 状态机 CAS——仅写 `status`/`error_msg`/可选 `file_size`，过滤 `backup_id + status='running'`，`rows_affected == 1` 才算推进，0 行不覆盖、不复活；`error_msg` 统一按字符钳制到 `LOG_TEXT_COLUMN_MAX_CHARS`。
+- **启动期收敛与创建/导出终态回写收口**（P1 并发/冲突裁决）：`reconcile_interrupted_backups` 逐行走状态 CAS，只统计命中行，不覆盖并发已 success/failed 或已删行；新增 `finalize_running_log` helper 供 `create_backup` 与 `export_tenant_package` 成功路径落终态并返回权威行，落败区分 409 `error.backup.record_state_changed`（行仍在线）与 404 `error.backup.record_not_found`（已删行并清理旧路径孤儿产物）；租户导出写盘失败路径清理半份产物后走状态 CAS 登记失败，0 行/DB 错误只 warn 不打断原错误。
+- **在途备份/导出可被删除**（P1 在途任务完整性）：`delete_backups` 在收集路径与删文件前检查记录含 `status == "running"` 即整批返回 409 `error.backup.delete_running`，不部分删除、不删在途产物；终态删除与缺行幂等语义保持不变。
+- **并发冲突与在途删除文案**：`locales/zh-CN.yml` / `en-US.yml` 新增 `error.backup.delete_running` 与 `error.backup.record_state_changed` 中英文案。
+- **测试**：新增真迁移 SQLite 回归 `finish_running_is_status_cas_and_clamps_error`、`finalize_running_log_returns_authoritative_row_and_handles_conflict_or_missing`、`reconcile_only_fails_stale_running_rows`、`delete_backups_rejects_running_rows_without_partial_delete`，以及形状锁 `b581_backup_log_lifecycle_uses_running_state_cas`；同步更新 b402 形状锁 `tenant_export_registers_before_writing_file` 的 success 回写锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_backup_service::` 36 passed、`common::text_limit::` 5 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed、`common::i18n::` 26 passed、`integration_tests::batch_delete_semantics::` 2 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite 服务回归与纯形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b580：SCIM 组写并发、幂等删除、管理端审计与守卫锚点治理
 
 ### 修复：后端（SCIM 组快照 CAS、管理端绑定更新审计、删除幂等、守卫锚点与长度登记）
