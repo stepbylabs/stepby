@@ -78,12 +78,18 @@
 
 - 起点基线三仓 clean：根 `fcabd3f0193ee3f03eec7dfaee887c36a6eb23e8`、后端 `7efc7a4e508a27acffdf9cdcb91cdb20a5be08f6`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `5abf329b22b8a3605ba1a2fd64f7b12d99515d13` `fix(backend,b585): make op recording step writes atomic and archive-guarded`（3 文件 +710/−114）。
-- 根仓首提交由本台账与 CHANGELOG 首次落库时生成；收尾记录补充提交哈希、门禁/守卫/graphify/悬挂实测结果。
+- 后端收尾提交 `c151519163d008ef56771d083d6ccca72935393e` `docs(backend,b585): use code spans for private archive tag link`（1 文件 +2/−2，修复 rustdoc 对私有常量文档链接的告警；后端 tip `c151519163d008ef56771d083d6ccca72935393e`）。
+- 根仓首提交 `f6092d52acc647ba9e0a3b09003dd1b20b7dd7c2` `docs(quality,b585): record op recording step write governance batch`（3 文件 +109/−1，含后端 gitlink 更新至 `5abf329b22b8a3605ba1a2fd64f7b12d99515d13`）。
 - 收尾复跑在追加本段与收尾记录形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
 
 ### 收尾记录
 
-- 待收尾执行后补充。
+- 后端修复提交 `5abf329b22b8a3605ba1a2fd64f7b12d99515d13` 与 rustdoc 链接收尾提交 `c151519163d008ef56771d083d6ccca72935393e` 已落库；根仓首提交 `f6092d52acc647ba9e0a3b09003dd1b20b7dd7c2` 已落库，收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b585_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 217.6s、`dupdoc` 1.4s、`docdeltasynth` 8.5s、`docdelta` 0.6s、`metricsdoc` 0.9s、`docnumsynth` 1.9s、`docnum` 0.3s，共 231s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异（新增 2 行 / 删除 1 行）并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`（收尾记录写入后复跑仍全部 EXIT=0）。
+- graphify 已执行 `graphify update . *> _b585_graphify.log`（EXIT=0）：增量重提取 12/2786 个扫描文件（AST 缓存 0/47，47 个重提取），重建 46640 nodes / 96645 edges / 1732 communities；warning 为 55 个不支持扩展文件跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
+- 悬挂审计初判与终检均 EXIT=0：不可达 43 枚（根仓 11、后端 6、前端 26），archived 375 枚，无新增不可达提交；前端无代码改动，未产生新的 lint-staged 备份。
+- 终态核验：三仓 `git status --short` 均空；根仓 `git ls-tree HEAD stepby-axum stepby-vue` 分别指向 `c151519163d008ef56771d083d6ccca72935393e` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致。
 
 ## 8. 文件清单
 
