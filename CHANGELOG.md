@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b560：数据权限规则部门子树求值失效、编辑状态回退与组合校验同源
+
+### 修复：后端（数据权限规则求值、写入组合与编辑/软删保护）
+
+- **`current_dept_children` 规则求值丢弃动态部门子树**（P1 数据权限/安全）：`service/data_rule_service.rs::build_conditions` 在 `op=in` 分支只拆 `rule_value` 字面量，完全忽略此前算出的 `ctx.dept_children`；非 `in` 操作符又把 Vec 交给标量比较生成非法 SQL。现求值阶段优先截获该值类型，直接以 `ctx.dept_children` 绑定 IN，空子树仍按既有约定跳过；补真迁移库查询用例验证仅命中子部门用户。
+- **规则编辑未传 `status` 时把停用规则重置为启用**（P1 正确性/安全）：编辑分支原先把 `None` 回落 `"0"`，会静默放宽角色数据可见范围。现未传保留原状态、显式传入仍更新；同时 `save`/`remove` 过滤 `del_flag="0"`，已软删规则编辑或再次删除返回 404，软删落库与审计快照共用同一时间点。
+- **操作符/值类型组合缺少写入校验**（P1/P2 契约一致性）：`current_dept_children` 仅允许 `in`；`in` 仅允许 `fixed` 或 `current_dept_children`，且 `current_dept_children` 不再要求手填 `rule_value`；新增双语错误文案与边界单测。
+
+### 修复：前端（数据规则表单校验与后端同源）
+
+- **`ruleValueRequired` 与表单校验器仍按旧组合契约展示/放行**（P2 UX/一致性）：`utils/dataRuleRules.ts` 改为仅 `fixed` 需要规则值，`valueType` 校验器同步后端两条组合约束；`views/system/dataRule/index.vue` 可见性与提交载荷改用新判据，操作符变更时联动复校 `valueType`，新增双语校验文案并更新守卫测试 L3/L4/L6/L7。
+
+### 判据（变化面 + 影响面）
+
+- 后端数据规则模块 `cargo test --lib service::data_rule_service::tests::` 10 passed、0 failed；影响面用户服务 `data_rule_dept_subtree_reads_propagate_failures` 1 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端变化面 `views/system/dataRule` 与 `utils/dataRuleRules.guard.test.ts` 合计 5 文件 19 passed；`eslint`、`prettier`、`npm run typecheck` 均 EXIT=0。
+
 ## 2026-12-17 — b559：SSO 客户端编辑可选字段回退与各服务编辑路径 remark 数据丢失
 
 ### 修复：后端（SSO 客户端与编辑接口部分更新）
