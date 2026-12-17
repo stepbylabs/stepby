@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b570：告警规则与限流配置管理写并发、告警通知引用完整性与评估快照守卫
+
+### 修复：后端（告警/限流管理写闸与 CAS、告警通知引用阻断、评估旧快照守卫）
+
+- **告警规则管理写并发覆盖与审计幂等**（P1 安全配置并发/审计）：新增全局告警规则引用写闸 `write_guard::alert_rule_refs_key()`（`lock:alert:rule:refs`）与 `acquire_alert_rule_refs`；`edit` / `change_enabled` / `remove` 在读库前抢闸，`edit` / `change_enabled` 改用事务内 `updated_at` 快照 CAS（含存量 NULL）+ `rows_affected == 1`，落空回读区分 404 已删 / 400 并发改（新增 `error.alert.conflict`）；`remove` 先删并校验 `rows_affected == expected`，不足即 404 整批回滚不写 DELETE 审计，命中后同事务逐行审计。
+- **限流配置管理写并发、唯一冲突文案与缓存失效**（P1 防护强度配置 + P2 错误语义）：新增 `write_guard::rate_limit_config_key()`（`lock:rate_limit:config`）与 `acquire_rate_limit_config`；`add` / `edit` / `remove` 读库前抢闸；`add` / `edit` 识别唯一索引冲突映射 400 `error.rate_limit.pattern_exists`；`edit` 改用 `update_time` 快照 CAS + `rows_affected == 1`，落空区分 400 `error.rate_limit.conflict` / 404 已删；`remove` 校验实际删除行数不足即 404 回滚，提交后失效限流缓存。
+- **告警通知引用完整性**（P1 悬空/失配引用）：告警 `add` / `edit` 按固定锁序 `alert_rule -> msg_channel` 同时持有两把写闸后再校验并写库；消息侧 `delete_channel` / `delete_template` 阻断被任一告警规则引用的渠道/模板并点名规则与目标名，`edit_template` 阻断将被引用模板切换到其它渠道（不改渠道的正文编辑仍允许）；删除告警规则解除引用后消息资源可正常删除。新增仓库查询 `find_by_notify_channel_ids` / `find_by_notify_template_ids`。
+- **评估旧快照误触发**（P1 可靠性/语义）：`repository::claim_fire` 增加 `Enabled.eq("1")` 与评估快照 `expected_updated_at` 过滤，且只推进 `last_fired_at` 不再改写 `updated_at` 配置版本；`evaluate_rule_detailed` 传入 `rule.updated_at`，抢占失败时回读区分快照失效与静默期，新增 `alert.evaluate.stale` 文案，不再按已停用/已改规则的旧阈值发送通知。
+- **测试**：新增形状锁 `alert_rule_writes_use_guards_cas_and_notify_reference_locks`、`rate_limit_writes_share_config_guard_and_cas_contract`、写闸键独立测试 `alert_rule_and_rate_limit_keys_are_distinct_and_readable`，真迁移库回归 `alert_rule_cas_claim_guard_and_notify_reference_lifecycle_work_on_migrated_db` 与 `rate_limit_admin_cas_unique_delete_and_cache_invalidation_work_on_migrated_db`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_alert_service::tests::` 15 passed、`service::sys_rate_limit_service::tests::` 4 passed、`service::sys_msg_service::tests::` 28 passed、`common::write_guard::` 15 passed、`handler::status_enum_guard::` 5 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b569：OAuth 提供商配置并发写入与绑定引用生命周期竞态
 
 ### 修复：后端（OAuth 提供商引用写闸、管理写 CAS、绑定回读与唯一冲突文案）
