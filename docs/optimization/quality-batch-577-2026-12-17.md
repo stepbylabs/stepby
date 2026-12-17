@@ -86,11 +86,17 @@
 
 - 起点基线三仓 clean：根 `1628438e37557dbdb48a36854ccbc7615d361391`、后端 `11dad6dbe7645c365c167d123dea8114e5da5a5d`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `b7eadc1e5c499de1ca37e97002e605398619edca` `fix(backend,b577): guard SSO client and message config writes with CAS`（4 文件 +637/−79）。
+- 根仓首提交 `255a78ff38d56907ac80eff184945a4ae37e34e0` `docs(quality,b577): record SSO and message config write governance batch`；根仓 `ls-tree HEAD stepby-axum stepby-vue` 指向 `b7eadc1e5c499de1ca37e97002e605398619edca` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与两子仓 HEAD 一致。
 - 收尾复跑在追加本段与收尾记录形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
 
 ### 收尾记录
 
-- 待收尾门禁、graphify、悬挂审计与根仓提交完成后写入实测结果。
+- 根仓首提交 `255a78ff38d56907ac80eff184945a4ae37e34e0` `docs(quality,b577): record SSO and message config write governance batch` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b577_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 268.6s、`dupdoc` 1.4s、`docdeltasynth` 8.3s、`docdelta` 0.6s、`metricsdoc` 0.9s、`docnumsynth` 1.7s、`docnum` 0.2s，共 282s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异（新增 2 行 / 删除 1 行）并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`（收尾记录写入后复跑仍全部 EXIT=0）。
+- graphify 已执行 `graphify update . *> _b577_graphify.log`（EXIT=0）：增量重提取 17/2778 个扫描文件，重建 46422 nodes / 96332 edges / 1730 communities（b576 为 46394 / 96305 / 1719）；保留 386 saved labels、社区集合变化后按 hub 重命名 287 个 community；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
+- 悬挂审计初判与终检均 EXIT=0：不可达 43 枚（根仓 11、后端 6、前端 26），archived 375 枚，无新增不可达提交；前端无代码改动，未产生新的 lint-staged 备份。
+- 终态核验：三仓 `git status --short` 均空；根仓 `git ls-tree HEAD stepby-axum stepby-vue` 分别指向 `b7eadc1e5c499de1ca37e97002e605398619edca` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致。
 
 ## 8. 文件清单
 
