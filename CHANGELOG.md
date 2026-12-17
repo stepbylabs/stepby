@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b578：租户生命周期写并发、根部门同步与快照 CAS 治理
+
+### 修复：后端（租户新增回填、编辑/删除/恢复显式列快照 CAS、根部门同步 CAS 与冲突文案）
+
+- **租户编辑/删除/恢复按主键无条件回写与并发覆盖**（P1 租户生命周期并发/审计）：`edit` 租户行改显式 `TenantActiveModel`，仅写名称、平台分配项（三态保持 `NotSet` 不覆盖）、联系信息部分更新/显式清空、备注、`update_by`、`update_time`；`remove`/`restore` 同步改显式列，不再 `Model.into()` 搬运整行。新增 `update_tenant_if_snapshot_unchanged`（`tenant_id` + `del_flag='0'` + `update_time` 快照含 NULL）与 `update_tenant_deleted_if_snapshot_unchanged`（`tenant_id` + `del_flag='2'` + `update_time` 快照含 NULL），落败在事务内回读：`edit` 区分 409 `error.tenant.conflict` / 404 `error.tenant.not_found`；`remove` 区分仍活跃 409 冲突 / 已删 404；`restore` 区分已非删除态 400 `error.tenant.not_deleted` / 快照已变 409 冲突 / 行不存在 404；成功回读权威行写同事务 UPDATE/DELETE 审计。`add` 回填 `dept_id` 改显式列快照 CAS 并校验影响行数为 1。
+- **租户编辑根部门同步陈旧快照覆盖**（P1 根部门并发/已删行改写）：根部门预读改 `find_active_by_id`，同步改显式 `sys_dept::ActiveModel`，事务内经新增 `update_dept_if_snapshot_unchanged`（`dept_id` + `del_flag` 存活条件含 NULL + `update_time` 快照含 NULL）落笔；落败回读仍存活返回 409 `error.tenant.dept_conflict`，已被并发删除则跳过同步且不写审计；成功回读权威部门写 UPDATE 审计；套餐收敛仍与租户行、根部门同步同事务并统一映射 `ServiceError`。
+- **并发冲突文案**：`locales/zh-CN.yml` / `en-US.yml` 新增 `error.tenant.conflict` 与 `error.tenant.dept_conflict` 中英文案。
+- **测试**：新增真迁移 SQLite 回归 `b578_tenant_lifecycle_snapshot_cas_only_hits_matching_row` 与形状锁 `b578_tenant_lifecycle_writes_use_snapshot_cas_and_conflict_guards`，并同步更新 b336 形状锁 `tenant_remove_rechecks_users_inside_transaction_before_soft_delete` 的软删落笔锚点。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_tenant_service::` 24 passed、`common::i18n::` 26 passed、`handler::status_enum_guard::` 5 passed、`handler::api_contract_guard::` 24 passed、`service::sys_dept_service::` 7 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真迁移 SQLite 服务回归覆盖同一服务链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b577：SSO 客户端与消息渠道/模板配置写并发、快照 CAS 治理
 
 ### 修复：后端（SSO 客户端编辑/启停快照 CAS、密钥写存活与时间一致性；消息渠道/模板编辑快照 CAS 与冲突文案）
