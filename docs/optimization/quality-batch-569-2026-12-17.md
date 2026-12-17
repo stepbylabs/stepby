@@ -94,7 +94,10 @@
 
 ### 收尾记录
 
-- 待写入。
+- 根仓首提交 `5e56cd66eb65ba759fba6c8744296af3cba0a858` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b569_docgate2.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 298.3s、`dupdoc` 1.4s、`docdeltasynth` 7.2s、`docdelta` 0.5s、`metricsdoc` 0.7s、`docnumsynth` 1.3s、`docnum` 0.2s，共 309.6s，7 项全 EXIT=0）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `7ae53189c802b8c59181e15ff85458ada5c6a3ce` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
