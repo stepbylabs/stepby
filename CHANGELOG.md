@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b591：后台管理全链路核查与文件列表排序/修改时间筛选增强
+
+### 增强：文件管理列表表头排序与修改时间区间筛选（真实实现）
+
+- **文件列表表头排序**（P0 UX/一致性）：`stepby-axum` 的 `FileListQuery` 增加 `orderByColumn`/`isAsc`，经 `common::sort::camel_to_snake` 归一后按白名单 `fileName`/`fileSize`/`lastModified` 解析，方向走 `common::sort::parse_direction`；未命中列或缺失时整组回退默认 modifiedTime DESC；`sort_files` 支持大小/名称/时间排序，未知修改时间恒排最后、同值按文件名升序稳定兜底。`stepby-vue` 文件页启用 `useCrudTable.supportsSort`，接入 `handleSortChange` 与 `useSortArrow`，三列表头 `sortable="custom"`（大小列改绑原始 `fileSize` prop 展示 `fileSizeStr`），排序变更自动归第 1 页并同步 URL。
+- **文件修改时间区间筛选**（P0 可靠性/功能补齐）：后端 `list` 复用 `common::datetime::parse_query_range`，兼容 `beginTime`/`endTime` 与 `params[beginTime]`/`params[endTime]`；空白视作缺省，格式非法或区间倒置返回 400，启用时间筛选时未知修改时间不命中；过滤→排序→分页顺序执行，`total` 与分页基于过滤后集合。前端文件页新增日期区间选择器并经 `addDateRange` 传参，`onReset` 清空日期区间；中英文新增 `file.search.updateTime` 并把 `phFileName` 修正为“文件名关键字”。
+- **全链路核查方案**：新增 `docs/optimization/admin-console-audit-2026-12-18.md`，重新解析并记录 69 张实体表→前端逐表取证、135 个前端视图→实体表逐界面取证、国内外开源/专业后台对标、优化级排序及本轮落地明细。
+- **测试**：后端新增白名单排序回退、时间区间边界/未知时间、三字段排序与稳定兜底 3 个单测；前端扩展 API 类型契约与页面排序/日期/重置接线守卫，并补齐预览生命周期测试的 `el-date-picker` stub。
+
+### 判据（变化面 + 影响面）
+
+- 后端目标单测与相关守卫、`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo doc --no-deps` 按变化面执行；前端目标 Vitest、ESLint、类型检查与生产构建按变化面执行（结果见本批审计方案收尾记录）。
+
 ## 2026-12-17 — b590：后台管理全链路核查与文件管理批量下载/TXT 预览增强
 
 ### 增强：后端批量 ZIP 下载与前端文本预览（真实实现）
