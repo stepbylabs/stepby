@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b572：通知公告与字典管理写并发、引用完整性与软删幂等
+
+### 修复：后端（公告/字典写闸、CAS/行数校验、已读与类型引用完整性）
+
+- **通知公告管理写并发与审计幂等**（P1 并发/审计）：新增全局公告参考写闸 `write_guard::notice_refs_key()`（`lock:notice:refs`）与 `acquire_notice_refs`；`SysNoticeService` 注入 `SharedStore`（`state.rs`、`scheduler/mod.rs` 接入）。`edit_notice` 抢闸早于读库，显式 ActiveModel 保留部分更新语义，事务内 `SysNoticeEntity::update_many()` + `update_time` 快照 CAS（含存量 NULL）+ `rows_affected == 1`，落空回读区分 400 `error.notice.conflict` / 404 已删，成功回读写 UPDATE 审计；`delete_notice` 事务内读取/租户校验/物理删除/行数校验/逐行 DELETE 审计/已读级联清理，行数不足 404 整批回滚不写审计，消除并发双删重复记账。
+- **通知公告已读引用完整性**（P1 孤儿已读）：`mark_read`、`mark_read_all`、`mark_all_unread_read` 与删除共用公告写闸；`mark_read_all` 改为单一事务内读取/越权校验/按租户批量写入 `mark_read_batch_conn`，避免删除交错留下指向已删公告的已读记录及多租户分批部分成功。
+- **字典类型/数据管理写并发、唯一冲突与引用完整性**（P1 并发/引用完整性 + P2 错误语义）：新增全局字典写闸 `write_guard::dict_refs_key()`（`lock:dict:refs`）与 `acquire_dict_refs`，覆盖 `add_dict_type` / `edit_dict_type` / `delete_dict_types` / `add_dict_data` / `edit_dict_data` / `delete_dict_data` 六个写入口。`add_dict_type` 抢闸后预检并将唯一索引冲突映射 400 `error.dict.type_exists`；`edit_dict_type` / `edit_dict_data` 显式 ActiveModel + `update_time` 快照 CAS + 行数校验，落空回读区分 400 `error.dict.type_conflict` / `error.dict.data_conflict` 与 404 已删，类型改码级联与回读审计同事务，提交后失效新旧缓存；`delete_dict_types` 事务内读取/校验并逐行 `soft_delete_with_rename_conn` 校验影响行数后才级联软删数据与审计；`delete_dict_data` 事务内读取/校验、`soft_delete_many_conn` 校验实际影响行数不足 404 整批回滚后再审计。
+- **软删 SQL 存活过滤**（P2 删除时刻/幂等）：`sys_dict_type::soft_delete_conn` / `soft_delete_with_rename_conn` 与 `sys_dict_data::soft_delete_many_conn` 补齐 `del_flag_alive_condition` 过滤，重复/并发删除不再命中已删行改写删除时刻；新增 `find_active_by_id_conn` / `find_active_by_ids_conn` 与 `sys_notice::find_by_id_conn` / `find_by_ids_conn` 供事务内读写。
+- **测试**：新增形状锁 `notice_writes_share_guard_cas_and_delete_row_count_contract`、`dict_writes_share_guard_cas_and_delete_row_count_contract`，写闸键独立测试 `notice_and_dict_refs_keys_are_distinct_and_readable`，真迁移库回归 `notice_admin_cas_delete_audit_and_read_cleanup_work_on_migrated_db`、`dict_admin_cas_unique_delete_cascade_and_cache_invalidation_work_on_migrated_db`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_dict_service::` 10 passed、`service::sys_notice_service::` 13 passed、`common::write_guard::` 17 passed、`common::i18n::` 26 passed、`handler::sys_dict_handler::b439_export_columns` 2 passed、`handler::status_enum_guard::` 5 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b571：参数配置管理写并发、唯一冲突文案与缓存失效一致性
 
 ### 修复：后端（参数配置写闸、CAS/行数校验、唯一冲突文案与延迟二次缓存失效）
