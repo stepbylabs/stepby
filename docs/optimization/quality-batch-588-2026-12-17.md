@@ -89,11 +89,17 @@
 - 起点基线三仓 clean：根 `bb6942de25e808897d86ef9633ee8b710919a672`、后端 `f98248b0d39f4f1cf59e09004e9d03462aee7c77`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `8c3583473ef100e683c5e3da96fbfc0137e9ecf6` `fix(backend,b588): make IP db update atomic and non-blocking`（4 文件 +489/−77）。
 - 前端提交 `3593ab3367d6d661bc7050706eac8f44a63b6433` `fix(frontend,b588): guard IP location refresh and update reentry`（2 文件 +70/−0）。
-- 根仓首提交：待落库后回填。
+- 根仓首提交 `bd0681b2873530d76e0b27a11da97a47cbd5571d` `docs(quality,b588): record IP db reload and reentry governance batch`（4 文件 +125/−2，含后端 gitlink 更新至 `8c3583473ef100e683c5e3da96fbfc0137e9ecf6`、前端 gitlink 更新至 `3593ab3367d6d661bc7050706eac8f44a63b6433`）。
+- 收尾复跑在追加本段与收尾记录形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
 
 ### 收尾记录
 
-- 待收尾复跑后回填。
+- 后端修复提交 `8c3583473ef100e683c5e3da96fbfc0137e9ecf6`、前端修复提交 `3593ab3367d6d661bc7050706eac8f44a63b6433` 与根仓首提交 `bd0681b2873530d76e0b27a11da97a47cbd5571d` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- `python scripts/run-gates.py --only doc --log _b588_docgate.log`：**PASS 7 / FAIL 0 / UNRUN 0（174s）**；`docgate` 163.9s、`dupdoc` 0.9s、`docdeltasynth` 6.3s、`docdelta` 0.6s、`metricsdoc` 0.7s、`docnumsynth` 1.3s、`docnum` 0.2s；`docdelta` 采集面为 1 份未提交 .md（新增 3 行 / 删除 2 行），R1 缺失标题 0 处、R2 无出处抄本 0 处。
+- `graphify update .`：EXIT=0；增量重提取 19/2789 文件，AST 缓存 0/52（52 全量提取），重建后 46717 nodes / 96807 edges / 1700 communities，376 保存标签保留、按 hub 重命名 265 个社区，curated graph 已备份到 `2026-12-17/`；2 个 `.sql` 因未安装 `tree_sitter_sql` 未入图（既有依赖告警）。
+- 悬挂审计：首检发现前端提交 `3593ab3` 时 lint-staged 留下备份 `ff5691dffb6c88a79dd6f9c130efe478dc378a0d`（唯一新增 1 枚 ⇒ EXIT=1）。树级定性：其 `^{tree}=e27e432a7324e7f794669f7ac0605a2d6597fadc` 与提交后 `HEAD^{tree}=cf1c8b69467c3ab19b9e16cd9ba3c37ef593d225` 仅差 `ipLocationPage.test.ts` 的 prettier 折叠（`git diff --numstat` 1 增 3 删，一行 `find(...)` 由三行折成一行，语义与内容已全部落地，无独有内容）。处置：`git commit-tree HEAD^{tree} -p 56badd86a5bda98b129e0e39611efcb5a4d492ab -p ff5691dffb6c88a79dd6f9c130efe478dc378a0d` 生成归档包装 `14dd443ff3a7e9f5b7c68f8345fdb8e19db7a483`，`refs/archive/lint-staged-backups` 前移，旧 tip 与本枚 `merge-base --is-ancestor` 均 EXIT=0；证据写入基线 `dispositions` 后 `python scripts/dangling_audit.py --update-baseline` 自动并集登记 `archived`（375 → 376 枚，EXIT=0）；复跑三仓审计 EXIT=0：不可达提交根仓 11 / 后端 6 / 前端 26 共 43 枚（均为既有基线内），归档引用覆盖 376 枚逐枚 `rev-list` 核对，`✅ 无新增不可达提交`。
+- 11 项手工守卫复跑：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py` 均 EXIT=0。
+- 收尾提交前状态：后端、前端工作树 clean；根仓待提交 `docs/optimization/quality-batch-588-2026-12-17.md`（收尾记录回填）与 `docs/optimization/dangling-audit-baseline.json`（归档登记），根仓 gitlink 已指向后端 `8c3583473ef100e683c5e3da96fbfc0137e9ecf6`、前端 `3593ab3367d6d661bc7050706eac8f44a63b6433`。
 
 ## 8. 文件清单
 
