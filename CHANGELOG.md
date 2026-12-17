@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b586：共享态本地档 KV 原子 upsert、集合索引 CAS 重试与 SSO 会话索引兜底治理
+
+### 修复：后端（本地档 KV 单语句 upsert、JSON 集合旧值 CAS、跨端拉黑 `online:` 扫描兜底）
+
+- **本地档 KV 先查后整行回写删行竞态**（P1 并发/可靠性）：`LocalStore::upsert_kv` 原先 `find_by_id` 后 `KvActive = m.into()` 整行 `am.update` 回写，未命中 INSERT 撞唯一键再查再更新；并发 `del`/过期清理删行会让正常无条件覆盖触发 `RecordNotUpdated` 误报后端错误，唯一冲突回退也可能报「插入竞态后消失」。现改 SeaORM 查询构造器单语句 `OnConflict::columns([KvKey]).update_columns([KvValue, ExpireAt])` 原子 upsert（三方言适配），只覆盖值与 TTL 两列，消除删行竞态与整行旧快照回写。
+- **local 档集合索引读改写丢成员与误删**（P1 并发/安全）：`set_add` 原 `get→append→set_ex` 非原子，同键并发丢成员（`sso:sess:{uid}` 无绑定扫描兜底会导致 `end_session` 跨端拉黑漏会话）；`set_rem` 无条件 `del`/`upsert_kv` 会覆盖或误删并发 `set_add` 新成员。新增 `cas_replace_kv`/`cas_delete_kv`（条件比对旧 `kv_value` 与旧 `expire_at`，含 `IS NULL` 分支），`set_add`/`set_rem` 统一 32 次 CAS 重读重试闭环；`set_rem` 保持不续期 TTL、空集删键、缺失/已过期幂等；耗尽 fail-closed 返回 `Backend`（文案不含键名/哈希），未过期损坏仍返回 `Corrupted`。
+- **SSO 跨端拉黑会话索引缺扫描兜底**（P1 安全）：`SsoService::blacklist_user_sessions` 原先只读 `sso:sess:{uid}` 集合；现补充调用 `binding_hashes_for_user(store, "online:", uid)` 按 `OnlineSession.user_id` 扫描同用户在线会话并去重合并，扫描失败记录 error 仅降级为索引成员，全部拉黑成功后才清理索引。同步更新 `shared_store/mod.rs` trait 文档与 `local_store.rs` 模块文档。
+- **测试**：新增 local_store 形状锁 `b586_kv_upsert_and_set_writes_are_atomic_and_shape_locked`、真文件并发回归 `b586_upsert_kv_is_atomic_under_concurrent_set_and_delete` 与 `b586_concurrent_set_add_and_set_rem_keep_all_members`，并把既有 `try_incr_once_cas_shape` 改为按函数体精确统计（保持 1+2 处旧值 CAS 约束）；新增 sso_service 形状锁 `b586_blacklist_user_sessions_scans_online_fallback` 与真迁移 SQLite 回归 `b586_blacklist_user_sessions_covers_lost_index_members_via_online_scan`。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `cargo test --lib shared_store::` 50 passed（含新增 3 条）、`service::sso_service::tests::b586` 2 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed，全 0 failed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo doc --no-deps` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真文件/真迁移 SQLite 并发回归与形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`；悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b585：操作录制步骤编辑/删除/清空链路原子化与归档写闸治理
 
 ### 修复：后端（步骤显式列单事务更新、删步/清空与序号/计数原子化、归档 TOCTOU 收口）
