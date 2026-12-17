@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b565：数据权限规则编辑/删除并发竞态与前端删除连点
+
+### 修复：后端与前端（数据权限规则 CAS 认领、删除审计幂等、删除按钮同步互斥）
+
+- **并发删除后编辑会复活已删数据权限规则**（P1 数据面授权/审计）：`data_rule_service::save` 编辑分支用快照 `am.update(&txn)` 按主键无条件覆盖，已删行仍会被写回字段并重新写入 `sys_role_data_rule` 绑定；并发编辑亦会静默覆盖。现改为事务内读行 + `update_time` 快照 CAS + `del_flag='0'` + 影响行数校验，落空区分已删 404 与并发改 409，失败整体回滚不写审计/不动绑定。
+- **并发双删重复清绑定并重复写 DELETE 审计**（P1 并发审计）：`data_rule_service::remove` 把存在性读取移入事务并改为 `update_time` 快照 CAS + `del_flag='0'` 条件软删，影响行数不足即回滚返回 404/409；成功后回读软删后库内行写 `audit_delete`。新增中英文 `error.dataRule.conflict` 文案。
+- **数据规则删除按钮连点双确认双请求**（P2 UX）：`views/system/dataRule/index.vue` 的 `removeRule` 改走 `useRowActionGuard` 同步互斥（占位早于确认框 `await`），删除按钮绑定 `deletingIds` loading；连点只弹一次确认、只发一次 DELETE。
+- **测试**：后端新增形状锁 `edit_and_remove_guard_affected_rows_and_concurrent_writes` 与真迁移库回归 `remove_writes_single_delete_audit_under_repeat_delete`（重复删除 404 且 DELETE 审计仅 1 条）；前端 `dataRulePage.test.ts` 新增连点删除守卫用例。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::data_rule_service::tests::` 12 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端数据规则相关 5 个测试文件 20 测试通过；改动文件 Prettier/ESLint（`--max-warnings=0`）与 `vue-tsc --noEmit` 均 EXIT=0。
+- 悬挂：lint-staged 备份 `cfaf897` 整树与 HEAD 相同，已归档登记（`archived` 374→375），审计维持 43 枚不可达提交且 EXIT=0；graphify 更新为 46032 nodes / 95817 edges / 1701 communities。
+
 ## 2026-12-17 — b564：流程草稿发布入口死锁、历史版本发布 500 与并发发布/删除竞态
 
 ### 修复：后端与前端（流程定义发布状态机、并发认领与版本对比租户隔离）
