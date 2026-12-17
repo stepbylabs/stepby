@@ -97,12 +97,15 @@
 
 - 起点基线三仓 clean：根 `bf0d5037a024f96903317aac80bddb8cf521d4ba`、后端 `b616bbd03d445273bc9ed47ea66906543b1c8190`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `da16580b2bb78da6a1baeea851db0834642d822a` `fix(backend,b572): guard notice and dict writes with CAS, row counts and reference locks`（10 文件 +1463/−308）。
-- 前端无代码改动，未产生新的 lint-staged 备份；悬挂审计初判与终检结果待收尾回填。
-- graphify 更新结果待收尾回填。
+- 前端无代码改动，未产生新的 lint-staged 备份；`dangling_audit.py` 初判 EXIT=0：不可达维持 43 枚，archived 维持 375 枚，无新增不可达提交。
+- graphify 已执行 `graphify update . *> _b572_graphify.log`（EXIT=0）：增量重提取 23/2773 个扫描文件，重建 46254 nodes / 96235 edges / 1724 communities（b571 为 46210 / 96154 / 1696）；保留 387 saved labels、按 hub 重命名 283 个 community；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
 
 ### 收尾记录
 
-- （待根仓首提交、文档门禁与手工守卫执行后回填）
+- 根仓首提交 `1728af6389ae83cc5efd9f2a3a7347a2ff7ed2b4` `docs(quality,b572): record notice and dict write governance batch` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b572_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 151.0s、`dupdoc` 1.1s、`docdeltasynth` 6.6s、`docdelta` 0.6s、`metricsdoc` 0.7s、`docnumsynth` 1.4s、`docnum` 0.2s，共 162s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `da16580b2bb78da6a1baeea851db0834642d822a` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
