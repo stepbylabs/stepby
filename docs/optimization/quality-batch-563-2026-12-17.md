@@ -93,7 +93,14 @@
 - 前端无改动，无 lint-staged 临时备份产生。
 - 只读悬挂审计 `python scripts\dangling_audit.py` 维持 43 枚（根 11 / 后端 6 / 前端 26）、archived 373，EXIT=0；无新增不可达提交，无需更新 baseline。
 - graphify 已执行 `graphify update . *> _b563_graphify.log`（EXIT=0）：增量重提取 14/2763 个扫描文件，重建 45989 nodes / 95762 edges / 1689 communities（b562 为 45967 / 95722 / 1710）；保留 398 saved labels、244 communities 按 hub 重命名；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore，不纳入提交。
-- 根仓文档与子模块指针提交：本台账、`CHANGELOG.md` 与后端子模块指针（提交后由收尾记录列入完整 hash）。
+- 根仓文档与子模块指针提交：`f4d34dea4e84b46298468d25a374cb804f3d5e4f` `docs(b563): record message channel reference guard fixes`（本台账、`CHANGELOG.md` 与后端子模块指针；3 文件 +116/−1）。
+- 首轮文档门禁（`python scripts\run-gates.py --only doc --log _b563_docgate1.log`）：**PASS 6 / FAIL 0 / UNRUN 1**（7 把合计 143s，EXIT=1；因台账与 CHANGELOG 已先提交，`docdelta` 无未提交 .md 差异而 UNRUN，其余 6 把全部 PASS）。
+
+### 收尾记录
+
+- 根仓首提交 `f4d34dea4e84b46298468d25a374cb804f3d5e4f` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 收尾文档门禁（`python scripts\run-gates.py --only doc --log _b563_docgate2.log`）：**PASS 7 / FAIL 0 / UNRUN 0**（7 把合计 11s，EXIT=0；docdelta 采集到未提交台账差异并真实执行通过）。
+- 11 项手工守卫逐项运行并打印 EXIT，全部 EXIT=0（`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`）。
 
 ## 9. 文件清单
 
