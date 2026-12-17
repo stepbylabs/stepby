@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b575：部门与菜单管理写并发、关联闸、软删幂等与权限查重口径治理
+
+### 修复：后端（部门/菜单显式列 CAS、行数校验、删除幂等、RBAC/树关联闸与排序存活过滤）
+
+- **部门管理写并发覆盖、复活与审计快照失真**（P1 部门并发/审计）：`edit_dept` 只接受活跃行并改为显式 `SysDeptActiveModel` 仅写可更新列，事务内 `SysDept::update_many()` + `update_time` 快照 CAS（含存量 NULL）+ 存活过滤 + `rows_affected == 1`，落空回读区分 400 `error.dept.conflict` / 404 已删，成功回读写 UPDATE 审计，缺省字段与 `tenant_id`/`create_*`/`order_num` 不再被整行覆盖；`delete_dept` 事务内重读活跃行作为权威快照与 CAS 基线，显式写 `del_flag='2'`/`update_by`/`update_time`，重复删除第二次返回 404 且不重复写 DELETE 审计，成功后才清理 `sys_user_dept`。
+- **部门删除与用户/角色部门关联写入互斥**（P1 引用完整性/并发）：`delete_dept` 在 `dept_tree_key` 之后持有 `rbac_bind`（与菜单删除 cascade→tree→rbac 同纪律），与用户新增/编辑、角色数据权限等写入口互斥，消除「校验无关联 → 并发写入关联 → 软删提交」留下孤儿绑定；`rbac_binding_integrity` 静态登记表新增 `sys_dept_service::delete_dept` 入口（22 → 23 条）。
+- **菜单管理写并发覆盖、删除幂等与子菜单计数下推**（P1 菜单并发/审计）：`edit_menu` 只接受活跃行并改为显式 `SysMenuActiveModel` + `update_time` 快照 CAS + 存活过滤 + `rows_affected == 1`，落空回读区分 400 `error.menu.conflict` / 404 已删，成功回读写 UPDATE 审计；`delete_menu` 闸外仅做快速 404，闸内事务重读活跃行、改用 `count_conn` 下推子菜单计数、显式列 CAS 软删并在成功后才写 DELETE 审计，重复删除第二次返回 404 且不重复记账；保留既有 cascade→menu_tree→rbac_bind→事务 闸序与 `sys_role_menu`/`sys_tenant_menu` 级联。
+- **菜单权限标识查重只看最终落库值**（P2 错误语义/UX）：抽取 `ensure_perm_available` 单一查重出口，`add_menu`/`edit_menu` 均先做 `menu_type` 白名单与 `apply_menu_type_rules` 归一，再按有效 `perms` 查重；目录（M）请求里残留已被占用的 `perms` 不再被误报「权限标识已存在」，C/F 菜单仍保持全局唯一判定。
+- **批量排序存活过滤**（P2 删除幂等/数据一致性）：`sys_dept::update_sort_conn`、`sys_menu::update_sort_conn` 补 `del_flag_alive_condition` 过滤，已软删行的 `order_num`/`update_time` 不再被批量排序改写；`update_dept_sort` 租户归属预检只取活跃部门；保留前端传入已删 ID 的 silent skip 语义。
+- **仓储活跃读与文案**：`repository/sys_dept.rs` 新增 `find_active_by_id`、`find_active_by_id_conn`、`find_active_by_ids`，`repository/sys_menu.rs` 新增 `find_active_by_id_conn`；中英文新增 `error.dept.conflict` / `error.menu.conflict`。
+- **测试**：新增真迁移库回归 `b575_dept_writes_cas_delete_audit_and_sort_alive_only`、`b575_menu_writes_cas_perm_scope_delete_idempotent_and_sort_alive_only` 与菜单形状锁 `b575_menu_delete_counts_via_sql_and_never_full_row_updates`（显式验证缺省字段保留、换父后代 ancestors 同步、重复删除 404 且单条 DELETE 审计、已删行排序零副作用、`rbac_bind` 被占 429 零改动、目录 perms 不误撞与撞键 400 原值不变）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_dept_service::` 7 passed、`service::sys_menu_service::` 6 passed、`handler::api_contract_guard::` 24 passed、`handler::status_enum_guard::` 5 passed、`handler::identity_trim_guard::` 8 passed、`handler::json_id_list_cap_guard::` 6 passed、`handler::contact_format_guard::` 5 passed、`handler::sort_range_guard::` 4 passed、`common::i18n::` 26 passed、`common::write_guard::` 18 passed、`common::batch_ids::` 9 passed、`integration_tests::rbac_binding_integrity::` 静态守卫 2 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的集成测试沿用环境边界未通过：`integration_tests::sys_menu_dept::` 4 个用例与 `test_b338_*` 4 个用例均因 Redis 连接超时无法执行；本批用真迁移 SQLite + `LocalStore` 回归覆盖同一服务链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b574：角色管理写并发、唯一冲突、软删幂等与授权绑定真实 diff 审计
 
 ### 修复：后端（角色写闸、CAS/行数校验、唯一冲突文案、软删存活过滤与审计快照守卫登记）
