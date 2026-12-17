@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b564：流程草稿发布入口死锁、历史版本发布 500 与并发发布/删除竞态
+
+### 修复：后端与前端（流程定义发布状态机、并发认领与版本对比租户隔离）
+
+- **新建流程草稿保存后没有发布入口**（P1 功能死锁/UX）：后端 `add` 新建草稿固定 `is_latest="0"`，前端发布按钮却只认 `row.isLatest === '1'` ⇒ 画图→保存→发布闭环断开。现前端新增 `isPublishable(row)`：已发布 latest 可继续发布，且同租户同编码尚无 latest 的新建草稿也可发布；同编码已有其它 latest 后的历史草稿隐藏按钮。`openDiff` 的同编码过滤同步加 `tenantId`，避免平台多租户同编码错配版本基准。
+- **历史版本/旧草稿发布撞唯一索引返 500**（P2 错误语义）：`service/flow_definition_service.rs::publish` 原先对任意 `flow_id` 用 `version+1` 插新行。现只允许最新已发布版（`is_latest='1'`）或尚无同租户同编码 latest 的草稿（`status='0'`）发布，其它返回 400 `error.flow.def_not_latest`（新增中英文案）。
+- **并发发布/删除可覆盖认领并双写审计**（P1/P2 并发正确性）：`publish` 对最新版用 `is_latest='1'` 条件降级并校验影响行数，对草稿用 `update_time` 快照 CAS 认领并校验影响行数，落空返回 409 且不写审计；`remove` 的软删 UPDATE 增加 `del_flag='0'` 过滤并校验影响行数，不足 404 回滚整批（含前序改名与审计）。
+- **测试**：后端新增形状锁 `publish_and_remove_guard_stale_and_concurrent_writes` 与真迁移库回归 `publish_rejects_history_revision_and_keeps_latest`（草稿 v1→v2→旧 v1 发布 400 不插行→v2 继续发布 v3）；前端扩展 `isLatestContract.guard.test.ts` 守卫。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::flow_definition_service::tests::` 3 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。完整集成套件按每十轮约定未跑，沿用 Redis 环境边界。
+- 前端 `src/views/flow/designer` 4 文件 16 测试通过；改动文件 ESLint 零 warning、`vue-tsc --noEmit` EXIT=0。
+- 悬挂：lint-staged 备份 `d1e21649` 归档并登记（`archived` 373→374），审计维持 43 枚不可达提交且 EXIT=0。
+
 ## 2026-12-17 — b563：消息渠道删除与模板绑定引用竞态、并发删除重复审计
 
 ### 修复：后端（消息渠道/模板引用一致性与写入口幂等）
