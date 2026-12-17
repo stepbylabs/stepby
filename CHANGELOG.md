@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b576：PAT 凭据写并发与租户域名写闸、复活 CAS 治理
+
+### 修复：后端（PAT 凭据分片写闸、显式列 CAS、幂等与域名全入口串行化/存活过滤）
+
+- **PAT 凭据轮换/吊销并发覆盖与凭据复活**（P1 凭据安全/并发）：新增按目标令牌分片的 `write_guard::pat_credential_key(pat_id)`（`lock:pat:cred:{pat_id}`，TTL 30s）与 `SysPatService::with_credential_guard`；`rotate_ak` / `revoke_ak` / `revoke_mine` / `revoke_by_admin` 全部经同一凭据闸串行化并委派 `_locked` 实现。`rotate_ak_locked` 在闸内事务重读本人令牌，拒绝已吊销（400 `error.ak.ak_revoked`）、已过期（400 `error.ak.expired`）与未开通 AK（404）令牌，仅显式更新 `secret_key` 与 `update_time`（`update_time` 快照 CAS + 属主/状态过滤 + `rows_affected == 1`），新 SK 明文仅返回一次、密文不落审计；`revoke_ak_locked` 对已清空两列直接成功且不改时间/不重复审计，否则显式列清空 + 快照 CAS + 同事务 UPDATE 审计。
+- **PAT 重复吊销幂等与审计快照一致**（P1 审计/幂等）：`revoke_with_audit_locked` 改为闸内事务重读权威行，按 `status='0'` + `update_time` 快照 CAS 置 `status='1'`，落空回读区分 404/400 `error.pat.conflict`；重复吊销返回 404 且不追加 UPDATE 审计；移除事务外快照结构 `PatRevokeParts`；中英文新增 `error.pat.conflict`。
+- **租户域名复活/启停/删除整行回写与级联竞态**（P1 域名链路/并发）：新增 `write_guard::acquire_tenant_domain` 公开抢锁助手（按租户分片、TTL 30s，429/503 口径与 `acquire_rbac_bind` 相同）；`add` 复活分支改显式列 `update_many` + `del_flag='2'`/租户归属/`update_time` 快照 CAS + 行数判据（落空 400 `error.tenant.domain_write_conflict`）；`change_status`、`remove` 拆公开入口（scope/探针 + 抢租户锁）与 `_locked` 闸内实现，分别在事务内重读活跃行并以 `update_time` 快照 CAS 显式列更新/软删（`sys_tenant_domain::soft_delete_conn` 增加快照时间参数），落空区分 404/400，只有成功才写 UPDATE/DELETE 审计与失效缓存；`set_primary_locked` 目标置主补快照 CAS 与行数校验，落空回滚并返回 400；`SysTenantService::remove` / `restore` 入口持同一把租户域名闸，与域名管理全部写入口及级联软删/恢复互斥；中英文新增 `error.tenant.domain_write_conflict`。
+- **租户域名验证只命中存活行**（P1 已删行污染）：`verify` 拆入口与 `verify_locked`（锁内重读 + 租户锁），CAS UPDATE 补 `del_flag='0'` 存活过滤，DNS 窗口内被软删的域名不再被改写验证状态或触发 `cert.issue`；事务错误统一 `map_domain_tx_error`（业务错误保留，连接错误 500 `tx_failed` 并保留 source）。
+- **测试**：新增 PAT 形状锁 `credential_mutations_share_the_per_token_guard` 与真迁移库回归 `b576_pat_credential_rotate_revoke_idempotent_and_locked`（轮换只改 SK/时间、越权 404、闸占用 429 零改动、吊销 AK 清空与重复幂等、重复吊销 404 单条审计、已吊销轮换 400）；租户域名新增形状锁 `all_domain_writes_are_serialized_with_explicit_column_updates`、更新启停/验证/审计登记表锚点，并新增真迁移库回归 `b576_domain_revive_cas_change_status_locked_and_remove_idempotent`（软删行复活保留主键/create_*、闸占用 429 零改动、启停只改状态列保留验证/备注字段、删除快照 CAS 改名单条审计与重复 404）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_pat_service::` 18 passed、`service::sys_tenant_domain_service::` 14 passed、`service::sys_tenant_service::` 22 passed、`common::write_guard::` 18 passed、`common::i18n::` 26 passed、`handler::api_contract_guard::` 24 passed、`handler::status_enum_guard::` 5 passed、`handler::identity_trim_guard::` 8 passed、`handler::json_id_list_cap_guard::` 6 passed、`handler::contact_format_guard::` 5 passed、`handler::sort_range_guard::` 4 passed、`integration_tests::rbac_binding_integrity::` 静态守卫 2 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的集成测试沿用环境边界未执行；本批以真迁移 SQLite + `LocalStore` 回归覆盖同一服务链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b575：部门与菜单管理写并发、关联闸、软删幂等与权限查重口径治理
 
 ### 修复：后端（部门/菜单显式列 CAS、行数校验、删除幂等、RBAC/树关联闸与排序存活过滤）
