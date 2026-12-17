@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b590：后台管理全链路核查与文件管理批量下载/TXT 预览增强
+
+### 增强：后端批量 ZIP 下载与前端文本预览（真实实现）
+
+- **文件批量 ZIP 下载**（P0 UX/文件管理）：`stepby-axum` 新增 `POST /system/file/batch-download`，接收 `fileNames`（garde 限制 1–100 个），逐文件按当前操作者租户调用存储抽象读取，重复名去重保序；删除/批量下载共用 `validate_common_file_name` 拒绝路径穿越/空名/超长名/NUL；累计解压体积超 64MB 返回 413、缺失文件 404、非法请求 400；ZIP 在 `spawn_blocking` 中 Deflated 打包并固定时间戳；权限沿用 `system:file:download`，同步登记权限表、受保护路由清单与 OpenAPI。
+- **TXT 在线预览**（P1 UX/可访问性）：`stepby-vue` 文件管理页为 `.txt` 行增加可点击/键盘可聚焦预览图标与 dialog，复用鉴权下载流、`previewController` abort 与 `previewGuard` latest-ticket，切换 PDF/TXT 时互斥清理旧状态；新增 `utils/textPreview.ts` 按 Unicode code point 截断（默认 20 万字符、不切开 emoji）并在超长时提示下载查看全文；中英文文案补齐。
+- **全链路核查方案**：新增 `docs/optimization/admin-console-audit-2026-12-17.md`，记录 69 张实体表→前端逐表取证、135 个前端视图→实体表逐界面取证、国内外开源/专业后台功能对标、缺口优先级与本轮执行边界。
+- **测试与守卫**：后端新增真实上传→批量 ZIP 下载→校验条目顺序/内容→错误分支（空列表/路径穿越/缺失文件）→清理的集成测试，并扩展权限测试与受保护路由清单；前端新增 API 契约测试、页面形状锁与 `textPreview` 单测。
+
+### 判据（变化面 + 影响面）
+
+- 后端目标单测（`handler::file_handler`）、权限测试、`api_contract_guard`、`fail_closed_guard`、`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo doc --no-deps` 均通过；新增 `integration_tests::file_common::test_file_batch_download_zip_chain` 已编译通过，但本机 Redis 6379 不可达导致运行阶段未通过（测试脚手架环境边界，详见本批审计方案收尾记录）。
+- 前端 `npm run typecheck`、目标 Vitest（file API/页面守卫/文本预览/blob 超时）与变更文件 ESLint/Prettier 检查通过（结果见本批审计方案收尾记录）。
+
 ## 2026-12-17 — b589：本地文件读列竞态、上传删除幂等、备份目录权限收敛与路径脱敏治理
 
 ### 修复：后端（存在性检查→IO 竞态收口、上传删除并发幂等、备份目录既有权限收紧、日志/错误路径脱敏）
