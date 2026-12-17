@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b588：IP 库更新热加载一致性、阻塞 IO、错误折叠与页面防重入治理
+
+### 修复：后端（单次装载替换运行态、文件替换与时序清理、非阻塞热加载/探测、路径脱敏）与前端（刷新/立即更新同步占闸）
+
+- **IP 库更新热加载失败仍报成功且二次阻塞读盘**（P1 一致性/可靠性/性能）：`IpLocationService::update_now` 原先校验时在 async 上下文同步 `Reader::open_readfile` 整读 mmdb，rename 后再次同步 `ip_locator.reload` 二次读盘且失败只打日志、仍返回 `success=true`（页面与定时任务显示成功但运行态仍服务旧库）。现改为 `spawn_blocking` 内调用 `IpLocator::load_reader` 一次完成校验与装载产出 Reader，经 `swap_in_mmdb_file` 落盘替换后调用无 IO 的 `IpLocator::replace_reader` 原子替换运行态；手动 `reload` 同样移入 `spawn_blocking`。
+- **文件探测错误折叠、陈旧备份与清理缺失**（P2 可靠性/清理/脱敏）：`update_now` 三处 `try_exists(...).await.unwrap_or(false)` 改为显式 `match` 上抛并清理临时文件；`swap_in_mmdb_file` 在备份前清理陈旧 `.bak`（Windows rename 兼容），替换失败仅在本次确实备份过旧文件时恢复，避免误恢复陈旧备份成正式库；所有失败分支清理 `.tmp`，错误文案与日志统一走 `file_label` 与 `fold_abs_paths` 脱敏。
+- **Handler 同步 stat/日志绝对路径与 XdbReader 折叠**（P2 阻塞/脱敏/可观测性）：`ip_location_handler::reload`/`reload_xdb` 改 `tokio::fs::try_exists` 明确区分缺失（400）与探测失败（500），WARN 改用文件名标签并折叠错误；`XdbReader::from_file` 由 `std::fs::read(path).ok()?` 改为显式 `match`，读失败留 WARN 后保持 `None` 降级语义。
+- **前端刷新/立即更新连点重入**（P2 并发/UX）：`views/monitor/ip-location/index.vue` 的 `handleRefresh` 与 `confirmUpdate` 在首个 await 前分别补 `if (refreshing.value) return` / `if (updating.value) return`，与同页 `submitConfig` 的同步占闸一致，避免刷新并行双请求与立即更新重复触发被后端锁拒绝弹错。
+- **测试**：后端新增更新/热加载形状锁 `b588_ip_location_update_reload_are_blocking_single_load_and_sanitized`、文件替换真文件回归 `b588_swap_in_mmdb_file_handles_backup_restore_and_sanitized_errors`、`test_load_reader_errors_are_sanitized`；前端新增 2 条 vitest 防重入回归（刷新连点、确认更新连点各只发一次请求）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::ip_location_service::` 14 passed、`utils::ip_location::` 8 passed、`handler::ip_location_handler::` 4 passed、`utils::xdb_reader::` 6 passed、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed，全 0 failed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 与 `cargo doc --no-deps` 均 EXIT=0 零 warning。
+- 前端 `ipLocationPage.test.ts` 10 passed；`npm run lint`、`npm run typecheck`、`npm run build:prod` 均 EXIT=0；宽过滤 `cargo test --lib ip_location` 的 7 个 `TestContext` 集成用例因本机无 Redis 6379 沿已知环境边界未执行。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b587：备份/探针失败折叠、调度注册自愈与重载一致性治理
 
 ### 修复：后端（临时视图探针清理可观测、备份头读错 fail-closed、余量查询降级留痕、调度注册统一安全替换）
