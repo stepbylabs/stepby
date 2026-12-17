@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b583：共享态 S1 吊销 max 原子写与密码版本并发递增治理
+
+### 修复：后端（吊销权威层条件 max upsert、数据库原子改密递增、历史 NULL 版本单调收敛）
+
+- **吊销权威层 SELECT 后整行回写导致并发降级/记录丢失**（P1 并发/安全）：`local_store::revocation_add` 与 `redis_store::upsert_revocation_db` 原先读旧值后整行 `update`，并发小 `expire_at` 可覆盖大值缩短吊销窗口，Redis 档并发首插无唯一冲突回退会丢 DB 权威行。现新增共享 `upsert_revocation_max`：先条件 `UPDATE sys_token_revocation SET expire_at=?, source=? WHERE token_hash=? AND expire_at<?`，0 行查缺失再 INSERT，INSERT 撞唯一冲突重跑条件 UPDATE；`revoke_session` 事务内同样改为带 `expire_at <` 条件的 max 更新，0 行查缺失再 INSERT，保留 3 次重试与 online/sso_at 清理。
+- **本地档改密 SELECT 后 +1 丢失递增**（P1 并发/安全）：`local_store::pwd_ver_incr` 原事务内读旧值在 Rust 侧加一再无条件写回，并发改密可都写同一版本导致旧版本令牌不吊销。现改为事务内数据库原子 `UPDATE sys_user SET password_version = COALESCE(password_version, 0) + 1 WHERE user_id = ?`，命中后读回权威版本再提交，0 行（用户不存在）沿用按 1 返回并告警。
+- **Redis 档 DB 密码版本收敛跳过历史 NULL 行**（P2 档位切换一致性）：`password_version < ?` 对 NULL 恒为 UNKNOWN，NULL 行 DB 列永不收敛。现抽共享 `PWD_VER_MONOTONIC_SQL`，用 `COALESCE(password_version, 0) < ?` 单调更新且不回退更大版本。
+- **测试**：新增真文件 SQLite 并发回归 `b583_revocation_and_pwd_ver_concurrent_writes_are_monotonic`（max upsert 顺序/大小/相等/TTL 降级、NULL 收敛、并发 `pwd_ver_incr` 得 1/2 且落库 2）与形状锁 `b583_s1_revocation_and_pwd_ver_writes_are_atomic`；清理 `redis_store.rs` 未使用导入。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `shared_store::` 47 passed（含新增 2 条，0 failed）、`handler::api_contract_guard::` 24 passed、`handler::fail_closed_guard::` 11 passed、`common::i18n::` 26 passed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 依赖本机 Redis 6379 的 HTTP/集群集成用例沿用环境边界未执行；本批以真文件 SQLite 并发回归与纯形状锁覆盖变更链路。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计与 graphify 结果见本批台账。
+
 ## 2026-12-17 — b582：租户套餐能力位写并发 CAS、软删防复活与缺失文案治理
 
 ### 修复：后端（套餐能力位显式列快照 CAS、存活过滤、冲突/缺失裁决与错误文案）
