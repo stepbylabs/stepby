@@ -101,7 +101,12 @@
 
 ### 收尾记录
 
-- 待填
+- 根仓首提交 `029147cc092d2f2ecd4384e1d89db271d70de21b` `docs(quality,b573): record post and job write governance batch` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 前端无代码改动，未产生新的 lint-staged 备份；`dangling_audit.py` 初判 EXIT=0：不可达维持 43 枚，archived 维持 375 枚，无新增不可达提交。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b573_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 285.7s、`dupdoc` 1.5s、`docdeltasynth` 9.7s、`docdelta` 0.7s、`metricsdoc` 0.9s、`docnumsynth` 1.9s、`docnum` 0.3s，共 300.7s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`。
+- graphify 已执行 `graphify update . *> _b573_graphify.log`（EXIT=0）：增量重提取 22/2774 个扫描文件，重建 46288 nodes / 96327 edges / 1744 communities（b572 为 46254 / 96235 / 1724）；保留 387 saved labels、按 hub 重命名 262 个 community；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `0448a1532465761a660d7305a5acf3638d416f45` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
