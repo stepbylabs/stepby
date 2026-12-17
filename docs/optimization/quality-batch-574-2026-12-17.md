@@ -109,10 +109,16 @@
 
 - 起点基线三仓 clean：根 `e0d4184b8224aadb8fca967810e20ad33b708384`、后端 `0448a1532465761a660d7305a5acf3638d416f45`、前端 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
 - 后端提交 `7ae7d2ec4a18cdc1a61b726935084ecd8749f69f` `fix(backend,b574): guard role writes with CAS, row counts and shared locks`（5 文件 +1056/−342）。
+- 根仓首提交 `e827d535fd0d97c17a2705f7fc6b5884338d5380` `docs(quality,b574): record role write governance batch` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
 
 ### 收尾记录
 
-- （待根仓首提交、文档门禁、手工守卫、graphify、悬挂审计与三仓终态核验后填入）
+- 根仓首提交 `e827d535fd0d97c17a2705f7fc6b5884338d5380` `docs(quality,b574): record role write governance batch` 已落库；收尾复跑在追加本段形成的未提交 .md 差异上执行，使 `docdelta` 有真实判据对象。
+- 前端无代码改动，未产生新的 lint-staged 备份；`dangling_audit.py` 初判 EXIT=0：不可达维持 43 枚，archived 维持 375 枚，无新增不可达提交。
+- 文档门禁 `python scripts\run-gates.py --only doc --log _b574_docgate.log`：PASS 7 / FAIL 0 / UNRUN 0（`docgate` 134.6s、`dupdoc` 1.0s、`docdeltasynth` 6.9s、`docdelta` 0.5s、`metricsdoc` 0.8s、`docnumsynth` 1.3s、`docnum` 0.2s，共 145s，7 项全 EXIT=0；`docdelta` 采集到 1 份未提交 .md 差异（新增 2 行 / 删除 1 行）并判定 R1 0 处 / R2 0 处）。
+- 11 项手工守卫全部 EXIT=0：`md_table_guard.py`、`doc_heading_guard.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`md_surface.py --consistency`、`doc_delta_guard.py`、`doc_baseline_check.py --gate`、`n_claim_check.py`、`doc_num_guard.py`、`n_ref_check.py --gate`、`eol_discipline.py`（收尾记录写入后复跑仍全部 EXIT=0）。
+- graphify 已执行 `graphify update . *> _b574_graphify.log`（EXIT=0）：增量重提取 18/2775 个扫描文件，重建 46320 nodes / 96200 edges / 1697 communities（b573 为 46288 / 96327 / 1744）；保留 387 saved labels、社区集合变化后按 hub 重命名 247 个 community；warning 为 55 个不支持扩展跳过、2 个 `.sql` 缺 `tree_sitter_sql`；`graphify-out` 已被 ignore。
+- 终态核验：三仓 `git status --short` 均空；根仓 `ls-tree HEAD` 的 `stepby-axum` / `stepby-vue` 分别指向 `7ae7d2ec4a18cdc1a61b726935084ecd8749f69f` / `b2a66e38f14c5fca76fb430621c4aa02333b5c71`，与子仓 HEAD 一致；`python scripts\dangling_audit.py` 维持 EXIT=0（不可达 43 枚、archived 375 枚、无新增不可达提交）。
 
 ## 8. 文件清单
 
