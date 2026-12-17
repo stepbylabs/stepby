@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-17 — b571：参数配置管理写并发、唯一冲突文案与缓存失效一致性
+
+### 修复：后端（参数配置写闸、CAS/行数校验、唯一冲突文案与延迟二次缓存失效）
+
+- **参数配置管理写并发覆盖与审计幂等**（P1 配置并发/审计）：新增全局参数配置写闸 `write_guard::config_write_key()`（`lock:config:write`）与 `acquire_config_write`；`add_config` / `edit_config` / `delete_configs` 与内部平台键批量写 `set_platform_values` 均先抢闸再读库/写库，覆盖唯一性预检、租户可写性读取、事务提交与缓存失效整窗。`edit_config` 不再整体 `.into()` 成 ActiveModel 无条件 `update_conn`，改为仅设置可更新列的显式 ActiveModel + 事务内 `SysConfig::update_many()` 与 `update_time` 快照 CAS（含存量 NULL）+ `rows_affected == 1`，落空回读区分 400 `error.config.conflict` / 404 已删；保留部分更新语义与租户归属/治理列固定语义。`delete_configs` 先物理删除并校验 `rows_affected == expected`，不足即 404 整批回滚不写 DELETE 审计，命中后才逐行审计。
+- **参数配置编码唯一冲突具体文案**（P2 错误语义/UX）：`add_config` / `edit_config` 预检失败及 INSERT/UPDATE 唯一索引冲突均映射 400 `error.config.key_exists`，不再退化为通用重复错误；失败改名回滚且不刷新 `update_time`。
+- **参数配置缓存失效一致性**（P1 删后脏读/热生效）：抽取统一 `del_cache_keys`（立即批量 DEL + 1s 延迟二次 DEL + `spawn_tracked` 守卫），`del_cache_key` 委托之；`delete_configs` 原直接 `store.del(&keys)` 漏掉回填竞态兜底，现改走 `del_cache_keys`；`set_platform_values` 提交后精确失效本次写入的平台默认层 `config:def:{key}`，不再完全依赖调用方事后全量刷新。
+- **测试**：新增形状锁 `config_writes_share_guard_cas_and_cache_invalidation_contract`、写闸键独立测试 `config_write_key_is_distinct_and_readable`，真迁移库回归 `config_admin_cas_unique_delete_and_cache_invalidation_work_on_migrated_db`（重复键/改名撞码文案、失败改名零改动、拨旧 CAS 与部分更新保留、租户归属/治理列固定、内部平台键缓存热生效、删除清缓存与单条 DELETE 审计、重复删除/删后编辑 404）。
+
+### 判据（变化面 + 影响面）
+
+- 后端 `service::sys_config_service::tests::` 13 passed、`common::write_guard::` 16 passed、`service::upload_config_service::tests::` 8 passed、`ai::config_service::tests::` 2 passed、`handler::identity_trim_guard::` 8 passed、`handler::sys_config_handler::b442_config_governance_columns::` 3 passed、`handler::status_enum_guard::` 5 passed、`common::i18n::` 26 passed，均 0 failed；`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` 均 EXIT=0 零 warning。
+- 本批未改前端文件，前端 HEAD 维持 `b2a66e38f14c5fca76fb430621c4aa02333b5c71`。
+- 悬挂审计维持 EXIT=0（不可达 43 枚、archived 375 枚）；graphify 更新结果见本批台账。
+
 ## 2026-12-17 — b570：告警规则与限流配置管理写并发、告警通知引用完整性与评估快照守卫
 
 ### 修复：后端（告警/限流管理写闸与 CAS、告警通知引用阻断、评估旧快照守卫）
