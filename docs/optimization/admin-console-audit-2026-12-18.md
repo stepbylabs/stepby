@@ -303,6 +303,15 @@
 - 前端：变更文件 ESLint 0 输出且 `npm run lint`（`--max-warnings=0`）通过；`npm run typecheck`、`npm run build:prod` EXIT=0；Prettier 检查通过；目标 Vitest 5 文件 45 passed（file API 10、页面守卫 10、PDF 预览生命周期 8、textPreview 5、blob 超时守卫 12），并补齐 PDF 预览测试的 `el-date-picker` stub 消除 Vue 警告。
 - 文档与提交：更新本方案与 `CHANGELOG.md`，检查悬挂提交与三仓 gitlink 一致性后分别提交后端/前端/根仓（收尾结果见下节收尾记录）。
 
+### 收尾记录
+
+- 后端验证：`cargo test --lib handler::file_handler::` 6 passed；`middleware::permission::` 59 passed；`handler::api_contract_guard::` 24 passed；`handler::fail_closed_guard::` 11 passed；`docs::` 1 passed；`common::sort::` 5 passed；`common::datetime::` 46 passed，全部 0 failed；`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo doc --no-deps` 均 EXIT=0；`scripts/perm_key_audit.py`、`scripts/openapi_route_audit.py` 均通过。
+- 前端验证：变更文件 ESLint 0 输出且 `npm run lint`（`--max-warnings=0`）通过；`npm run typecheck`、`npm run build:prod` EXIT=0；变更文件 Prettier 检查通过；目标 Vitest 5 文件 45 passed（`api/system/file.test.ts` 10、`views/system/file/index.guard.test.ts` 10、`pdfPreviewLifecycle.test.ts` 8、`utils/textPreview.test.ts` 5、`api/blobTimeout.guard.test.ts` 12）。
+- 提交：后端 `c0baf9135603ce80018963ca00db8f58267cdc38` `feat(backend,b591): add file list sorting and time range filter`；前端 `2f77706cf7fe5992729356892cd9be650010d85e` `feat(frontend,b591): add file list sorting and time range filter`；根仓首提交 `f34f43bbdbd3ba6e61a3af049abd252f8e7ab47d` `docs(quality,b591): record admin console audit and file list enhancements`（含 CHANGELOG、本方案、悬挂基线与两个子仓 gitlink）。
+- 悬挂提交审计：前端提交时 lint-staged 生成备份 `e7920b8322faeca36ef26e85ed46c5e5d7aba4b3`（tree `4d045d7ad8bce4f5fa6f30cb5c0256f8d14473aa`，与前端 HEAD `2f77706cf7fe5992729356892cd9be650010d85e` 的 tree 相同，`git diff --name-only e7920b8 2f77706` 为空）；以旧归档 tip `bd99316657822341dffcc28edd7a6a7a4a7f756e` 与备份为父生成归档包装 `8992a02f699af2bce367e3e092307bc0109f1aa2` 并前移 `refs/archive/lint-staged-backups`，旧 tip 与备份均经 `merge-base --is-ancestor` 核对可达；在 `docs/optimization/dangling-audit-baseline.json` 写入逐枚证据并执行 `dangling_audit.py --update-baseline`（archived 段登记前端 378 枚），复跑 `dangling_audit.py` EXIT=0，三仓不可达提交共 43 枚全部在既有基线内。
+- 收尾提交前状态：后端工作树 clean（HEAD `c0baf9135603ce80018963ca00db8f58267cdc38`）、前端工作树 clean（HEAD `2f77706cf7fe5992729356892cd9be650010d85e`），根仓 gitlink 已同步指向上述子仓 HEAD；根仓首个提交已落库，本收尾记录将随根仓收尾提交入库。
+- 文档门禁：`python scripts/run-gates.py --only doc --log _b591_docgate.log`：**PASS 7 / FAIL 0 / UNRUN 0（276s）**；`docgate` 263.9s、`dupdoc` 1.5s、`docdeltasynth` 7.6s、`docdelta` 0.5s、`metricsdoc` 0.7s、`docnumsynth` 1.4s、`docnum` 0.2s；11 项手工守卫（`md_table_guard.py`、`doc_heading_guard.py`、`eol_discipline.py`、`doc_entry_glue_scan.py --gate`、`doc_dup_guard.py --gate`、`doc_num_guard.py`、`n_claim_check.py`、`md_surface.py --consistency`、`doc_baseline_check.py --gate`、`n_ref_check.py --gate`、`doc_delta_guard.py`）复跑均 EXIT=0，`dangling_audit.py` 复跑 EXIT=0。
+
 ## 9. 文件清单
 
 - 新增：`docs/optimization/admin-console-audit-2026-12-18.md`
