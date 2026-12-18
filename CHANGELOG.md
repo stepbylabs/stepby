@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b623：锁屏解锁锁定闸、锁屏退出时序与个人改密登出收口治理
+
+### 修复与增强：锁屏与改密入口统一消费失败计数/撤销语义
+
+- **锁屏解锁忽略 429 Retry-After**（P1 认证安全）：`/unlockscreen` 与登录共用 `login_fail:{user}` 失败计数（5 次 / 10 分钟），锁定期内即使密码正确也返回 429；`views/lock.vue::handleUnlock` 此前只做抖动+清空密码，按钮仍可无限提交。现引入 `useRetryAfterLock`，入口以 `loading || loggingOut || retryLocked` 早退，catch 调用 `startRetryLock(err)`（仅带 `retryAfterSeconds` 的 429 起锁），成功调用 `stopRetryLock()`；输入框与解锁按钮统一禁用，锁定窗口显示 `common.retryAfterSeconds` 剩余秒数并同步 `aria-label`，锁定期内点击与回车都不再发请求。
+- **锁屏退出先解屏、后登出**（P1 会话安全）：`views/lock.vue::goLogin` 原在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`，登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过。现改为先 `await logOut()`（成功/失败都先本地收场），再 `unlockScreen()` + `router.push('/login')`；远程登出失败仍解屏回登录页，不把用户困在锁屏页。
+- **个人改密后的登出可被组件卸载取消**（P1 会话安全）：`views/system/user/profile/resetPwd.vue` 原用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)` 延迟登出；后端改密已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。现删除定时器与卸载清理，成功后在 ElLoading 下执行 `userStore.logOut().catch(() => {}).finally(() => { loading.close(); goLogin(); submitLoading = false })`，登出与改密处于同一条 Promise 链，组件卸载不会取消已发起的收场。
+
+### 测试脚本与文档
+
+- 测试扩展：新增 `src/views/lockUnlock.b623.test.ts`（2 用例：429+42s 起闸/禁双提交/42s 自动解锁、普通密码错误不起闸）、`src/views/system/user/profile/resetPwd.logout.b623.test.ts`（3 用例：响应后卸载仍登出、远程登出失败仍回登录页、改密失败不登出且按钮复位）；更新 `src/views/lockLogout.b612.test.ts`（登出未落定不得解屏 + 远程失败仍解屏回登录页）；`tests/e2e/RUN-RECIPE.md` 同步改密成功路径说明。变化/影响面 21 个测试文件 **154 passed / 0 failed**；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-YVQ-Ff2n.js`）；后端无源码改动；3 路由探针 `/index,/system/user,/lock` 为 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b623.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §32；三项静态审计（视图 151/151 可达、权限 175 键/301 引用点命中后端 535、OpenAPI 331/427/378 历史欠账 93 不扩大）、文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；前端提交 `fd41c1b9ee0fa074f334887d11b6a59edbcd6abd`（整树 `c4a75b4cb32f03f66de2d5e192ef24abee009e15`），后端保持 `85b48263e667c882b8f510a7e444b634232787eb`。
+
 ## 2026-12-18 — b622：Passkey 多因素与锁定契约对齐、匿名页跨页签会话收口与 TOTP 关闭锁治理
 
 ### 修复与增强：多因素登录/关闭入口统一消费 429/1003，跨页签登出在免登录页也清除内存会话

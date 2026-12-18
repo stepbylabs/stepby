@@ -867,3 +867,26 @@
 - 目标/影响面：17 个测试文件 219 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DuE4yukV.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `68276b6...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `f34f1bb...`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b622.md` §9。
+
+## 32. b623 全链路核查优化方案与锁屏解锁/退出时序、改密登出收口治理
+
+### 32.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图以当前源码解析重新生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层 429 透传、`useRetryAfterLock` 三个消费点、锁屏/登出/改密会话收口、跨页签广播，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b623.md`。
+- 未完成项复核：b622 的 Passkey 1003/429、匿名页跨页签 `session-ended` 先清内存会话、TOTP 关闭锁定三项均已真实落地，源码接线与测试在当前树中，无占位/TODO/mock；上一轮列出的外部基础设施与产品拍板项（链路追踪、国密、Office 预览、异步大导出、高级筛选另存、handoff IP 绑定）继续保留为后续专项。
+- 本轮新发现缺陷族（同一会话不变式在三个入口落实不齐）：① `views/lock.vue::handleUnlock` 未消费 `/unlockscreen` 的 429 + Retry-After——该接口与登录共用 `login_fail:{user}`（5 次 / 10 分钟），锁定期内正确密码也会被拒，但按钮仍可无限提交；② `views/lock.vue::goLogin` 在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`，登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过；③ `views/system/user/profile/resetPwd.vue` 用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)` 延迟登出，后端已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。
+- 方案比较：① 锁屏解锁：方案 A 仅 toast 提示（仍可重复请求），否决；方案 B 复用 `useRetryAfterLock`，入口早退 + 输入框/按钮禁用 + `common.retryAfterSeconds` 剩余秒数，采纳；方案 C 锁定期隐藏解锁框（用户不知道何时恢复），不取。② 锁屏退出：方案 A 保持先解屏（刷新可绕过），否决；方案 B 先 `await logOut`，成功/失败都在本地收场后再 `unlockScreen` + 回登录页，采纳；方案 C 登出失败不解屏（把用户困在锁屏页），不取。③ 改密登出：方案 A 保留定时器（卸载即取消），否决；方案 B 去掉定时器，`logOut().finally(goLogin)` 与改密同一 Promise 链，采纳；方案 C 只清本地 token 不走远程登出（跨页签广播/在线会话残留），不取。
+- 横向检索（四维度）：同一判据——失败计数入口 5 个（密码登录、Passkey 登录、TOTP verify、TOTP disable、锁屏解锁）全部有锁定闸；`useRetryAfterLock(` 全仓 3 个调用方（`views/login.vue`、`views/system/user/profile/totp.vue`、`views/lock.vue`）；`unlockScreen()` 剩登录落地/本地清理与锁屏解锁成功/登出落定后四类调用，无提前解屏；同一入口——锁屏解锁/退出、个人改密逐一核对，无第三处遗漏；同一渲染分支——锁屏输入框/按钮与 TOTP 按钮均复用既有 disabled/倒计时模式与中英文 `retryAfterSeconds`；共享工具全部调用方——`clearLocalSession` 调用点未变，`userStore.logOut()` 仍是唯一远程+本地收场出口。
+
+### 32.2 落地与横向检索
+
+- `stepby-vue/src/views/lock.vue`：引入 `useRetryAfterLock`；`handleUnlock` 入口新增 `retryLocked` 早退，catch 调用 `startRetryLock(err)`，成功后 `stopRetryLock()`；输入框/按钮统一 `:disabled="loading || loggingOut || retryLocked"`，锁定窗口显示 `common.retryAfterSeconds` 剩余秒数并同步 `aria-label`；`goLogin` 改为先 `await userStore.logOut()` 再 `lockStore.unlockScreen()` + `router.push('/login')`。
+- `stepby-vue/src/views/system/user/profile/resetPwd.vue`：删除 `onBeforeUnmount`/`logoutTimer`；成功分支在 ElLoading 下 `void userStore.logOut().catch(() => {}).finally(() => { loading.close(); goLogin(); submitLoading = false })`，失败分支仅复位 `submitLoading`。
+- 测试：新增 `lockUnlock.b623.test.ts`（2 用例：429 起闸/禁双提交/42s 自动解锁、普通错误不起闸）、`resetPwd.logout.b623.test.ts`（3 用例：响应后卸载仍登出、远程失败仍回登录、改密失败不登出）；更新 `lockLogout.b612.test.ts`（登出未落定不得解屏 + 远程失败仍解屏回登录页）；E2E 手册改密说明同步更新。
+- 横向复扫：`useRetryAfterLock` 3 个调用方；失败计数 5 入口全接入；`unlockScreen()` 无提前调用；`clearLocalSession` 调用点不变；普通限流/写闸继续依赖 `request.ts` 的统一 `Retry-After` 秒数提示与各页 submit/row guard。
+
+### 32.3 验证结果
+
+- 目标/影响面：21 个测试文件 **154 passed / 0 failed**；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-YVQ-Ff2n.js`）。后端无生产源码改动。
+- 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/system/user,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；前端提交 `fd41c1b9ee0fa074f334887d11b6a59edbcd6abd`（整树 `c4a75b4cb32f03f66de2d5e192ef24abee009e15`），后端保持 `85b48263e667c882b8f510a7e444b634232787eb`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b623.md` §9。
