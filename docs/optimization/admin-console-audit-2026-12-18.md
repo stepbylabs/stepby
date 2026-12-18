@@ -767,3 +767,28 @@
 - 目标/影响面：请求层/会话/权限/跨页签等 10 个测试文件 107 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CB1tbjuq.js`）。后端无生产源码改动，重建 debug 二进制并重启 8080，`/health` status/db/redis 全 UP，启动日志无 ERROR。
 - 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b618.md` §9。
+
+
+## 28. b619 全链路核查优化方案与 OAuth 登录落地统一/跨标签页空闲超时共享及 getInfo 状态复位治理
+
+### 28.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b619.md`。
+- 未完成项复核：b618 的会话结束收口 401 弹框/排队请求、旧流程身份隔离与每会话钳制提示复位均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族：① `views/oauthlogin.vue` 绕过 `userStore.applyLoginToken` 直接 `setToken`/写 `store.token`，漏掉 SW 会话缓存清理、密码复杂度档位复位与通知初始化，且白名单已登录态收到另一账号 token 时不先清旧会话，旧身份/动态路由/菜单/偏好残留；② `useSessionTimeout` 只按本页 `lastActivity` 超时，后台标签页在用户持续操作另一标签页时仍会警告并最终登出全局会话，跨页签旧警告框也无撤销语义；③ `getInfo` 三类密码提示框跨会话残留/重复叠框、迟到确认无代次/token 校验可把新账号带去改密页，`clearLocalSession` 漏清 `mustChangePassword`，无角色分支只置 `ROLE_DEFAULT` 却保留旧 `permissions`；④ `layout/index.vue` 的 `decideAutoTour` await 偏好请求后无卸载判活，组件卸载后仍排 1s 定时器；⑤ 导览异步判活同属 b252 既有 `useAliveGuard` 纪律漏网点。
+- 方案比较：① OAuth 落地：方案 A 在 `oauthlogin.vue` 逐项补齐后置动作（两处实现漂移），否决；方案 B 统一调用 `userStore.applyLoginToken()`，检测到不同旧 token 先 `clearLocalSession()` 按唯一清理清单清场再落地，采纳；方案 C 回调改 HttpOnly Cookie（会话协议与测试基建大改），本轮不取。② 跨标签页超时：方案 A 隐藏页暂停计时（延长安全窗口），否决；方案 B 复用跨标签页事件通道新增 `activity` 事件（活跃页 10s 节流广播/继续操作强制广播、独立 `sessionActivity.ts` 桥解耦、peer 时间戳钳到本机当前、旧警告框静默撤销不登出），采纳；方案 C 服务端共享会话心跳（无协议支持），否决。③ 密码提示与状态：方案 A 仅清标志，否决；方案 B 会话代次 + 活动提示序号统一收口打开/关闭/确认校验，无角色清权限 + 登出清强制改密标志，采纳。④ 导览判活：复用 `useAliveGuard` 单一判据，await 后判活并清旧定时器，采纳。
+- 横向检索：登录落地入口密码登录 `store.login`/Passkey/OAuth 三处收口后统一经 `applyLoginToken`，全仓 `setToken(` 生产调用仅 `auth.ts`/`user.ts`；`clearLocalSession` 仍为远程登出与跨页签 session-ended 唯一本地清理出口并补齐 `closeSessionPasswordPrompt()`/`mustChangePassword=false`；跨标签页事件四类集中在 `crossTab.ts`/`crossTabHandlers.ts`，`activity` 只经 `sessionActivity.ts` 活动桥进当前计时器且卸载解绑；`ElMessageBox.close()` 生产调用点按各自挂起标志触发互不误关。受影响 17 个测试文件 176 tests 全绿，未发现同族遗漏。
+
+### 28.2 落地与横向检索
+
+- `stepby-vue/src/views/oauthlogin.vue`：token 分支改走 `userStore.applyLoginToken(token)`；不同旧 token 先 `userStore.clearLocalSession()` 再落地，按 `redirect` 与 `oauthWelcome` 跳转；移除直接 `setToken`/`useNotificationStore`/`useLockStore` 依赖。
+- `stepby-vue/src/utils/crossTab.ts` + `utils/sessionActivity.ts`（新增）+ `utils/crossTabHandlers.ts` + `composables/useSessionTimeout.ts`：`activity` 事件解析/广播/活动桥/分发；活跃页 10s 节流广播、继续操作强制广播，peer 时间戳 `min(at, now)` 续期，旧警告框静默撤销（`peerResetWarning` 抑制登出 catch），挂载登记/卸载解绑；`crossTabWiring.guard` 安装唯一性保持。
+- `stepby-vue/src/store/modules/user.ts`：`openSessionPasswordPrompt`/`closeSessionPasswordPrompt` 统一三类密码提示与代次/序号生命周期，`getInfo` 无角色分支补 `permissions=[]`，`clearLocalSession` 关闭提示框并补 `mustChangePassword=false`。
+- `stepby-vue/src/layout/index.vue`：`decideAutoTour` 使用 `useAliveGuard` 在 await 后判活并清旧 `tourTimer`。
+- 测试：新增 `oauthlogin.test.ts`（3）、`sessionActivity.test.ts`（2）；扩展 `useSessionTimeout.test.ts`（+6）、`crossTab.test.ts`（+2 组）、`crossTabHandlers.test.ts`（+1）、`user.test.ts`（+3 及登出断言）、`tourOnce.guard.test.ts`（+1）；受影响 17 文件 176 passed / 0 failed。
+
+### 28.3 验证结果
+
+- 目标/影响面：登录/会话/权限/跨页签/导览等 17 个测试文件 176 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CH-Fn8sN.js`）。后端无生产源码改动。
+- 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0 loginOk=true`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b619.md` §9。

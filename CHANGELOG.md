@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b619：OAuth 回调登录落地统一与换号清场、跨标签页空闲超时活动共享及 getInfo 密码提示/状态复位治理
+
+### 修复与增强：登录落地与会话生命周期边界
+
+- **OAuth 回调登录落地绕过统一通道、换账号不清旧会话**（P1 会话隔离）：`views/oauthlogin.vue` 的 token 分支改走 `userStore.applyLoginToken(token)`，与密码登录/Passkey 共用同一套登录后置动作（清 SW 会话缓存、写 Cookie/状态、解锁锁屏、复位密码复杂度档位、初始化通知连接）；若白名单直达时本页已登录且旧 token 与回调 token 不同，先 `userStore.clearLocalSession()` 清上一身份用户态/角色权限/动态路由/字典与 API 缓存/搜索持久化/用户与布局偏好/仪表盘布局/录制状态/tagsView/密码提示框并复位 `mustChangePassword`，再落地新 token 并按 `redirect` 跳转携带 `oauthWelcome`；无旧 token 或同 token 不误清偏好。
+- **多标签页空闲超时各算各的，后台标签页误登出活跃会话**（P1 可靠性）：`utils/crossTab.ts` 新增第四类合法事件 `activity` 与 `announceSessionActivity(at)`（非法时间戳拒写）；新增 `utils/sessionActivity.ts` 活动桥登记/解绑当前标签页计时器；`utils/crossTabHandlers.ts` 将 activity 经桥转发且不触发会话清理/跳转；`composables/useSessionTimeout.ts` 本页活动按 10s 节流广播、点击“继续操作”强制广播，peer 活动以 `min(at, now)` 续期（未来时间戳不得无限延后超时），若本页旧警告框仍开着则置 `peerResetWarning` 并 `ElMessageBox.close()` 静默撤销、catch 不触发登出；挂载登记/卸载解绑活动监听。
+- **getInfo 密码类提示跨会话残留、重复叠框、无角色保留旧权限与登出漏清强制改密标志**（P1 一致性）：`store/modules/user.ts` 新增模块级会话代次与活动提示序号，强制改密/初始密码/密码过期三类提示统一经 `openSessionPasswordPrompt`/`closeSessionPasswordPrompt` 展示（同会话重复 getInfo 先关旧框不叠框，确认前校验会话代次与 token 才跳 Profile/resetPwd，关闭/取消静默收口）；`clearLocalSession()` 关闭挂起提示框并推进代次作废迟到确认、补 `mustChangePassword=false`；`getInfo` 无角色分支同步 `permissions=[]` 不保留旧权限。
+- **布局导览异步读取偏好返回时组件已卸载仍排定时器**（P2 生命周期）：`layout/index.vue` 的 `decideAutoTour` 引入 `useAliveGuard` 单一判据，在 `await resolveTourSeen()` 后判活、清理旧 `tourTimer` 再排期。
+
+### 测试脚本与文档
+
+- 新增 `src/views/oauthlogin.test.ts`（3 个 b619 用例：换账号先清旧会话再 applyLoginToken 并跳转、无旧会话不误清、同 token 不重置偏好）与 `src/utils/sessionActivity.test.ts`（2 个用例：桥登记/解绑/非法值/幂等解绑）；扩展 `src/composables/useSessionTimeout.test.ts`（6 个用例：活动节流广播、peer 续期延迟警告、未来时间戳钳制、旧警告框静默撤销不登出、继续操作强制广播、卸载解绑）、`src/utils/crossTab.test.ts`（activity 解析与非法值拒写/写盘）、`src/utils/crossTabHandlers.test.ts`（activity 仅转活动桥）、`src/store/modules/user.test.ts`（无角色清权限、强制改密 alert 跳转、登出关闭提示框+复位标志+迟到确认不导航、logOut 清理链断言）、`src/utils/tourOnce.guard.test.ts`（导览异步判活静态守卫）；受影响 17 个测试文件 176 passed / 0 failed；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-CH-Fn8sN.js`）；后端无源码改动；3 路由探针 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b619.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §28；三项静态审计（视图 151/151 可达、权限 175 键/301 引用点命中后端 535、OpenAPI 331/427/378 欠账 93 不扩大）、文档门禁 7 PASS、11 项手工守卫全部 EXIT=0，`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b618：会话边界收口 401 重登录对话框与排队请求、旧流程身份隔离及每会话钳制提示复位治理
 
 ### 修复与增强：会话生命周期与请求层 401 流程收口
