@@ -672,3 +672,27 @@
 - 运行态核查：管理员登录 200，`GET /system/notice/listTop` 返回 code=200 rows=7、`GET /system/notice/list?pageNum=1&pageSize=10` 返回 code=200 total=7；`page-loop-probe.mjs` 变化/影响面 3 路由（`/system/notice-center,/system/notice,/dashboard`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b614.md` §9。
 
+
+## 24. b615 全链路核查优化方案与快捷命令共享状态写读时序、会话判活及预加载拒绝收口治理
+
+### 24.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b615.md`。
+- 未完成项复核：b614 的通知/公告已读写序号栅栏、在途写延迟与 trailing 补刷、WS 重连补刷、铃铛全部已读同步闸、公告 CRUD 后 trailing 刷新、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① `store/modules/recordingCommand.ts` 在途 `load()` 旧响应直接覆盖 `commands`，保存/删除成功后就地 `upsertLocal`/`removeLocal` 的结果可被旧快照回滚；② `RecordingCommandManager` 保存/删除成功响应未判会话代次，登出/换号后的迟到响应会写进新会话共享 store 并弹假成功；③ `RecordingCommandMenu` 的 `onMounted` 预加载 `void store.load()` 缺少 catch 收口，列表请求失败会成为未处理 Promise 拒绝。
+- 方案比较：① 旧 load 覆盖本地写：方案 A 忽略（旧快照回写丢结果）否决；方案 B 弹窗加载期间禁写（阻塞正常操作且挡不住其他刷新）否决；方案 C 清空 inFlight 放行新请求（请求叠加、旧响应仍落地且调用方可能拿旧数据）否决；方案 D store `localVersion` 本地写序号 + 请求前快照 + 响应落地前判序号变化则丢弃并 `reloadQueued` 自动补拉，采纳。② 迟到写会话污染：方案 A 仅弹窗层判断（store 其他调用方仍可能漏）否决；方案 B store 写入口 `expectedEpoch` 判活 + 管理弹窗写前捕获 `sessionEpoch` 并在成功提示前再判，采纳。③ 预加载未收口：方案 A `store.load` 吞掉全部拒绝（改变调用方 `Promise.allSettled`/感知语义）否决；方案 B 挂载不预加载（扩大首次右键等待/竞态）否决；方案 C 调用点 `.catch(() => {})` 与同文件首次右键加载路径一致，采纳。
+- 横向检索：逐点核对 `recordingCommand` store 全部调用点（`RecordingCommandMenu`、`RecordingCommandManager`、`views/workbench/index.vue`、`useCommandRun.ts`），核对全部 `store.load(` 拒绝收口路径与 `void ...load()` 检查（仅菜单挂载漏 catch 已修）；`useCommandRun` 跨组件运行互斥/每轮独立票据/卸载作废与 `RecordingCommandManager` b612 单飞/票据链路复核通过，未发现同族遗漏。
+
+### 24.2 落地与横向检索
+
+- `stepby-vue/src/store/modules/recordingCommand.ts`：状态新增 `localVersion`；`load()` 每轮请求前记录 `versionAtStart`，响应落地前先判 `sessionEpoch`，再判 `versionAtStart !== localVersion` 则置 `reloadQueued=true` 并 `continue` 丢弃旧快照、自动补拉写后服务端列表；`upsertLocal(command, expectedEpoch?)` / `removeLocal(commandId, expectedEpoch?)` 返回 boolean，代次不一致拒绝且不改列表，成功递增 `localVersion`；`clearLocal` 重置 `localVersion=0` 并推进 `sessionEpoch`。
+- `stepby-vue/src/components/RecordingCommandManager/index.vue`：`onSubmit`/`onDelete` 写前捕获 `store.sessionEpoch`，API 返回后若代次变化直接返回（不写 store、不弹成功、不改新会话表单），成功路径传 `epochAtStart` 调 `upsertLocal`/`removeLocal`；b612 `recordingsLoading`/`recordingsGuard`/`Promise.allSettled` 保持。
+- `stepby-vue/src/components/RecordingCommandMenu/index.vue`：`onMounted` 预加载改为 `void store.load().catch(() => {})`，统一拦截器负责唯一错误提示，不再逸出未处理拒绝。
+- 测试：`src/store/modules/recordingCommand.test.ts` 新增 3 个 b615 行为用例（在途 load 早于保存/删除时丢弃旧快照并补拉、旧会话 upsert/remove 拒绝），`src/components/RecordingCommandMenu/recordingCommandMenu.b615.guard.test.ts` 新增 3 个静态守卫（菜单预加载 catch、管理弹窗写前代次、store localVersion/expectedEpoch）；连同既有 `recordingCommandManager.b612.test.ts`、`useCommandRun.test.ts`，4 个文件 34 tests 全绿。
+
+### 24.3 验证结果
+
+- 目标/影响面：录制快捷命令 4 个测试文件 34 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-B6hAHU8u.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 25568，`/health` status/db/redis 全 UP，日志 94 行仅启动期 3 条预期 WARN / 0 ERROR。
+- 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0，空命令列表合法）；`page-loop-probe.mjs` 变化/影响面 2 路由（`/tool/recording,/index`）EXIT=0，`pages=2 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b615.md` §9。
+

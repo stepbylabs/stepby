@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b615：录制快捷命令 store 写读时序、会话判活与全局预加载拒绝收口治理
+
+### 修复与增强：快捷命令共享状态与全局入口
+
+- **在途 load 旧响应覆盖本地保存/删除结果**（P1 可靠性）：`store/modules/recordingCommand.ts` 新增 `localVersion`；`load()` 每轮请求前快照序号，响应落地前若序号变化则丢弃旧快照并置 `reloadQueued` 自动补拉写后服务端列表，保存/删除后的命令列表不再被旧快照回滚。
+- **旧会话迟到保存/删除写结论污染新会话 store**（P1 会话隔离）：`upsertLocal`/`removeLocal` 返回 boolean 并支持 `expectedEpoch` 判活，`clearLocal` 重置 `localVersion`；`components/RecordingCommandManager/index.vue` 的 `onSubmit`/`onDelete` 写前捕获 `sessionEpoch`，迟到响应不写 store、不弹成功提示。
+- **全局右键菜单预加载失败未收口**（P1 稳定性）：`components/RecordingCommandMenu/index.vue` 的 `onMounted` 改为 `void store.load().catch(() => {})`，与同文件首次右键加载路径的错误提示单一来源对齐，不再产生未处理 Promise 拒绝。
+
+### 测试脚本与文档
+
+- 扩展 `src/store/modules/recordingCommand.test.ts`（新增 3 个 b615 行为用例）、新增 `src/components/RecordingCommandMenu/recordingCommandMenu.b615.guard.test.ts`（3 个静态守卫），连同 `recordingCommandManager.b612.test.ts`、`useCommandRun.test.ts` 共 4 个文件 34 tests 全绿；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-B6hAHU8u.js`）；后端无源码改动，重建并重启 pid 25568，`/health` 全 UP、启动日志 94 行 3 条预期 WARN / 0 ERROR；管理员登录 200、`/tool/recording-command/list` code=200；2 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b615.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §24；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b614：通知/公告已读写并发栅栏、重连 trailing 与铃铛入口幂等治理
 
 ### 修复与增强：通知与公告状态一致性
