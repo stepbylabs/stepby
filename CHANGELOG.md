@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b604：子列表服务端排序补齐与重置排序双请求/方向取反修复
+
+### 增强与修复：前端排序
+
+- **后端排序白名单子列表补齐表头排序**（P1 UX/一致性）：`tool/gen/index.vue` 表名/表描述列接上 `sortable="custom"`；`tool/gen/importTable.vue` 接入 `@sort-change` / `:default-sort` / `useSortArrow`，且仅对后端 `DB_TABLE_SORTABLE_COLUMNS` 支持的 `tableName` / `tableComment` 开放排序（展示的创建/更新时间列不露出无效入口）；`system/notice/ReadUsers.vue` 5 个展示列、`system/role/authUser.vue` 与 `selectUser.vue` 5 个展示列接入服务端排序（角色邮箱列不在 `AUTH_USER_SORTABLE_COLUMNS` 白名单，刻意不排）；弹窗每次打开与重置均清空 `orderByColumn` / `isAsc` 并调用 `clearSort()`。
+- **修复重置恢复默认排序时的方向取反与双请求**（P0 可靠性/UX，同类 6 页横向修复）：`tool/gen/index.vue`、`monitor/job/log.vue`、`monitor/logininfor/index.vue`、`monitor/operlog/index.vue`、`system/message/log/index.vue`、`system/webHook/log/index.vue` 原本在 `resetQuery` 中调用 `table.sort(defaultSort...)`；Element Plus 的 `sort()` 无条件 emit `sort-change`，代码生成页因先写回默认排序而被 `applySortChange` 同列同向取反为升序（表头仍显示降序）且在默认排序下双请求，其余 5 页先 `handleQuery()` 再 `sort()` 固定双请求。统一改为显式写回默认排序字段、以 `suppressSortChange` 屏蔽程序化排序事件、末尾只 `getList()` 一次。
+
+### 测试与文档
+
+- 新增 `stepby-vue/src/views/subListSortCoverage.guard.test.ts`：按表头开标签解析精确锁定 5 个子列表的可排序列集合与不可排展示列，并锁定 4 个弹窗重置/打开清排序、6 个手写重置页的 `suppressSortChange` 单请求模式。
+- 新增 `stepby-vue/tests/e2e/sublist-sort-check.mjs`：真实登录点击 5 个子列表弹窗的排序表头并核对请求参数与单次请求，另验证 6 个重置页只发一次请求且显式落默认排序；`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 `/tool/gen`（`sortRequired=15`）。
+- 新增 `docs/optimization/quality-loop-b604-2026-12-18.md` 并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §13；`stepby-vue/tests/e2e/RUN-RECIPE.md` 新增 3.150 节。
+
 ## 2026-12-18 — b603：批量下载资源闸与列表服务端排序补齐
 
 ### 增强与修复：后端

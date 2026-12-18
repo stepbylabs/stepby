@@ -398,3 +398,24 @@
 - 前端：`listSortCoverage.guard.test.ts` + `sortWiring.guard.test.ts` 共 6 passed；7 个页面关联测试 32 passed；`npm run typecheck`、`npm run lint`、变更文件 Prettier 检查、`npm run build:prod`、`npm run build:embedded` + `sync:embedded` + `check:embedded` 全部 EXIT=0（嵌入 1074 文件、0 `.map`、入口 chunk `static/js/index-CkfOshsS.js`）。
 - 运行态：`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=14`）；8 条 b603 路由定向回归全部通过，每页 `sortReq=2`、`sig=0`、`backendWarnError=0`、`dbErrors=0`，真实请求携带 `orderByColumn` / `isAsc`；`batch-download-check.mjs` EXIT=0。
 - 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b603-2026-12-18.md`。
+
+## 13. b604 子列表排序补齐与重置排序一致性修复
+
+### 13.1 发现与方案
+
+- 后端排序白名单与前端表头逐页对账后，发现 5 个子列表/弹窗仍只有后端排序能力、前端无入口：`tool/gen/index.vue`（`GenTableQueryDto::SORTABLE_COLUMNS` 的 `tableName`/`tableComment`）、`tool/gen/importTable.vue`（`DB_TABLE_SORTABLE_COLUMNS` 仅 `tableName`/`tableComment`）、`system/notice/ReadUsers.vue`（`READ_USER_SORTABLE_COLUMNS`）、`system/role/authUser.vue` 与 `selectUser.vue`（`AUTH_USER_SORTABLE_COLUMNS`，邮箱列不在白名单）。方案采用复用既有 `orderByColumn`/`isAsc`、`useSortArrow`、`applySortChange` 与 `clearSort()`，不新增协议、不做当前页本地排序（会与 total/分页错位）。
+- 横向检查 `.sort(defaultSort...)` 调用点时发现同类真实缺陷共 6 页：Element Plus 暴露的 `table.sort()` 无条件 emit `sort-change`。`tool/gen/index.vue` 先写回默认排序再 `sort()`，会被 `applySortChange` 判为"同列同向再点击"取反为升序（表头仍显示降序）且在默认排序下双请求；`monitor/job/log.vue`、`monitor/logininfor/index.vue`、`monitor/operlog/index.vue`、`system/message/log/index.vue`、`system/webHook/log/index.vue` 先 `handleQuery()` 再 `sort()`，固定发两次请求。方案比较：去掉程序化箭头同步会留箭头失真；改 `applySortChange` 不取反会破坏用户再次点击表头切方向语义；采用显式写默认排序 + `suppressSortChange` 闸住程序化事件 + 末尾统一 `getList()` 一次，六页同构修复。
+
+### 13.2 落地与横向检索
+
+- `tool/gen/index.vue` 表名/表描述列加 `sortable="custom"` 并刷新 `resetQuery`；`tool/gen/importTable.vue` 接入排序事件/箭头并与重置/开窗清排序；`system/notice/ReadUsers.vue` 五个展示列接入并在 `open`/`resetQuery` 清排序；`system/role/authUser.vue`、`selectUser.vue` 五个白名单展示列接入并清排序，邮箱列保持不可排；六个手写重置页统一 `suppressSortChange` 单请求模式。
+- 横向检索四维：同一判据——全量后端 `*_SORTABLE_COLUMNS` 与前端可排列对账，5 个缺口全部补齐，且显式锁定 `className`/`email`/导入弹窗 `createTime`/`updateTime` 不露出排序入口；同一入口——`/tool/gen/list`、`/tool/gen/db/list`、`/system/notice/readUsers/list`、`/system/role/authUser/allocatedList`、`/system/role/authUser/unallocatedList` 均经真实登录 E2E 请求验证且单次发送；同一渲染分支——`sortWiring.guard.test.ts` 采集面由 31 扩至 35 个 `.vue` 全过，新守卫 `subListSortCoverage.guard.test.ts` 按表头开标签精确锁 5 个子列表可排集合、4 个弹窗清排序与 6 个重置页单请求模式；共享工具调用方——`applySortChange`/`useSortArrow` 保持单点实现无第二套协议，六个重置页同一模式无遗漏。
+- 测试脚本：新增 `tests/e2e/sublist-sort-check.mjs`（24 项断言）；`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 `/tool/gen`（`sortRequired=15`）；`RUN-RECIPE.md` 增 3.150 节。
+
+### 13.3 验证结果
+
+- 前端守卫与关联测试：`subListSortCoverage.guard.test.ts` 4 passed、`listSortCoverage.guard.test.ts` 2 passed、`sortWiring.guard.test.ts` 4 passed；关联 9 文件 32 passed；`dialogCloseSemantics` / `listFailureClearsRows` / `reserveSelection` / `sortWiring` 4 文件 17 passed；`npm run typecheck`、`npm run lint`（全仓 `eslint . --max-warnings=0`）、变更文件 Prettier 检查全部 EXIT=0。
+- 前端构建：`npm run build:prod`、`npm run build:embedded`、`npm run sync:embedded`、`npm run check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-B3tmQCuV.js`）。
+- 后端仅重建以嵌入新前端产物（无后端源码改动）：`cargo build -j 4` EXIT=0（1m03s），重启后 pid 7468，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。
+- 运行态：`sublist-sort-check.mjs` 24/24 通过（`ok=true`、`failed=0`）；`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=15`）；8 条触达路由定向回归全部通过（`pages=8 signalPages=0 backendWarnError=0 dbErrors=0`，`/tool/gen sortReq=3`，其余 `sortReq=2`）。
+- 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b604-2026-12-18.md`。
