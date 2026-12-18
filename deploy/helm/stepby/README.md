@@ -58,7 +58,7 @@ helm upgrade --install stepby deploy/helm/stepby \
 | Deployment | `backend` | 镜像 `stepby-backend:<AppVersion>`，`/health` 三段探针（startup/liveness/readiness） |
 | Deployment | `frontend` | 镜像 `stepby-vue:<AppVersion>`，挂 `default.conf` ConfigMap 覆写镜像内 nginx 配置 |
 | Service | `backend:8080`、`frontend:80` | 固定名，前端 nginx 的上游就是 `backend:{{ .Values.service.port }}` |
-| ConfigMap | `<fullname>-nginx` | nginx 站点规则（`/prod-api`、`/ws`、`/uploads`、SPA 兜底、SW 禁缓存、`.map` deny） |
+| ConfigMap | `<fullname>-nginx` | nginx 站点规则（`/prod-api`、`/oauth2`、`/ws`、`/uploads`、SPA 兜底、SW 禁缓存、`.map` deny） |
 | Secret | `<fullname>-secret` | 仅在 values 里直接给了明面值时创建 |
 | PVC | `<fullname>-uploads` / `-backups` / `-data` | 分别对应 `persistence.{uploads,backups,data}` |
 | HPA | `backend` | `autoscaling.enabled`，CPU/内存双指标 |

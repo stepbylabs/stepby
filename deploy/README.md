@@ -253,7 +253,7 @@ docker compose -f docker-compose.prod.yml down -v                          # 连
 
 `frontend` 对外映射 `${WEB_PORT:-8088}:80`。若由反向代理（Nginx/Caddy）在最外层做 TLS 与域名绑定，
 把 `http://<域名>` 反代到 `http://<宿主IP>:8088`；并保持路径透传（域名根路径 → /）即可，
-SPA 兜底与 `/prod-api`、`/ws`、`/uploads` 已由前端 Nginx 处理。
+SPA 兜底与 `/prod-api`、`/oauth2`、`/ws`、`/uploads` 已由前端 Nginx 处理（`/oauth2/` 为 OAuth 默认回调路径，不可落入 SPA 兜底）。
 
 域名见 `.env` 处无需特殊配置（Nginx 容器不校验 Host，`server_name _`）。如要用同一 Nginx 暴露
 Swagger，可在最外层加一跳 `/swagger-ui` → `:8088/swagger-ui`。
@@ -274,7 +274,7 @@ helm upgrade --install stepby deploy/helm/stepby \
   --set jwt.secret="<强随机密钥>"
 ```
 
-Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`/ws`、`/uploads` 到后端 Service。
+Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`/oauth2`、`/ws`、`/uploads` 到后端 Service。
 详见 `deploy/helm/stepby/README.md`。
 
 ---

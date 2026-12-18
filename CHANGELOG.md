@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b627：部署反代与前端代理链路一致性（OAuth 回调/上传/非默认端口 Host）
+
+### 修复与增强：补齐 nginx/Helm OAuth 反代与 Vite 代理规则，分离部署/开发预览下登录回调与上传资源可达
+
+- **nginx（镜像/Compose）与 Helm 缺 `/oauth2/` 反代（P1）**：默认 OAuth 回调为 `${scheme}://${host}/oauth2/callback`（无 `/prod-api` 前缀），原配置会落入 SPA fallback 导致 code/state 丢失。现 `stepby-vue/nginx.conf` 与 `deploy/helm/stepby/templates/configmap-nginx.yaml` 同步新增 `location /oauth2/` 反代到 `stepby_backend`，透传 `Host $http_host`、`X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto $scheme`，`proxy_read_timeout 60s`。
+- **非默认端口 Host 丢失（P1）**：两份 nginx 的 `/prod-api/` 原 `Host $host` 会丢掉 `WEB_PORT=8088` 等端口，使 authorize 生成的默认 `redirect_uri` 端口错误。现改为 `Host $http_host`；后端 `normalize_domain` 会剥离端口，多租户域名解析不受影响。
+- **Vite dev/preview 代理缺口（P1）**：抽离 `stepby-vue/vite/proxy.ts` 作为单一 `buildProxy` 实现，`vite.config.ts` 的 `server.proxy` 与 `preview.proxy` 共用；新增根 `/oauth2`（`changeOrigin:false`）与 `/uploads` 代理；在通用 `/dev-api`、`/prod-api`、`/stage-api` 之前加入更具体的 `/dev-api/oauth2`、`/prod-api/oauth2`、`/stage-api/oauth2`（`changeOrigin:false` + 对应 rewrite），避免 authorize 生成的 `redirect_uri` 指到后端内部地址，同时保留 `/ws`、springdoc、swagger-ui 既有代理。
+- **配置守卫与文档同步（P2）**：新增 `stepby-vue/src/utils/deployProxy.guard.test.ts` 4 用例锁定代理规则顺序/方向/rewrite 与 nginx 配置；`deploy/README.md`、`deploy/helm/stepby/README.md`、`stepby-axum/docs/deployment.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`、`stepby-axum/docs/testing-guide.md` 同步路由清单、Host/协议说明与代理实测断言。
+
+### 测试脚本与文档
+
+- 前端验证：`prettier`、`eslint`（改动文件）、`npm run typecheck` 通过；`npx vitest run src/utils/deployProxy.guard.test.ts` 4/4；`npm run build:prod`、`npm run build:embedded`、`npm run check:embedded` 通过（入口 `index-DiDDPMo8.js`，`.map=0`，1075 文件）。
+- 配置与运行态验证：Helm/nginx 门禁因本机无 Docker/helm 未能运行，改用离线提取 ConfigMap `default.conf` 比对 86 条指令一致、括号配对与 OAuth/API Host 断言通过；Vite dev 5174 探针实测 `/oauth2/callback` 与 `/dev-api/oauth2/callback` 均 307 且 Location 指向 5174，`/uploads/__b627_missing__.txt` 命中原后端 JSON 401 而非 SPA HTML，后端直连 HEAD 回调 307；探针后已停止 Vite。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b627.md`（69 表→前端、135 视图→实体表操作级记录、中间层专项、能力对标、优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §36；静态审计 view 151/151、perm 175/301 与 539 键、openapi 331/427/378 欠账 93、dangling 43 枚均保持基线；按规则只测变化/影响面，未执行全量测试。
+
 ## 2026-12-18 — b626：OAuth state/handoff 发起者绑定与共享 Cookie 工具治理
 
 ### 修复与增强：OAuth 跳转一次性凭据绑定发起浏览器与发起 IP，防登录 CSRF 与绑定劫持

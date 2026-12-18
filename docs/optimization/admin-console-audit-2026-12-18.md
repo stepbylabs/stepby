@@ -964,3 +964,27 @@
 - 后端：`cargo fmt --check` EXIT=0；`cargo clippy --lib -- -D warnings` 通过；`cargo build` 通过；单测 `utils::cookie` 3/3、`handler::sys_oauth_handler` 2/2、`handler::sso_handler` 5/5、`service::sys_oauth_service` 23/23；新增迁移库 LocalStore 回归覆盖 state/handoff 缺失 Cookie、错误 Cookie、错 IP、旧格式拒绝且不消费、正主消费/绑定、重放拒绝；`cargo test --lib --no-run` 编译通过，Redis 集成用例因本机 6379 不可达仅完成编译校验（既有 OAuth 集成用例同样超时，属环境限制）。
 - 运行态：新后端 `127.0.0.1:8080` `/health` UP；登录 admin 后创建临时 provider b626_probe：authorize 200 且下发 `stepby_oauth_state=<32位>; Path=/; Max-Age=600; HttpOnly; SameSite=Lax`；回调缺/错 Cookie 307 state_invalid+清 Cookie，正主首次通过 state 校验并消费、重放 307 state_invalid；handoff 缺/错 Cookie、错 IP、旧格式均 400 handoff_invalid 且 kv 未消费，正主 200 绑定成功+清 handoff Cookie，重放 400；探针数据清理后 provider=4、oauth kv 为空、sys_oauth_user 无 b626_probe、oper/audit/login 计数恢复基线。
 - 静态审计：`view_reachability_scan.py` 151/151、孤儿 0、断链 0；`perm_key_audit.py` 175 键/301 引用点命中 539 键；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；盘点基线（本轮无实体/API/路由/菜单变更）69/387/135/443/264；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫 EXIT=0；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b626.md`。
+
+## 36. b627 全链路核查优化方案与部署反代/前端代理链路一致性治理
+
+### 36.1 未完成项复核与新缺陷
+
+- b626 的 OAuth Cookie 绑定（`utils/cookie.rs`、`state`/`handoff` HttpOnly nonce + 发起 IP 校验、失败不消费与原子消费）逐条复核未回退；b625 锁屏解锁契约/提示层级保持。
+- b626 §7 遗留「部署边界」立为 b627 专题：`nginx.conf` 与 Helm ConfigMap 无独立 `/oauth2/` 反代，默认回调 `${scheme}://${host}/oauth2/callback` 会落入 SPA fallback；两份配置 `/prod-api/` 使用 `Host $host` 丢失非默认端口（compose WEB_PORT=8088 等）；Vite 原内联 `buildProxy` 缺 `/oauth2`、`/uploads`，且 API 前缀 `changeOrigin:true` 会把 Host 改为后端内部地址导致 authorize 的 `redirect_uri` 指向 `localhost:8080`。
+- 方案取舍：A 逐 provider 手工配置带 `/prod-api` 前缀的 `redirect_uri`（易漏且 dev/preview 仍坏，否决）；C 改后端默认回调前缀（破坏对外契约，否决）；采纳 **B 反代层统一补齐**：nginx/Helm 新增 `/oauth2/` 反代并保留 `$http_host`/`X-Forwarded-Proto`，Vite 抽离 `vite/proxy.ts` 统一 dev/preview 代理，补具体优先的 OAuth 子规则与 `/uploads`，同步文档/配方/守卫测试。
+- 横向排查：全仓 `Host $host` 仅余 `/ws`、`/uploads/`、`/swagger-ui`（不参与 OAuth 回源地址）；`sys_tenant_domain_service::normalize_domain` 已剥离 `:端口`，`$http_host` 不破坏域名匹配；`trusted_proxies`/`trusted_forwarded_proto` 信任边界沿用 b547/b626；PWA `navigateFallbackDenylist` 已含 `/oauth2/callback`。
+
+### 36.2 落地与横向检索
+
+- `stepby-vue/nginx.conf` 与 `deploy/helm/stepby/templates/configmap-nginx.yaml`：顶部注释路由清单补 OAuth；`/prod-api/` 的 `Host` 由 `$host` 改 `$http_host`；新增 `location /oauth2/`（`proxy_pass http://stepby_backend;`、`Host $http_host`、`X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto $scheme`、`proxy_read_timeout 60s`）；保留上传 10m limit、安全头、SW 禁缓存、`.map` deny 与 SPA fallback。
+- `stepby-vue/vite/proxy.ts`（新增）：导出 `buildProxy(target)`，在通用 `/dev-api`、`/prod-api`、`/stage-api` 前加入具体 `/dev-api/oauth2`、`/prod-api/oauth2`、`/stage-api/oauth2`（`changeOrigin:false` + 对应 rewrite），新增 `/oauth2`（`changeOrigin:false`）与 `/uploads`，保留 `/ws`、springdoc、swagger-ui；`vite.config.ts` 改为 import 复用，移除内联 `buildProxy`。
+- `stepby-vue/src/utils/deployProxy.guard.test.ts`（新增 4 用例）：断言 `/oauth2`、`/uploads`、三个 API 前缀 OAuth 子规则顺序/`changeOrigin`/rewrite、nginx `/oauth2/` 与 `/prod-api/` 配置、`vite.config.ts` 单一实现。
+- 文档/配方：`deploy/helm/stepby/README.md`、`deploy/README.md` 路由清单补 `/oauth2`；`stepby-axum/docs/deployment.md` 示例 nginx 补 `/oauth2/` 与 `/prod-api/` `$http_host`；`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4) 增加 `/oauth2/callback?code=x&state=missing` 期望 307 的实测命令；`stepby-axum/docs/testing-guide.md` 补 b627 代理验证口径；新增 `docs/optimization/admin-console-audit-2026-12-18-b627.md`；`CHANGELOG.md` 增补 b627 条目。
+
+### 36.3 验证结果
+
+- 前端：`prettier --write` 改动 TS 文件完成；`eslint vite/proxy.ts src/utils/deployProxy.guard.test.ts --max-warnings=0` EXIT=0（`vite.config.ts` 在 eslint ignore pattern 内）；`npm run typecheck` EXIT=0；`npx vitest run src/utils/deployProxy.guard.test.ts` 4/4 passed；`npm run build:prod` EXIT=0；`npm run build:embedded` EXIT=0；`npm run check:embedded` EXIT=0（入口 `static/js/index-DiDDPMo8.js`，`.map=0`，1075 文件）。
+- 配置一致性：`helm_nginx_conf_render_check.py` 无法运行（本机 Docker daemon 不可用、无本地 helm，`helm template` 走 `docker run alpine/helm:3.14.4` 连接 npipe 失败）；离线校验 `_logs/b627_offline_nginx_check.py` 提取 ConfigMap `default.conf` 块反缩进与 `nginx.conf` 比对：86 条指令一致、括号配对 depth=0、`/oauth2/` 与 `/prod-api/` 断言通过 EXIT=0（未执行容器内 `nginx -t`，以结构校验替代并记录限制）。
+- 运行态：后端 `127.0.0.1:8080/health` UP；Vite dev 5174 轮询就绪后实测 `/oauth2/callback?code=x&state=missing` → 307 到 `http://127.0.0.1:5174/oauth-login?error=...` + 清 state Cookie；`/dev-api/oauth2/callback?code=x&state=missing` → 307 且 Location 为 5174（证明 `changeOrigin:false` 保留 Host:Port、rewrite 剥离前缀）；`/uploads/__b627_missing__.txt` → 401 `application/json`（命中原后端而非 SPA HTML）；后端直连 HEAD `/oauth2/callback?...` → 307；探针后 Vite 已停止（`PORT5174_LISTEN=False`）。
+- 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 前端 175 键/301 引用点、后端 539 有效键通过；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；盘点基线（本轮无实体/API/路由/菜单变更）69/387/135/443/264。
+- 文档门禁与悬挂审计：`run-gates.py --only doc` 7 PASS / 0 FAIL / 0 UNRUN（262s）；11 项手工守卫全部 EXIT=0；提交后 `dangling_audit.py` 发现 lint-staged 自动备份 a898323（tree 与 HEAD 96c3c0d 逐字符相同、diff 0 文件，无独有内容），已并入 `refs/archive/lint-staged-backups`（归档包装 0b9151c，archived 405 枚）并在基线 dispositions 登记证据，复跑只读审计 43 枚 EXIT=0。按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b627.md`。
