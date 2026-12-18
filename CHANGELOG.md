@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b610：重试/刷新加载器单飞与中间层卸载票据治理
+
+### 修复与增强：前端可靠性
+
+- **报表看板首屏/刷新竞态与半截状态**（P0 可靠性）：`views/tool/reportBoard/index.vue` 新增 `loadPageGuard` + loading 同步单飞 + 票据判活，失败清理补齐 `sources/boards/active/config`；刷新按钮/卡片重试统一走 `refreshUser` 同步单飞包装并绑定 `refreshing` loading；`resetSnapshots` 作废刷新票据并复位 `refreshing`；卸载作废两个 guard。
+- **租户套餐/能力位/导航/域名面板单飞与身份切换**（P0 可靠性）：`views/system/tenant/index.vue` 套餐候选新增 `packageOptionsGuard`/`packageOptionsLoading`，能力位新增 `retryCapabilities` 同步单飞包装；`tenant/nav/index.vue` 租户候选新增 `tenantOptionsGuard`、刷新/重试走 `reloadAll` 包装；`tenant/domain/index.vue` 租户候选新增 `tenantOptionsGuard`；`TenantDomainPanel.vue` 刷新/重试走 `reloadList` 包装；切换套餐/租户仍直接调内层 loader 作废旧请求。
+- **其余重试/局部加载器同步单飞与票据**（P1 可靠性）：`profile/totp.vue` 新增 `statusLoadGuard`；`profile/patToken.vue` 的 `loadScopes` 首行同步早退并绑重试 loading；`user/view.vue` 新增 `retryLoad` 包装；`system/config/index.vue` 新增 `lockedKeysGuard`；`system/dataRule/index.vue` 新增 `rolesGuard`；`dict/data.vue` 新增 `typeOptionsGuard`/`typeOptionsLoading`；`system/user/index.vue` 新增 `fieldHiddenGuard`/`fieldHiddenLoading`（旧失败不再让字段隐藏集失败导致表格不可用）；`system/recycle/index.vue` 新增 `categoryGuard`/`categoryLoading`。
+- **中间层卸载/作用域销毁票据作废**（P1 可靠性）：`composables/useEchartsWidget.ts` 卸载时追加 `guard.invalidate()`；`composables/useWidgetLoad.ts` 在作用域存在时注册 `onScopeDispose(() => guard.invalidate())`，卸载/销毁后迟到成功或失败不再写旧状态。
+
+### 测试脚本与文档
+
+- 新增 `src/views/system/retryLoaderGuard.b610.guard.test.ts`（16 tests）逐文件守卫 15 个改动文件；扩展 `useEchartsWidget.test.ts`/`useWidgetLoad.test.ts` 各 2 个迟到成功/失败行为用例；扩展 `buttonActionGate.guard.test.ts` 豁免表并附直入理由。目标/影响面 21 个测试文件 143 passed、0 failed；`npm run typecheck`、`npm run lint`、全部变更/新增文件 Prettier `--check`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-B1eUbGua.js`）；后端无源码改动，重建嵌入产物后 `/health` 全 UP，b610 日志仅 3 条启动期预期 WARN；变化面 11 路由探针 `pages=11 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b610.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、新增前端→数据库全部中间层专项核查、11 能力域对标、P0/P1/P2 优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §19；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b609：异步详情就绪闸、重试单飞与只读导航生命周期竞态治理
 
 ### 修复与增强：前端可靠性

@@ -535,3 +535,31 @@
 - `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-iqwEHGs5.js`）；后端无源码改动，停旧 pid 28044 后 `cargo build` 重建嵌入 EXIT=0（1m16s），重启 pid 19880，`/health` 全 UP，b609 日志仅 3 条启动期预期 WARN。
 - 运行态 `page-loop-probe.mjs` 变化面 6 路由 EXIT=0（`pages=6 signalPages=0 backendWarnError=0 dbErrors=0`），隐藏编辑页 `/tool/gen-edit/index/8` 单独探针 EXIT=0（`btn=23 tables=1 rows=19 sig=0 backendWarnError=0 dbErrors=0`）；静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）；本轮未执行全量测试。
 - 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b609.md`。
+
+## 19. b610 全链路核查优化方案与重试/刷新加载器单飞、中间层卸载票据治理
+
+### 19.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；新增第 5 节「前端→数据库全部中间层代码与逻辑专项核查」，逐层覆盖前端请求拦截器、API 模块、上传下载/WebSocket/跨标签页、组合式取数原语、路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与 P0/P1/P2 优先级见 `docs/optimization/admin-console-audit-2026-12-18-b610.md`。
+- 未完成项复核：b609 的详情就绪闸、重试单飞、表达式型 loading 守卫、文档门禁、悬挂归档与三仓 clean 均已真实落地，生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① 重试/刷新/局部加载器缺少同步单飞与最新票据：`tool/reportBoard` 的 `loadPage`/`refreshData`、`system/tenant` 的 `loadPackageOptions`/能力位重试、`tenant/nav` 的 `loadTenantOptions`/`loadAll`、`tenant/domain` 的 `loadTenantOptions`、`TenantDomainPanel` 刷新、`profile/totp`、`profile/patToken`、`user/view`、`system/config` 锁定清单、`system/dataRule` 角色候选、`dict/data` 类型候选、`system/user` 字段隐藏集、`system/recycle` 分类加载均缺同步闸或票据，旧失败可覆盖新成功、清空新选项或让表格/提交不可用。② 中间层：`composables/useEchartsWidget.ts` 卸载只置 `disposed` 未作废票据，迟到响应仍写状态；`composables/useWidgetLoad.ts` 无作用域销毁作废。
+- 方案比较：只在 loader 首行加 loading 早退会挡住切套餐/切租户/打开另一详情对象/换看板，否决；只加 `:loading` 同步穿透且旧失败仍覆盖新成功，否决；采用每页独立 `createLatestGuard` 票据 + 所有落地/catch/finally 判票 + 用户按钮走同步单飞包装器（`refreshUser`/`retryCapabilities`/`reloadAll`/`retryLoad`/`reloadList`），切换目标/身份直接调内层 loader 作废旧请求；中间层在 `onBeforeUnmount`/`onScopeDispose` 作废票据。
+
+### 19.2 落地与横向检索
+
+- `stepby-vue/src/views/tool/reportBoard/index.vue`：`loadPageGuard` + `loading` 同步早退 + 票据判活，失败清理补齐 `sources/boards/active/config`；`refreshUser` 同步单飞包装 + `refreshing` loading；`resetSnapshots` 作废刷新票据并复位 `refreshing`；卸载作废两个 guard。
+- `stepby-vue/src/views/system/tenant/index.vue`：`packageOptionsGuard` + 同步 loading + 重试按钮 loading；能力位新增 `retryCapabilities` 同步单飞包装并绑 `capabilityLoading`，切换套餐仍直调 `loadCapabilities`。
+- `tenant/nav/index.vue`：`tenantOptionsGuard` + 同步 loading；`reloadAll` 同步单飞包装替换刷新/失败重试并绑 loading，`onTenantSwitch` 仍直调 `loadAll`。
+- `tenant/domain/index.vue`：`tenantOptionsGuard` + 同步 loading + 重试按钮 loading；`TenantDomainPanel.vue`：`reloadList` 包装替换刷新/ListEmpty 重试，`watch(tenantId)` 仍直调 `loadList`。
+- `profile/totp.vue`：`statusLoadGuard` + `statusLoading` + 判票 + 重试 loading；`profile/patToken.vue`：`loadScopes` 首行同步早退 + 重试 loading；`user/view.vue`：`retryLoad` 同步单飞包装 + 重试 loading，`open(userB)` 仍直调 `load`。
+- `system/config/index.vue`：`lockedKeysGuard` + 状态机同步早退 + 判票；`system/dataRule/index.vue`：`rolesGuard` + 同步早退 + 判票；`system/dict/data.vue`：`typeOptionsGuard` + async try/finally + 判票 + 重试 loading；`system/user/index.vue`：`fieldHiddenGuard` + `fieldHiddenLoading` + 同步早退/判票 + 重试 loading；`system/recycle/index.vue`：`categoryGuard` + `categoryLoading` + 同步早退/判票 + 重试 loading。
+- `src/composables/useEchartsWidget.ts`：`onBeforeUnmount` 追加 `guard.invalidate()`；`src/composables/useWidgetLoad.ts`：`getCurrentScope()` 保护下注册 `onScopeDispose(() => guard.invalidate())`。
+- 新增 `src/views/system/retryLoaderGuard.b610.guard.test.ts`（16 tests）逐文件守卫 15 个改动文件；扩展 `useEchartsWidget.test.ts`/`useWidgetLoad.test.ts` 各 2 个迟到成功/失败行为用例；扩展 `buttonActionGate.guard.test.ts` 豁免表逐条写明直入理由。
+- 横向检索：全仓失败重试按钮、手动刷新按钮、局部 loader 与中间层取数原语逐项核对；其余页面已有 latest-ticket 或仅展示态，未发现第三类未就绪写路径；后端与接口契约未改。
+
+### 19.3 验证结果
+
+- 目标/影响面 21 个测试文件 143 passed、0 failed；`npm run typecheck`、`npm run lint`、全部变更/新增文件 Prettier `--check` 全部 EXIT=0。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-B1eUbGua.js`）；后端无源码改动，停旧 pid 19880 后 `cargo build` 重建嵌入 EXIT=0（1m33s），重启 pid 9708，`/health` 全 UP，b610 日志 110 行仅 3 条启动期预期 WARN。
+- 运行态 `page-loop-probe.mjs` 变化面 11 路由 EXIT=0（`pages=11 signalPages=0 backendWarnError=0 dbErrors=0`）；静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）；本轮未执行全量测试。
+- 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b610.md`。
