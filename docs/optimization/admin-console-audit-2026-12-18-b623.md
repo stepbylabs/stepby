@@ -8,7 +8,7 @@
 
 - **b622 三项已完成并复验**：Passkey 登录消费 1003 TOTP 第二因素与 429 锁定、跨页签 `session-ended` 在匿名页先清内存会话、个人中心关闭 TOTP 接入同一把 `useRetryAfterLock`。对应源码接线与测试均在当前树中，未发现回退。
 - **本轮新立 3 项 P1**（均在同一安全边界上，属于「同一件事在不同入口有两套严格度」）：
-  1. **锁屏解锁未消费 429/Retry-After**：`/unlockscreen` 与登录共用 `login_fail:{user}` 失败计数（5 次 / 10 分钟），锁定期内正确密码也会被拒；前端只抖动+清空密码，按钮仍可无限提交。
+  1. **锁屏解锁未消费 429/Retry-After**：`/unlockscreen` 与登录共用 `login_fail:{user}` 失败计数（5 次 / 5 分钟），锁定期内正确密码也会被拒；前端只抖动+清空密码，按钮仍可无限提交。
   2. **锁屏退出先解屏、后登出**：`goLogin` 在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`；登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过。
   3. **个人改密后的登出可被组件卸载取消**：`resetPwd.vue` 用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)`；后端已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。
 - **修复方式**：三项都在真实生产文件内完成；复用既有 `useRetryAfterLock` / `clearLocalSession` 单一实现，不新增状态源，不做占位。后端本轮无源码改动（`auth_service::unlock` 的失败计数与 429 契约已存在，缺的是前端消费）。
@@ -79,7 +79,7 @@
 | `sys_scim_group` | `src/entity/sys_scim_group.rs`（9 字段） | common4 / handler4 / initialize4 / router2 / service4 | SCIM 组映射 views/system/scimGroup/index.vue | 结论：9 字段、5 类后端引用层（common+handler+initialize+router+service）；实体→服务/仓储→路由/权限→前端入口逐层可达，租户/权限/并发守住既有单一事实源，本轮复核未发现新缺口 |
 | `sys_scim_group_binding` | `src/entity/sys_scim_group_binding.rs`（4 字段） | common2 / initialize2 / service1 | SCIM 组角色/部门绑定（同上页面） | 结论：4 字段、3 类后端引用层（common+initialize+service）；实体→服务/仓储→路由/权限→前端入口逐层可达，租户/权限/并发守住既有单一事实源，本轮复核未发现新缺口 |
 | `sys_scim_group_member` | `src/entity/sys_scim_group_member.rs`（3 字段） | common3 / initialize2 / service3 | SCIM 组成员同步（同上页面） | 结论：3 字段、3 类后端引用层（common+initialize+service）；实体→服务/仓储→路由/权限→前端入口逐层可达，租户/权限/并发守住既有单一事实源，本轮复核未发现新缺口 |
-| `sys_shared_kv` | `src/entity/sys_shared_kv.rs`（3 字段） | common3 / handler2 / initialize1 / scheduler1 / service2 | 基础设施表：分布式缓存/任务/验证码等后端内部使用，无独立界面 | b622 的 TOTP 启用态/密钥/关闭失败计数保持；b623：锁屏 unlock 与登录共用 login_fail:{user} 失败计数（5 次 / 10 分钟），锁定期内返回 429 + Retry-After，前端 lock.vue 起闸并禁用提交；Passkey/TOTP 计数键不变 |
+| `sys_shared_kv` | `src/entity/sys_shared_kv.rs`（3 字段） | common3 / handler2 / initialize1 / scheduler1 / service2 | 基础设施表：分布式缓存/任务/验证码等后端内部使用，无独立界面 | b622 的 TOTP 启用态/密钥/关闭失败计数保持；b623：锁屏 unlock 与登录共用 login_fail:{user} 失败计数（5 次 / 5 分钟），锁定期内返回 429 + Retry-After，前端 lock.vue 起闸并禁用提交；Passkey/TOTP 计数键不变 |
 | `sys_shared_lock` | `src/entity/sys_shared_lock.rs`（3 字段） | common2 / initialize2 | 基础设施表：跨实例互斥锁/分布式锁后端内部使用，无独立界面 | 结论：内部基础设施，仅由服务端事务/写保护调用；无 UI 入口且有服务层封装，本轮（2026-12-18）核查通过 |
 | `sys_task` | `src/entity/sys_task.rs`（13 字段） | common4 / handler3 / initialize4 / middleware1 / repository2 / router2 / scheduler1 / service6 | 异步任务中心 views/system/task/index.vue（备份/录制产物） | b613：任务进度中心 `reconcileWithServer` 修复断线期间已落终态任务从开放态快照消失导致浮层永久 loading：列表接口新增 `taskIds` 批量精确过滤（保留租户隔离、解析上限与 400 校验），前端两态快照齐备后仅对本地在途缺席任务按 taskIds 回查终态、查无移除；终态不可被迟到 running 覆盖，对账取票且卸载作废；任务 CRUD/终态不可逆/孤儿回收链路可达 |
 | `sys_tenant` | `src/entity/sys_tenant.rs`（18 字段） | common13 / handler9 / initialize5 / middleware2 / repository5 / router4 / service17 | 租户管理/套餐视图 views/system/tenant/index.vue | b607 已修：租户页删除/恢复/导出统一走行级闸（guarded）与按行 loading，b608 复核未回退；租户/套餐/域名/备份导出链路可达 |
@@ -312,7 +312,7 @@
 
 | 优先级 | 项目 | 判定与方案比较 | 本轮处置 |
 | --- | --- | --- | --- |
-| P1（最高） | 锁屏解锁不消费 429/Retry-After：与登录共用 `login_fail:{user}`（5 次 / 10 分钟），锁定期内正确密码也被拒，但按钮仍可无限提交 | 方案 A 仅在 toast 里显示后端文案，不设闸，否决；方案 B 复用 `useRetryAfterLock`，入口早退 + 输入框/按钮禁用 + 显示 `common.retryAfterSeconds` 剩余秒数，采纳；方案 C 锁定期直接隐藏解锁框，用户无法知道何时恢复，不取 | 已实现并验证：`views/lock.vue`；新增 `lockUnlock.b623.test.ts` 2 用例（429 起闸/禁双提交/42s 自动解锁、普通错误不起闸） |
+| P1（最高） | 锁屏解锁不消费 429/Retry-After：与登录共用 `login_fail:{user}`（5 次 / 5 分钟），锁定期内正确密码也被拒，但按钮仍可无限提交 | 方案 A 仅在 toast 里显示后端文案，不设闸，否决；方案 B 复用 `useRetryAfterLock`，入口早退 + 输入框/按钮禁用 + 显示 `common.retryAfterSeconds` 剩余秒数，采纳；方案 C 锁定期直接隐藏解锁框，用户无法知道何时恢复，不取 | 已实现并验证：`views/lock.vue`；新增 `lockUnlock.b623.test.ts` 2 用例（429 起闸/禁双提交/42s 自动解锁、普通错误不起闸） |
 | P1 | 锁屏退出先解屏、后登出：`unlockScreen()` 在 `await logOut()` 之前执行，登出请求未完成时刷新可绕过锁屏 | 方案 A 保持先解屏，靠刷新自担风险，否决；方案 B 先 `await userStore.logOut()`，成功/失败都在本地收场后再 `unlockScreen()` + `router.push('/login')`，采纳；方案 C 登出失败则不解屏，会把用户困在锁屏页，不取 | 已实现并验证：`views/lock.vue`；`lockLogout.b612.test.ts` 更新时序断言（登出未落定不得解屏）+ 新增远程失败仍解屏回登录页用例 |
 | P1 | 个人改密后的登出可被组件卸载取消：`setTimeout(1500)` + `onBeforeUnmount(clearTimeout)`，后端已 `pwd_ver` 撤销旧 token，前端却可能留在登录态 | 方案 A 保留定时器只在 UI 上提示，否决；方案 B 去掉定时器，成功后在 ElLoading 下 `logOut().finally(goLogin)`，与本次改密同一条 Promise 链，采纳；方案 C 只清本地 token 不调远程登出，跨页签广播与在线会话会残留，不取 | 已实现并验证：`views/system/user/profile/resetPwd.vue`；新增 `resetPwd.logout.b623.test.ts` 3 用例（响应前卸载仍登出/远程失败仍回登录/改密失败不登出） |
 | P2（后续专项） | 链路追踪、国密/全链路加密、Office 在线预览、通用异步大导出、高级筛选方案另存、后端 handoff 发起者/IP 绑定 | 需要可观测栈/密钥体系/转换服务/队列规范/数据模型或产品规则拍板，无法在本批内真实闭环 | 不纳入本批，保留为后续独立立项建议；不做占位实现 |

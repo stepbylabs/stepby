@@ -874,7 +874,7 @@
 
 - 逐 69 张实体表与逐 135 个前端视图以当前源码解析重新生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层 429 透传、`useRetryAfterLock` 三个消费点、锁屏/登出/改密会话收口、跨页签广播，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b623.md`。
 - 未完成项复核：b622 的 Passkey 1003/429、匿名页跨页签 `session-ended` 先清内存会话、TOTP 关闭锁定三项均已真实落地，源码接线与测试在当前树中，无占位/TODO/mock；上一轮列出的外部基础设施与产品拍板项（链路追踪、国密、Office 预览、异步大导出、高级筛选另存、handoff IP 绑定）继续保留为后续专项。
-- 本轮新发现缺陷族（同一会话不变式在三个入口落实不齐）：① `views/lock.vue::handleUnlock` 未消费 `/unlockscreen` 的 429 + Retry-After——该接口与登录共用 `login_fail:{user}`（5 次 / 10 分钟），锁定期内正确密码也会被拒，但按钮仍可无限提交；② `views/lock.vue::goLogin` 在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`，登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过；③ `views/system/user/profile/resetPwd.vue` 用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)` 延迟登出，后端已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。
+- 本轮新发现缺陷族（同一会话不变式在三个入口落实不齐）：① `views/lock.vue::handleUnlock` 未消费 `/unlockscreen` 的 429 + Retry-After——该接口与登录共用 `login_fail:{user}`（5 次 / 5 分钟），锁定期内正确密码也会被拒，但按钮仍可无限提交；② `views/lock.vue::goLogin` 在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`，登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过；③ `views/system/user/profile/resetPwd.vue` 用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)` 延迟登出，后端已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。
 - 方案比较：① 锁屏解锁：方案 A 仅 toast 提示（仍可重复请求），否决；方案 B 复用 `useRetryAfterLock`，入口早退 + 输入框/按钮禁用 + `common.retryAfterSeconds` 剩余秒数，采纳；方案 C 锁定期隐藏解锁框（用户不知道何时恢复），不取。② 锁屏退出：方案 A 保持先解屏（刷新可绕过），否决；方案 B 先 `await logOut`，成功/失败都在本地收场后再 `unlockScreen` + 回登录页，采纳；方案 C 登出失败不解屏（把用户困在锁屏页），不取。③ 改密登出：方案 A 保留定时器（卸载即取消），否决；方案 B 去掉定时器，`logOut().finally(goLogin)` 与改密同一 Promise 链，采纳；方案 C 只清本地 token 不走远程登出（跨页签广播/在线会话残留），不取。
 - 横向检索（四维度）：同一判据——失败计数入口 5 个（密码登录、Passkey 登录、TOTP verify、TOTP disable、锁屏解锁）全部有锁定闸；`useRetryAfterLock(` 全仓 3 个调用方（`views/login.vue`、`views/system/user/profile/totp.vue`、`views/lock.vue`）；`unlockScreen()` 剩登录落地/本地清理与锁屏解锁成功/登出落定后四类调用，无提前解屏；同一入口——锁屏解锁/退出、个人改密逐一核对，无第三处遗漏；同一渲染分支——锁屏输入框/按钮与 TOTP 按钮均复用既有 disabled/倒计时模式与中英文 `retryAfterSeconds`；共享工具全部调用方——`clearLocalSession` 调用点未变，`userStore.logOut()` 仍是唯一远程+本地收场出口。
 
@@ -890,3 +890,26 @@
 - 目标/影响面：21 个测试文件 **154 passed / 0 failed**；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-YVQ-Ff2n.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/system/user,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；前端提交 `fd41c1b9ee0fa074f334887d11b6a59edbcd6abd`（整树 `c4a75b4cb32f03f66de2d5e192ef24abee009e15`），后端保持 `85b48263e667c882b8f510a7e444b634232787eb`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b623.md` §9。
+
+## 33. b624 全链路核查优化方案与旧口令再认证锁定/审计一致性治理
+
+### 33.1 未完成项复核与新缺陷
+
+- b623 三项（解锁 429 闸、退出先撤销后解屏、改密同链登出）逐条读源码复验，回归用例仍绿；没有发现回退。
+- 新立 P1：`PUT /system/user/profile/updatePwd` 是第五条验密路径，却既不写 `login_fail:{user}`、也不写 `sys_logininfor`、更不受 5 次锁定约束——持被窃会话者可慢速猜旧口令改密接管，管理员登录日志零可见。修复为 Argon2 前读闸、失败 INCR + 审计、成功 DEL，前端消费 429。
+- 新立 P1：锁屏解锁成功后不清零同一枚 `login_fail` 键（登录成功会 DEL）。错 4 次再输对，计数仍 4，下一次手误即锁；b624 在 `unlock_screen` 成功分支 DEL，且不触碰 TOTP 计数。
+- 方案取舍：不新造改密专用计数（第二状态源），不把解锁清零扩成 `clear_account_lockouts`（会误清 TOTP）；统一复用 `login_fail:{user}` 与 `fail_count_from_store` 的 fail-closed 判据。阈值/TTL 常量从 `auth_service` 迁入 `shared_store::lockout` 单一事实源。
+
+### 33.2 落地与横向检索
+
+- `stepby-axum/src/service/sys_user_service.rs`：`update_user_password(..., login_ip, user_agent)` 新增 `ensure_password_recheck_allowed`（>=5 → 429 + Retry-After + `log.auth.password_locked` 审计）；旧口令错误 `incr_with_ttl` + `log.auth.update_pwd_failed` 审计 + 400；成功 CAS 后 `store.del` 清零；新增 `write_login_log_best_effort`（`sys_logininfor`，浏览器/OS 复用 auth 解析，写失败只 WARN）。
+- `stepby-axum/src/handler/sys_user_handler.rs`：`update_profile_pwd` 增加 `ConnectInfo<SocketAddr>`/`HeaderMap`，用 `extract_client_ip`（含 trusted_proxies）与 UA 取来源；OpenAPI 增补 429。
+- `stepby-axum/src/service/auth_service.rs`：`unlock_screen` 成功分支 `store.del(&[fail_key])`；`parse_browser/parse_os` 提升 `pub(crate)` 供改密审计复用。
+- `stepby-vue/src/views/system/user/profile/resetPwd.vue`：`useRetryAfterLock` 接线，429 时按钮 disabled + `common.retryAfterSeconds` 剩余秒数，普通 400 可改正重试；成功先 `retry.stop()` 再同链登出。
+- 横向：登录/解锁/改密三处旧口令校验现在同键、同阈值、同 fail-closed、同成功清零；`useRetryAfterLock` 调用方 3 → 4；文档订正 b623 “5 次/10 分钟”为“5 次/5 分钟”（`LOGIN_FAIL_TTL=300`）。
+
+### 33.3 验证结果
+
+- 后端：`cargo check`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 全通过；新增 3 条测试（闸门行为 0/4/5 次、429+Retry-After、畸形 fail-closed、清零恢复；改密五处接线形状锁；解锁成功 DEL 形状锁）全部通过。
+- 前端：影响面 10 文件 **37 passed / 0 failed**；`typecheck`、`lint`（max-warnings=0）、Prettier 通过；`build:prod` 1075 文件、`.map=0`、入口 `index-BYW97Ax1.js`，`build:embedded/sync/check` 全 EXIT=0。
+- 运行态：3 路由探针 `/index,/system/user,/lock` 为 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`，`/health` UP；静态审计 151/151、175/301/535、331/427/378 欠账 93 不扩大；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b624.md`。

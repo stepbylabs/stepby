@@ -5,11 +5,25 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b624：个人改密旧口令接入账号锁定与登录审计、解锁成功清零治理
+
+### 修复与增强：五条验密入口统一 `login_fail` 配额与复位语义
+
+- **个人改密不在账号锁定族内**（P1 认证安全）：`PUT /system/user/profile/updatePwd` 校验旧口令时只受令牌桶（5 容量、0.05/s）约束，失败不写 `login_fail:{user}`、不写 `sys_logininfor`、不受 5 次锁定约束；持有一枚被窃会话的攻击者可在该端点慢速猜旧口令，猜中即改密接管，管理员在登录日志里看不到任何尝试。现 `SysUserService::update_user_password` 在 Argon2 前调用 `ensure_password_recheck_allowed`（同一 `login_fail` 键、`fail_count_from_store` 畸形 fail-closed），>=5 时写 `log.auth.password_locked` 审计并返回 429 + `Retry-After`；旧口令错误 `incr_with_ttl` 后写 `log.auth.update_pwd_failed` 再返回 400；成功 CAS 落库后 `store.del` 清零。handler 以 `ConnectInfo + trusted_proxies` 取 IP、`user-agent` 取 UA，审计与登录/解锁同源。
+- **锁屏解锁成功不清零**（P1 认证一致性）：b623 只补了锁定闸，`unlock_screen` 成功分支未 DEL `login_fail:{user}`；错 4 次再输对，计数仍停在 4，下一次手误即锁 5 分钟。现成功校验后 DEL 同一枚密码计数（不触碰 `TOTP_LOGIN_FAIL_PREFIX`），与登录成功同口径。
+- **常量单一事实源**：`MAX_LOGIN_FAIL_COUNT=5`、`LOGIN_FAIL_TTL=300` 从 `auth_service` 迁入 `shared_store/lockout.rs`，`auth_service` 改 import；中英文新增 `log.auth.update_pwd_failed`；OpenAPI 为 `updatePwd` 增补 429 响应。
+- **前端消费改密 429**：`views/system/user/profile/resetPwd.vue` 引入 `useRetryAfterLock`，`submit` 入口在 `submitLoading || retry.locked` 早退，保存按钮 `:disabled`，锁定窗口显示 `common.retryAfterSeconds` 剩余秒数；catch 调 `startFrom(err)`（仅带 `retryAfterSeconds` 的 429 起锁），成功先 `stop()` 再同链 `logOut().finally(goLogin)`；普通 400 不禁用，可改正后重试。
+
+### 测试脚本与文档
+
+- 后端新增 3 条测试：`password_recheck_gate_locks_at_threshold_and_recovers_after_clear`（0/4/5 次、429+Retry-After、畸形 fail-closed、清零恢复）、`update_user_password_is_wired_to_login_lockout`（闸/INCR/429/审计/清零五处接线形状锁）、`unlock_success_clears_login_fail_counter`（解锁成功 DEL 形状锁）；`cargo check`/`fmt --check`/`clippy -D warnings` 全通过。前端新增 `resetPwd.lockout.b624.test.ts`（2 用例：429+42s 起闸/禁双提交/剩余秒数；普通 400 可重试并登出），影响面 10 文件 **37 passed / 0 failed**；`typecheck`、`lint`、Prettier 通过；`build:prod` 1075 文件、`.map=0`、入口 `index-BYW97Ax1.js`，`build:embedded`/`sync:embedded`/`check:embedded` 全 EXIT=0；3 路由探针 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b624.md`（69 表→前端、135 视图→实体表操作级记录、中间层专项、11 能力域对标、优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §33；订正 b623 文档与 CHANGELOG 的“5 次 / 10 分钟”为“5 次 / 5 分钟”（`LOGIN_FAIL_TTL=300`）；`tests/e2e/RUN-RECIPE.md` 增加“禁止在共享 admin 上试错旧口令，429 验证须用一次性用户并解锁清理”的约束。
+
 ## 2026-12-18 — b623：锁屏解锁锁定闸、锁屏退出时序与个人改密登出收口治理
 
 ### 修复与增强：锁屏与改密入口统一消费失败计数/撤销语义
 
-- **锁屏解锁忽略 429 Retry-After**（P1 认证安全）：`/unlockscreen` 与登录共用 `login_fail:{user}` 失败计数（5 次 / 10 分钟），锁定期内即使密码正确也返回 429；`views/lock.vue::handleUnlock` 此前只做抖动+清空密码，按钮仍可无限提交。现引入 `useRetryAfterLock`，入口以 `loading || loggingOut || retryLocked` 早退，catch 调用 `startRetryLock(err)`（仅带 `retryAfterSeconds` 的 429 起锁），成功调用 `stopRetryLock()`；输入框与解锁按钮统一禁用，锁定窗口显示 `common.retryAfterSeconds` 剩余秒数并同步 `aria-label`，锁定期内点击与回车都不再发请求。
+- **锁屏解锁忽略 429 Retry-After**（P1 认证安全）：`/unlockscreen` 与登录共用 `login_fail:{user}` 失败计数（5 次 / 5 分钟），锁定期内即使密码正确也返回 429；`views/lock.vue::handleUnlock` 此前只做抖动+清空密码，按钮仍可无限提交。现引入 `useRetryAfterLock`，入口以 `loading || loggingOut || retryLocked` 早退，catch 调用 `startRetryLock(err)`（仅带 `retryAfterSeconds` 的 429 起锁），成功调用 `stopRetryLock()`；输入框与解锁按钮统一禁用，锁定窗口显示 `common.retryAfterSeconds` 剩余秒数并同步 `aria-label`，锁定期内点击与回车都不再发请求。
 - **锁屏退出先解屏、后登出**（P1 会话安全）：`views/lock.vue::goLogin` 原在 `await userStore.logOut()` 之前调用 `lockStore.unlockScreen()`，登出请求未完成时刷新页面会读到「未锁定」，锁屏被一次 F5 绕过。现改为先 `await logOut()`（成功/失败都先本地收场），再 `unlockScreen()` + `router.push('/login')`；远程登出失败仍解屏回登录页，不把用户困在锁屏页。
 - **个人改密后的登出可被组件卸载取消**（P1 会话安全）：`views/system/user/profile/resetPwd.vue` 原用 `setTimeout(1500)` + `onBeforeUnmount(clearTimeout)` 延迟登出；后端改密已递增 `pwd_ver` 使旧 token 失效，用户 1.5s 内切路由/关页签则登出永不发生，留下「后端已撤销、前端仍按登录态渲染」的半登出态。现删除定时器与卸载清理，成功后在 ElLoading 下执行 `userStore.logOut().catch(() => {}).finally(() => { loading.close(); goLogin(); submitLoading = false })`，登出与改密处于同一条 Promise 链，组件卸载不会取消已发起的收场。
 
