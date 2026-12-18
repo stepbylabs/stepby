@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b602：测试域广度/深度循环与限流方法范围治理
+
+### 修复与增强：后端
+
+- **敏感限流按 HTTP 方法生效**（P0 可靠性/防误伤）：`sys_rate_limit` 无 method 列，同一路由模板同时承载 GET 读接口与敏感写接口时（`/system/user/profile/tokens` 的 GET 列表 + POST 新建、`/system/backup/{backupId}` 的 GET 详情 + DELETE 删除、`/system/user/{id}`、`/system/role/{id}`、`/system/menu/{id}`、`/system/role/field-perm/{roleId}`、`/system/rateLimit/{id}`、`/system/dataRule/{id}`、`/system/oauth/client/{id}/rotate-secret`），读请求会消耗严格写桶导致正常浏览 429。新增 `SENSITIVE_TIER_METHOD_SCOPES` 与 `sensitive_tier_method_allowed`，仅白名单写方法命中独立档位，读方法回落 `*` 全局档共享桶；新增方法范围单测与 router 反向锁 `mixed_read_write_sensitive_routes_declare_method_scopes`，锁定所有混合读写敏感路由必须登记且不得放行 GET。
+
+### 修复与增强：前端
+
+- **个人中心页签惰性挂载**（P0 UX/性能）：`src/views/system/user/profile/index.vue` 的 8 个 `el-tab-pane` 全部加 `lazy`，进入任意个人中心子路由只挂载当前激活页签，避免一次性触发全部子页 `onMounted` 请求（此前导致 `/user/profile/totp` 等子页触发 PAT 列表请求并命中 429）；保留 `renderedTabNames()` 深链判据与能力位 `v-if` 口径，新增 `profileTabLazy.guard.test.ts` 守卫。
+- **测试脚本与运维文档**：新增十轮逐页探针 `tests/e2e/page-loop-probe.mjs`（72 条路由固定 10 组、页面动作/排序请求/控制台/HTTP/业务码/Toast/后端日志/DB 增量采集）与限流方法范围回归 `tests/e2e/rate-limit-method-scope-check.mjs`（GET 12 次全 200、空 DTO POST 第 6 次 429）；`tests/e2e/RUN-RECIPE.md` 新增 3.148 节记录用法与教训。
+
+### 核查与文档
+
+- 新增测试域循环台账 `docs/optimization/test-loop-10-2026-12-18.md`，并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 b602 追加核查与落地明细；`scripts/run-gates.py` 的 `EXTERNAL_SELFTEST` 登记 `page-loop-probe.mjs`（本体需运行中前后端与浏览器，自检载体为 RUN-RECIPE 3.148），补齐门禁清单结构缺口。
+- 本轮仅执行变化面/影响面测试：逐页探针修复前 Round 10 捕获 3 页真实 429，修复后完整 10 轮 72/72 路由 0 信号、0 后端 WARN/ERROR、0 DB 异常；全站交互扫描 EXIT=0（0/72 信号路由，基线刷新为 72 路由）；后端方法范围单测 7 passed、middleware 限流单测 12 passed、`cargo fmt -- --check` 与 `cargo clippy --all-targets -- -D warnings` EXIT=0；前端目标 Vitest 4 文件 71 passed，`npm run lint`、`npm run typecheck`、`npm run build:embedded`/`sync:embedded`/`build:prod` 与 Prettier 检查均通过；测试数据审计与数据库状态审计终态无新增异常（CRIT 0 / 已知历史 WARN 1 / INFO 5）；未执行全量功能回归。
+
 ## 2026-12-18 — b592–b601：十轮质量循环（列表筛选/排序全链路补齐、筛选归一化、OAuth 日志脱敏与 DTO 接线护栏）
 
 ### 增强与修复：后端

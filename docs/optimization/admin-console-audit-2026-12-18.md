@@ -352,3 +352,28 @@
 - 后端：目标测试 `post_page_and_export_apply_create_time_range` 1 passed、`job_page_and_export_apply_create_time_range` 1 passed、`handler::file_handler::` 7 passed、`oauth_upstream_log_sanitizer_folds_control_chars_and_truncates` 1 passed、`handler::query_dto_filter_guard::` 2 passed，共 12 passed、0 failed；`cargo fmt -- --check` EXIT=0；`cargo clippy --all-targets -- -D warnings` EXIT=0。
 - 前端：7 个页面守卫文件 13 passed；`npm run lint`、`npm run typecheck`、`npm run build:prod` EXIT=0；变更文件 Prettier 检查通过。
 - 详细十轮台账、横向排查、验证证据与最终提交/文档门禁/悬挂审计记录见 `docs/optimization/quality-loop-10-2026-12-18.md`。
+
+## 11. b602 十轮逐页测试与限流方法范围治理
+
+### 11.1 发现与根因
+
+- 十轮逐页探针在 Round 10 的 `/user/profile/totp`、`/user/profile/userAvatar`、`/user/profile/userInfo` 触发真实 HTTP 429，失败请求为 `GET /system/user/profile/tokens?pageNum=1&pageSize=10`。
+- 后端 `SENSITIVE_LIMIT_TIERS` 将 `/system/user/profile/tokens` 设为容量 5、补充速率 0.05/s 的独立敏感档，但 `sys_rate_limit` 无 HTTP method 维度，导致同路径 `GET` 列表与 `POST` 新建共用严格写桶；前端个人中心 `el-tabs` 默认挂载所有页签子组件，打开任一 profile 子路由都会触发 `patToken.vue` 的 `onMounted(getList)`，连续切换即耗尽写档配额。
+- 横向排查同一形态，共 9 条敏感路由模板同时注册了 GET 读接口与写接口，均在同一严格桶内互相误伤。
+
+### 11.2 方案与修复
+
+- 后端新增 `SENSITIVE_TIER_METHOD_SCOPES` 与 `sensitive_tier_method_allowed(route, method)`：仅对登记的读写混用路径按写方法白名单命中独立敏感档；GET 等读方法回落全局默认档/共享桶；未登记路径保持全方法敏感档语义不变。
+- 中间件在读取全局档位之外保留命中的 `tier_route` 构造独立桶键，保持租户、IP 与路由模板的既有分桶口径不变，不改表结构、不依赖运维重新播种。
+- 9 条混合读写路由登记写方法：`/system/user/profile/tokens`(POST)、`/system/user/{id}`(DELETE)、`/system/role/{id}`(DELETE)、`/system/menu/{id}`(DELETE)、`/system/role/field-perm/{roleId}`(PUT)、`/system/rateLimit/{id}`(DELETE)、`/system/backup/{backupId}`(DELETE)、`/system/dataRule/{id}`(PUT/DELETE)、`/system/oauth/client/{id}/rotate-secret`(POST/DELETE)。
+- 后端新增正反例测试 `sensitive_tier_method_scope_is_explicit_and_falsifiable` 与路由反向锁 `mixed_read_write_sensitive_routes_declare_method_scopes`（混合读写敏感路由必须登记且白名单不得包含 GET）。
+- 前端个人中心 8 个 `el-tab-pane` 全部加 `lazy`，保留原有 `renderedTabNames()` 深链判据与能力位 `v-if`；新增 `profileTabLazy.guard.test.ts` 守卫，防止页签回退为全量挂载。
+- 新增 E2E 回归脚本 `tests/e2e/rate-limit-method-scope-check.mjs`，验证同一路径 GET 不消耗严格写桶、POST 第 6 次起返回 429 且空 DTO 不落库。
+
+### 11.3 验证结果
+
+- 后端：`cargo test --lib initialize::rate_limit::tests::` 7 passed、`cargo test --lib middleware::rate_limit::` 12 passed；`cargo fmt -- --check` EXIT=0；fmt 后最终 `cargo build` EXIT=0（38.51s），重建后重启服务并确认 `/health` UP；`cargo clippy --all-targets -- -D warnings` EXIT=0（零 warning）；重启后限流范围回归 rc=0（GET 12/12 = 200，POST 422×5 后 429×2）。
+- 前端：4 个目标 Vitest 文件 71 passed；`npm run lint`、`npm run typecheck`、`npm run build:embedded`、`npm run sync:embedded`、`npm run build:prod` EXIT=0；变更文件 Prettier 检查通过。
+- 运行态验证：10 轮逐页探针覆盖 72 页，10/10 EXIT=0，0 信号；全站交互扫描 EXIT=0，有信号路由 0/72、未保存守卫误弹 0、残留浮层 0，基线刷新为 72 路由；测试数据审计软删残留/跨表孤儿/状态枚举/未来时间全为 0；数据库状态审计 CRIT 0 / WARN 1（已知历史 `sys_oper_log.json_result` 超宽存量）/ INFO 5。
+- 文档与提交：`run-gates.py --only doc` PASS 7 / FAIL 0 / UNRUN 0，11 项手工守卫 EXIT=0；后端提交 `137e35aa034e43b329021d65ed342dd04d706463`、前端提交 `8f5e5b8eb5828ca8f8e4690ca181c1f24eaa9ab1` 均 clean；前端 lint-staged 备份 `1dadb174f` 已归档入 `b9b85af0`，悬挂审计 EXIT=0。
+- 详细十轮台账、同类横向检索与收尾记录见 `docs/optimization/test-loop-10-2026-12-18.md`。

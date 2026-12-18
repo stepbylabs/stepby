@@ -495,6 +495,13 @@ EXTERNAL_SELFTEST: dict[str, tuple[str, str, str]] = {
         os.path.join("stepby-vue", "tests", "e2e", "RUN-RECIPE.md"),
         "collect-warnings.mjs --selftest",
     ),
+    "stepby-vue/tests/e2e/page-loop-probe.mjs": (
+        "本体要登录运行中的前后端并驱动浏览器逐页探测，不能进每批电池"
+        "（免凭据的判据是「是否需要浏览器」，前言 ⑫ 第二条）；免凭据的 --selftest 校验固定 10 组与 72 路由清单无重无漏，"
+        "载体是 RUN-RECIPE 3.148 的十轮跑批配方。",
+        os.path.join("stepby-vue", "tests", "e2e", "RUN-RECIPE.md"),
+        "page-loop-probe.mjs --selftest",
+    ),
 }
 
 # 规则 ④ 的采集面是**磁盘上的脚本**，不是清单里的条目——清单自己看不见自己之外新增的东西。
