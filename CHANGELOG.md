@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b609：异步详情就绪闸、重试单飞与只读导航生命周期竞态治理
+
+### 修复与增强：前端可靠性
+
+- **代码生成编辑页详情就绪闸**（P0 可靠性）：`views/tool/gen/editTable.vue` 新增 `detailLoading`/`detailLoaded` 双态与 `createLatestGuard` 最新票据；模板在失败卡后渲染整卡加载态，仅详情真实成功后才渲染可编辑表单；重试按钮绑定 loading 并首行同步早退；`submitForm` 增加 `!detailLoaded` 纵深拒绝；卸载作废票据，Sortable 绑定改由详情就绪与页签共同驱动。
+- **任务页查看录制单飞与生命周期守卫**（P0 可靠性）：`views/system/task/index.vue` 的 `handleViewRecording` 首行同步早退、最新票据防错行、成功前校验 `isCurrent && isAlive`，`onDeactivated` 作废票据并清空 loading；卸载/KeepAlive 失活后的迟到响应不再拽回导航，同拍双击/连点只发一次引用解析请求。
+- **失败态重试入口统一单飞与 loading 反馈**（P1 可靠性）：`genInfoForm.getMenuTreeselect`、`user/profile/index.getUser`、`profile/msgPref.load`、`aiConfig.load`、`uploadConfig.load` 统一补重试按钮 `:loading` 与首行同步早退闸，失败提示保留到成功响应再清除。
+- **表达式型 loading 守卫补盲与租户导出闸同源**（P1 可靠性）：`buttonActionGate.guard.test.ts` 扩展采集 `:loading="GATE ===/!==/includes ..."` 表达式型绑定并校验非复位赋值的同步早退，新增合成正反例；`system/tenant/index.vue` 的 `handleExport` 从手写 `exportingIds` 数组迁至独立 `useRowActionGuard<number>` 与 `guardedExport`，消除双份状态。
+
+### 测试脚本与文档
+
+- 新增 `editTable.loadGate.test.ts`、`taskReplayRef.test.ts`，扩展 `msgPref.test.ts` 与 `buttonActionGate.guard.test.ts`；目标 12 个相关测试文件 75 passed、0 failed；`npm run typecheck`、`npm run lint`、12 个变更/新增文件 Prettier `--check`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-iqwEHGs5.js`）；后端无源码改动，重建嵌入产物后 `/health` 全 UP，b609 日志仅 3 条启动期预期 WARN；变化面 6 路由探针与编辑页隐藏路由探针均 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b609.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、11 能力域对标、P0/P1/P2 优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §18；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b608：直接下载/打包/生成动作同步重入闸补盲与全链路核查
 
 ### 修复与增强：前端可靠性

@@ -511,3 +511,27 @@
 - `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-nRlMygsO.js`）；后端无源码改动，停旧 pid 7536 后 `cargo build -j 4` 重建嵌入 EXIT=0（1m22s），重启 pid 28044，`/health` 全 UP，日志仅 3 条启动期预期 WARN。
 - 运行态 `page-loop-probe.mjs --routes=/system/file,/system/log/operlog,/monitor/backup,/tool/gen` EXIT=0，`pages=4 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
 - 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b608.md`。
+
+## 18. b609 全链路核查优化方案与异步详情/重试/只读导航竞态治理
+
+### 18.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；开源/专业后台对标覆盖 11 个能力域（账号权限、多租户组织、认证集成、审计合规、运维监控、代码生成低代码、列表检索、操作安全反馈、消息通知、导入导出、高风险企业特性）。完整方案、69 表逐表记录、135 视图逐界面记录、对标结论与 P0/P1/P2 优先级见 `docs/optimization/admin-console-audit-2026-12-18-b609.md`。
+- 未完成项复核：b608 的 5 处下载/打包/生成同步闸、守卫与行为测试、文档门禁、悬挂归档与三仓 clean 均已真实落地，生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：异步详情/重试与只读导航存在同步闸/就绪态/生命周期盲区。`tool/gen/editTable.vue` 初始与重试加载期间 `loadFailed=false` 且 `v-else` 直接渲染可编辑空表单，重试按钮无 loading/同步闸，旧失败返回可把已成功加载的表单重新置入失败态；`system/task/index.vue` 的 `handleViewRecording` 按钮使用表达式型 `:loading="refLoadingId === row.taskId"` 漏在旧 `buttonActionGate` 裸标识符采集面外，同拍双击/连点不同行重复请求且离页/失活后迟到响应仍 `router.push`；`genInfoForm.getMenuTreeselect`、`user/profile/index.getUser`、`profile/msgPref.load`、`aiConfig.load`、`uploadConfig.load` 重试入口无 loading + 同步单飞；`system/tenant/index.vue` 的 `handleExport` 手写 `exportingIds` 数组与同步 `guarded` 不同源。
+- 方案比较：仅模板加 loading 仍露空表单或同拍穿透，否决；仅 catch 阻断/仅单飞不处理离页，否决；采用拆 `detailLoading`/`detailLoaded` 未就绪整卡加载态 + `submitForm` 纵深拒绝 + 最新票据 + 卸载作废，任务页同步早退 + 最新票据 + `useAliveGuard`/`onDeactivated`，重试族统一补 `:loading` 与首行同步早退，并扩展守卫采集表达式型 loading；租户导出迁至独立 `useRowActionGuard`。
+
+### 18.2 落地与横向检索
+
+- `stepby-vue/src/views/tool/gen/editTable.vue`：`detailLoading`/`detailLoaded` 双态、加载卡、重试按钮 loading 与同步早退、`createLatestGuard`、`submitForm` 未就绪拒绝、卸载作废票据、Sortable 监听改为 `[detailLoaded, activeName]`。
+- `stepby-vue/src/views/system/task/index.vue`：`handleViewRecording` 首行同步闸、最新票据、`useAliveGuard` 存活校验、`onDeactivated` 作废并清空 loading、finally 仅当前票据复位。
+- `genInfoForm.vue`、`user/profile/index.vue`、`profile/msgPref.vue`、`aiConfig/index.vue`、`uploadConfig/index.vue`：重试按钮补 `:loading`，加载函数首行同步早退，失败提示保留至成功响应再清除；`msgPref` 初始 loading 改 false。
+- `buttonActionGate.guard.test.ts`：扩展表达式型 `:loading` 采集与同步早退校验，新增缺闸判红、正确早退、派生 `runningIds` 与清理赋值不误报合成用例；`system/tenant/index.vue` 导出手写数组迁至 `useRowActionGuard<number>` + `guardedExport`。
+- 横向检索：全仓模板非裸 `:loading` 表达式、异步读写处理器、`loadFailed` 页面与重试按钮逐处核对；除本轮站点外其余由 `useRowActionGuard.runningIds` 派生或已有 `loading/loaded` 闸、latest-ticket；`loadFailed` 无票据页面中六个站点已补齐，未发现第三处未就绪可编辑写路径。后端与接口契约未改。
+
+### 18.3 验证结果
+
+- 新增 `editTable.loadGate.test.ts`、`taskReplayRef.test.ts`，扩展 `msgPref.test.ts` 与 `buttonActionGate.guard.test.ts`；目标/影响面 12 个测试文件 75 passed、0 failed；`npm run typecheck`、`npm run lint`、12 个变更/新增文件 Prettier `--check` 全部 EXIT=0。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-iqwEHGs5.js`）；后端无源码改动，停旧 pid 28044 后 `cargo build` 重建嵌入 EXIT=0（1m16s），重启 pid 19880，`/health` 全 UP，b609 日志仅 3 条启动期预期 WARN。
+- 运行态 `page-loop-probe.mjs` 变化面 6 路由 EXIT=0（`pages=6 signalPages=0 backendWarnError=0 dbErrors=0`），隐藏编辑页 `/tool/gen-edit/index/8` 单独探针 EXIT=0（`btn=23 tables=1 rows=19 sig=0 backendWarnError=0 dbErrors=0`）；静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）；本轮未执行全量测试。
+- 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b609.md`。
