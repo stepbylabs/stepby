@@ -648,3 +648,27 @@
 - 运行态 `page-loop-probe.mjs` 变化/影响面 3 路由（`/system/task,/dashboard,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 无扩大）；本轮按规则只测变化/影响面，未执行全量测试。
 - 详细记录、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b613.md` §9。
 
+
+## 23. b614 全链路核查优化方案与通知/公告已读状态写读时序、重连补刷及入口幂等治理
+
+### 23.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b614.md`。
+- 未完成项复核：b613 的 TaskProgress 断线终态回查、终态保护、对账票据/卸载清理、后端 `taskIds` 精确过滤、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① 打开铃铛弹层触发的在途列表刷新被 `markAllUnreadRead` 复用，旧响应会把清零的未读数倒回旧值；② `markRead`/`markBatchRead` 乐观已读与刷新乱序时，写开始前发出的旧刷新可覆盖乐观状态，写期间落地的旧快照在写成功后无补刷；③ 并发写先成功方的 trailing 补刷需求可能被后失败方结算吞掉；④ WS 重连的 `onOpen` 无 trailing，若断线前顶部公告刷新仍在途则重连补刷被复用吞掉（`HeaderNotice` 只读 store）；⑤ `HeaderNotice` 全部已读连点可并发重复发请求、重复成功提示；⑥ 公告管理 CRUD 的 `onAfterSubmit`/`onAfterDelete` 刷新未带 trailing，旧在途响应可能覆盖 CRUD 结果。
+- 方案比较：① 只给 `markAllUnreadRead` 刷新加 trailing：单条/批量写、并发写与重连吞刷新仍残留，否决；② 用互斥锁完全串行刷新与已读写入、弹层期间禁点：阻塞交互且丢事件刷新，否决；③ 采用「`notice.ts` 新增 `mutationSeq` + `pendingReadMutations` + 共享 `refreshDeferred`/`refreshTrailingPending`：刷新在途发生写则旧快照作废，写仍在途延迟补刷、写已结算同 promise 立即重取，写成功且有刷新重叠则所有并发写结算后 trailing 补取；`markAllUnreadRead` 显式等待 trailing；`notification.onOpen` 仅重连 trailing、首连保持无冗余；`HeaderNotice.markAllRead` 同步 `markingAllRead` ref 闸 + aria/busy；公告 CRUD 刷新改 trailing=true」，采纳。
+- 横向检索：逐点核对全部 `refreshTopNotices(` 生产调用（重连 trailing、首次/弹层/重试无 trailing、公告事件/CRUD/已读写 trailing、store 内部补刷显式 true）；`AnnouncementBanner` 的 `noticeEventSeq` 监听与卸载票据、`notice-center` 页面 `markAllLoading`/`batchReadLoading` 同步闸、`TaskProgress` b613 对账/终态保护均复核通过，未发现同族遗漏。
+
+### 23.2 落地与横向检索
+
+- `stepby-vue/src/store/modules/notice.ts`：新增 `mutationSeq` / `pendingReadMutations` / `refreshDeferred` / `refreshTrailingPending` 与 `_beginReadMutation` / `_endReadMutation`；`refreshTopNotices` 请求前记录 `seqAtStart`，响应时若写序号变化且写仍在途则丢弃并置 `refreshDeferred`，写已结算则本轮 promise 内立即重取；`markRead` / `markBatchRead` / `markAllUnreadRead` 在乐观更新前登记写序号与在途计数，写成功期间有刷新落地/在途时置持久 trailing 需求，最后一个并发写结算后统一 `refreshTopNotices(true)`；`markAllUnreadRead` 显式 `await refreshTopNotices(true)`；`clearAll` 重置新字段并保持会话代次判活；失败回滚仍按 `sessionEpoch`/`stateVersion` 防旧快照/旧回滚。
+- `stepby-vue/src/store/modules/notification.ts`：`onOpen` 以 `isReconnect = hasConnectedOnce` 区分首次/重连，重连先 `_markNoticeDataChanged()` 再 `refreshTopNotices(true)`，首次仍无参刷新以保持首屏请求语义。
+- `stepby-vue/src/layout/components/HeaderNotice/index.vue`：新增 `markingAllRead` ref 同步在途闸，`markAllRead` 入口检查并在 `finally` 复位，按钮补 `is-busy`、`aria-disabled`/`aria-busy`；`stepby-vue/src/views/system/notice/index.vue` 的 `onAfterSubmit`/`onAfterDelete` 改调 `refreshTopNotices(true)`。
+- 测试：`src/store/modules/notice.test.ts` 新增 4 个 b614 行为用例（全部已读与在途刷新、刷新在途写覆盖、写期间旧快照后 trailing 收口、并发写先成功后失败 trailing 保留）；`src/store/modules/notification.test.ts` 新增重连 trailing 用例；`layout/components/HeaderNotice/index.test.ts` 新增全部已读连点单飞用例；`views/system/notice/index.guard.test.ts` 新增 CRUD trailing 静态守卫；4 个文件 84 tests 全绿。
+
+### 23.3 验证结果
+
+- 目标/影响面：通知/公告 4 个测试文件 84 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DRvVTEiT.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 33228，`/health` status/db/redis 全 UP，日志仅启动期 3 条预期 WARN / 0 ERROR。
+- 运行态核查：管理员登录 200，`GET /system/notice/listTop` 返回 code=200 rows=7、`GET /system/notice/list?pageNum=1&pageSize=10` 返回 code=200 total=7；`page-loop-probe.mjs` 变化/影响面 3 路由（`/system/notice-center,/system/notice,/dashboard`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b614.md` §9。
+

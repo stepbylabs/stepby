@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b614：通知/公告已读写并发栅栏、重连 trailing 与铃铛入口幂等治理
+
+### 修复与增强：通知与公告状态一致性
+
+- **在途列表刷新覆盖已读结果**（P1 可靠性）：`store/modules/notice.ts` 新增 `mutationSeq`/`pendingReadMutations`/`refreshDeferred`/`refreshTrailingPending`；刷新请求在途时发生已读写（单条/批量/全部）则旧响应作废，写仍在途延迟到结算后补刷、写已结算在同一 promise 内立即重取；写成功且期间有刷新落地/在途时在最后一个并发写结算后 trailing 补取服务端提交后快照，失败回滚仍受 `sessionEpoch`/`stateVersion` 防旧回滚；`markAllUnreadRead` 显式等待 trailing 刷新。
+- **WS 重连顶部公告补刷被吞**（P1 可靠性）：`store/modules/notification.ts` 的 `onOpen` 仅在重连（第二次及以后）调用 `refreshTopNotices(true)`，首次连接保持无参单飞语义，避免断线前在途旧刷新复用吞掉重连补刷。
+- **铃铛全部已读连点重入与 CRUD 后刷新复用旧响应**（P1 交互安全）：`layout/components/HeaderNotice/index.vue` 的 `markAllRead` 新增 `markingAllRead` 同步 ref 闸、`is-busy` 与 `aria-disabled`/`aria-busy`；`views/system/notice/index.vue` 的 `onAfterSubmit`/`onAfterDelete` 改调 `refreshTopNotices(true)`。
+
+### 测试脚本与文档
+
+- 扩展 `src/store/modules/notice.test.ts`（新增 4 个 b614 行为用例）、`src/store/modules/notification.test.ts`（重连 trailing 用例）、`layout/components/HeaderNotice/index.test.ts`（全部已读连点单飞用例）、`views/system/notice/index.guard.test.ts`（CRUD trailing 静态守卫），4 个文件 84 tests 全绿；`npm run typecheck`、`npm run lint`、Prettier、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DRvVTEiT.js`）；后端无源码改动，重建并重启 pid 33228，`/health` 全 UP、启动日志 3 条预期 WARN / 0 ERROR；管理员 `listTop` rows=7、`notice/list` total=7 均 200；3 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b614.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §23；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b613：任务进度断线对账、终态保护与任务查询批量精确回查治理
 
 ### 修复与增强：实时进度与任务查询
