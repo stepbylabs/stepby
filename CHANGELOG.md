@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b603：批量下载资源闸与列表服务端排序补齐
+
+### 增强与修复：后端
+
+- **批量下载接入统一重资源闸**（P0 可靠性/背压）：`POST /system/file/batch-download` 最多将 100 个文件 / 64 MB 整体读入内存并在 `spawn_blocking` 同步构造 ZIP，此前只有 per-user 频率锁，没有全局并发上限。新增 `HeavyEntry::FileBatchDownload`（label `file:batch-download`、permits=2），`ENTRY_COUNT`/`ALL`/槽位/接线反查表同步扩到 19 项 / 22 个接线文件 / 31 条接线点；`batch_download` 在请求校验后、存储读取与 `spawn_blocking` 前取闸，闸满返回 429 + `Retry-After` + `error.common.resource_busy`，许可持有至响应构造完成。`AGENTS.md` 工程基线数字同步，`scripts/doc_num_guard.py` 对账通过。
+
+### 增强：前端列表服务端排序
+
+- **8 个列表页补齐表头排序**（P0 UX/一致性）：`system/backup`、`system/rateLimit`、`system/message/channel`、`system/message/template`、`system/report`、`system/report/sub`、`tool/recording` 启用 `useCrudTable.supportsSort`、`handleSortChange`、`useSortArrow` 与对应表头 `sortable="custom"`；`system/dict/data` 手写 `handleSortChange` 调用 `applySortChange`，并在 `resetQuery` 清空排序字段；备份页自定义重置同步清空排序字段。补齐 `BackupLogQueryParams` / `RateLimitQueryParams` 的 `orderByColumn`/`isAsc`，为状态/派生列补 `prop`。
+- **测试脚本与守卫**：新增 `src/views/listSortCoverage.guard.test.ts` 逐页锁定 8 页排序事件、`supportsSort` 与逐列 `sortable="custom"`；`tests/e2e/page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 扩到 14 条并由 `--selftest` 校验属于清单；新增 `tests/e2e/batch-download-check.mjs` 与 `RUN-RECIPE.md` 3.149 节。
+
+### 核查与文档
+
+- 新增 `docs/optimization/quality-loop-b603-2026-12-18.md` 并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §12 b603 核查与落地明细。
+- 本轮仅执行变化面/影响面测试：后端资源闸单测 11 passed、文件处理器单测 7 passed、`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings` EXIT=0、`cargo build` 与重启后 `/health` UP；前端守卫 2 文件 6 passed、关联页面测试 7 文件 32 passed、`npm run typecheck`/`npm run lint`/Prettier 检查/`build:prod`/`build:embedded`+`sync:embedded`+`check:embedded` EXIT=0；逐页探针 8 条接线路由定向回归全部 `sortReq=2`、0 信号、0 后端 WARN/ERROR、0 DB 异常；真实登录批量下载返回 HTTP 200 ZIP（`application/zip`、ZIP 魔数 `PK`）；未执行全量测试，Redis 集成测试因本机 6379 未启动未伪造通过。
+
 ## 2026-12-18 — b602：测试域广度/深度循环与限流方法范围治理
 
 ### 修复与增强：后端

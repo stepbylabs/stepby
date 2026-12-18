@@ -377,3 +377,24 @@
 - 运行态验证：10 轮逐页探针覆盖 72 页，10/10 EXIT=0，0 信号；全站交互扫描 EXIT=0，有信号路由 0/72、未保存守卫误弹 0、残留浮层 0，基线刷新为 72 路由；测试数据审计软删残留/跨表孤儿/状态枚举/未来时间全为 0；数据库状态审计 CRIT 0 / WARN 1（已知历史 `sys_oper_log.json_result` 超宽存量）/ INFO 5。
 - 文档与提交：`run-gates.py --only doc` PASS 7 / FAIL 0 / UNRUN 0，11 项手工守卫 EXIT=0；后端提交 `137e35aa034e43b329021d65ed342dd04d706463`、前端提交 `8f5e5b8eb5828ca8f8e4690ca181c1f24eaa9ab1` 均 clean；前端 lint-staged 备份 `1dadb174f` 已归档入 `b9b85af0`，悬挂审计 EXIT=0。
 - 详细十轮台账、同类横向检索与收尾记录见 `docs/optimization/test-loop-10-2026-12-18.md`。
+
+## 12. b603 批量下载资源闸与列表服务端排序补齐
+
+### 12.1 发现与方案
+
+- 后端 `handler/file_handler.rs::batch_download` 会将最多 100 个文件 / 64 MB 整读进内存并在 `spawn_blocking` 构建 ZIP，此前只有 per-user 频率锁，没有全局并发上限。同类 `resource_gate` 已收口 18 个重资源入口，直接用统一信号量加闸优于继续堆 per-user 限频（挡不住多管理员/多标签页并发），也优于改动批量下载功能契约。
+- 逐页检查后端排序白名单与前端页面接线，发现 8 个列表页缺少表头排序：`system/backup`、`system/rateLimit`、`system/message/channel`、`system/message/template`、`system/dict/data`、`system/report`、`system/report/sub`、`tool/recording`。复用既有 `orderByColumn` / `isAsc` 白名单、`useCrudTable.supportsSort`、`useSortArrow` 与 `applySortChange`，不新增第二套排序协议；页面本地排序会与 total/分页错位，不采用。
+
+### 12.2 落地与横向检索
+
+- 后端新增 `HeavyEntry::FileBatchDownload`（label `file:batch-download`、permits=2），`ENTRY_COUNT`/`ALL`/槽位/接线反查表同步扩到 19 项 / 22 个接线文件 / 31 条接线点；`batch_download` 在请求校验后、存储读取与 `spawn_blocking` 前取闸；响应文档补 429；`AGENTS.md` 数字同步。
+- 前端 7 个 `useCrudTable` 页面开启 `supportsSort`、绑定 `@sort-change` / `:default-sort`、列加 `sortable="custom"`；`dict/data.vue` 手写 `applySortChange` 并在 `resetQuery` 清空排序；`backup` 自定义重置同步清空排序；备份/限流查询类型补 `orderByColumn` / `isAsc`，状态与派生列补 `prop`。
+- 横向检索四维：同一判据 `resource_gate::try_enter`（`build_zip_archive` 仅 `batch_download` 调用，其它 `spawn_blocking` 重活均已有闸，单文件预览下载不套用批量闸）；同一入口 `POST /system/file/batch-download` 唯一且由接线反查锁覆盖；同一渲染分支 31 个含排序表格的 `.vue` 全过 `sortWiring.guard.test.ts`；共享工具 `applySortChange` / `useSortArrow` 单点实现，8 页新守卫 `listSortCoverage.guard.test.ts` 逐列锁定。
+- 测试脚本：`page-loop-probe.mjs` `SORT_REQUIRED_ROUTES` 扩到 14 条并在 `--selftest` 校验均属 72 路由清单；新增 `batch-download-check.mjs`；`RUN-RECIPE.md` 增 3.149 节。
+
+### 12.3 验证结果
+
+- 后端：`common::resource_gate::tests` 11 passed、`handler::file_handler::` 7 passed；`cargo fmt --all -- --check` EXIT=0；`cargo clippy --all-targets -- -D warnings` EXIT=0；`cargo build` EXIT=0（2m30s），停旧进程后重启 pid 34344，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`。`integration_tests::file_common::test_file_batch_download_zip_chain` 因本机 `127.0.0.1:6379` 无 Redis 服务重试后失败，未伪造通过；运行态用真实登录调用批量下载验证 HTTP 200、`application/zip`、ZIP 魔数 `PK`（197 bytes）。
+- 前端：`listSortCoverage.guard.test.ts` + `sortWiring.guard.test.ts` 共 6 passed；7 个页面关联测试 32 passed；`npm run typecheck`、`npm run lint`、变更文件 Prettier 检查、`npm run build:prod`、`npm run build:embedded` + `sync:embedded` + `check:embedded` 全部 EXIT=0（嵌入 1074 文件、0 `.map`、入口 chunk `static/js/index-CkfOshsS.js`）。
+- 运行态：`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=14`）；8 条 b603 路由定向回归全部通过，每页 `sortReq=2`、`sig=0`、`backendWarnError=0`、`dbErrors=0`，真实请求携带 `orderByColumn` / `isAsc`；`batch-download-check.mjs` EXIT=0。
+- 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b603-2026-12-18.md`。
