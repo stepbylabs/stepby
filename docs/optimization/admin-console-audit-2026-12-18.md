@@ -696,3 +696,28 @@
 - 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0，空命令列表合法）；`page-loop-probe.mjs` 变化/影响面 2 路由（`/tool/recording,/index`）EXIT=0，`pages=2 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b615.md` §9。
 
+
+## 25. b616 全链路核查优化方案与路由启动就绪态、跨会话旧响应取消及登出主题 DOM 复位治理
+
+### 25.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b616.md`。
+- 未完成项复核：b615 的快捷命令 store 写读序号、管理弹窗写前会话代次判活、全局右键菜单预加载拒绝收口、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族：① `store/modules/settings.ts` 的 `resetLayoutSettings()` 只复位 store/存档不重涂 DOM，SPA 登出→登录不重挂载 App，上一账号自定义 `--el-color-primary*` 与手动暗色类残留，登录页/下一账号继承；② `src/permission.ts` 以 `roles.length === 0` 判冷加载，`getInfo` 返回已填满 roles 而 `getConfigKey`/`generateRoutes`/`router.addRoute` 仍在途，期间第二次导航绕过建权直接 `return true` 落入未注册路由（404），并发导航还会重复 bootstrap 并互相 `resetRoutes`；③ 登出/切号发生在 `getInfo` 或 `getRouters` 在途时，旧响应落地会写用户身份/角色/权限或菜单路由，尤其新增 `routesReady` 后旧 bootstrap 迟到置 ready 会导致下一账号跳过建权继承上一账号菜单（横向影响面）。
+- 方案比较：① 主题残留：方案 A 只复位 store（DOM 残留）否决；方案 B 强制整页 reload（丢 SPA 收尾且非根因）否决；方案 C `resetLayoutSettings` 按默认 `followSystemDark` 与系统 `prefers-color-scheme` 同步 `toggleDark`，`nextTick` 调 `handleThemeStyle(this.theme)` 重涂色阶，采纳。② 路由就绪窗口：方案 A roles 判定加防抖（窗口随网络仍存在）否决；方案 B permission store 新增 `routesReady`（`resetRoutes` 清 false，`router.addRoute` 全部完成后 `markRoutesReady` 才置 true）+ 同 token 模块级单飞 Promise + 失败清除可重试，采纳；方案 C 每次导航强制 getInfo（重复请求且不解决半注册）否决。③ 旧响应污染：方案 A 仅守卫 catch 判 token（数据已落地）否决；方案 B 数据源判活——user store `getInfo` token 快照丢弃旧响应、permission store `routesEpoch` + `generateRoutes({ isCurrent })` 落地前双重校验并抛 `RouteBootstrapCanceledError` 不写 store/不注册路由、守卫取消路径零副作用 + token-keyed inflight 不阻塞新会话建权，采纳。
+- 横向检索：逐点核对 `settings`/`permission`/`user` store 与路由守卫、`crossTab` 会话事件、`request` 401 队列、`apiCache.sessionEpoch`、`dict` epoch、`recordingCommand.localVersion/sessionEpoch`、`websocket` socket 身份及其他组合式 latest guard，统一遵循「请求前快照 + 落地前判活 + 旧响应零副作用」；4 个测试文件 106 tests 全绿，未发现同族遗漏。
+
+### 25.2 落地与横向检索
+
+- `stepby-vue/src/store/modules/permission.ts`：state 新增 `routesReady: false` 与 `markRoutesReady()`；`resetRoutes()` 清 `routesReady=false` 并递增模块级 `routesEpoch`；导出 `RouteBootstrapCanceledError` 与 `GenerateRoutesOptions.isCurrent`；`generateRoutes` 在 `resetRoutes()` 后记录 `epochAtStart`，`await getRouters()` 返回后若代次变化或 `isCurrent()` 为 false 抛取消错误且不注册任何路由；取消错误 catch 不刷错误日志。
+- `stepby-vue/src/permission.ts`：守卫触发条件改为 `!usePermissionStore().routesReady`；抽出 `runRouteBootstrap(tokenAtStart)` 在 getInfo/getConfigKey/generateRoutes 落地前后判当前 token，失效返回 `{ ok:false, canceled:true }` 且不 logOut/不报错/不回滚新会话；成功路径 `router.addRoute` 全部完成才 `markRoutesReady()`；失败路径保持 5 路 status 映射并回滚 roles/permissions/routes；`ensureRouteBootstrap()` 以 token 为键单飞复用/切换清理，`activeBootstrapCount` 让 `isRelogin.show` 与 WS 到期闸在最后一套收尾复位。
+- `stepby-vue/src/store/modules/user.ts`：`getInfo()` 请求前记录 `tokenAtStart = getToken()`，回包时若 `getToken() !== tokenAtStart` 直接返回结果但不写 store（roles/permissions/id/偏好零落地、不广播身份）。
+- `stepby-vue/src/store/modules/settings.ts`：新增 `systemPrefersDark()` 安全读取系统暗色；`resetLayoutSettings()` 清布局存档与 sideTheme 标记后按默认 `followSystemDark` 同步 `toggleDark(wantDark)`，`nextTick` 调 `handleThemeStyle(this.theme)` 重涂全套 `--el-color-primary*` 色阶。
+- 测试：`settings.test.ts` 新增 2 个主题 DOM 复位用例；`src/permission.test.ts` 新增 5 个并发等待/失败共享/失败重试/令牌清空取消/令牌切换独立建权用例；`store/modules/permission.test.ts` 新增 3 个就绪位与代次/isCurrent 取消用例；`store/modules/user.test.ts` 新增 1 个陈旧 getInfo 丢弃用例；4 文件 106 tests 全绿。
+
+### 25.3 验证结果
+
+- 目标/影响面：权限守卫/权限 store/设置 store/用户 store 4 个测试文件 106 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-BRejQBm7.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 24752，`/health` status/db/redis 全 UP，日志 95 行仅启动期 3 条预期 WARN / 0 ERROR。
+- 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/system/user,/user/profile`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b616.md` §9。
+

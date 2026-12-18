@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b616：路由启动单飞就绪态、跨会话建权取消与登出主题 DOM 复位治理
+
+### 修复与增强：会话边界与路由启动链路
+
+- **登出/换号后主题 DOM 残留**（P1 界面一致性）：`store/modules/settings.ts` 的 `resetLayoutSettings()` 新增按默认 `followSystemDark` 与系统 `prefers-color-scheme` 同步 `toggleDark`，并在 `nextTick` 调 `handleThemeStyle(this.theme)` 重涂整套 `--el-color-primary*` 色阶；SPA 登出→登录不重挂载 App 时登录页与下一账号不再继承上一账号自定义主色/暗色类。
+- **路由守卫冷加载提前放行 404 与并发重复建权**（P1 可靠性）：`store/modules/permission.ts` 新增 `routesReady` 就绪位（`resetRoutes` 清 false，仅在 `router.addRoute` 全部完成后 `markRoutesReady()` 置 true）与 `routesEpoch`；`src/permission.ts` 守卫改为按 `!routesReady` 建权，模块级单飞 Promise 合流同 token 并发导航，失败清空可重试并统一收尾 `isRelogin.show`/到期闸。
+- **跨会话在途旧响应污染新会话**（P1 会话隔离）：`user.ts` 的 `getInfo` 增加 token 快照，令牌变化直接丢弃旧身份/roles/权限不写 store；`permission.ts` 的 `generateRoutes(auth,{isCurrent})` 在 `getRouters` 落地前校验 `routesEpoch`/`isCurrent`，失效抛 `RouteBootstrapCanceledError` 不注册路由；守卫各异步阶段判活，取消路径不 logOut/不报错/不回滚新会话，token-keyed inflight 允许新账号独立建权且旧请求不阻塞。
+
+### 测试脚本与文档
+
+- 扩展 `store/modules/settings.test.ts`（2 个主题 DOM 复位用例）、`src/permission.test.ts`（5 个并发等待/失败共享/重试/令牌清空/令牌切换用例）、`store/modules/permission.test.ts`（3 个就绪位/代次/isCurrent 用例）、`store/modules/user.test.ts`（1 个陈旧 getInfo 丢弃用例），4 个文件 106 tests 全绿；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-BRejQBm7.js`）；后端无源码改动，重建并重启 pid 24752，`/health` status/db/redis 全 UP、启动日志 95 行 3 条预期 WARN / 0 ERROR；管理员登录 200、`/tool/recording-command/list` code=200；3 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b616.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §25；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition（archived 394 枚）。
+
 ## 2026-12-18 — b615：录制快捷命令 store 写读时序、会话判活与全局预加载拒绝收口治理
 
 ### 修复与增强：快捷命令共享状态与全局入口
