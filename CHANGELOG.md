@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b611：授权树暂存、支路票据与重试加载器竞态治理
+
+### 修复与增强：前端可靠性
+
+- **角色/菜单授权树旧票覆盖**（P0 可靠性/授权安全）：`views/system/role/index.vue` 的菜单树/角色菜单树/部门树加载改为只写 pending 暂存，由 `handleAdd`/`handleUpdate`/`handleDataScope` 在 `detailGuard` 判票后一次性落地 `menuOptions/deptOptions` 并置加载标记；`views/system/menu/index.vue` 父菜单树同样 pending 暂存+判票后落地，失败分支先判票再弹错；连点修改 A→B 时迟到旧树不再替换 B 弹窗的授权树，避免保存串写。
+- **健康支路与 IP 库状态/配置票据**（P0 可靠性）：`views/monitor/health/index.vue` 的 `loadMetrics`/`loadDbPool` 接收主链路 `healthGuard` 票据并在成功/catch 写状态前判活；`views/monitor/ip-location/index.vue` 新增 `statusGuard`/`configGuard`，两加载器全出口判活，`handleRefresh` 统一取两路票据，被接管时不抢报成功/错误。
+- **报表设计器三加载器竞态**（P1 可靠性）：`views/report/designer/index.vue` 新增 `dashboardsGuard`/`datasetsGuard`/`layoutGuard`，成功/catch/finally 判活，`loadLayout` 保留 `selectedId` 与列探测后二次判活，清空选择作废布局票据并复位 loading。
+- **调度日志深链失败永久骨架**（P1 可靠性）：`views/monitor/job/log.vue` 的 `loading` 初值改 false，`initPage` 改 async + `initGuard` + 首行同步单飞；取任务失败/任务已删（data:null）显式清列表并落 `loading=false` 结束骨架，保留失败重试且重试连点只发一轮。
+- **日志文件/个人中心 OAuth/SSO/授权角色重试单飞**（P1 可靠性）：`views/monitor/logtail/index.vue`、`views/system/user/profile/oauth.vue`、`views/system/user/profile/ssoGrants.vue`、`views/system/user/authRole.vue` 统一 `loading` 初值 false + 首行同步单飞 + `createLatestGuard` 全出口判活（授权角色 `nextTick` 回填判活、非法参数作废票据并复位 loading），旧失败不再清空新成功列表/错勾选。
+- **预存静态守卫欠账修复**（P1 可靠性）：`views/tool/reportBoard/index.vue` 的 `refreshData` 外层 `try/finally` 补 `catch` 收口意外拒绝；`src/utils/unhandledPromise.guard.test.ts` 移除 `system/file/index.vue` 陈旧豁免并注明重新定性条件。
+
+### 测试脚本与文档
+
+- 新增 `src/views/b611LoaderRace.guard.test.ts`（8 tests）静态钉住 10 个生产视图形状与 3 个重试面板单飞；扩展 `healthPage.test.ts`、`ipLocationPage.test.ts`、`designerPage.test.ts`、`authRolePage.test.ts` 行为用例；新增 `jobLogInit.b611.test.ts`（3 tests）、`logtailLoadFiles.b611.test.ts`（1 test）、`oauthSsoRetry.b611.test.ts`（2 tests）。目标/影响面 25 个测试文件 180 passed、0 failed；`npm run typecheck`、`npm run lint`、全部变更/新增文件 Prettier `--write`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-Dqk559sr.js`）；后端无源码改动，停旧 pid 9708 后 `cargo build` 重建嵌入 EXIT=0，重启后 `/health` 全 UP，b611 日志 152 行仅 3 条启动期预期 WARN；变化面 11 路由探针 `pages=11 signalPages=0 backendWarnError=0 dbErrors=0`，定向浏览器烟测验证授权树/设计器/任务缺失深链且无业务 console 错误；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b611.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、P0/P1/P2 优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §20；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b610：重试/刷新加载器单飞与中间层卸载票据治理
 
 ### 修复与增强：前端可靠性

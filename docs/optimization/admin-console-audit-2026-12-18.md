@@ -563,3 +563,33 @@
 - `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-B1eUbGua.js`）；后端无源码改动，停旧 pid 19880 后 `cargo build` 重建嵌入 EXIT=0（1m33s），重启 pid 9708，`/health` 全 UP，b610 日志 110 行仅 3 条启动期预期 WARN。
 - 运行态 `page-loop-probe.mjs` 变化面 11 路由 EXIT=0（`pages=11 signalPages=0 backendWarnError=0 dbErrors=0`）；静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）；本轮未执行全量测试。
 - 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b610.md`。
+
+## 20. b611 全链路核查优化方案与授权树暂存、支路票据、重试加载器竞态治理
+
+### 20.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/上传下载/WebSocket/跨标签页/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与 P0/P1/P2 优先级见 `docs/optimization/admin-console-audit-2026-12-18-b611.md`。
+- 未完成项复核：b610 的重试/刷新加载器单飞、中间层卸载票据、嵌入构建、探针、文档门禁、悬挂归档与三仓 clean 均已真实落地，生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① 角色/菜单授权树旧票覆盖：`system/role/index.vue` 的 `getMenuTreeselect`/`getRoleMenuTreeselect`/`getDeptTree` 与 `system/menu/index.vue` 的 `getTreeselect` 在响应回调直接写响应式 `menuOptions/deptOptions`，判票发生在调用方之后；连点修改 A→B 且 A 树响应后到时，B 弹窗被换成 A 的授权树，保存会把 A 的菜单/部门授权写给 B（高风险授权串写）。② 支路 loader 绕过主票据：`monitor/health` 的 `loadMetrics`/`loadDbPool` 在 `healthGuard` 判票前写状态；`monitor/ip-location` 的 `loadStatus`/`loadConfig` 无票据，首屏/刷新/重载/保存后重取可并发，旧失败覆盖新状态。③ 重试/切换加载器竞态：`report/designer` 列表/数据集/布局无票据，旧失败覆盖新成功、旧布局覆盖新画布或提前关 loading；`monitor/job/log` 深链初始化取任务失败/任务已删时从不结束 `loading`，骨架永久盖住失败态，重试连点无单飞；`monitor/logtail` 的 `loadFiles`、`profile/oauth`、`profile/ssoGrants`、`user/authRole` 重试缺同步单飞/票据，旧失败可清空新成功。④ 预存静态守卫欠账：`tool/reportBoard.refreshData` 外层 `try/finally` 缺 catch；`unhandledPromise.guard` 对 `system/file/index.vue` 的豁免在 b591 改多行后已失效（陈旧豁免导致守卫红）。
+- 方案比较：授权树采用「响应只写 pending 暂存 + 调用方在 `detailGuard` 判票通过后一次性落地响应式树」，只补判票不改加载器仍会在判票前污染共享 ref，只加 loading 早退会挡切换角色/菜单，否决；支路 loader 采用「共享主票据/独立票据贯穿 load 全程，成功/catch/finally 逐处判活」，仅主链路判票无法拦住支路写状态，否决；重试 loader 采用「`createLatestGuard` 最新票据 + 全出口判活 + 用户重试入口同步单飞」，切换目标仍直入内层 loader 作废旧请求；`report/designer` 列表/数据集不能用同步早退（新建/删除后要重载），只用最新票据；`job/log` 修 loading 初值与失败/空负载收口并用 `loading` 同步单飞。
+
+### 20.2 落地与横向检索
+
+- `stepby-vue/src/views/system/role/index.vue`：新增 `pendingMenuOptions`/`pendingDeptOptions` 暂存；三棵树加载器成功只写 pending，catch 不清响应式树；`handleAdd`/`handleUpdate`/`handleDataScope` 在 `detailGuard.isCurrent(ticket)` 判票后落地 `menuOptions/deptOptions` 并置 `*TreeLoaded`；新增/修改/数据权限弹窗不再被旧票换树。
+- `stepby-vue/src/views/system/menu/index.vue`：新增 `pendingMenuTree`；`getTreeselect` 不再直接清空/写入 `menuOptions`；`handleAdd`/`handleUpdate` 判票后落地；`handleUpdate` 失败分支判票后再弹错并跳过 `getMenu`。
+- `stepby-vue/src/views/monitor/health/index.vue`：`loadMetrics(ticket)`/`loadDbPool(ticket)` 接收主票据，成功写状态与 catch 置不可用前均判活，`loadHealth` 传同一 `ticket`。
+- `stepby-vue/src/views/monitor/ip-location/index.vue`：新增 `statusGuard`/`configGuard`；两加载器全出口（含 finally）判活；`handleRefresh` 统一取两路票据，被后起加载/保存重取接管时静默退出不抢报成功/错误。
+- `stepby-vue/src/views/report/designer/index.vue`：新增 `dashboardsGuard`/`datasetsGuard`/`layoutGuard`；三加载器成功/catch/finally 判活，`loadLayout` 保留 `selectedId !== id` 与 `loadEditingColumns` 后二次判活；清空选择时作废 `layoutGuard` 并复位 `loadingLayout`。
+- `stepby-vue/src/views/monitor/job/log.vue`：`loading` 初值 false；`initPage` 改 async + `initGuard` + 首行同步单飞；任务已删（data:null）与 catch 分支均清列表/总数、`loadError=true`、`loading=false` 结束骨架；成功移交 `getList` 由列表票据复位。
+- `stepby-vue/src/views/monitor/logtail/index.vue`、`profile/oauth.vue`、`profile/ssoGrants.vue`、`user/authRole.vue`：统一 `loading` 初值 false + 首行同步单飞 + `createLatestGuard` 最新票据全出口判活；`authRole` 非法参数分支作废票据并落 loading=false，`nextTick` 回填判活。
+- `stepby-vue/src/views/tool/reportBoard/index.vue`：`refreshData` 外层 `try/finally` 补 catch 收口意外拒绝；`src/utils/unhandledPromise.guard.test.ts` 移除 `system/file/index.vue` 陈旧豁免并注明重新定性条件。
+- 新增 `src/views/b611LoaderRace.guard.test.ts`（8 tests）静态钉住 10 个生产视图与 3 个重试面板单飞；扩展 `healthPage.test.ts`、`ipLocationPage.test.ts`、`designerPage.test.ts`、`authRolePage.test.ts`；新增 `jobLogInit.b611.test.ts`（3 tests）、`logtailLoadFiles.b611.test.ts`（1 test）、`oauthSsoRetry.b611.test.ts`（2 tests）。
+- 横向检索：复扫全仓异步处理器、重试/刷新 loader、watch/onMounted 加载器与未实现占位；核对 server/cache/observability/aiHistory/dept 等已有票据/闸保持；未发现第三类未修路径，后端与接口契约未改。
+
+### 20.3 验证结果
+
+- 目标/影响面 25 个测试文件 180 passed、0 failed；`npm run typecheck`、`npm run lint`、全部变更/新增文件 Prettier `--write` 全部 EXIT=0。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-Dqk559sr.js`）；后端无源码改动，停旧 pid 9708 后 `cargo build` 重建嵌入 EXIT=0（34.07s），重启 pid 26688，`/health` 全 UP，b611 日志 152 行仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。
+- 运行态 `page-loop-probe.mjs` 变化面 11 路由（`/system/role,/system/menu,/monitor/health,/monitor/ip-location,/system/reportDashboard,/monitor/job-log/index/1,/monitor/logtail,/user/profile/oauth,/user/profile/ssoGrants,/system/user-auth/role/2,/tool/reportBoard`）EXIT=0（`pages=11 signalPages=0 backendWarnError=0 dbErrors=0`）；另做定向浏览器烟测验证角色修改弹窗授权树可见、菜单新增弹窗可用、大屏管理切设计态加载设计器、任务不存在深链结束骨架，`pageErrors=0` 且无业务 console 错误；本轮未执行全量测试。
+- 静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）。
+- 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b611.md`。
