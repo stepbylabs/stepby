@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b622：Passkey 多因素与锁定契约对齐、匿名页跨页签会话收口与 TOTP 关闭锁治理
+
+### 修复与增强：多因素登录/关闭入口统一消费 429/1003，跨页签登出在免登录页也清除内存会话
+
+- **Passkey 登录忽略 TOTP 1003 与 429 Retry-After**（P1 认证安全）：`views/login.vue::handlePasskeyLogin` 此前只做浏览器能力失败分类；启用 TOTP 的用户用通行密钥登录时后端 `verify_totp_for_webauthn_login` 返回 1003，前端既不置 `totpRequired=true` 展示 TOTP 输入框，也不在 429 响应时调用 `startRetryLock(err)`，Passkey 按钮亦未绑定 `retryLocked` 禁用，表现为点击无反应且锁定窗口可持续请求。现 catch 先调用 `startRetryLock(err)`，对 `authErr?.code === 1003` 置 `totpRequired` 并返回；入口守卫 `webauthnLoading || retryLocked`；按钮新增 `:disabled="retryLocked"`。用户输入动态码再次点击后 `assertionToDto(credential, username, totpCode)` 携带 `totpCode` 完成登录，与密码登录同一契约。
+- **跨页签 session-ended 在免登录白名单页残留内存会话**（P1 会话隔离）：`utils/crossTabHandlers.ts` 原实现先按 `isAnonymousPath` 早退，再判断内存 `store.token` 并调用 `clearLocalSession()`；若标签页停在 `/403`、`/500`、`/privacy` 等白名单页但内存仍是已登录态，另一标签页登出后本页保留旧账号 token/roles/permissions/偏好。现改为先判内存 token（不能判 Cookie，写方已删），有会话即无条件 `clearLocalSession()`，匿名页只跳过提示与 `goLogin` 导航；无会话页面仍不被另一标签页踢走。
+- **个人中心关闭 TOTP 忽略 429 Retry-After**（P1 认证安全）：`views/system/user/profile/totp.vue` 此前只给启用验证 `handleVerify` 接了 `useRetryAfterLock`，关闭表单 `handleDisable` 未起锁、按钮未显示倒计时/禁用，而后端 `totp_handler::disable` 与 verify 共用失败计数键并返回同样 429 + Retry-After。现 `handleDisable` 入口增加 `retryLocked` 守卫，成功调用 `stopRetryLock()`，catch 调用 `startRetryLock(err)`；确认按钮绑定 `:disabled="retryLocked"` 并在锁定时展示 `profile.totp.retryIn` 剩余秒数，与验证步骤同锁。
+
+### 测试脚本与文档
+
+- 测试扩展：`src/views/login.captcha.test.ts`（8 用例，新增 Passkey 返回 1003 显示 TOTP 并携带 123456 二次完成登录、429 交统一锁定闸且不误报浏览器错误）、`src/utils/crossTabHandlers.test.ts`（8 用例，匿名页有内存会话必清但无提示/导航、无内存会话三不动作）、`src/api/login.totp.test.ts`（5 用例，新增 Passkey catch 消费 1003/startRetryLock 的静态守卫）、新增 `src/views/system/user/profile/totp.retryLock.guard.test.ts`（3 用例锁 handleDisable/模板按钮/中英文 retryIn 键）；变化/影响面 17 个测试文件 **219 passed / 0 failed**；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DuE4yukV.js`）；后端无源码改动；3 路由探针 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b622.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §31；三项静态审计（视图 151/151 可达、权限 175 键/301 引用点命中后端 535、OpenAPI 331/427/378 历史欠账 93 不扩大）、文档门禁与 11 项手工守卫全部通过，`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份 `68276b6...` 归档结果更新（0 新增悬挂）。
+
 ## 2026-12-18 — b621：OAuth 待绑定身份时窗确认与会话边界观测/遥测清理治理
 
 ### 修复与增强：登录后待绑定第三方身份确认、handoff TTL 与登出会话态清理

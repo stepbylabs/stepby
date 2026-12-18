@@ -843,3 +843,27 @@
 - 目标/影响面：12 个测试文件 131 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DZINCP5n.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `6544b91...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `84ed809...`（archived 400 枚、既有 43 枚均在基线、0 新增）；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b621.md` §9。
+
+
+## 31. b622 全链路核查优化方案与 Passkey 多因素/锁定契约、匿名页跨页签会话治理
+
+### 31.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图以当前源码解析重新生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对登录/Passkey/webauthn、Retry-After 锁定、请求错误透传、跨标签页广播与接收端、共享组件/路由权限，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b622.md`。
+- 未完成项复核：b621 的 OAuth 待绑定 handoff 时窗/确认/登出清理、errorHub.clear 与前端错误遥测缓冲复位均已真实落地，生产源码未发现占位/TODO/mock；上一轮列出的外部基础设施与产品拍板项继续保留为后续专项。
+- 本轮新发现缺陷族（多因素/敏感动作契约不齐 + 免登录页跨页签清理顺序）：① `views/login.vue::handlePasskeyLogin` 未消费后端 `verify_totp_for_webauthn_login` 的 1003 与 429 Retry-After，按钮也未禁用，启用 TOTP 的用户用 Passkey 登录无反应且锁定窗口可重复点击；② `utils/crossTabHandlers.ts` 的 `session-ended` 先按 `isAnonymousPath` 早退，/403、/500、/privacy 等白名单页即便内存仍有旧账号会话也不执行 `clearLocalSession()`；③ `views/system/user/profile/totp.vue::handleDisable` 未接入 `useRetryAfterLock`，与 verify 共用后端失败计数的关闭动作忽略 429 Retry-After 且无倒计时/禁用。
+- 方案比较：① Passkey 入口：方案 A 仅加提示不改 TOTP/锁状态（无效果且仍可重复点），否决；方案 B catch 调 `startRetryLock(err)` + `code===1003` 置 `totpRequired` + 入口守卫与按钮 `:disabled="retryLocked"`，与密码分支共用既有锁定组件，采纳；方案 C 后端单造 Passkey 业务码（改协议且与密码分支分裂），不取。② 匿名页跨页签：方案 A 保持早退（内存身份残留），否决；方案 B 先判内存 token，有会话即 `clearLocalSession()`，匿名页仅跳过提示/导航，采纳；方案 C 匿名页强制跳登录（打断隐私页等合法阅读），不取。③ TOTP 关闭锁：方案 A 后端去掉关闭接口 Retry-After（削弱防爆破），否决；方案 B 关闭分支共用同一 `useRetryAfterLock` 并绑定按钮倒计时/禁用，采纳。
+- 横向检索（四维度）：同一判据——全仓 `useRetryAfterLock(` 仅 `views/login.vue` 与 `views/system/user/profile/totp.vue` 两处调用，登录页密码/Passkey 与 TOTP 启用验证/关闭四个入口现全部接入；`code===1003` 只在登录页消费且 Passkey/密码共用 `totpRequired`；`session-ended` 接收端仅 `crossTabHandlers.ts`；同一入口——登录页两个入口、个人中心 TOTP 两个动作、跨页签接收端均逐一核对，无第三处消费方；同一渲染分支——Passkey 按钮与 TOTP 关闭按钮均复用既有 Element Plus 按钮 loading/disabled 与 `auth.retryIn`/`profile.totp.retryIn` 中英文文案；共享工具全部调用方——`clearLocalSession()` 全部会话出口与 `useRetryAfterLock` 两个调用方均覆盖，受影响 17 个测试文件 219 tests 全绿。
+
+### 31.2 落地与横向检索
+
+- `stepby-vue/src/views/login.vue`：`handlePasskeyLogin` 入口新增 `retryLocked` 守卫；catch 调用 `startRetryLock(err)`，`authErr?.code === 1003` 置 `totpRequired=true`；Passkey 按钮新增 `:disabled="retryLocked"`。
+- `stepby-vue/src/utils/crossTabHandlers.ts`：`session-ended` 先检查内存 `store.token`，有会话无条件 `clearLocalSession()` 后再按匿名路径决定是否提示与 `goLogin`。
+- `stepby-vue/src/views/system/user/profile/totp.vue`：`handleDisable` 增加 `retryLocked` 守卫、成功 `stopRetryLock()`、catch `startRetryLock(err)`；关闭确认按钮绑定 `:disabled="retryLocked"` 与 `profile.totp.retryIn` 倒计时。
+- 测试：`login.captcha.test.ts`（8）、`crossTabHandlers.test.ts`（8）、`login.totp.test.ts`（5）、新增 `totp.retryLock.guard.test.ts`（3）；变化/影响面 17 文件 219 passed / 0 failed。
+
+### 31.3 验证结果
+
+- 目标/影响面：17 个测试文件 219 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DuE4yukV.js`）。后端无生产源码改动。
+- 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `68276b6...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `f34f1bb...`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b622.md` §9。
