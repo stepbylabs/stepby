@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b629：Office 文档在线预览（docx / xlsx / pptx）
+
+### 修复与增强：后端原生解析 OOXML + 存储有界读取与重资源闸 + 文件页结构化预览弹窗
+
+- **OOXML 原生解析器（P1）**：新增 `stepby-axum/src/common/office_preview.rs`，以仓库既有 `quick-xml`/`calamine`/`zip` 依赖解析 docx（标题级别 `pStyle`/`outlineLvl`、段落、列表、表格、`tab`/`br`、XML 实体）、xlsx（`worksheet_cells_reader` 多工作表流式读取、单元格类型与日期格式化）、pptx（`presentation.xml` + rels 幻灯片顺序，关系缺失时按 slide 文件发现）；解析前 ZIP 预检条目 ≤512 / 单条解压 ≤16MB / 总解压 ≤32MB，响应文本 ≤60,000 字符，docx ≤300 块 / 表格 100×30，xlsx ≤8 表 / 200 行 / 50 列 / 8,000 格 / 单格 1,000 字符，pptx ≤60 页 / 每页 30 段；超限截断并返回 `truncated=true`，损坏包/XML/工作簿 fail-closed 400，归档体量过大 413；新增 6 个单元测试全部通过。
+- **存储有界读取与预览接口（P1）**：`StorageBackend` 新增必需方法 `read_limited(dir, tenant, key, max_bytes)`，Local 用 `File::take(max+1)` 防 TOCTOU/内存放大并映射 413，S3 使用响应体限长读取、缺失返回 None，Traced/Hot/测试 MockBackend 同步实现；`s3.rs` 内容类型补 `pptx`。新增 `GET /system/file/preview?fileName=...`（`FilePreviewQuery` + `preview` handler）：名称校验 → 扩展名白名单（docx/xlsx/pptx）→ 取 `HeavyEntry::FileOfficePreview` → `read_limited`（16MB）→ `spawn_blocking(parse_office_preview)` → `AjaxResult<OfficePreviewResult>`；缺失 404，非法/不支持/损坏 400，超限 413。
+- **权限、资源闸、OpenAPI 与上传白名单（P1/P2）**：`file_router.rs` 注册 `GET /system/file/preview`；`middleware/permission.rs` 映射到既有 `system:file:download` 并同步路由表与单测；`docs.rs` 注册 handler/路径/OpenAPI schema；`resource_gate.rs` 新增 `HeavyEntry::FileOfficePreview`（`ENTRY_COUNT=20`、label `file:office-preview`、permits=2、index=19），接线反查表登记 `spawn_blocking(move || {` 工作标记并把资源闸自洽测试更新为 20；`config.toml`/`config.toml.example`/`settings.rs` 默认通用上传白名单增加 `pptx`；双语 locale 新增 5 个 preview 错误键；修复 `sys_oauth_handler.rs` 测试 `manual_contains` 预存 clippy 问题；`integration_tests/file_common.rs` 新增 `test_file_office_preview_chain`。
+- **前端预览弹窗与生命周期（P1/P2）**：`src/api/system/file.ts` 新增 `OfficeBlock`/`OfficeSheet`/`OfficeSlide`/`OfficePreviewResult` 类型与 `previewOfficeFile(fileName, signal?)`；`src/views/system/file/index.vue` 预览列新增 Office 入口与结构化弹窗（docx 标题/段落/列表/表格，xlsx 多工作表 `el-tabs` + 首行表头 + 横向滚动，pptx 幻灯片卡片，截断 alert/空态），与 PDF/TXT 共用 `previewGuard` 最新票据、`previewController` AbortController 与 `onBeforeUnmount` 清理，打开任一预览先收起其它，失败/空 data 关闭并清 loading；`extOptions`/`extToMime`/`extTagType` 纳入 pptx；i18n zh-CN/en-US 新增 previewOffice/officePreviewTruncated/officePreviewFailed/office/slide/noContent/ariaLabel；新增 `officePreviewLifecycle.test.ts`（4 用例）并更新文件 API/守卫/PDF 生命周期测试与 `el-tabs` 桩。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all`、`cargo clippy --lib --bins --tests -- -D warnings` 通过；`cargo test --lib common::office_preview` 6/6、`common::resource_gate` 11/11、`handler::file_handler` 7/7 复跑通过（permission 59/59、docs 1/1、upload 78/78、storage 32/32、settings 45/45、health 14/14 实现记录通过）；`cargo test --no-run` 全测试目标编译通过；`cargo build` 重建成功。
+- 前端验证：目标 5 文件 39/39（`b629_vue_file_tests.log`）；i18n 5 文件 72/72；`npm run typecheck`、`npm run lint` 通过；变更文件 Prettier 格式化；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全通过（入口 `static/js/index-tJ5keAle.js`、`.map=0`、1077 文件）。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b629_probe.py` 25/25 PASS（docx/xlsx/pptx 解析、损坏 400、legacy 400、缺失 404、路径穿越 400、513 条目 ZIP 413、资源闸指标、嵌入入口、上传清理）；探针后清理探针库并恢复 8080 服务 `/health` UP；静态审计 view 151/151、perm 175/301 与 540 键、OpenAPI 335/431/381 欠账 93、ts-export 89/89 通过；按规则只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b628：高级筛选方案另存（跨设备个人列表筛选视图）
 
 ### 修复与增强：复用用户偏好扩展 JSON 实现个人筛选方案保存/覆盖/应用/删除与顶栏菜单自动接线

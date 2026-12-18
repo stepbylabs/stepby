@@ -1013,3 +1013,26 @@
 - 运行态：新二进制以独立探针库在 `127.0.0.1:18080` 启动运行 `_logs/b628_probe.py` 23/23 PASS（登录/偏好基线/空列表/保存过滤 query/同名覆盖保留 id/按 id 改名/7 类非法输入 400/多页方案/列表/删除与重复删除 404/偏好与 `tourSeenVersion` 不变/未登录 401/清理/嵌入 `/` 与入口 JS 200）；探针后删除探针库并恢复 8080 服务 `/health` UP。
 - 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 前端 175 键/301 引用点、后端 539 有效键通过；`openapi_route_audit.py` 334/430/380 欠账 93 不扩大；`ts_export_audit.py` 通过；盘点（实体 69 / views 135 / 菜单 264 不变；API 导出函数当前解析 387、OpenAPI 声明 430/运行面 380 较 b627 各 +3）。
 - 文档门禁与悬挂审计：提交前 `run-gates.py --only doc` 7 PASS / 0 FAIL / 0 UNRUN 与 11 项手工守卫全部 EXIT=0（以 `_logs/b628_*` 为准）；`dangling_audit.py` 提交前后核查并处理新增悬挂（如有）；三仓 clean、根仓子模块指针一致；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b628.md`。
+
+## 38. b629 全链路核查优化方案与 Office 文档在线预览（docx/xlsx/pptx）
+
+### 38.1 未完成项复核与方案取舍
+
+- b628 的 `sys_user_pref.extra.filterSchemes` 筛选方案 CRUD、校验白名单、写闸、Navbar 菜单与 `useCrudTable` 上下文接线逐条复核未回退；b627 代理、b626 OAuth 发起者绑定、b625 解锁契约保持。
+- b628 §7 剩余 P2 候选为链路追踪、国密/全链路加密、Office 在线预览、通用异步大导出、团队共享筛选视图；复核后选择**Office 在线预览**：仓库已有 `calamine`/`zip`/`quick-xml` 依赖，上传白名单已有 `doc/docx/xls/xlsx`，无需数据库迁移或外部转换服务即可真实闭环；其余项继续独立立项。
+- 现状缺口：文件管理页预览仅支持图片/PDF/TXT，上传白名单虽允许 `doc/docx/xls/xlsx` 但 Office 文档只能下载无法在线查看。
+- 方案比较：A 接入 LibreOffice/OnlyOffice 转换服务（需外部进程/容器、文件外发与临时目录治理，成本高，否决）；B 前端 JS 解析（体积大、资源上限不可控，否决）；C 后端 Rust 原生 OOXML 解析为结构化 JSON（docx/pptx 用 `quick-xml`，xlsx 用 `calamine`）+ 存储有界读取 + `spawn_blocking` + 重资源闸 + 前端预览弹窗（采纳）。
+- 方案边界：只支持现代 OOXML `.docx/.xlsx/.pptx`；legacy `.doc/.xls` 明确返回 400 不支持并继续仅下载，不做假转换/占位；`pptx` 纳入通用上传白名单；预览接口沿用 `system:file:download` 权限并纳入 `HeavyEntry::FileOfficePreview`。
+
+### 38.2 落地与横向检索
+
+- 后端：新增 `src/common/office_preview.rs`（docx 段落/标题/列表/表格/实体、xlsx `worksheet_cells_reader` 多表与日期格式、pptx `presentation.xml`+rels 顺序与缺失发现；归档条目 ≤512 / 单条 16MB / 总 32MB / 文本 60,000 字符 / docx 300 块 100×30 / xlsx 8 表 200 行 50 列 8000 格 1000 字符 / pptx 60 页 30 段；截断 `truncated=true`；损坏 fail-closed 400、超限 413；6 个单测）；`StorageBackend::read_limited` 贯通 Local（`File::take(max+1)` 防 TOCTOU、413 映射）/S3（限长响应、缺失 None）/Traced/Hot/MockBackend，`s3.rs` 内容类型补 `pptx`；`handler/file_handler.rs` 新增 `FilePreviewQuery` 与 `GET /system/file/preview`（名称校验→扩展名白名单→取重资源闸→`read_limited` 16MB→`spawn_blocking` 解析→`AjaxResult`）；`file_router.rs` 注册、`permission.rs` 映射 `system:file:download` 并更新单测（59/59）、`docs.rs` 注册 OpenAPI；`resource_gate.rs` 新增 `FileOfficePreview`（ENTRY_COUNT=20、label `file:office-preview`、permits=2、index=19、接线反查 `spawn_blocking(move || {`）；`config.toml`/`config.toml.example`/`settings.rs default_common_allowed_exts()` 增加 `pptx`（既有 ZIP magic 已覆盖）；双语 locale 新增 5 个 preview 错误键；修复 `sys_oauth_handler.rs` 测试 `manual_contains` 预存 clippy 问题；`integration_tests/file_common.rs` 新增 `test_file_office_preview_chain`。
+- 前端：`api/system/file.ts` 新增 `OfficePreviewResult` 系列类型与 `previewOfficeFile(fileName, signal?)`（GET `/system/file/preview`、`LONG_TASK_TIMEOUT`、支持 AbortSignal）；`views/system/file/index.vue` 预览列新增 `isOffice` 可点击/键盘入口与 Office 弹窗（docx 标题/段落/列表/表格，xlsx 多工作表 el-tabs + 首行表头 + 横向滚动 + 越界回退，pptx 幻灯片卡片，截断 alert 与空态），与 PDF/TXT 共用 `previewGuard` 最新票据、`previewController` 取消与 `onBeforeUnmount` 清理，打开任一预览先收起其它，失败/空 data 关闭并收尾 loading；`extOptions`/`extToMime`/`extTagType` 纳入 pptx；i18n zh-CN/en-US `tool.ts` 新增 previewOffice/truncated/failed/sheet/slide/noContent/ariaLabel；目标 5 文件 39/39、i18n 72/72、typecheck/eslint/prettier/build 四连通过（1077 文件、入口 `index-tJ5keAle.js`、`.map=0`）。
+- 文档/配方：新增 `docs/optimization/admin-console-audit-2026-12-18-b629.md`；`CHANGELOG.md` 增补 b629；`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 增补 Office 预览验证口径。
+
+### 38.3 验证结果
+
+- 后端：`cargo fmt --all`、`cargo clippy --lib --bins --tests -- -D warnings` 通过；目标单测 `common::office_preview` 6/6、`common::resource_gate` 11/11、`handler::file_handler` 7/7 复跑通过（另有 permission 59/59、docs 1/1、upload 78/78、storage 32/32、settings 45/45、health 14/14）；`cargo test --no-run` 全测试目标编译通过（`_logs/b629_cargo_test_norun.log`）；`cargo build` 重建成功。
+- 运行态：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b629_probe.py` 25/25 PASS（登录、未登录 401、docx 结构含 heading/paragraph/list/table/实体、xlsx 多表与数值、pptx rels 幻灯片顺序、损坏 400、legacy doc 400 unsupported、缺失 404、路径穿越 400、513 条目 ZIP 413、`/metrics` 含 `file:office-preview`、嵌入入口 JS 200、上传文件清理）；探针后删除探针库并恢复 8080 新服务 `/health` status/db/redis 全 UP。
+- 静态审计：`view_reachability_scan.py` 151/151、孤儿 0、断链 0；`perm_key_audit.py` 前端 175 键/301 引用点、后端 540 键通过；`openapi_route_audit.py` 文档出口 335 / 声明 431 / 运行面 381、基线欠账 93 不扩大；`ts_export_audit.py` 89/89/89/89 通过。
+- 文档门禁与悬挂审计：`run-gates.py --only doc` PASS 7/7（537s，`_logs/b629_gates_doc.log`）；11 项手工守卫全部 EXIT=0（含 `doc_num_guard.py` 同步 AGENTS.md 为 20 入口/32 接线点，`_logs/b629_manual_guards.log`）；提交前 `dangling_audit.py` 合计 44 枚基线无新增，提交后按 lint-staged 备份归档流程更新归档引用与基线并复跑审计通过；三仓 clean、根仓子模块指针与两个子仓 HEAD 一致；ignored `_logs` 不提交；按规则本轮只测变化/影响面，未执行全量测试。详细方案与逐表/逐界面/中间层/对标记录见 `docs/optimization/admin-console-audit-2026-12-18-b629.md`。
