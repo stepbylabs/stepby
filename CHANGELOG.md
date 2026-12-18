@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b621：OAuth 待绑定身份时窗确认与会话边界观测/遥测清理治理
+
+### 修复与增强：登录后待绑定第三方身份确认、handoff TTL 与登出会话态清理
+
+- **待绑定 OAuth handoff 无时窗、无当前账号确认、登出不清理**（P1 会话安全）：`utils/oauth.ts` 的 `oauth_pending_handoff` 由裸 handoff 改为 `{handoff, savedAt}` JSON（10 分钟 TTL，旧版无时间戳裸字符串/损坏 JSON/空字段/系统时钟回拨一律按失效处理并删除，保留 b511“删除成功且二次读空才交出”的一次性语义），新增导出 `clearPendingHandoff()`；`views/login.vue` 的 `afterLoginSuccess()` 不再拿到 handoff 就静默 `bindOauth`，改为 `ElMessageBox.confirm` 显示刚登录账号名请求确认，确认后才后台绑定并提示成功、取消则丢弃并提示已忽略，确认框关闭前保持 `loading` 占位防重复提交，确认/取消/绑定失败均继续 `navigateAfterLogin()`；`store/modules/user.ts::clearLocalSession()` 调 `clearPendingHandoff()` 覆盖远程登出/超时/401 确认/跨页签 session-ended/换号；`i18n/locales/zh-CN/auth.ts` 与 `en-US/auth.ts` 对称新增 3 个 `oauth.tip.*` 键。共享浏览器上 A 发起授权后未完成登录，B 用密码/通行密钥登录不再把 A 的第三方身份静默绑到 B 账号。
+- **问题监控列表跨账号残留**（P1 会话隔离）：`clearLocalSession()` 新增调用 `errorHub.clear()`，清空模块级问题列表/刷新定时器/错误计数并通知订阅者，下一个登录账号不再在 ErrorMonitor 看到上个账号的前端错误记录。
+- **前端错误遥测缓冲跨账号污染与去重残留**（P2 会话隔离）：`utils/frontendErrorReporter.ts` 新增导出 `resetFrontendErrorReporterSession()`（清 `flushTimer`、`buffer`、`lastVitalValues` 与 `reportedAssets`，`__testables.reset()` 复用同一实现），并挂入 `clearLocalSession()`；账号 A 登出后 2 秒内 B 登录不会把 A 留存的错误/性能条目以 B 的 token 上报到 `sys_frontend_error`，资源失败去重表也不再吞掉 B 会话的同名资源失败。
+
+### 测试脚本与文档
+
+- 扩展 4 个测试文件：`src/utils/oauth.test.ts`（10 用例：TTL 边界/超期删除/时钟回拨拒绝/旧裸格式拒绝/损坏 JSON/空 handoff/clearPendingHandoff）、`src/views/login.captcha.test.ts`（6 用例，新增确认后绑定/取消不绑定并继续导航/确认期间 loading 防重入）、`src/store/modules/user.test.ts`（27 用例，远程登出与跨页签 session-ended 均断言三项清理调用）、`src/utils/frontendErrorReporter.test.ts`（18 用例，新增会话复位不借新 token 上报与去重表复位）；变化/影响面 12 个测试文件 **131 passed / 0 failed**；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DZINCP5n.js`）；后端无源码改动；3 路由探针 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b621.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §30；三项静态审计（视图 151/151 可达、权限 175 键/301 引用点命中后端 535、OpenAPI 331/427/378 欠账 93 不扩大）、文档门禁 7 PASS、11 项手工守卫全部 EXIT=0，`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新（archived 400 枚、既有 43 枚均在基线、0 新增）。
+
 ## 2026-12-18 — b620：账号作用域本地状态隔离与会话边界请求防重复账本治理
 
 ### 修复与增强：同浏览器多账号本地状态隔离与会话边界请求账本

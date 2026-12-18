@@ -817,3 +817,29 @@
 - 目标/影响面：账号分区/公告/引导守卫/请求重登/持久化守卫/请求系列/用户会话/布局守卫等 25 个测试文件 241 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier 检查/修复完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1075 文件、`.map=0`、入口 `static/js/index-Z2FITtNA.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b620.md` §9。
+
+
+## 30. b621 全链路核查优化方案与 OAuth 待绑定身份确认/会话边界观测清理治理
+
+### 30.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图以当前源码解析重新生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对登录/OAuth、请求/错误中心/遥测、会话与状态层、API/上传下载/实时跨页签/共享组件/路由权限及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b621.md`。
+- 未完成项复核：b620 的导览本地镜像与公告关闭记录按账号分区、公告卸载判活、请求防重复账本 `sessionObj` 会话边界清理均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族（待绑定 OAuth 身份消费边界 + 会话边界本地观测/遥测清理）：① `oauth_pending_handoff` 永久存裸 handoff，`takePendingHandoff()` 无时间窗；共享浏览器上 A 发起第三方授权后未完成登录，B 用密码或通行密钥登录成功时 `afterLoginSuccess()` 直接静默 `bindOauth()`，把 A 的第三方身份绑到 B 的账号（A 之后用第三方登录会进入 B 账号），且 `clearLocalSession()` 也未清该键；② `errorHub` 为模块级单例，`clearLocalSession()` 未清空，B 登录后仍在 ErrorMonitor 看到 A 的前端错误；③ `frontendErrorReporter` 模块级 buffer/2s 定时器/lastVitalValues/reportedAssets 未随会话复位，A 登出后 2 秒内 B 登录会把 A 缓冲的错误/性能条目以 B token 上报到 `sys_frontend_error`，资源去重表还会吞掉 B 会话同名资源失败。
+- 方案比较：① 待绑定 handoff：方案 A 只加 TTL（挡不住时窗内 B 登录误绑，旧裸字符串也无从判龄），否决；方案 B 改 `{handoff, savedAt}` JSON + 10 分钟 TTL + 旧格式/损坏/时钟回拨拒绝 + 登录成功弹当前账号确认（确认才绑定、取消丢弃）+ `clearLocalSession` 清 handoff，采纳；方案 C 后端给 handoff 绑定发起者/IP/登录意图并下发预览信息（需改表改流程，且无登录态发起场景仍须确认归属，列后续可选加固），不取。② errorHub：方案 A 仅重建布局组件（模块级列表仍在），否决；方案 B `clearLocalSession()` 调 `errorHub.clear()` 清空，采用。③ 遥测缓冲：方案 A 仅 flush 时校验 token（已取出条目与去重表仍残留），否决；方案 B 导出 `resetFrontendErrorReporterSession()` 在 `clearLocalSession()` 清 buffer/定时器/lastVitalValues/reportedAssets，采用。
+- 横向检索（四维度）：同一判据——`oauth_pending_handoff` 字面量仅属 `utils/oauth.ts`，`stashPendingHandoff` 仅 `oauthlogin.vue` 调用，`takePendingHandoff` 仅 `login.vue::afterLoginSuccess` 调用（密码与 Passkey 共用），`clearPendingHandoff` 仅 `clearLocalSession` 调用；模块级会话态核对 `errorHub`（唯一 clear 纳入登出）、`frontendErrorReporter`（唯一 reset 纳入登出，测试复位复用同一函数），`apiCache`/`swCache`/capture/notification/notice/searchPersistence/settings/layout/dashboard 已有边界清理；同一入口——密码登录与 Passkey 登录统一走 `afterLoginSuccess()`，确认弹窗期间保持 `loading` 防重入；同一渲染分支——`ElMessageBox.confirm` 复用全局弹窗与中英 i18n，无自定义确认框；共享工具全部调用方——`clearLocalSession()` 覆盖远程登出/`logOut`/超时/401 确认/跨页签 session-ended/换号，`user.test.ts` 以 3 组断言钉住调用次数。受影响 12 个测试文件 131 tests 全绿。
+
+### 30.2 落地与横向检索
+
+- `stepby-vue/src/utils/oauth.ts`：JSON 存档 `{handoff, savedAt}` + `PENDING_HANDOFF_TTL_MS=10*60*1000` + 旧格式/时钟回拨拒绝 + `clearPendingHandoff()`；保留 b511 一次性消费语义。
+- `stepby-vue/src/views/login.vue`：`afterLoginSuccess()` 当前账号确认弹窗，确认/取消/绑定失败均继续导航，确认期间 `loading` 占位；`navigateAfterLogin()` 抽取保持原 redirect 校验与后端协议整页跳转。
+- `stepby-vue/src/store/modules/user.ts`：`clearLocalSession()` 新增 `clearPendingHandoff()`、`errorHub.clear()`、`resetFrontendErrorReporterSession()`。
+- `stepby-vue/src/utils/frontendErrorReporter.ts`：新增 `resetFrontendErrorReporterSession()` 清 buffer/定时器/生命指标去重/资源去重表。
+- `stepby-vue/src/i18n/locales/zh-CN/auth.ts` + `en-US/auth.ts`：新增 `oauth.tip.pendingBindConfirmTitle`、`pendingBindConfirm`、`pendingBindDiscarded`。
+- 测试：`oauth.test.ts`（10）、`login.captcha.test.ts`（6）、`user.test.ts`（27）、`frontendErrorReporter.test.ts`（18）；变化/影响面 12 文件 131 passed / 0 failed。
+
+### 30.3 验证结果
+
+- 目标/影响面：12 个测试文件 131 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DZINCP5n.js`）。后端无生产源码改动。
+- 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `6544b91...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `84ed809...`（archived 400 枚、既有 43 枚均在基线、0 新增）；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b621.md` §9。
