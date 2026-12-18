@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T16:18:05Z",
+  "generatedAt": "2026-12-18T16:21:05Z",
   "repos": {
     "": [
       {
@@ -28,6 +28,13 @@
         "short": "d95b205",
         "date": "2026-12-15T07:32:38+08:00",
         "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "1923a340a1896251ba5451bfd0078a7cf86b3d4b",
+        "short": "1923a34",
+        "date": "2026-12-19T00:16:26+08:00",
+        "subject": "docs(b627): nginx/helm proxy parity, audit ledger and changelog",
         "ancestorOfHead": false
       },
       {
@@ -1200,6 +1207,7 @@
     "dcb3fc14fca5135a09bc352ace2e56be3aa1d498": "b623 成功前端提交 fd41c1b9ee0fa074f334887d11b6a59edbcd6abd 时 lint-staged 留下的备份 dcb3fc14fca5135a09bc352ace2e56be3aa1d498（WIP on main）：git rev-parse dcb3fc1^{tree}=c4a75b4cb32f03f66de2d5e192ef24abee009e15 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only dcb3fc1 fd41c1b 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip f34f1bbf0d10456de232659ac5a6ca0fa58872c5 与本枚为父生成归档包装 f29d68312cf4535dd17c4bc00dd867092e6abddf，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚、包装均可达。",
     "889d98cf37f8825b2fbe34421edcb97bc693fcb6": "b624 成功前端提交 4e3dd16989acf4c458c6471a2476687f9f98844a 时 lint-staged 留下的备份 889d98cf37f8825b2fbe34421edcb97bc693fcb6（WIP on main）：git rev-parse 889d98c^{tree}=71dc15a38c5d1d7818fc9f135afc59d7fb9a86ab 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 889d98c 4e3dd16 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip f29d68312cf4535dd17c4bc00dd867092e6abddf 与本枚为父生成归档包装 b5626ef0effbfde3a18ad324c89ea672aeac3a4d，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚、包装均可达。",
     "14f83354bef0a91e7cce571aeb9d4f40b8661375": "b625 成功前端提交 b01c56e430864e889cbb8d907ef7b98162887a6d 时 lint-staged 留下的备份 14f83354bef0a91e7cce571aeb9d4f40b8661375（WIP on main）：git rev-parse 14f8335^{tree}=5a358750e2058493c030483a467935058f0a9e70 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 14f8335 b01c56e 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip b5626ef0effbfde3a18ad324c89ea672aeac3a4d 与本枚为父生成归档包装 af84a5a5907fad716eaf431948b03889e1290555，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚、包装均可达。",
-    "a89832306fcf92e3e5458cd87d03038b7d16b55c": "b627 提交 stepby-vue（96c3c0d893715417056801f475d5f19938c91fc8）时 lint-staged 留下的备份 a89832306fcf92e3e5458cd87d03038b7d16b55c（WIP on main: b01c56e）：git rev-parse a898323^{tree}=af664ccb49642a5ae9c64703fdf06d3f86f01fbf 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only a898323 96c3c0d 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip af84a5a5907fad716eaf431948b03889e1290555 与本枚为父生成归档包装 0b9151c0384eff1fe7197fdeadb32733af1f6f9a，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "a89832306fcf92e3e5458cd87d03038b7d16b55c": "b627 提交 stepby-vue（96c3c0d893715417056801f475d5f19938c91fc8）时 lint-staged 留下的备份 a89832306fcf92e3e5458cd87d03038b7d16b55c（WIP on main: b01c56e）：git rev-parse a898323^{tree}=af664ccb49642a5ae9c64703fdf06d3f86f01fbf 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only a898323 96c3c0d 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip af84a5a5907fad716eaf431948b03889e1290555 与本枚为父生成归档包装 0b9151c0384eff1fe7197fdeadb32733af1f6f9a，refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "1923a340a1896251ba5451bfd0078a7cf86b3d4b": "b627 根仓首次提交 1923a340a1896251ba5451bfd0078a7cf86b3d4b 因补入 lint-staged 备份归档证据与 dangling 基线更新而 amend 为 b5770f997b640ad4bbbdabaa428c8334bec778ec；git diff --name-only 1923a34 b5770f9 仅 docs/optimization 下三份文件（b627 方案、主台账、悬挂基线）且 git ls-tree 核对旧提交无独有文件，旧提交的部署配置、CHANGELOG、子模块指针与台账正文均完整落地最终提交，无独有内容缺失。"
   }
 }
