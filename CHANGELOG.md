@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b626：OAuth state/handoff 发起者绑定与共享 Cookie 工具治理
+
+### 修复与增强：OAuth 跳转一次性凭据绑定发起浏览器与发起 IP，防登录 CSRF 与绑定劫持
+
+- **OAuth `state` 无发起者绑定（P1 登录 CSRF）**：`state` 原为 URL 承载的一次性 Redis 值，回调只校验存在即消费，攻击者可将自己的 `state` 诱导受害者回调消费造成登录/授权错绑。现 `begin_oauth` 同时生成 32 位 state 与 state nonce，共享存储只保存 `browser_nonce_hash`（SHA-256 摘要）与 `initiator_ip`；响应下发 HttpOnly、SameSite=Lax、Path=/ 的 `stepby_oauth_state` Cookie（https 加 Secure）；`oauth_callback` 必须由同一浏览器携带该 Cookie 且来源 IP 一致才放行，失败 WARN 且不消费 state，通过后原子读取并删除。
+- **OAuth `handoff` 可被诱导绑定（P1 绑定劫持）**：`handoff` 原为 `/oauth-login?handoff=...` 一次性 bearer，已登录账号拿到即可绑定。现 `issue_handoff` 同步生成 bind nonce，共享存储只存摘要与发起 IP，NeedBind 响应下发 HttpOnly `stepby_oauth_handoff` Cookie；`bind_oauth` 校验 Cookie nonce 摘要与发起 IP，通过后原子消费一次性 handoff 再落 `sys_oauth_user`，成功清 Cookie，缺失/错误 Cookie、IP 不一致与旧格式均返回 `handoff_invalid` 且不消费不落库。
+- **失败不消费与旧格式 fail-closed（P2）**：state/handoff 校验统一为“非破坏读 → 解析 → 绑定校验 → 通过后 `read_and_delete_redis_string` 原子消费并逐字比对返回值”；旧格式 JSON 缺 `browser_nonce_hash`/`initiator_ip` 反序列化失败直接无效；失败日志不输出 nonce 或凭据明文。
+- **共享 Cookie 工具收敛（P2）**：新增 `stepby-axum/src/utils/cookie.rs`（`cookie_value` 多行 Cookie 头/引号/空值解析、`build_cookie`、`build_clear_cookie` + 3 单测），`sso_handler.rs` 删除私有 `cookie_value` 改为复用；`random_token` 改用 `Uniform` 均匀抽样。
+- **部署边界记录**：`nginx.conf` 无独立 `/oauth2/` 反代、默认回调地址为 `${scheme}://${host}/oauth2/callback`，嵌入式同源部署可用；分离部署需为 provider 配置显式 `redirect_uri`（如带 `/prod-api` 前缀）或补反代 location，本轮只记录不改部署文件。
+
+### 测试脚本与文档
+
+- 后端新增/更新测试：async 迁移库+LocalStore 回归 `oauth_state_and_handoff_require_initiating_browser_and_ip` 覆盖 state/handoff 缺失或错误 Cookie、错 IP、旧格式拒绝且不消费、正主消费/绑定、重放拒绝；纯单测 `binding_matches_requires_cookie_digest_and_ip`；形状锁与 b569 迁移库测试同步新字段/新签名；`src/integration_tests/sys_oauth.rs` 追加需 Redis 的 `test_oauth_state_and_handoff_require_browser_cookie_and_ip`（本机 6379 不可达仅编译校验）。
+- 验证：`cargo fmt --check`、`cargo clippy --lib -- -D warnings`、`cargo build` 通过；lib 单测 `utils::cookie` 3/3、`handler::sys_oauth_handler` 2/2、`handler::sso_handler` 5/5、`service::sys_oauth_service` 23/23；运行态探针验证 Set-Cookie 属性、缺失/错误 Cookie、IP 不一致、旧格式、正主绑定与重放全部符合预期，探针 provider/绑定/共享键/日志/审计计数已清理；按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b626.md`（69 表→前端、135 视图→实体表操作级记录、中间层专项、11 能力域对标、优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §35；`stepby-axum/docs/testing-guide.md` 补 OAuth state/handoff 浏览器绑定与同浏览器上下文测试说明。
+
 ## 2026-12-18 — b625：锁屏解锁返回码契约、提示层级与遗留哈希升级治理
 
 ### 修复与增强：解锁链统一“凭据错误 400 / 会话失效 401”，锁屏提示改走 EP 弹层池

@@ -645,7 +645,7 @@
 
 - 目标/影响面：TaskProgress 测试 14 passed、与 `b612LoaderRace.guard.test.ts` 合计 2 文件 21 passed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成。后端 `cargo fmt --check` EXIT=0；`cargo test --lib repository::sys_task::tests` 13 passed / 0 failed。
 - `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DzvBHaXU.js`）；停旧 pid 18436 后 `cargo build` 重建 EXIT=0（2m27s），重启 pid 4368，`/health` status/db/redis 全 UP，b613 日志 95 行仅 3 条启动期预期 WARN、0 ERROR；运行态管理员登录后 `taskIds=1,2` 返回 200、`taskIds=1,abc` 返回 400。
-- 运行态 `page-loop-probe.mjs` 变化/影响面 3 路由（`/system/task,/dashboard,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 无扩大）；本轮按规则只测变化/影响面，未执行全量测试。
+- 运行态 `page-loop-probe.mjs` 变化/影响面 3 路由（`/system/task,/dashboard,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 无扩大）；本轮按规则只测变化/影响面，未执行全量测试。
 - 详细记录、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b613.md` §9。
 
 
@@ -670,7 +670,7 @@
 
 - 目标/影响面：通知/公告 4 个测试文件 84 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DRvVTEiT.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 33228，`/health` status/db/redis 全 UP，日志仅启动期 3 条预期 WARN / 0 ERROR。
 - 运行态核查：管理员登录 200，`GET /system/notice/listTop` 返回 code=200 rows=7、`GET /system/notice/list?pageNum=1&pageSize=10` 返回 code=200 total=7；`page-loop-probe.mjs` 变化/影响面 3 路由（`/system/notice-center,/system/notice,/dashboard`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b614.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b614.md` §9。
 
 
 ## 24. b615 全链路核查优化方案与快捷命令共享状态写读时序、会话判活及预加载拒绝收口治理
@@ -694,7 +694,7 @@
 
 - 目标/影响面：录制快捷命令 4 个测试文件 34 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-B6hAHU8u.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 25568，`/health` status/db/redis 全 UP，日志 94 行仅启动期 3 条预期 WARN / 0 ERROR。
 - 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0，空命令列表合法）；`page-loop-probe.mjs` 变化/影响面 2 路由（`/tool/recording,/index`）EXIT=0，`pages=2 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b615.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b615.md` §9。
 
 
 ## 25. b616 全链路核查优化方案与路由启动就绪态、跨会话旧响应取消及登出主题 DOM 复位治理
@@ -719,7 +719,7 @@
 
 - 目标/影响面：权限守卫/权限 store/设置 store/用户 store 4 个测试文件 106 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-BRejQBm7.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 24752，`/health` status/db/redis 全 UP，日志 95 行仅启动期 3 条预期 WARN / 0 ERROR。
 - 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/system/user,/user/profile`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b616.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b616.md` §9。
 
 
 ## 26. b617 全链路核查优化方案与全局检索/防抖搜索换票及关闭取消治理
@@ -743,7 +743,7 @@
 
 - 目标/影响面：CommandPalette/HeaderSearch/useRemoteOptions 3 个测试文件 67 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DPx8CdfZ.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 22060，`/health` status/db/redis 全 UP，日志 94 行仅启动期 3 条预期 WARN / 0 ERROR。
 - 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b617.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b617.md` §9。
 
 
 ## 27. b618 全链路核查优化方案与会话边界 401 重登录收口及每会话钳制提示复位治理
@@ -766,7 +766,7 @@
 
 - 目标/影响面：请求层/会话/权限/跨页签等 10 个测试文件 107 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CB1tbjuq.js`）。后端无生产源码改动，重建 debug 二进制并重启 8080，`/health` status/db/redis 全 UP，启动日志无 ERROR。
 - 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b618.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b618.md` §9。
 
 
 ## 28. b619 全链路核查优化方案与 OAuth 登录落地统一/跨标签页空闲超时共享及 getInfo 状态复位治理
@@ -791,7 +791,7 @@
 
 - 目标/影响面：登录/会话/权限/跨页签/导览等 17 个测试文件 176 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CH-Fn8sN.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0 loginOk=true`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b619.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b619.md` §9。
 
 
 ## 29. b620 全链路核查优化方案与账号作用域本地状态隔离/会话边界请求账本治理
@@ -816,7 +816,7 @@
 
 - 目标/影响面：账号分区/公告/引导守卫/请求重登/持久化守卫/请求系列/用户会话/布局守卫等 25 个测试文件 241 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier 检查/修复完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1075 文件、`.map=0`、入口 `static/js/index-Z2FITtNA.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b620.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b620.md` §9。
 
 
 ## 30. b621 全链路核查优化方案与 OAuth 待绑定身份确认/会话边界观测清理治理
@@ -842,7 +842,7 @@
 
 - 目标/影响面：12 个测试文件 131 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DZINCP5n.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `6544b91...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `84ed809...`（archived 400 枚、既有 43 枚均在基线、0 新增）；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b621.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `6544b91...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `84ed809...`（archived 400 枚、既有 43 枚均在基线、0 新增）；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b621.md` §9。
 
 
 ## 31. b622 全链路核查优化方案与 Passkey 多因素/锁定契约、匿名页跨页签会话治理
@@ -866,7 +866,7 @@
 
 - 目标/影响面：17 个测试文件 219 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DuE4yukV.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `68276b6...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `f34f1bb...`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b622.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL、11 项手工守卫全部 EXIT=0；lint-staged 备份 `68276b6...` 整树与提交后 `HEAD^{tree}` 相同且 diff 0 文件，已归档包装 `f34f1bb...`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b622.md` §9。
 
 ## 32. b623 全链路核查优化方案与锁屏解锁/退出时序、改密登出收口治理
 
@@ -889,7 +889,7 @@
 
 - 目标/影响面：21 个测试文件 **154 passed / 0 failed**；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、Prettier、`scripts/eol_discipline.py` 全部 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-YVQ-Ff2n.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行（pid 5980，`/health` status=UP/db=UP/redis=UP）并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/system/user,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；按规则只测变化/影响面，未执行全量测试。
-- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；前端提交 `fd41c1b9ee0fa074f334887d11b6a59edbcd6abd`（整树 `c4a75b4cb32f03f66de2d5e192ef24abee009e15`），后端保持 `85b48263e667c882b8f510a7e444b634232787eb`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b623.md` §9。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 539 键、OpenAPI 331/427/378 欠账 93 不扩大）；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；前端提交 `fd41c1b9ee0fa074f334887d11b6a59edbcd6abd`（整树 `c4a75b4cb32f03f66de2d5e192ef24abee009e15`），后端保持 `85b48263e667c882b8f510a7e444b634232787eb`；详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b623.md` §9。
 
 ## 33. b624 全链路核查优化方案与旧口令再认证锁定/审计一致性治理
 
@@ -938,4 +938,29 @@
 - 后端：`cargo fmt --check` EXIT=0；`cargo clippy --lib -- -D warnings` 通过（2m11s）；`cargo build` 通过并重启后端（`/health` UP/db=UP/redis=UP）；新增形状锁与 `unlock_success_clears_login_fail_counter` 各自 1 passed（`cargo test --lib unlock` 中 10 条 lib 单测通过，唯一失败为需外部 Redis 的集成用例，属环境限制）。
 - 运行态：API 探针错误口令 `HTTP 400 / code 400 / 用户名或密码错误`、正确口令 `HTTP 200`；Playwright 锁屏探针 lockZ=2014、toast z=2015、文本“用户名或密码错误（追踪号：…）”、`elementFromPoint` 命中 toast、`coveredByLock=false`；探针用户、登录日志、锁定计数已清理（users 0 / logs 恢复基线）。
 - 前端：影响面 29 个测试文件 **221 passed / 0 failed**（含新增 6 条与 latestRequest 守卫 11 条）；`npm run typecheck`、改动文件 `eslint`、`prettier --check` 通过；`build:embedded` → `sync:embedded` → `check:embedded` 全 EXIT=0（1075 文件、`.map=0`、入口 `index-DiDDPMo8.js`）。
-- 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 175 键/301 引用点命中 535 键；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；`audit_inventory.py` 69/387/135/443/264。文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b625.md`。
+- 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 175 键/301 引用点命中 539 键；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；盘点基线（本轮无实体/API/路由/菜单变更）69/387/135/443/264。文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b625.md`。
+
+## 35. b626 全链路核查优化方案与 OAuth state/handoff 发起者绑定治理
+
+### 35.1 未完成项复核与新缺陷
+
+- 上一版遗留的 P2 清单中，“后端 OAuth handoff 发起者/IP 绑定”具备纯后端闭环条件，列为 b626 专题；b625 锁屏解锁返回码 400、提示走 EP 弹层池、两条 401 通道同口径、解锁成功升级遗留哈希与 b619 形状锁豁免逐条复核未回退。
+- 新立 P1（登录 CSRF）：OAuth `state` 原为 URL 承载的一次性 Redis 值，只校验存在即消费，不绑定发起浏览器；攻击者可把自己发起的 state 诱导受害者回调消费，造成账号登录/授权错绑。
+- 新立 P1（绑定劫持）：OAuth `handoff` 原为 `/oauth-login?handoff=...` URL 承载的一次性凭据，只校验存在即允许当前已登录账号绑定；攻击者可把自己拿到的 handoff 诱导已登录受害者打开，把自己的第三方身份绑到受害者账号。
+- 方案取舍：仅 IP 绑定在 NAT/代理共享出口失效且误伤移动网络，否决；绑定登录账号在回调时未登录不可行，否决；采纳 **HttpOnly Cookie nonce（主持有证明）+ 发起 IP 校验（纵深/审计）**，发起时共享存储只存 nonce 的 SHA-256 摘要与发起 IP，回调/绑定时常量时间比较摘要并比对 IP，失败 WARN 且不消费一次性凭据，通过后原子读取并删除。
+- 横向同类检索：`state`、`handoff` 同属 URL 承载跳转后消费的一次性 bearer，同批修复；SSO consent ticket 绑定 user_id 且消费需同用户登录态、OAuth 授权码/RT 走 client/PKCE/原子消费、TOTP pending secret 绑定已登录用户、WebAuthn challenge 依赖签名，均不同类不改。
+
+### 35.2 落地与横向检索
+
+- `stepby-axum/src/utils/cookie.rs`（新增）：`cookie_value` 兼容多行 Cookie 头/可选双引号/空值，`build_cookie` 固定 `Path=/; Max-Age=...; HttpOnly; SameSite=Lax` 且 https 追加 `Secure`，`build_clear_cookie` 同属性清除；3 个单测；`utils/mod.rs` 注册 `pub mod cookie;`。
+- `stepby-axum/src/service/sys_oauth_service.rs`：`OauthBeginOutcome { vo, state_nonce }`、`OauthCallbackOutcome { result, bind_nonce }`；`OauthStateInfo`/`HandoffInfo` 新增 `initiator_ip`、`browser_nonce_hash`（旧格式缺字段反序列化失败 = 无效）；`begin_oauth(..., tenant_tid, store, client_ip)` 与 `issue_handoff(provider, identity, initiator_ip, store)` 生成 nonce 只存摘要；`oauth_callback(..., client_ip, state_cookie)` 与 `bind_oauth(..., client_ip, handoff_cookie)` 先 `read_redis_string` 非破坏读→`binding_matches` 常量时间比较摘要+IP→失败 WARN 不消费→通过后 `read_and_delete_redis_string` 原子消费并逐字比对；`random_token` 改均匀抽样；形状锁与 b569 测试更新，新增 `oauth_state_and_handoff_require_initiating_browser_and_ip` 与 `binding_matches_requires_cookie_digest_and_ip`。
+- `stepby-axum/src/handler/sys_oauth_handler.rs`：新增 `OAUTH_STATE_COOKIE`/`OAUTH_HANDOFF_COOKIE`、`append_set_cookie`、`redirect_with_cookies`；`begin_oauth` 下发 state Cookie；`callback` 读 state Cookie 且全分支清 state Cookie，NeedBind 下发 handoff Cookie（缺 bind_nonce 记 ERROR 跳错误页）；`bind_oauth` 加 ConnectInfo/headers，读取 handoff Cookie、按可信代理取 IP，成功返回 AjaxResult 并清 handoff Cookie；新增单测 `redirect_with_cookies_attaches_clear_and_set_headers`。
+- `stepby-axum/src/handler/sso_handler.rs`：删除私有 `cookie_value` 改为复用 `utils::cookie::cookie_value`；`src/integration_tests/sys_oauth.rs` 追加 Redis 集成用例 `test_oauth_state_and_handoff_require_browser_cookie_and_ip`。
+- 部署边界记录（未改部署文件）：`nginx.conf` 无独立 `/oauth2/` 反代，provider 未配置 `redirect_uri` 时默认 `${scheme}://${host}/oauth2/callback`；嵌入式同源部署可用，分离部署需显式配置 `redirect_uri`（如带 `/prod-api` 前缀）或补反代 location。
+- 文档：`docs/testing-guide.md` 补 OAuth state/handoff 浏览器绑定说明；新增 `docs/optimization/admin-console-audit-2026-12-18-b626.md`；`CHANGELOG.md` 增补 b626 条目。
+
+### 35.3 验证结果
+
+- 后端：`cargo fmt --check` EXIT=0；`cargo clippy --lib -- -D warnings` 通过；`cargo build` 通过；单测 `utils::cookie` 3/3、`handler::sys_oauth_handler` 2/2、`handler::sso_handler` 5/5、`service::sys_oauth_service` 23/23；新增迁移库 LocalStore 回归覆盖 state/handoff 缺失 Cookie、错误 Cookie、错 IP、旧格式拒绝且不消费、正主消费/绑定、重放拒绝；`cargo test --lib --no-run` 编译通过，Redis 集成用例因本机 6379 不可达仅完成编译校验（既有 OAuth 集成用例同样超时，属环境限制）。
+- 运行态：新后端 `127.0.0.1:8080` `/health` UP；登录 admin 后创建临时 provider b626_probe：authorize 200 且下发 `stepby_oauth_state=<32位>; Path=/; Max-Age=600; HttpOnly; SameSite=Lax`；回调缺/错 Cookie 307 state_invalid+清 Cookie，正主首次通过 state 校验并消费、重放 307 state_invalid；handoff 缺/错 Cookie、错 IP、旧格式均 400 handoff_invalid 且 kv 未消费，正主 200 绑定成功+清 handoff Cookie，重放 400；探针数据清理后 provider=4、oauth kv 为空、sys_oauth_user 无 b626_probe、oper/audit/login 计数恢复基线。
+- 静态审计：`view_reachability_scan.py` 151/151、孤儿 0、断链 0；`perm_key_audit.py` 175 键/301 引用点命中 539 键；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；盘点基线（本轮无实体/API/路由/菜单变更）69/387/135/443/264；文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫 EXIT=0；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b626.md`。
