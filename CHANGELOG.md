@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b617：全局检索与防抖搜索输入变化立即换票及关闭取消治理
+
+### 修复与增强：全局检索与远程候选防抖竞态
+
+- **CommandPalette 防抖窗口旧响应污染新查询**（P1 可靠性）：`components/CommandPalette/index.vue` 的 `scheduleGlobalSearch()` 在输入变化入口立即 `searchGuard.invalidate()` 并清空旧 `searchResults`/失败态/loading，新词 ≥2 字符才重排 300ms 防抖；新增 `cancelPendingSearch()`，在面板关闭、重开与卸载时清未触发定时器并作废在飞搜索，避免关面板后幽灵请求、旧词结果被 Enter 当作新词命中执行。
+- **HeaderSearch 关闭后继续请求并回填隐藏面板**（P1 可靠性）：`components/HeaderSearch/index.vue` 抽出 `cancelPendingDataSearch()` 统一清定时器 + 作废票据，在 `querySearch`、入口打开/收起、`close`、`onBeforeUnmount` 全部调用；防抖回调收进 `runDataSearch()`，回包判票后追加，异常静默降级不破坏菜单检索结果。
+- **useRemoteOptions 防抖窗口旧关键字响应覆盖新关键字**（P1 竞态）：`composables/useRemoteOptions.ts` 的 `searchDebounced()` 更新关键字并重置防抖后立即 `guard.invalidate()`，旧关键字在飞响应在 300ms 防抖窗口内即失去写权，不再覆盖 `options`/`total`/`truncated` 或提前清 `loading`；告警规则、流程设计器、消息模板、报表订阅 4 个真实消费视图同步受益。
+
+### 测试脚本与文档
+
+- 扩展 `src/components/CommandPalette/index.test.ts`（2 个 b617 行为用例）、`src/components/HeaderSearch/index.test.ts`（1 个 b617 行为用例，el-input 桩补 focus/blur）、`src/composables/useRemoteOptions.test.ts`（1 个 b617 行为用例），3 个文件 67 tests 全绿；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DPx8CdfZ.js`）；后端无源码改动，重建并重启 pid 22060，`/health` status/db/redis 全 UP、启动日志 94 行 3 条预期 WARN / 0 ERROR；3 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b617.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §26；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition（archived 395 枚）。
+
 ## 2026-12-18 — b616：路由启动单飞就绪态、跨会话建权取消与登出主题 DOM 复位治理
 
 ### 修复与增强：会话边界与路由启动链路

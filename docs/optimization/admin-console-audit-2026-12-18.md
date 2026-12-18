@@ -721,3 +721,26 @@
 - 运行态核查：管理员登录 200，`GET /tool/recording-command/list` 返回 code=200（rows=0/data=0）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/system/user,/user/profile`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b616.md` §9。
 
+
+## 26. b617 全链路核查优化方案与全局检索/防抖搜索换票及关闭取消治理
+
+### 26.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b617.md`。
+- 未完成项复核：b616 的路由启动单飞就绪态、跨会话旧身份/旧路由响应取消、登出主题 DOM 复位、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族：① `CommandPalette/index.vue` 的 `scheduleGlobalSearch()` 只清旧定时器并置 loading，未立即 `searchGuard.invalidate()` 也不清旧 `searchResults`；旧词请求在 300ms 防抖窗口内回包仍持最新票，会写旧结果并提前清 loading，`filteredCommands` 把新词本地命中与旧词全局结果拼接，Enter 可执行旧结果；关闭面板也未取消未触发防抖/不作废在飞请求。② `HeaderSearch/index.vue` 的 `close()` 只重置本地状态，不清 `dataSearchTimer`、不作废 `dataSearchGuard`；关闭后定时器仍发三个数据请求，在飞回包仍向已重置 `options` 追加旧用户/角色/字典条目；匿名定时器异步回调缺 catch 有未处理拒绝风险。③ `useRemoteOptions.ts` 的 `searchDebounced()` 更新关键字/重置防抖但未立即 `guard.invalidate()`，`guard.begin()` 要到 300ms 后 `search()` 才执行；旧关键字在飞响应在防抖窗口内仍是最新票，覆盖 `options`/`total`/`truncated` 并提前清 `loading`，影响告警规则、流程设计器、消息模板、报表订阅 4 个真实视图。
+- 方案比较：① CommandPalette：方案 A 只清旧结果不加票据（旧响应仍可覆盖）否决；方案 B 仅关闭清理（输入变化窗口仍在）否决；方案 C 输入变化入口立即换票+清旧结果，显隐切换/卸载共用 `cancelPendingSearch()`，采纳。② HeaderSearch：方案 A 关闭仅清 timer（在飞仍可回填）否决；方案 B 只靠卸载清理（关闭重开同实例仍污染）否决；方案 C 统一 `cancelPendingDataSearch()` 在 querySearch/click/close/unmount 清定时器+票据，数据搜索收进 `runDataSearch()` 判票并捕获异常，采纳。③ useRemoteOptions：方案 A 文本相等判废（同词重输失效）否决；方案 B 输入变化立即 `guard.invalidate()`，保持 `search()` begin 与 `reset()` 语义，采纳；方案 C 每关键字独立 AbortController（改调用契约，收益不抵改造面）否决。
+- 横向检索：全局 `createLatestGuard` 使用点逐一核对（`HeaderSearch`/`CommandPalette`/`useRemoteOptions`/`dict`/`notice`/`taskProgress`/`apiCache`/`recordingCommand`/`useCrudTable`/`useEchartsWidget` 等）；其余 `setTimeout` 防抖点中，定时任务页 cron 预览为同步本地计算，监控轮询走 `useVisiblePolling` 与 latest-ticket；3 个测试文件 67 tests 全绿，未发现同族遗漏。
+
+### 26.2 落地与横向检索
+
+- `stepby-vue/src/components/CommandPalette/index.vue`：新增 `cancelPendingSearch()` 清 `searchTimer` + `searchGuard.invalidate()` + 复位 `searchLoading`；`scheduleGlobalSearch()` 入口立即换票并清 `searchResults`/`searchFailed`/`searchLoading`；`watch(visible)` 打开/关闭与 `onBeforeUnmount` 复用取消逻辑，关闭后不发幽灵请求、重开不继承旧结果。
+- `stepby-vue/src/components/HeaderSearch/index.vue`：新增 `cancelPendingDataSearch()` 并在 `querySearch`、`click` 打开/收起、`close`、`onBeforeUnmount` 调用；防抖回调改为 `runDataSearch(keyword)`，请求成功后判 `isCurrent(ticket)` 再追加，捕获数据搜索异常不破坏菜单检索结果。
+- `stepby-vue/src/composables/useRemoteOptions.ts`：`searchDebounced()` 更新 `keyword`、重置 pending 防抖后立即 `guard.invalidate()`；4 个消费视图（告警规则/流程设计器/消息模板/报表订阅）验证经同一组合子受保护。
+- 测试：`CommandPalette/index.test.ts` 新增 2 个 b617 行为用例；`HeaderSearch/index.test.ts` 新增 1 个 b617 关闭取消用例（el-input 桩补 focus/blur）；`useRemoteOptions.test.ts` 新增 1 个 b617 防抖窗口旧请求不覆盖用例；3 文件 67 tests 全绿。
+
+### 26.3 验证结果
+
+- 目标/影响面：CommandPalette/HeaderSearch/useRemoteOptions 3 个测试文件 67 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DPx8CdfZ.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 22060，`/health` status/db/redis 全 UP，日志 94 行仅启动期 3 条预期 WARN / 0 ERROR。
+- 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b617.md` §9。
