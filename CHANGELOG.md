@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b620：账号作用域本地状态隔离与会话边界请求防重复账本治理
+
+### 修复与增强：同浏览器多账号本地状态隔离与会话边界请求账本
+
+- **新手引导本地镜像跨账号共享**（P1 会话隔离）：新增 `utils/accountScopedStorage.ts` 作为账号作用域本地键唯一实现，`accountScopedKey(base, userId)` 对字符串/数字 id trim 后 `encodeURIComponent`，空值回退 `anonymous`，导出 `TOUR_LOCAL_STORAGE_BASE`/`ANNOUNCEMENT_DISMISS_STORAGE_BASE` 基名常量；`layout/index.vue` 顶层获取 `userStore`，`tourStorageKey` computed 按 `userStore.id` 分区并动态绑定 `<Tour :storage-key="tourStorageKey">`，`resolveTourSeen`/`markTourSeenLocal` 改读写 `tourStorageKey.value`；`views/tool/help/index.vue` 的“重看界面引导”同时清除当前账号分区键与历史无分区旧键 `stepby-layout-tour`。共用浏览器上账号 A 看过引导不再让账号 B 回落 A 的本地镜像而永远看不到自动引导；历史无分区旧键不迁移不读取。
+- **公告横幅关闭记录跨账号共享与卸载未作废在飞请求**（P2 一致性）：`components/AnnouncementBanner/index.vue` 的 `DISMISS_KEY` 改为按 `accountScopedKey(ANNOUNCEMENT_DISMISS_STORAGE_BASE, userStore.id)` 分区的 computed，读取与 `commitIfPersisted` 写入均用 `DISMISS_KEY.value`；新增 `onBeforeUnmount(() => loadGuard.invalidate())` 作废卸载后迟到的公告响应；保留原有时效窗口脏数据保护、后发先回守卫与写失败不假关闭行为。
+- **请求防重复提交账本不随会话边界清理**（P2 会话边界）：`utils/request.ts` 的 `resetSessionRequestState()` 末尾新增 `cache.session.remove('sessionObj')`，登出/超时/401 确认登出/跨页签 session-ended/换号等会话边界一并清除 `sessionStorage` 防重复账本，账号 B 在账号 A 刚提交后的 1s 窗口内提交同 URL 同载荷 POST/PUT 不再在出网前被误判重复提交；原 `sessionObj` 写点与持久化守卫属主约束保持。
+
+### 测试脚本与文档
+
+- 新增 `src/utils/accountScopedStorage.test.ts`（6 个 b620 用例：按账号分区、数字/字符串归一、空/anonymous、特殊字符编码防伪造、不碰撞、静态消费点防回归）；扩展 `src/components/AnnouncementBanner/index.test.ts`（13 个用例，含账号 A 关闭公告不替账号 B 关闭与卸载 invalidate 作废迟到响应）、`src/utils/tourOnce.guard.test.ts`（6 个用例，新增布局/Help 分区静态守卫）、`src/utils/request.relogin.test.ts`（13 个用例，新增 resetSessionRequestState 清 sessionObj）；受影响面 25 个测试文件 241 passed / 0 failed；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1075 文件、`.map=0`、入口 `static/js/index-Z2FITtNA.js`）；后端无源码改动；3 路由探针 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b620.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §29；三项静态审计（视图 151/151 可达、权限 175 键/301 引用点命中后端 535、OpenAPI 331/427/378 欠账 93 不扩大）、文档门禁 7 PASS、11 项手工守卫全部 EXIT=0，`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b619：OAuth 回调登录落地统一与换号清场、跨标签页空闲超时活动共享及 getInfo 密码提示/状态复位治理
 
 ### 修复与增强：登录落地与会话生命周期边界

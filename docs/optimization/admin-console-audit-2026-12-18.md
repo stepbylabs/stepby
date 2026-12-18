@@ -792,3 +792,28 @@
 - 目标/影响面：登录/会话/权限/跨页签/导览等 17 个测试文件 176 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CH-Fn8sN.js`）。后端无生产源码改动。
 - 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0 loginOk=true`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b619.md` §9。
+
+
+## 29. b620 全链路核查优化方案与账号作用域本地状态隔离/会话边界请求账本治理
+
+### 29.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b620.md`。
+- 未完成项复核：b619 的 OAuth 回调统一落地与换号清场、跨标签页空闲超时活动共享、getInfo 密码提示生命周期/无角色权限清理/状态复位与布局导览异步判活均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族（同浏览器多账号本地状态隔离 + 会话边界请求账本）：① `layout/index.vue` 的导览本地镜像键 `stepby-layout-tour` 全浏览器一份且 Tour `storage-key` 静态，账号 A 看过引导后账号 B 服务端偏好为空时回落 A 的本地镜像（`return local`），B 永远看不到自动引导；② `AnnouncementBanner` 的关闭记录键 `announcement-banner-dismissed` 全局一份，A 关闭公告替 B 隐藏且 B 点关闭覆盖 A 记录，组件卸载也未作废在飞公告请求；③ `utils/request.ts` 的防重复提交账本 `sessionObj` 存于 `sessionStorage`，`resetSessionRequestState()` 未清理，同标签页账号 A 刚提交后账号 B 在 1s 窗口内提交同 URL 同载荷会在出网前被误拒为“重复提交”。
+- 方案比较：① 导览镜像：方案 A 登出删键（覆盖不了直接新开页登录 B，且服务端偏好读失败丢本地兜底），否决；方案 B 统一 `accountScopedKey(base, userId)` 分区键（字符串/数字 id trim + encodeURIComponent，空 id 归 anonymous；历史无分区旧键不迁移不读取），布局动态绑定 `storage-key`，Help 重看同时清 scoped/legacy 键，采纳；方案 C 去掉本地镜像只信服务端（网络失败反复弹引导），否决。② 公告关闭记录：方案 A 登出清键（同直接切换账号漏网），否决；方案 B 用同 helper 分区键读写并补 `onBeforeUnmount(() => loadGuard.invalidate())`，采纳；方案 C 新增服务端按用户关闭接口（改表/接口契约，属新功能），不取。③ 请求账本：方案 A 仅登出流程清理（超时/401/跨页签/换号仍漏），否决；方案 B 统一在 `resetSessionRequestState()` 末尾清 `cache.session.remove('sessionObj')`，采纳；方案 C 账本键按 token/user 分区（需改拦截器并处理旧键），本轮取更小的集中会话边界清理。
+- 横向检索（四维度）：同一判据——全仓 `cache.local` 生产读写点逐项核对，`clearLocalSession` 已清搜索条件/用户偏好/布局快照/仪表盘布局/录制状态，最近访问/菜单收藏本来按 `userId` 分键，右工具栏 storageKey 无页面传参，TreePanel `dept-sidebar-width` 仅界面宽度，i18n `language` 登录前共享偏好，`oauth_pending_handoff` 有意跨登录流程一次性凭据，`tags-view-visited` 随 `delAllViews` 清；唯一 helper `accountScopedStorage.ts` 导出两个基名常量禁止再写字面量；同一入口——布局引导读写/本地镜像、Help 重看清理、公告横幅读写/持久化守卫；同一渲染分支——Tour 模板动态 `:storage-key="tourStorageKey"`、公告横幅 `DISMISS_KEY` computed；共享工具全部调用方——`resetSessionRequestState()` 唯一的 `sessionObj` 清理点，`persistResult.guard.test.ts` 验证该字面量键唯一属主 `utils/request.ts`（2 字面量键/3 写点/0 重复来路），未发现其它副本。受影响 25 个测试文件 241 tests 全绿。
+
+### 29.2 落地与横向检索
+
+- `stepby-vue/src/utils/accountScopedStorage.ts`（新增）：`accountScopedKey` 唯一分区实现与 `TOUR_LOCAL_STORAGE_BASE`/`ANNOUNCEMENT_DISMISS_STORAGE_BASE` 常量。
+- `stepby-vue/src/layout/index.vue` + `views/tool/help/index.vue`：顶层 `userStore`、`tourStorageKey` computed 动态绑定 `<Tour :storage-key>`、`resolveTourSeen`/`markTourSeenLocal` 读写 `.value`；Help `replayTour` 同时清当前账号分区键与历史无分区旧键。
+- `stepby-vue/src/components/AnnouncementBanner/index.vue`：`DISMISS_KEY` computed 按账号分区、读取与 `commitIfPersisted` 写入用 `.value`；`onBeforeUnmount` 调 `loadGuard.invalidate()`。
+- `stepby-vue/src/utils/request.ts`：`resetSessionRequestState()` 末尾 `cache.session.remove('sessionObj')`。
+- 测试：新增 `accountScopedStorage.test.ts`（6）；扩展 `AnnouncementBanner/index.test.ts`（13）、`tourOnce.guard.test.ts`（6）、`request.relogin.test.ts`（13）；受影响 25 文件 241 passed / 0 failed。
+
+### 29.3 验证结果
+
+- 目标/影响面：账号分区/公告/引导守卫/请求重登/持久化守卫/请求系列/用户会话/布局守卫等 25 个测试文件 241 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier 检查/修复完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1075 文件、`.map=0`、入口 `static/js/index-Z2FITtNA.js`）。后端无生产源码改动。
+- 运行态核查：后端 8080 保持运行并读取同步后的嵌入产物；`page-loop-probe.mjs` 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细文档门禁、11 项手工守卫、悬挂提交归档与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b620.md` §9。
