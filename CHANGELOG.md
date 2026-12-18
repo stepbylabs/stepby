@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b613：任务进度断线对账、终态保护与任务查询批量精确回查治理
+
+### 修复与增强：实时进度与任务查询
+
+- **WS 断线重连后本地在途任务永久 loading**（P1 可靠性）：`components/TaskProgress/index.vue` 的 `reconcileWithServer` 除合并 `running`/`pending` 开放态快照外，在两态快照均成功后，对本地在途但不在开放态快照里的任务按 `taskIds` 单次精确回查：已终态任务 merge 后触发 30s 自动收走，仍开放任务更新进度，服务端查无则 `removeTask` 移除孤儿条目；`views/system/task/index.vue` 权威列表链路不变。
+- **旧对账快照覆盖终态/新进度与卸载后写 ref**（P1 可靠性）：`mergeTask` 新增终态保护（本地 `success`/`failed` 行拒绝非终态覆盖，对齐后端 `settle_if_open` 终态不可逆）；`reconcileWithServer` 新增 `reconcileTicket` 对账代次与卸载置位，每次 await 后判票/判卸载，旧轮响应不再覆盖新轮进度或写入已销毁组件。
+- **任务列表批量精确过滤**（P1 可靠性与查询能力）：`stepby-axum/src/service/sys_task_service.rs` 的 `TaskQueryDto` 新增 `taskIds` 逗号参数，`get_task_page` 复用 `parse_id_list` 校验（空串视为未提供、畸形/空项/超长 400）；`repository/sys_task.rs` 的 `find_page_filtered` 追加 `TaskId.is_in` 且保留租户/类型/状态/操作人/时间/排序/分页与 `count` 同口径；`stepby-vue/src/types/api/system/task.ts` 的 `TaskQueryParams` 增补 `taskIds?: string`。
+
+### 测试脚本与文档
+
+- 扩展 `src/components/TaskProgress/index.test.ts`：补 `listTask` mock 与 `flushPromises` 隔离，新增 4 个行为用例（断线终态收口、服务端已删除任务移除、终态保护、旧对账票据不覆盖新进度），文件 14 passed、与 `b612LoaderRace.guard.test.ts` 合计 2 文件 21 passed；`npm run typecheck`、`npm run lint`、Prettier、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DzvBHaXU.js`）。后端 `cargo fmt --check` EXIT=0、`repository::sys_task::tests` 13 passed；`cargo build` 重建并重启（pid 4368），`/health` 全 UP，日志 95 行仅 3 条启动期预期 WARN/0 ERROR；运行态 `taskIds=1,2` 200、`taskIds=1,abc` 400；变化面 3 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b613.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §22；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b612：弹窗状态机、分支树/映射加载与锁屏双通道竞态治理
 
 ### 修复与增强：前端可靠性

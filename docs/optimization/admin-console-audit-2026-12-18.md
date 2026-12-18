@@ -623,3 +623,28 @@
 - 静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）。
 - 详细记录、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b612.md` §9。
 
+
+## 22. b613 全链路核查优化方案与任务进度断线对账、终态保护及批量精确回查治理
+
+### 22.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b613.md`。
+- 未完成项复核：b612 的合规报告弹窗状态机、部门树/渠道映射加载单飞+票据+loading、锁屏退出与解锁互斥、录制命令弹窗 allSettled 收口、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① `components/TaskProgress/index.vue::reconcileWithServer` 只合并 `running`/`pending` 两态快照；断线窗口内已落 `success`/`failed` 的任务终态帧不可重放，且不再出现在开放态响应中，本地条目永久停在“进行中”且 30s 自动收走永不触发。② 对账请求与 WS 帧乱序时，迟到快照可把本地终态改回 running；多轮重连并发对账无票据可回退新进度；卸载后在途响应仍写 ref。③ 后端 `GET /system/task/list` 仅支持 `taskType/status/operator/时间`，缺少按 ID 批量精确查询，前端无法在不猜分页、不触发 404 全局 toast 的前提下回查终态。④ 横向核查：`store/modules/notification.ts` 重连通过 `noticeEventSeq` 触发公告重取，`HeaderNotice`/`activatedEvents` 兜底；其余 `wsService.on` 与进度展示链路未发现同族“本地在途状态未回查终态”缺陷。
+- 方案比较：① 只查最近一页全状态：分页上限固定，超过一页新任务仍会漏且混入未在本页发起的任务，否决；② 对缺席任务逐个详情 GET：最多 20 次请求且任务已清理时 404 会触发全局 warning toast，否决；③ 采用「后端 `TaskQueryDto` 新增 `taskIds` 逗号批量过滤（复用 `parse_id_list`，畸形/空项/超长 400，仓储 `TaskId.is_in` 与租户/状态/类型/时间谓词并列）+ 前端在 running/pending 两份快照均成功后按 `taskIds` 单次精确回查缺席的本地在途任务（终态 merge 收口、仍开放更新进度、查无移除）+ `mergeTask` 终态保护 + `reconcileTicket` 对账代次 + 卸载置位」，采纳。
+- 横向检索：复跑 loaders/handlers/guard-order/detail-races/confirm-unguarded/unflagged-async/unguarded-buttons 扫描并抽检候选；确认授权树/详情/弹窗等既有票据、确认闸与同步单飞保持，未发现第三类未修路径；新增 `taskIds` 不改路由/权限键，运行态验证合法列表 200 与畸形 400。
+
+### 22.2 落地与横向检索
+
+- `stepby-axum/src/service/sys_task_service.rs`：`TaskQueryDto` 新增 `#[serde(default)] pub task_ids: Option<String>`；`get_task_page` 解析非空 `task_ids`（空串视为未提供），畸形/空项/超长通过 `parse_id_list` 映射为 `ServiceError::bad_request`（400），结果传入 `find_page_filtered`。
+- `stepby-axum/src/repository/sys_task.rs`：`find_page_filtered` 新增 `task_ids: Option<&[i64]>` 并追加 `Column::TaskId.is_in(ids.iter().copied())`；在 `tests::retention` 新增 `task_ids_filter_is_tenant_scoped_and_exact` 验证只返回同租户被点名行、跨租户被点名也不可见、同租户未点名不混入。
+- `stepby-vue/src/components/TaskProgress/index.vue`：新增 `isOpenStatus`（与后端 `OPEN_STATUSES` 同口径）、`removeTask`；`mergeTask` 终态行拒绝非终态快照覆盖；`reconcileWithServer` 增 `reconcileTicket` 代次与 `reconcileDisposed`，两份开放态快照齐备后对本地在途缺席任务调用一次 `listTask({ pageNum: 1, pageSize: missingIds.length, taskIds: missingIds.join(',') })`，返回行按终态/仍开放处理、查无则移除；每次 await 判票/判卸载；`onBeforeUnmount` 置位并递增票据。
+- `stepby-vue/src/types/api/system/task.ts`：`TaskQueryParams` 增补 `taskIds?: string`；`src/components/TaskProgress/index.test.ts` 扩展 `listTask` mock 与 4 个 b613 行为用例（断线终态收口、查无移除、终态保护、旧对账票据不覆盖新进度），文件 14 tests 全绿。
+
+### 22.3 验证结果
+
+- 目标/影响面：TaskProgress 测试 14 passed、与 `b612LoaderRace.guard.test.ts` 合计 2 文件 21 passed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成。后端 `cargo fmt --check` EXIT=0；`cargo test --lib repository::sys_task::tests` 13 passed / 0 failed。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-DzvBHaXU.js`）；停旧 pid 18436 后 `cargo build` 重建 EXIT=0（2m27s），重启 pid 4368，`/health` status/db/redis 全 UP，b613 日志 95 行仅 3 条启动期预期 WARN、0 ERROR；运行态管理员登录后 `taskIds=1,2` 返回 200、`taskIds=1,abc` 返回 400。
+- 运行态 `page-loop-probe.mjs` 变化/影响面 3 路由（`/system/task,/dashboard,/lock`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 无扩大）；本轮按规则只测变化/影响面，未执行全量测试。
+- 详细记录、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b613.md` §9。
+
