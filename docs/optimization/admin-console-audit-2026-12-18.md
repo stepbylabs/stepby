@@ -419,3 +419,24 @@
 - 后端仅重建以嵌入新前端产物（无后端源码改动）：`cargo build -j 4` EXIT=0（1m03s），重启后 pid 7468，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。
 - 运行态：`sublist-sort-check.mjs` 24/24 通过（`ok=true`、`failed=0`）；`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=15`）；8 条触达路由定向回归全部通过（`pages=8 signalPages=0 backendWarnError=0 dbErrors=0`，`/tool/gen sortReq=3`，其余 `sortReq=2`）。
 - 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b604-2026-12-18.md`。
+
+## 14. b605 剩余已支持排序列前端接线补齐与我的登录重置排序
+
+### 14.1 发现与方案
+
+- 在 b604 之后重新逐页对账后端 `*_SORTABLE_COLUMNS` 与前端首张表的展示列，发现 7 个页面共 13 个后端已开放排序、前端展示列却未写 `sortable="custom"` 的漏网列：`monitor/alert`（`id`）、`monitor/logininfor`（`infoId`/`ipaddr`/`status`）、`monitor/logininfor/MyLoginPanel`（`ipaddr`）、`monitor/operlog`（`operId`/`title`/`businessType`/`operIp`/`status`）、`system/auditChange`（`action`）、`system/post`（`status`）、`system/user`（`loginDate`）。方案采用复用现有白名单参数、`applySortChange`、`useSortArrow` 与两态 `sort-orders`，不新增后端接口，不做本地排序。
+- 横向检查手写重置页面时发现 `MyLoginPanel.vue` 的 `resetQuery()` 只写回 `queryParams.loginTime desc` 并 `handleQuery()`，没有同步 Element Plus 表格实例的排序态；Element Plus 的 `default-sort` 只在 `table-header` 挂载时读取一次（源码 `onMounted`），用户先点 `status` 排序再重置会留下 `status` 箭头/内部排序态，与数据实际按 `loginTime desc` 下发不一致；且原有 3 列未限制 `sort-orders`，可点出“无箭头但后端仍默认排序”的第三态。采用与 b604 六页同构的 `suppressSortChange` 闸 + 显式 `table.sort('loginTime','descending')` + 末尾单次 `handleQuery()`，并统一 `['descending', 'ascending']` 两态。
+
+### 14.2 落地与横向检索
+
+- 7 个页面/面板共 13 列补 `sortable="custom"` + `:sort-orders="['descending', 'ascending']"`；`MyLoginPanel.vue` 增加 `ref="myLoginTableRef"`、`useTemplateRef`、`suppressSortChange`，`resetQuery` 在屏蔽窗口内调用 `myLoginTableRef.value?.sort('loginTime', 'descending')` 并只 `handleQuery()` 一次，`handleSortChange` 首句 `if (suppressSortChange) return`。
+- 横向检索四维：同一判据——全量后端 `SORTABLE_COLUMNS` 白名单与前端表头逐列核对，13 个漏网列全部补齐；白名单外展示列 `silentMinutes`、`loginLocation/browser/os/msg`、`id/rowPk`（auditChange 的 id 不在白名单）、`dept.deptName/loginIp` 显式锁为不可排；同一入口——`/monitor/alert/list`、`/monitor/logininfor/list`、`/monitor/operlog/list`、`/system/audit-change/list`、`/system/post/list`、`/system/user/list`、`/monitor/my-login/list` 均经真实登录 E2E 验证；同一渲染分支——`sortWiring.guard.test.ts` 与 `subListSortCoverage.guard.test.ts` 继续覆盖全部含排序表格的 `.vue`，新守卫 `sortColumnCompletion.guard.test.ts` 按首张表开标签精确锁定 7 页可排/不可排集合并锁定 MyLoginPanel 重置模式；共享工具调用方——`applySortChange` / `useSortArrow` 保持单点实现，`table.sort` 全部手写调用点均为“query 预写 + suppress 闸 + 末尾单次取数”模式（b604 6 页 + 本轮 MyLoginPanel）。
+- E2E 辅助函数 `check(name, ok, detail)` 原写成 `{ name, ok: Boolean(ok), ...detail }`，当 `detail` 是带 `ok: true` 的检查结果时会覆盖失败条件；已横向改为 `{ name, ...detail, ok: Boolean(ok) }` 并同步修复 `sublist-sort-check.mjs`。`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 新增 5 条路由并扩至 20 条（`--selftest` 通过）。
+
+### 14.3 验证结果
+
+- 前端：`npm run typecheck`、`npm run lint`（全仓 `eslint . --max-warnings=0`）EXIT=0；目标 Vitest 10 文件 36 passed（含新守卫 2 passed、`subListSortCoverage` 4 passed、`listSortCoverage` 2 passed、`sortWiring` 4 passed、`MyLoginPanel` 5 passed、`operlog/archiveRace` 4 passed、`system/user` 目录 15 passed）；变更与新增文件 Prettier 检查通过。
+- 构建与嵌入：`npm run build:prod`、`npm run build:embedded`、`npm run sync:embedded`、`npm run check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-Xw1vSCTU.js`）。
+- 后端：无源码改动，仅停旧 pid 7468 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m13s），重启后 pid 32972，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志 4 条 WARN：3 条启动期预期 WARN（local 模式忽略 Redis 配置、GeoLite2 缺失、permission fail-closed 提示）+ 1 条 `sys_frontend_error` 批量写入慢 SQL（web-vitals 指标批次 1.75s），无运行期错误。
+- 运行态：`sortable-completion-check.mjs` 16/16 通过、`failed=0`；`sublist-sort-check.mjs` 复跑 24/24 通过、`failed=0`；`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=20`）；6 条触达路由定向回归 `pages=6 signalPages=0 backendWarnError=0 dbErrors=0`（alert `sortReq=2`、logininfor `sortReq=3`、operlog/auditChange/post/user 各 `sortReq=2`）。
+- 文档门禁、11 项手工守卫、悬挂审计与提交记录见 `docs/optimization/quality-loop-b605-2026-12-18.md` 第 5 节。

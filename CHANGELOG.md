@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b605：剩余已支持排序白名单列补齐与“我的登录”重置排序一致性
+
+### 增强与修复：前端排序
+
+- **7 个页面补齐 13 个后端排序白名单展示列**（P0 UX/一致性）：`monitor/alert/index.vue` 的 `id`；`monitor/logininfor/index.vue` 的 `infoId`/`ipaddr`/`status`；`monitor/logininfor/MyLoginPanel.vue` 的 `ipaddr`；`monitor/operlog/index.vue` 的 `operId`/`title`/`businessType`/`operIp`/`status`；`system/auditChange/index.vue` 的 `action`；`system/post/index.vue` 的 `status`；`system/user/index.vue` 的 `loginDate`。均复用既有 `orderByColumn`/`isAsc` 与 `applySortChange` 机制，并统一 `:sort-orders="['descending', 'ascending']"` 两态切换；后端白名单不支持的展示列（如 `loginLocation`/`browser`/`os`/`msg`、`silentMinutes`、`rowPk`、`dept.deptName`、`loginIp`）保持不可排。
+- **修复“我的登录”面板重置后的表头箭头失真与重复排序事件**（P1 可靠性/UX）：`MyLoginPanel.vue` 的 `resetQuery()` 原先把 `queryParams` 写回 `loginTime desc` 后直接 `handleQuery()`，但表格实例仍停留在用户点击过的列（如 `status`），而 Element Plus 的 `default-sort` 只在挂载时读取、不会随 prop 变化刷新；同时其排序列为三态轮转，可落到“无箭头但后端仍按默认排序”的状态。现给表格加 `ref="myLoginTableRef"`，重置时以 `suppressSortChange` 屏蔽程序化 `sort('loginTime', 'descending')` 的 `sort-change` 事件后只调用一次 `handleQuery()`，并在 `handleSortChange` 首句短路；三列统一两态 `sort-orders`。
+
+### 测试脚本与文档
+
+- 新增 `stepby-vue/src/views/sortColumnCompletion.guard.test.ts`：解析 7 个页面首张表的 `<el-table-column>` 开标签，断言可排集合精确等于后端白名单（13 列）、不在白名单的展示列不可排，并锁定 `MyLoginPanel` 重置时 `suppressSortChange` 包裹 `table.sort()` 且末尾单次 `handleQuery()`。
+- 新增 `stepby-vue/tests/e2e/sortable-completion-check.mjs`（16 项断言）：真实登录逐页点击 7 个页面/面板的新增可排列，验证 `orderByColumn` 精确匹配、HTTP 200、单次请求；另验证“我的登录”面板重置后只发一次请求、显式带 `loginTime` + `desc`，且 `aria-sort` 回到 `loginTime` 降序、`status` 无残留排序态。
+- 横向修复 E2E 脚本 `check()` 的 `{ ok: Boolean(ok), ...detail }` 字段覆盖缺陷（detail 中的 `ok` 会把失败条件覆盖成 true），同步修复 `sortable-completion-check.mjs` 与 `sublist-sort-check.mjs`；`page-loop-probe.mjs` 的 `SORT_REQUIRED_ROUTES` 扩至 20 条（新增 `/monitor/alert`、`/monitor/logininfor`、`/system/log/operlog`、`/system/log/auditChange`、`/system/user`）。
+- 新增 `docs/optimization/quality-loop-b605-2026-12-18.md` 并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §14；`stepby-vue/tests/e2e/RUN-RECIPE.md` 新增 3.151 节。
+
 ## 2026-12-18 — b604：子列表服务端排序补齐与重置排序双请求/方向取反修复
 
 ### 增强与修复：前端排序
