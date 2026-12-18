@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b608：直接下载/打包/生成动作同步重入闸补盲与全链路核查
+
+### 修复与增强：前端可靠性
+
+- **代码生成 ZIP 单表/批量同步闸**（P0 可靠性）：`views/tool/gen/index.vue` 新增 `genLoading` ref 同步早退占闸，单表/批量生成 `.then/.catch/.finally` 收尾，工具栏与行内按钮共享 `:loading="genLoading"`；同拍双击不再并发两次最多 20 表模板渲染或重复下载/提示。
+- **备份/文件/操作日志归档/Excel 模板下载闸**（P0 可靠性）：`system/backup/index.vue` 行下载改用 `useRowActionGuard<number>`（`downloadingIds` 驱动既有行 loading），同一 `backupId` 双击不再两次流式下载 GB 级备份；`system/file/index.vue` 新增 `downloadingNames` 行级下载闸与行按钮 loading；`monitor/operlog/index.vue` 新增 `archiveDownloadingIds` 行级闸与归档下载按钮 loading；`components/ExcelImportDialog/index.vue` 新增 `templateDownloading` 同步早退闸与模板按钮 loading。
+- **下载动作守卫采集面补盲**（P1 可靠性）：新增 `src/utils/downloadActionGate.guard.test.ts` 登记 5 个直接下载/打包/生成承诺站点，校验模板 loading 接线、下载调用、ref 同步早退、行级闸与 `runningIds` 模板同源及逐站点摘闸变异必红；扩展备份页、归档下载、模板下载、文件页守卫行为测试。
+
+### 测试脚本与文档
+
+- 目标 10 个相关测试文件 84 passed、0 failed；`npm run typecheck`、`npm run lint`、10 个变更/新增文件 Prettier `--check`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-nRlMygsO.js`）；后端无源码改动，重建嵌入产物后 `/health` 全 UP；变化面 4 路由探针 `pages=4 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b608.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、11 能力域对标、P0/P1/P2 优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §17；`docs/optimization/dangling-audit-baseline.json` 登记本轮 lint-staged 备份归档 disposition。
+
 ## 2026-12-18 — b607：确认框封装/直接 request 守卫补盲与行级写动作闸
 
 ### 修复与增强：前端可靠性

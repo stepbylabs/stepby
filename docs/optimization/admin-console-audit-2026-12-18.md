@@ -487,3 +487,27 @@
 - 构建与嵌入：`npm run build:prod`、`npm run build:embedded`、`npm run sync:embedded`、`npm run check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-CepVsyHj.js`）；后端无源码改动，仅停旧 pid 10336 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m33s），重启后 pid 7536，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`，日志仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。
 - 运行态：`page-loop-probe.mjs --routes=/system/tenant,/tenant-space/my-domain,/tenant-space/my-nav` EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
 - 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b607.md`。
+
+## 17. b608 全链路核查优化方案与直接下载/打包/生成动作同步闸补盲
+
+### 17.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；开源/专业后台对标覆盖 11 个能力域（账号权限、多租户组织、认证集成、审计合规、运维监控、代码生成低代码、列表检索、操作安全反馈、消息通知、导入导出、高风险企业特性）。完整方案、69 表逐表记录、135 视图逐界面记录、对标结论与 P0/P1/P2 优先级见 `docs/optimization/admin-console-audit-2026-12-18-b608.md`。
+- 本轮新发现缺陷族：既有 `exportReentry.guard.test.ts` 只登记 11 处 xlsx 导出 handler，5 个直接下载/打包/生成站点漏在同步重入闸采集面外——`tool/gen/index.vue` 单表/批量生成 ZIP 两个按钮无同步闸与 loading；`system/backup/index.vue` 行下载无早退；`system/file/index.vue` 行下载无占闸与 loading；`monitor/operlog/index.vue` 归档下载无行级闸与 loading；`components/ExcelImportDialog/index.vue` 模板下载无占闸与 loading。同拍双击会并发重复模板渲染、流式下载 GB 级备份或重复落盘。
+- 方案比较：仅给 `download/downloadPlugin` 原语加全局锁会错误串行不同行独立下载且不防重复落盘，否决；仅靠全屏 loading/`:loading` 在首次渲染前同拍双击仍穿透，否决；采用既有范式——行级下载接入 `useRowActionGuard`（同步 Set 占位 + `runningIds` 驱动行 loading），单动作下载用 ref 同步早退闸 + 按钮 loading，并新增独立守卫与行为测试。
+
+### 17.2 落地与横向检索
+
+- `stepby-vue/src/views/tool/gen/index.vue`：新增 `genLoading` 同步早退闸，单表/批量生成 `.then/.catch/.finally(finish)` 收尾，工具栏与行内按钮共享 `:loading="genLoading"`。
+- `stepby-vue/src/views/system/backup/index.vue`：行下载改用 `useRowActionGuard<number>`（`runningIds` 别名 `downloadingIds` 驱动既有行 loading），`handleDownload` 经 `guardDownload` 包住 `downloadBackup`。
+- `stepby-vue/src/views/system/file/index.vue`：新增 `useRowActionGuard<string>`（`downloadingNames`）行级下载闸与行按钮 loading；批量 ZIP 的 `batchDownloading` 同步闸保持不变。
+- `stepby-vue/src/views/monitor/operlog/index.vue`：新增 `useRowActionGuard<number>`（`archiveDownloadingIds`）行级归档下载闸与按钮 loading，`downloadArchiveFile` + `saveHttpBlob` 在 action 内执行，失败仅 DEV 留痕。
+- `stepby-vue/src/components/ExcelImportDialog/index.vue`：新增 `templateDownloading` 同步早退闸，模板按钮绑定 loading，`.finally` 与同步异常路径复位，不影响上传/abort 生命周期。
+- 横向检索：全仓扫描直接下载/打包/生成 handler 与模板按钮；其余 11 处 xlsx 导出已有 `exportReentry` 守卫，`useCrudTable` 导出有 `exportLoading`，文件批量 ZIP 有 `batchDownloading` 且服务端有 64MB/100 文件资源闸；本地生成/打印不重复出网。新增 `stepby-vue/src/utils/downloadActionGate.guard.test.ts` 固化 5 处承诺站点与逐站点摘闸变异必红；扩展 4 个页面行为/守卫测试。后端与接口契约未改。
+
+### 17.3 验证结果
+
+- 目标 10 个相关测试文件 84 passed、0 failed；`npm run typecheck`、`npm run lint`、10 个变更/新增文件 Prettier `--check` 全部 EXIT=0。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-nRlMygsO.js`）；后端无源码改动，停旧 pid 7536 后 `cargo build -j 4` 重建嵌入 EXIT=0（1m22s），重启 pid 28044，`/health` 全 UP，日志仅 3 条启动期预期 WARN。
+- 运行态 `page-loop-probe.mjs --routes=/system/file,/system/log/operlog,/monitor/backup,/tool/gen` EXIT=0，`pages=4 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b608.md`。
