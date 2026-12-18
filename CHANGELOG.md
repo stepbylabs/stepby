@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b612：弹窗状态机、分支树/映射加载与锁屏双通道竞态治理
+
+### 修复与增强：前端可靠性
+
+- **审计合规报告弹窗关闭后迟到响应重开**（P1 可靠性）：`views/monitor/operlog/index.vue` 的 `loadComplianceReport` 新增 `complianceGuard` 最新票据 + `complianceLoading` 同步单飞，成功/catch/finally 全出口判活；拆分工具栏打开（`handleComplianceReport` 登记 `complianceOpenPending`，在途不并发第二轮、成功后补开）与弹窗内刷新（`refreshComplianceReport` 只更新报告绝不改 `complianceVisible`），关闭弹窗后迟到刷新响应不再把弹窗重新打开。
+- **用户管理页部门树刷新/重试竞态与旧失败覆盖**（P1 可靠性）：`views/system/user/index.vue` 新增 `deptTreeLoading`/`deptTreeGuard`，`getDeptTree` 首行同步单飞，`deptTreeSelect` 成功/catch/finally 判活后写 `treeError`/部门选项/复位 loading，`refreshDeptTree` 在途早退不重复失效缓存；`components/TreePanel/index.vue` 新增默认 false 的可选 `loading` prop，刷新按钮与树区域接入 loading，用户页绑定 `:loading="deptTreeLoading"`。
+- **告警规则页展示渠道映射加载与重试竞态**（P1 可靠性）：`views/monitor/alert/index.vue` 的 `loadDisplayChannels` 新增 `displayChannelsLoading` 同步单飞 + `displayChannelsGuard` 全出口判活，列表 watch 与失败提示条重试重叠不再并发、旧失败不覆盖新成功，重试按钮绑定 `:loading`。
+- **锁屏退出连点与解锁迟到跳回**（P1 可靠性）：`views/lock.vue` 新增 `loggingOut` 同步在途闸，`goLogin` 改 async 并互判 `loading/loggingOut`，连点只调用一次 `userStore.logOut` 与路由跳转；退出/解锁双向互斥，输入框/解锁/退出按钮按在途态禁用并给退出按钮 loading，解锁在飞时点退出不再让迟到响应把页面拉回锁屏。
+- **录制快捷命令管理弹窗未处理拒绝与并发覆盖**（P1 可靠性）：`components/RecordingCommandManager/index.vue` 的 `onOpen` 新增 `recordingsLoading` 同步单飞 + `recordingsGuard` 票据，`store.load(true)` 与 `listRecording(...)` 改 `Promise.allSettled` 并行收口（命令失败仅 DEV 留痕不阻断录制下拉，录制失败清空下拉），finally 判活复位 loading；绑定录制下拉绑定 `:loading`。
+
+### 测试脚本与文档
+
+- 新增 `src/views/b612LoaderRace.guard.test.ts`（6 tests）、`src/views/lockLogout.b612.test.ts`（2 tests）、`src/components/RecordingCommandManager/recordingCommandManager.b612.test.ts`（3 tests）、`src/views/system/user/deptTreeLoader.b612.test.ts`（2 tests）；扩展 `monitor/alert/alertOptions.test.ts` 与 `monitor/operlog/archiveRace.test.ts`（4 b612 cases）。目标/影响面 6 个测试文件 31 passed、0 failed；`npm run typecheck`、`npm run lint`、变更文件 Prettier、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-BIXfQtwR.js`）；后端无源码改动，停旧 pid 26688 后 `cargo build` 重建嵌入 EXIT=0，重启后 `/health` 全 UP；变化面 4 路由与 `/lock` 探针均 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b612.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §21；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b611：授权树暂存、支路票据与重试加载器竞态治理
 
 ### 修复与增强：前端可靠性

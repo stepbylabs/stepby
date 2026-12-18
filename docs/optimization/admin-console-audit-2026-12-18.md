@@ -593,3 +593,33 @@
 - 运行态 `page-loop-probe.mjs` 变化面 11 路由（`/system/role,/system/menu,/monitor/health,/monitor/ip-location,/system/reportDashboard,/monitor/job-log/index/1,/monitor/logtail,/user/profile/oauth,/user/profile/ssoGrants,/system/user-auth/role/2,/tool/reportBoard`）EXIT=0（`pages=11 signalPages=0 backendWarnError=0 dbErrors=0`）；另做定向浏览器烟测验证角色修改弹窗授权树可见、菜单新增弹窗可用、大屏管理切设计态加载设计器、任务不存在深链结束骨架，`pageErrors=0` 且无业务 console 错误；本轮未执行全量测试。
 - 静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）。
 - 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b611.md`。
+
+## 21. b612 全链路核查优化方案与弹窗状态机、分支树/映射加载、锁屏双通道竞态治理
+
+### 21.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/上传下载/WebSocket/跨标签页/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b612.md`。
+- 未完成项复核：b611 的授权树 pending 暂存、健康/IP 库支路票据、报表设计器三票据、调度日志深链失败收口、重试加载器单飞、`reportBoard` 外层拒绝收口、嵌入构建、探针、文档门禁、悬挂归档与三仓 clean 均已真实落地；生产源码 `TODO/FIXME/HACK/XXX` 扫描为 0，无遗留未完成任务。
+- 本轮新发现缺陷族：① 审计合规报告弹窗迟到响应重开：`monitor/operlog/index.vue` 的 `loadComplianceReport` 同时被工具栏打开与弹窗内刷新调用，成功回调无条件 `complianceVisible=true`；用户关闭弹窗后刷新响应迟到会把弹窗重新打开，且无同步单飞/票据，连点并发多轮。② 用户管理页部门树刷新/重试竞态与旧失败覆盖：`system/user/index.vue` 的 `getDeptTree` 由首屏、TreePanel 刷新、失败重试三入口触达，无同步闸/票据；旧失败迟到在新成功之后把 `treeError` 重新置 true 盖成加载失败，刷新按钮与树区无加载反馈。③ 告警规则页展示渠道映射加载与重试竞态：`monitor/alert/index.vue` 的 `loadDisplayChannels` 由列表 watch 与失败提示条重试触达，无 loading 单飞/票据，重叠并发且旧失败可在新成功清掉提示条后重新点亮。④ 锁屏退出/解锁双通道竞态：`lock.vue` 的 `goLogin` 无同步在途闸，连点并发两次 `logOut` 与会话广播；解锁请求在飞时点退出，迟到解锁响应仍 `router.replace(lockPath)` 把已退出会话跳回锁屏路径。⑤ 录制快捷命令管理弹窗未处理拒绝与并发覆盖：`components/RecordingCommandManager/index.vue` 的 `onOpen` 把 `await store.load(true)` 放在 try 外（失败逸出 `@open` 并跳过录制下拉），重复打开并发请求、旧响应覆盖新列表。
+- 方案比较：合规报告采用「同步单飞 + 最新票据 + `complianceOpenPending` 登记打开意图 + 刷新入口只更新不改 `complianceVisible`」——只加 loading 早退仍会在关闭后重开，只删 `visible=true` 会让工具栏首次打开失效，均否决；部门树采用「`deptTreeLoading` 同步单飞 + `deptTreeGuard` 全出口判活 + `refreshDeptTree` 在途早退不重复失效缓存 + TreePanel 默认 false 的可选 `loading` prop」；渠道映射采用「`displayChannelsLoading` 同步单飞 + `displayChannelsGuard` 全出口判活 + 重试按钮 `:loading`」；锁屏采用「视图内 `loggingOut` 同步闸 + 解锁/退出双向互斥 + 输入/解锁/退出按钮禁用与 loading」而非改全局 `user.logOut`（避免影响过期/跨标签页/重启等路径的清理与广播语义）；录制命令弹窗采用「`recordingsLoading` 同步单飞 + `recordingsGuard` 票据 + `Promise.allSettled` 并行收口命令与录制两路，失败只清对应数据并 DEV 留痕」。
+- 横向检索：复扫全仓 loader、异步处理器、刷新/重试按钮、弹窗开关状态与未实现占位；筛选 34 个候选 loader 逐项核对多数已有 loading 早退/行级 guard/单次调用保护；98 个异步处理器候选中抽检确认已有票据/守卫；`begin()` 晚于 `await` 的乱序为 0；详情重试竞态仅命中 `login.vue::handleOauthLogin` 且已有 `oauthLoading` 同步早退；未发现第三类未修路径，后端与接口契约未改。
+
+### 21.2 落地与横向检索
+
+- `stepby-vue/src/views/monitor/alert/index.vue`：新增 `displayChannelsLoading` 与 `displayChannelsGuard`；`loadDisplayChannels` 首行同步单飞、取票后清失败标记，成功/catch/finally 均先判活再落地，重试按钮绑定 `:loading`。
+- `stepby-vue/src/views/system/user/index.vue`：新增 `deptTreeLoading`/`deptTreeGuard`；`getDeptTree` 首行同步单飞，`deptTreeSelect` 成功/catch/finally 全判活后写 `treeError`/部门选项/复位 loading，`refreshDeptTree` 在途早退；绑定 `:loading="deptTreeLoading"`。
+- `stepby-vue/src/components/TreePanel/index.vue`：新增可选 `loading` prop（默认 false），刷新按钮 `:loading="loading"`、树区域 `.tree-wrap` 绑定 `v-loading="loading"`；仅用户管理页消费，其余接入零行为变化。
+- `stepby-vue/src/views/monitor/operlog/index.vue`：新增 `complianceGuard`/`complianceOpenPending`；`loadComplianceReport` 同步单飞 + 全出口判活，成功只更新报告并在打开意图为真时打开弹窗；`handleComplianceReport` 登记打开意图并调用加载（在途不并发第二轮、成功后补开）；`refreshComplianceReport` 清意图只刷新绝不改 `complianceVisible`；弹窗刷新按钮改绑后者。
+- `stepby-vue/src/views/lock.vue`：新增 `loggingOut`；`goLogin` 改 async + 首行 `if (loggingOut.value || loading.value) return`，置 `loggingOut=true`、`lockStore.unlockScreen()` 后 `await userStore.logOut()`（catch 兜底）、`await router.push("/login").catch(() => {})` 后复位；`handleUnlock` 互判 `loading/loggingOut`；退出按钮 `:loading="loggingOut" :disabled="loading"`，输入框/解锁按钮 `:disabled="loading || loggingOut"`。
+- `stepby-vue/src/components/RecordingCommandManager/index.vue`：新增 `recordingsLoading`/`recordingsGuard`；`onOpen` 同步单飞 + 取票 + `Promise.allSettled([store.load(true), listRecording(...)])` 并行，判活后按各路结果落地（命令失败仅 DEV 留痕，录制失败清空），finally 判活复位 loading；绑定录制下拉 `:loading="recordingsLoading"`。
+- 新增 `src/views/b612LoaderRace.guard.test.ts`（6 tests）静态钉住 5 个生产修复对象与 TreePanel loading 默认值；新增 `src/views/lockLogout.b612.test.ts`（2 tests）、`src/components/RecordingCommandManager/recordingCommandManager.b612.test.ts`（3 tests）、`src/views/system/user/deptTreeLoader.b612.test.ts`（2 tests）；扩展 `monitor/alert/alertOptions.test.ts`（b612 describe）与 `monitor/operlog/archiveRace.test.ts`（hoisted mock + 4 b612 cases）。
+- 横向检索：复扫 34 个候选 loader 确认其余已有 loading 早退/票据/行级 guard；复扫异步处理器候选确认已有票据/守卫；未发现第三类未修路径，后端与接口契约未改。
+
+### 21.3 验证结果
+
+- 目标/影响面 6 个测试文件 31 passed、0 failed；`npm run typecheck`、`npm run lint` 全部 EXIT=0；全部变更/新增文件 Prettier `--write` 完成。
+- `build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-BIXfQtwR.js`）；后端无源码改动，停旧 pid 26688 后 `cargo build` 重建嵌入 EXIT=0（25.39s），重启 pid 18436，`/health` 全 UP（status/db/redis UP），b612 日志仅启动期预期 WARN。
+- 运行态 `page-loop-probe.mjs` 变化面 4 路由（`/system/user,/system/log/operlog,/monitor/alert,/tool/recording`）EXIT=0（`pages=4 signalPages=0 backendWarnError=0 dbErrors=0`）；另探针 `/lock` 1 路由 EXIT=0（`pages=1 signalPages=0 backendWarnError=0 dbErrors=0`）；嵌入式入口 `index-BIXfQtwR.js` 服务一致，`/lock` 与 `/login` 带 HTML Accept 请求 200 且含 `#app`；本轮未执行全量测试。
+- 静态审计三项均 EXIT=0（151/151 可达、孤儿 0、断链 0；前端 175 键/301 引用点命中 535 有效键；OpenAPI 331/427/378、基线欠账 93 无扩大）。
+- 详细记录、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b612.md` §9。
+
