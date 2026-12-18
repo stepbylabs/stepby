@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b630：团队共享筛选视图（同租户筛选方案共享）
+
+### 修复与增强：复用偏好扩展 JSON 实现共享开关、分享人快照、同租户共享查询与取消分享
+
+- **后端共享筛选链路（P1）**：继续复用 `sys_user_pref.extra.filterSchemes`，不新增表/迁移/权限键/配置/资源闸。`repository/sys_user_pref.rs` 新增 `find_tenant_pref_extras(tenant_id)`（`select_only` 投影 `(user_id, extra)` + `tenant_id` 过滤 + 紧凑 JSON `LIKE '%"shared":true%'` 粗筛）；`service/sys_user_pref_service.rs` 新增 `MAX_SHARED_FILTER_SCHEMES=50`，`SavedFilterScheme` 增加 `shared`（`#[serde(default)]` 兼容旧数据）与 `ownerName`（可选快照），保存 DTO 增加 `shared: Option<bool>`，新增 `SharedFilterSchemeQuery` 与保存/共享共用的 `validate_filter_scheme_page_key`（trim、1..=200、`/` 开头、无 `//`/空白/`?`/`#`，非法 400 双语），新增 `list_shared_filter_schemes(user_id, tenant_id, page_key)`（校验 pageKey → 同租户投影查询 → 跳过自己 → 解析过滤 `shared && page_key` → owner 空回退双语“团队成员/Team member” → updatedAt 倒序 → 截断 50）；`save_filter_scheme` 新增 owner 参数（`operator.username()` trim/空兜底/截 64），新建默认 `shared=false`，按 id 更新与同名覆盖未传 `shared` 保留原状态（共享时刷新 ownerName、取消清理），写库前强制 `model.tenant_id=tenant_id`。`handler/sys_user_pref_handler.rs` 新增 `list_shared_filter_schemes` handler 与 utoipa 注解并改保存传 owner；`router/sys_user_pref_router.rs` 注册 `GET /system/profile/filter-schemes/shared`；`middleware/permission.rs` 登记登录白名单并更新 `test_pref_routes_login_only`；`docs.rs` 注册 handler 与 expected path。
+- **横向修复（P1）**：修复 `sys_user_pref` 仓储 upsert 的 `ON CONFLICT(user_id) DO UPDATE`（SQLite/PostgreSQL）与 `ON DUPLICATE KEY UPDATE`（MySQL）未同步 `tenant_id` 的预存问题，用户租户变化后偏好行随当前操作者租户写回，避免共享筛选方案滞留旧租户；新增 `pref_upsert_moves_tenant_id_with_operator` 覆盖租户 7→8 后旧租户不可见、新租户可见。`integration_tests/sys_user_pref.rs` 第 9 节新增共享保存/ownerName/共享端点排除自己/非法 pageKey 400。
+- **前端共享视图与生命周期（P1/P2）**：`types/api/system/pref.ts` 增加 `shared`/`ownerName`；`api/system/pref.ts` 新增 `listSharedFilterSchemes(pageKey)`；`useFilterSchemes.ts` 增加共享状态 `sharedSchemes/sharedPageKey/sharedLoaded/sharedLoading` 与 `loadShared(pageKey, force)`（并发去重、按 pageKey 缓存、切页清空并 bump epoch、强制刷新、失败可重试）及 `invalidateShared`，`clearFilterSchemeCache()` 同步清共享缓存与 epoch 防切号/跨页旧响应落地；`FilterSchemeMenu/index.vue` 角标统计个人+共享，下拉新增“团队共享”区（加载/空态、方案名与分享人、tooltip、`applyShared:<id>` 应用并 toast），展开与 pageKey 变化强制刷新，保存弹窗新增“分享给团队成员”勾选（打开重置、boolean 归一），管理弹窗新增“已共享”徽标与分享/取消分享按钮（按行 loading、与删除互斥），共享应用仍走 `useCrudTable.applyFilterScheme` 白名单；i18n zh-CN/en-US `filterScheme` 新增 14 键；`useFilterSchemes.test.ts` 6 例、`FilterSchemeMenu/index.test.ts` 7 例、接线 4 例共 17/17，i18n 6 文件 79/79。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all`、`cargo clippy --lib --bins --tests -- -D warnings` 通过；`cargo test --lib service::sys_user_pref_service` 15/15（含新增共享/租户迁移 2 例）；`middleware::permission::tests::test_pref_routes_login_only` 通过；`docs::tests::registered_paths_contain_operations` 通过；`cargo test --no-run` 全测试目标编译通过；`cargo build` 重建成功。
+- 前端验证：目标 3 文件 17/17；i18n 6 文件 79/79；`npm run typecheck`、`npm run lint` 通过；变更文件 Prettier 格式化；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全通过（入口 `static/js/index-BLJLV4gX.js`、`.map=0`、1078 文件）。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b630_probe.py` 18/18 PASS（未登录 401、保存共享/私有、共享列表排除自己、第二用户可见共享且私有不可见、跨页隔离、非法 pageKey 400、同名覆盖保留共享、按 id 取消分享后不可见、嵌入入口 200、清理）；探针后清理探针库并恢复 8080 服务 `/health` UP；静态审计 view 151/151、perm 175/301 与 540 键、OpenAPI 336/432/382 欠账 93 不扩大、ts-export 通过；按规则只测变化/影响面，未执行全量测试。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b630.md`、主台账 §39、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 同步。
+
+
 ## 2026-12-19 — b629：Office 文档在线预览（docx / xlsx / pptx）
 
 ### 修复与增强：后端原生解析 OOXML + 存储有界读取与重资源闸 + 文件页结构化预览弹窗
