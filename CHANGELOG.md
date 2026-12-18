@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b628：高级筛选方案另存（跨设备个人列表筛选视图）
+
+### 修复与增强：复用用户偏好扩展 JSON 实现个人筛选方案保存/覆盖/应用/删除与顶栏菜单自动接线
+
+- **个人筛选方案后端链路（P1）**：复用 `sys_user_pref.extra.filterSchemes` 扩展 JSON 列与 `write_guard::user_pref_key` 写闸，新增 `GET/POST /system/profile/filter-schemes`、`DELETE /system/profile/filter-schemes/{schemeId}`（仅需登录、无 RBAC，已登记权限白名单与 OpenAPI）。服务层实现名称 1–30 字符无控制字符、`pageKey` `/` 开头无空白/`?`/`#`/`//`、query 仅 string/number/bool 标量（剔除 `pageNum`/`pageSize`/空串/null，拒绝嵌套/数组/`__proto__`/`prototype`/`constructor`）、最多 50 键/值 500 字符/32KB、总 30 套/单页 10 套、同页同名覆盖保留 id、按 id 更新页面匹配且禁同页重名、删除不存在 404、并发冲突 429；写入保留 `tourSeenVersion` 与未知扩展键，空列表移除 `filterSchemes` 键，单个损坏方案读取跳过。
+- **前端自动接线与生命周期（P1）**：新增 `types/api/system/pref.ts` 类型与 3 个 API、`useFilterSchemes.ts`（活动上下文令牌、缓存并发去重、服务端完整列表替换缓存、清缓存丢弃旧账号在途响应）、`FilterSchemeMenu/index.vue`（Navbar 仅当前列表页注册上下文后显示，保存当前筛选/应用/重置/管理删除/键盘可达，双语 `filterScheme`）；`useCrudTable.ts` 新增 `snapshotFilterQuery()`（按 `QUERY_DEFAULTS` 仅快照非默认标量）与 `applyFilterScheme()`（重置表单与查询默认值后按当前 `queryParams` 白名单注入并重新查询），`onMounted/onActivated` 注册、`onDeactivated/onScopeDispose` 摘除；`Navbar.vue` 挂载菜单；`user.ts clearLocalSession()` 调 `clearFilterSchemeCache()` 防切号泄漏。
+- **测试与文档（P2）**：后端新增服务单测/真迁移库+LocalStore 回归 3 项（`sys_user_pref_service` 13/13）；前端新增 `useFilterSchemes.test.ts`（4）、`filterSchemeWiring.test.ts`（4）、`FilterSchemeMenu/index.test.ts`（4）；新增 `docs/optimization/admin-console-audit-2026-12-18-b628.md` 并在主台账追加 §37；`testing-guide.md`、`RUN-RECIPE.md` 同步。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo test --lib service::sys_user_pref_service` 13/13；`cargo clippy --lib -- -D warnings`、`cargo test --lib --no-run`、`cargo build`（停旧进程后重建）通过；`integration_tests::sys_user_pref` 3 条因本机 6379 无 Redis 在 `TestContext::new()` 超时失败（环境边界，非断言失败）。
+- 前端验证：目标测试 8/8、菜单测试 4/4、关联测试 230/230；`npm run typecheck`、目标文件 `eslint --max-warnings=0`/prettier 通过；`build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 通过（入口 `static/js/index-DurLAvzK.js`、`.map=0`、1076 文件）。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b628_probe.py` 23/23 PASS（含 7 类非法输入 400、覆盖保留 id、按 id 改名、多页方案、删除与重复删除 404、偏好与 `tourSeenVersion` 不变、未登录 401、嵌入入口 JS 200）；探针后清理探针库并恢复 8080 服务；静态审计 view 151/151、perm 175/301 与 539 键、openapi 334/430/380 欠账 93、ts-rs 通过；按规则只测变化/影响面，未执行全量测试。
+
 ## 2026-12-18 — b627：部署反代与前端代理链路一致性（OAuth 回调/上传/非默认端口 Host）
 
 ### 修复与增强：补齐 nginx/Helm OAuth 反代与 Vite 代理规则，分离部署/开发预览下登录回调与上传资源可达

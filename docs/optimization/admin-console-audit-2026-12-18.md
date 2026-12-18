@@ -988,3 +988,28 @@
 - 运行态：后端 `127.0.0.1:8080/health` UP；Vite dev 5174 轮询就绪后实测 `/oauth2/callback?code=x&state=missing` → 307 到 `http://127.0.0.1:5174/oauth-login?error=...` + 清 state Cookie；`/dev-api/oauth2/callback?code=x&state=missing` → 307 且 Location 为 5174（证明 `changeOrigin:false` 保留 Host:Port、rewrite 剥离前缀）；`/uploads/__b627_missing__.txt` → 401 `application/json`（命中原后端而非 SPA HTML）；后端直连 HEAD `/oauth2/callback?...` → 307；探针后 Vite 已停止（`PORT5174_LISTEN=False`）。
 - 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 前端 175 键/301 引用点、后端 539 有效键通过；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；盘点基线（本轮无实体/API/路由/菜单变更）69/387/135/443/264。
 - 文档门禁与悬挂审计：`run-gates.py --only doc` 7 PASS / 0 FAIL / 0 UNRUN（262s）；11 项手工守卫全部 EXIT=0；提交后 `dangling_audit.py` 发现 lint-staged 自动备份 a898323（tree 与 HEAD 96c3c0d 逐字符相同、diff 0 文件，无独有内容），已并入 `refs/archive/lint-staged-backups`（归档包装 0b9151c，archived 405 枚）并在基线 dispositions 登记证据，根仓 amend 残余 1923a34（仅差 3 份 docs 文档与基线更新，旧提交所有文件均落地 b5770f9、无独有文件）亦已登记 dispositions 并刷新基线（根 12 / axum 6 / vue 26），复跑只读审计合计 44 枚 EXIT=0。按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b627.md`。
+
+## 37. b628 全链路核查优化方案与高级筛选方案另存（个人列表筛选视图）
+
+### 37.1 未完成项复核与方案取舍
+
+- b627 的 nginx/Helm `/oauth2/` 反代与 `/prod-api/` `$http_host`、`vite/proxy.ts` 统一代理及 `/uploads`/OAuth 子规则、守卫测试逐条复核未回退；b626 OAuth state/handoff Cookie/IP 绑定与 b625 解锁契约/提示层级保持。
+- b627 §7 剩余 P2 候选为链路追踪、国密/全链路加密、Office 在线预览、通用异步大导出、高级筛选方案另存；复核后选择**高级筛选方案另存**：可复用既有 `sys_user_pref.extra` 扩展 JSON 列与现有个人偏好接口/写闸，无需 schema 迁移或外部基础设施，可真实闭环；其余四项继续独立立项。
+- 方案比较：A 仅扩展 localStorage / `useSearchPersistence`（单浏览器、不支持跨设备/多方案、清缓存丢失，否决）；B 新建筛选方案表/字段（需迁移、实体、仓储、权限与清理，成本高，否决）；C 复用 `sys_user_pref.extra.filterSchemes` + 当前用户写闸 + 前端 `useCrudTable` 自动注册上下文 + Navbar 菜单（采纳）。
+- 方案边界：保存与 URL query 同步口径一致的标量筛选条件（排除分页/空值/页面默认值），不保存页面私有日期区间等非 URL 同步 ref；query 仅允许 string/number/bool 标量，自动剔除 `pageNum`/`pageSize`，拒绝嵌套/数组/`__proto__`/`prototype`/`constructor`。
+
+### 37.2 落地与横向检索
+
+- 后端：`src/service/sys_user_pref_service.rs` 新增 `SavedFilterScheme`、`FilterSchemeSaveDto`、`list_filter_schemes`、`save_filter_scheme`、`delete_filter_scheme` 与 `extra_object`/`extra_with_json_key`/`extra_filter_schemes`/`extra_with_filter_schemes`；写 `extra.filterSchemes` 保留 `tourSeenVersion` 与未知扩展键，空列表移除 `filterSchemes` 键，单个损坏方案读取跳过；写闸走 `write_guard::user_pref_key(user_id)`；名称 1–30 字符无控制字符、`pageKey` 以 `/` 开头无空白/`?`/`#`/`//` ≤200 字符、query 标量白名单/50 键/值 500 字符/序列化 32KB、总 30/单页 10、同页同名覆盖保留 id、按 id 更新页面匹配且禁同页重名、删除不存在 404、并发冲突 429、方案 id `fs_<uuid simple>`。
+- 接口：`GET/POST /system/profile/filter-schemes`、`DELETE /system/profile/filter-schemes/{schemeId}`（仅需登录、无 RBAC，`middleware/permission.rs` 白名单登记并更新单测）；`handler/sys_user_pref_handler.rs` 增加 handler 与 utoipa 注解；`router/sys_user_pref_router.rs` 注册路由；`src/docs.rs` 注册 OpenAPI；`src/integration_tests/sys_user_pref.rs` 新增集成测试。
+- 前端：`types/api/system/pref.ts` 与 `api/system/pref.ts` 增加筛选方案类型与 3 个 API；新增 `composables/useFilterSchemes.ts`（活动上下文注册/令牌清理、缓存与并发加载去重、保存/删除以服务端完整列表替换缓存、`clearFilterSchemeCache` 丢弃旧账号在途响应）；新增 `components/FilterSchemeMenu/index.vue`（Navbar 仅当前列表页注册上下文后显示，保存弹窗/30 字限制/同页同名覆盖提示/应用/重置/管理删除/键盘可达，i18n zh-CN+en-US `filterScheme`）；`useCrudTable.ts` 新增 `snapshotFilterQuery()`（按 `QUERY_DEFAULTS` 只取非默认标量，剔除分页/空值/对象）与 `applyFilterScheme()`（先 `onReset`+`resetFields`+`resetQueryDefaults` 再按当前 `queryParams` 自有键白名单注入并 `handleQuery`），`onMounted/onActivated` 注册、`onDeactivated/onScopeDispose` 摘除；`Navbar.vue` 挂载菜单；`store/modules/user.ts clearLocalSession()` 调 `clearFilterSchemeCache()` 防切号泄漏。
+- 测试：后端新增 `filter_schemes_roundtrip_and_keep_tour_and_unknown_keys`、`normalize_filter_query_accepts_scalars_only`、`filter_scheme_crud_uses_real_db_and_local_store`；前端新增 `useFilterSchemes.test.ts`（4）、`filterSchemeWiring.test.ts`（4）、`FilterSchemeMenu/index.test.ts`（4）。
+- 文档/配方：新增 `docs/optimization/admin-console-audit-2026-12-18-b628.md`；`CHANGELOG.md` 增补 b628；`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 补充 b628 验证口径。
+
+### 37.3 验证结果
+
+- 后端：`cargo test --lib service::sys_user_pref_service` 13/13 通过（`_logs/b628_axum_service.log`）；`cargo clippy --lib -- -D warnings` EXIT=0；`cargo test --lib --no-run` EXIT=0；停旧进程后 `cargo build` 成功；`integration_tests::sys_user_pref` 3 条因本机 6379 无 Redis 在 `TestContext::new()` 超时失败（环境限制，失败在测试脚手架而非断言）。
+- 前端：目标测试 8/8 + 菜单 4/4，关联测试 230/230；`npm run typecheck`、目标文件 `eslint --max-warnings=0`/prettier 通过；`build:prod`、`build:embedded`、`sync:embedded`、`check:embedded` 通过（入口 `static/js/index-DurLAvzK.js`、`.map=0`、1076 文件，产物可检索 `filterScheme`）。
+- 运行态：新二进制以独立探针库在 `127.0.0.1:18080` 启动运行 `_logs/b628_probe.py` 23/23 PASS（登录/偏好基线/空列表/保存过滤 query/同名覆盖保留 id/按 id 改名/7 类非法输入 400/多页方案/列表/删除与重复删除 404/偏好与 `tourSeenVersion` 不变/未登录 401/清理/嵌入 `/` 与入口 JS 200）；探针后删除探针库并恢复 8080 服务 `/health` UP。
+- 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 前端 175 键/301 引用点、后端 539 有效键通过；`openapi_route_audit.py` 334/430/380 欠账 93 不扩大；`ts_export_audit.py` 通过；盘点（实体 69 / views 135 / 菜单 264 不变；API 导出函数当前解析 387、OpenAPI 声明 430/运行面 380 较 b627 各 +3）。
+- 文档门禁与悬挂审计：提交前 `run-gates.py --only doc` 7 PASS / 0 FAIL / 0 UNRUN 与 11 项手工守卫全部 EXIT=0（以 `_logs/b628_*` 为准）；`dangling_audit.py` 提交前后核查并处理新增悬挂（如有）；三仓 clean、根仓子模块指针一致；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b628.md`。
