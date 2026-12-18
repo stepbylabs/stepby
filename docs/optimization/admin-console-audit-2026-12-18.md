@@ -440,3 +440,26 @@
 - 后端：无源码改动，仅停旧 pid 7468 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m13s），重启后 pid 32972，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志 4 条 WARN：3 条启动期预期 WARN（local 模式忽略 Redis 配置、GeoLite2 缺失、permission fail-closed 提示）+ 1 条 `sys_frontend_error` 批量写入慢 SQL（web-vitals 指标批次 1.75s），无运行期错误。
 - 运行态：`sortable-completion-check.mjs` 16/16 通过、`failed=0`；`sublist-sort-check.mjs` 复跑 24/24 通过、`failed=0`；`page-loop-probe.mjs --selftest` 返回 `ok=true`（72 路由、10 组无重无漏、`sortRequired=20`）；6 条触达路由定向回归 `pages=6 signalPages=0 backendWarnError=0 dbErrors=0`（alert `sortReq=2`、logininfor `sortReq=3`、operlog/auditChange/post/user 各 `sortReq=2`）。
 - 文档门禁、11 项手工守卫、悬挂审计与提交记录见 `docs/optimization/quality-loop-b605-2026-12-18.md` 第 5 节。
+
+## 15. b606 写/测动作同步在途闸与配置加载失败闸
+
+### 15.1 发现与方案
+
+- 对比 `aiConfig` 与 `uploadConfig`：后者测试按钮已有 `:disabled="!loaded"` + `onTest` 的 `loaded` 早退，前者两者都无；两页 `onSave/onTest` 都只有 `saving/testing = true`，没有同步早退，同拍连点/程序化触发可并发提交。方案取“按钮禁用 + 处理器同步早退”双层防守（仅 `:loading` 是下一帧反馈；仅 `:disabled` 不是函数边界）。
+- `monitor/ip-location` 在 `getIpLocationConfig()` 失败或 `status.configAvailable=false` 后仍可打开配置/立即更新，且 `loadConfig()` 在无 `data` 时此前返回 `true`：默认表单保存会覆盖真实更新源/自动更新开关。方案取 `configLoaded`（服务端配置确实读到）与 `configAvailable` 合成 `configReady`，模板与所有配置入口统一同闸；无 `data` 也置未读到并返回 `false`。
+- 静态扫描全部 `<el-button :loading="GATE">` 处理器，发现 23 个 Vue 的写/批量/清理/提交动作缺同步早退。方案取“逐点补 `if (GATE.value) return` + 新守卫自动派生按钮 loading 闸”，不维护函数名清单；只读加载器/预览与上游/别名闸逐条豁免并校验豁免键仍被观测到。
+
+### 15.2 落地与横向检索
+
+- 配置闸：`aiConfig/index.vue` 测试按钮加 `:disabled="!loaded"`、`onSave/onTest` 加同步早退与 `loaded` 早退；`uploadConfig/index.vue` `onSave/onTest` 加同步早退；`ip-location/index.vue` 增 `configLoaded/configReady`，`loadConfig()` 无 data 返回 false，`handleUpdate/confirmUpdate/handleOpenConfig/submitConfig` 与两个按钮统一过闸。
+- 动作闸：`UserPrefsDialog`、`flow/designer`、`report/dataset`、`system/flow`、`notice-center`、`role/selectUser`、`role/DataScopeDialog`、`tenant`、`backup`、`webHook/log`、`user/profile/{msgPref,totp,userAvatar}`、`monitor/{frontendError,job/log,operlog,observability}`、`tool/{http-debugger,recording,reportBoard}` 等 23 个 Vue 的写动作处理器补齐函数首部同步早退，并同步修正旧注释里“靠 :loading 挡住”的过时表述。
+- 横向检索四维：同一判据——全仓 180+ Vue 按模板 `:loading` 绑定自动扫描，`GATE.value = true` 前必须有早于首个 `await` 的 `if (...GATE.value...) return`，真实树 0 违规；同一入口——`aiConfig`/`uploadConfig`/`ipLocation` 配置失败态与连点行为由单测 + 真实运行态路由拦截 E2E 双覆盖；同一渲染分支——守卫按数据流出口派生，不维护页面白名单，豁免表逐条写理由且断言仍被源码观测到（过期豁免即红）；共享工具调用方——未改共享请求/弹窗/排序工具，新守卫复用 `maskVueSource`/`templateRegion`/`scanFunctionRanges`，既有 `busyGateOrder`/`outboundSyncGate`/`submitGuard`/`confirmReentrancy` 复跑通过。
+- 测试脚本：新增 `buttonActionGate.guard.test.ts` 与 `config-load-gate-check.mjs`（8 项断言）；补充 3 个页面测试共 9 个行为断言；`RUN-RECIPE.md` 增 3.152 节。
+
+### 15.3 验证结果
+
+- 前端：守卫合成与真实树 3 passed；目标 4 文件 31 passed；关联 36 文件 216 passed；`npm run typecheck`、`npm run lint`（全仓 `eslint . --max-warnings=0`）、变更与新增文件 Prettier 检查全部 EXIT=0。
+- 构建与嵌入：`npm run build:prod`、`npm run build:embedded`、`npm run sync:embedded`、`npm run check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-C40m6IDp.js`）。
+- 后端：无后端源码改动，仅停旧 pid 32972 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m40s），重启后 pid 10336，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志 183 行中仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。`cargo clippy --lib` 早前 EXIT=0 无 warning。
+- 运行态：`config-load-gate-check.mjs` 8/8 通过、`failed=0`；`page-loop-probe.mjs` 改动面 22 条路由 `pages=22 signalPages=0 backendWarnError=0 dbErrors=0`；未执行全量测试。
+- 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b606-2026-12-18.md`。

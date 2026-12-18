@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b606：写/测动作同步在途闸与配置加载失败闸
+
+### 修复与增强：前端可靠性
+
+- **配置页加载失败后禁止用默认值写/测**（P1 可靠性）：`system/aiConfig/index.vue` 的测试连通按钮补 `:disabled="!loaded"`，`onSave`/`onTest` 补同步在途早退与 `loaded` 闸；`system/uploadConfig/index.vue` 的 `onSave`/`onTest` 补同步在途早退。两页加载失败/加载中时不再拿空默认表单测试或保存，同一拍连点只发一次请求。
+- **IP 库配置未读到不得驱动配置/更新**（P1 可靠性）：`monitor/ip-location/index.vue` 新增 `configLoaded` 与 `configReady = configLoaded && configAvailable`，`loadConfig()` 无 `data` 也视为未读到并返回 `false`（刷新成功提示仍要求两路真成功）；“配置”“立即更新”按钮与 `handleUpdate`/`confirmUpdate`/`handleOpenConfig`/`submitConfig` 统一过 `configReady`，防止默认表单覆盖真实更新源/自动更新开关或触发下载更新。
+- **23 个 Vue 的写/批量/清理动作补齐同步早退闸**（P1 可靠性/防重入）：流程保存/审批提交/审批动作、公告批量/全部已读、角色选人/数据权限、租户能力位保存、数据集/流程保存、消息偏好、头像上传裁剪回调、TOTP 生成、备份自导出、前端异常/调度日志/操作日志/WebHook 日志清空、操作日志 PDF 与链校验、可观测性清空、HTTP 调试发送、录制步骤/导入/回放、报表看板新建、用户偏好保存等；按钮 `:loading` 仅下一帧反馈，同拍连点/脚本二次触发由函数首部同步早退挡住。
+
+### 测试脚本与文档
+
+- 新增 `stepby-vue/src/utils/buttonActionGate.guard.test.ts`（3 tests）：按模板 `<el-button :loading="裸标识符">` 数据流出口派生采集面，要求 `GATE.value = true` 前存在同步 `if (...GATE.value...) return`（早退必须早于首个 `await`）；读请求加载器/预览、上游同步闸回调、别名闸逐条带理由豁免，并断言豁免键仍被源码观测到。
+- 补充 `aiConfigPage.test.ts`、`uploadConfigPage.test.ts`、`ipLocationPage.test.ts` 共 9 个行为断言（加载失败禁用+不出网、连点单请求、配置失败/available=false 同闸）；新增运行态 `stepby-vue/tests/e2e/config-load-gate-check.mjs`（8/8 通过）：拦截三处配置读取失败，在真实嵌入式前端验证按钮禁用与零出站请求。
+- 新增 `docs/optimization/quality-loop-b606-2026-12-18.md`、在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §15、`stepby-vue/tests/e2e/RUN-RECIPE.md` 新增 3.152 节。
+
 ## 2026-12-18 — b605：剩余已支持排序白名单列补齐与“我的登录”重置排序一致性
 
 ### 增强与修复：前端排序
