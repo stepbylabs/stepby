@@ -913,3 +913,29 @@
 - 后端：`cargo check`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 全通过；新增 3 条测试（闸门行为 0/4/5 次、429+Retry-After、畸形 fail-closed、清零恢复；改密五处接线形状锁；解锁成功 DEL 形状锁）全部通过。
 - 前端：影响面 10 文件 **37 passed / 0 failed**；`typecheck`、`lint`（max-warnings=0）、Prettier 通过；`build:prod` 1075 文件、`.map=0`、入口 `index-BYW97Ax1.js`，`build:embedded/sync/check` 全 EXIT=0。
 - 运行态：3 路由探针 `/index,/system/user,/lock` 为 `pages=3 signalPages=0 backendWarnError=0 dbErrors=0`，`/health` UP；静态审计 151/151、175/301/535、331/427/378 欠账 93 不扩大；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b624.md`。
+
+## 34. b625 全链路核查优化方案与锁屏解锁链契约/可见性治理
+
+### 34.1 未完成项复核与新缺陷
+
+- b624 四项（个人改密接入账号锁定、解锁成功清零、常量单一事实源、改密 429 前端消费）逐条读源码复验，回归用例仍绿；没有发现回退。
+- 新立 P1（契约）：`POST /unlockscreen` 错误口令返回 401，同时与 handler OpenAPI 的 `400 密码错误`、前端 `/lock` 分支“401 恒 = 会话失效”的契约、TOTP 关闭二次验密的 400 先例冲突；真机实测前端弹出“登录已过期，请重新登录”，与事实相反。修复为 `ServiceError::bad_request(error.auth.login_failed)`，401 只留给令牌/会话失效。
+- 新立 P1（可见性）：锁屏 `.lock-container` 写死 `z-[9999]`，EP 弹层池从 2000 起取号；Playwright 实测 toast z=2014、`elementFromPoint` 命中覆盖层 canvas——错误密码提示、登录过期提示、重登录对话框在锁屏页全部不可见/不可点。修复为挂载时 `useZIndex().nextZIndex()` 取号并绑 `:style`（同 b321/b347/b352 范式）。
+- P2：成功响应 `body.code=401` 通道缺 `/lock` 判定，会直接 `triggerReloginDialog()`（在覆盖层下形成不可见模态），补齐与 HTTP 401 分支同口径的 `/lock` 处理。P2：解锁成功丢弃 `verify_result.needs_upgrade`，与登录链不升级遗留 MD5 哈希的行为不一致，成功分支补调 `upgrade_password_if_needed`（best-effort，不改口令/不动 `pwd_ver`）。
+- 预先存在的形状锁红：影响面回归暴露 `latestRequest.guard.test.ts` ③ 报 `store/modules/user.ts:35/61` 自建序号（`activePromptSeq`，`git log -S` 定位到 8726c52 b619）。核实为会话提示框世代号（作废迟到确认），非请求竞态计数器；按守卫既定方向在 `AD_HOC_ALLOW` 登记带理由豁免，不放宽判据、保留 stale 反失效断言。
+- 方案取舍：不按后端 msg 文案在前端猜（跨语言易碎），不新增专用业务码（过度改契约），不全局调高 EP 初始 zIndex（破坏全站弹层顺序），不逐个 ElMessage 特判更高 zIndex（散点复发）；以返回码契约 + EP 取号池两处单一事实源收口。
+
+### 34.2 落地与横向检索
+
+- `stepby-axum/src/service/auth_service.rs`：`unlock_screen` 错误口令 401→400 并写明三处契约；校验前保留 `password_for_verify = password.clone()`，`with_write_guard` 闭包返回 `verify_result`，成功分支调用 `upgrade_password_if_needed(&user, &password, verify_result)`（失败只 WARN）；新增形状锁 `unlock_wrong_password_is_400_and_success_upgrades_legacy_hash`（压平空白断言 bad_request / 无 unauthorized / 口令副本 / 升级调用）。
+- `stepby-vue/src/views/lock.vue`：移除 `z-[9999]`，`useZIndex` + `lockZ = ref(2000)`，`onMounted` 首行 `lockZ.value = nextZIndex()`，模板 `:style="{ zIndex: lockZ }"`；新增静态形状锁 `lockZIndex.b625.test.ts`（2 用例，含反脆弱合成违规）。
+- `stepby-vue/src/utils/request.ts`：成功拦截器 `code === 401` 增补 `window.location.pathname === '/lock'` 分支（提示 `common.loginExpired` + `httpStatus=401` + 不弹框）；订正 `/login` 与 `/lock` 的 401 注释；新增 `request.lock401.b625.test.ts`（4 用例：body-401/HTTP 401 同口径不弹框，HTTP 400/body-400 回写后端 msg、无 httpStatus=401、errorHub warning 提示）。
+- 契约与允许表同步：`stepby-vue/tests/e2e/deep-e2e.mjs` M41 改为断言 HTTP 400、错误提示选择器补 `.el-message--warning:visible`；`console-allowlist.json` `401-unlockscreen` → `400-unlockscreen`；`oper-log-allowlist.json` `/unlockscreen` 条目 `^HTTP 401$` → `^HTTP 400$`；`stepby-axum/docs/testing-guide.md` 两处 M41 描述同步为 400。
+- 横向检索：全仓高 z-index 点仅剩 skip-link（聚焦才显示）、watermark（pointer-events:none）、Tour（引导遮罩刻意置顶），非同类不改；`ServiceError::unauthorized(` 仅剩未认证登录端点与 `From<JwtError>`，已认证端点的二次验密统一 400；`latestRequest.guard.test.ts` 恢复 11/11。
+
+### 34.3 验证结果
+
+- 后端：`cargo fmt --check` EXIT=0；`cargo clippy --lib -- -D warnings` 通过（2m11s）；`cargo build` 通过并重启后端（`/health` UP/db=UP/redis=UP）；新增形状锁与 `unlock_success_clears_login_fail_counter` 各自 1 passed（`cargo test --lib unlock` 中 10 条 lib 单测通过，唯一失败为需外部 Redis 的集成用例，属环境限制）。
+- 运行态：API 探针错误口令 `HTTP 400 / code 400 / 用户名或密码错误`、正确口令 `HTTP 200`；Playwright 锁屏探针 lockZ=2014、toast z=2015、文本“用户名或密码错误（追踪号：…）”、`elementFromPoint` 命中 toast、`coveredByLock=false`；探针用户、登录日志、锁定计数已清理（users 0 / logs 恢复基线）。
+- 前端：影响面 29 个测试文件 **221 passed / 0 failed**（含新增 6 条与 latestRequest 守卫 11 条）；`npm run typecheck`、改动文件 `eslint`、`prettier --check` 通过；`build:embedded` → `sync:embedded` → `check:embedded` 全 EXIT=0（1075 文件、`.map=0`、入口 `index-DiDDPMo8.js`）。
+- 静态审计：`view_reachability_scan.py` 151/151 可达、孤儿 0、断链 0；`perm_key_audit.py` 175 键/301 引用点命中 535 键；`openapi_route_audit.py` 331/427/378 欠账 93 不扩大；`audit_inventory.py` 69/387/135/443/264。文档门禁 7 PASS / 0 FAIL / 0 UNRUN、11 项手工守卫全部 EXIT=0；按规则只测变化/影响面，未执行全量测试。详细文档见 `docs/optimization/admin-console-audit-2026-12-18-b625.md`。

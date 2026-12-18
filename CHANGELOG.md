@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b625：锁屏解锁返回码契约、提示层级与遗留哈希升级治理
+
+### 修复与增强：解锁链统一“凭据错误 400 / 会话失效 401”，锁屏提示改走 EP 弹层池
+
+- **解锁错误口令返回 401 与三处契约冲突**（P1 契约 + 体验）：`POST /unlockscreen` 错误口令此前返回 HTTP 401 / `code 401`，而 handler OpenAPI 声明写的是 `400 密码错误`、前端 `request.ts` 的 `/lock` 分支按“401 恒 = 会话失效”处理、同族 TOTP 关闭二次验密也是 400；真机实测用户被提示成“登录已过期，请重新登录”，与事实相反。现 `auth_service::unlock_screen` 错误口令改返回 `ServiceError::bad_request(error.auth.login_failed)`（400），锁定/限流仍 429 + `Retry-After`，401 只留给令牌/会话失效；新增形状锁 `unlock_wrong_password_is_400_and_success_upgrades_legacy_hash`；e2e M41、console/oper-log 允许表与 `docs/testing-guide.md` 同步为 400。
+- **锁屏提示被写死 9999 的覆盖层压在下面**（P1 可见性）：`views/lock.vue` 的 `.lock-container` 写死 `z-[9999]`，而 Element Plus 弹层池从 2000 起取号；Playwright 实测 lock=9999、错误密码 toast z=2014、`elementFromPoint(toast 中心)` 命中覆盖层 canvas（`coveredByLock=true`），锁屏页所有提示与重登录对话框均不可见/不可点。现改为 `useZIndex()` 在 `onMounted` 取号并绑 `:style="{ zIndex: lockZ }"`（同 b321/b347/b352 范式），之后创建的弹层自然拿到更大的号；实测 lockZ=2014、toast z=2015、coveredByLock=false。
+- **`/lock` 两条 401 通道同口径**（P2 防御）：成功响应 `body.code=401` 分支此前缺 `/lock` 判定，会直接 `triggerReloginDialog()`（在锁屏覆盖层下形成不可见模态），与 HTTP 401 分支行为不一致。现补齐 `window.location.pathname === '/lock'` 分支（提示 `common.loginExpired` + `httpStatus=401` + 不弹框）；新增 `request.lock401.b625.test.ts` 4 用例锁住两通道与错误口令 400 契约。
+- **解锁成功升级遗留密码哈希**（P2 链路一致性）：`verify_password_with_upgrade_hint` 的 `needs_upgrade` 在解锁链被丢弃，遗留 MD5 哈希持有者解锁成功后仍不升级（登录链会升级）。现保留口令副本，成功分支调用 `upgrade_password_if_needed`（best-effort，失败 WARN 不阻断；`upgrade_password_hash` 以 update_time 为 CAS 栅、不改口令、不动 `pwd_ver`/`pwd_update_time`）。
+- **预先存在的形状锁红（b619 遗留）**：`latestRequest.guard.test.ts` ③ 报 `store/modules/user.ts:35/61` 自建序号（`activePromptSeq`，8726c52 b619）。核实为会话提示框世代号（作废迟到确认），非请求竞态计数器；按守卫既定方向在 `AD_HOC_ALLOW` 登记带理由豁免（不放宽判据、保留 stale 反失效断言），复跑 11/11 通过。
+
+### 测试脚本与文档
+
+- 后端：`cargo fmt --check`、`cargo clippy --lib -- -D warnings`、`cargo build` 通过；新增形状锁与 `unlock_success_clears_login_fail_counter` 各自通过（`cargo test --lib unlock` 10 条 lib 单测通过，唯一失败为需外部 Redis 的集成用例）。前端新增 `request.lock401.b625.test.ts`（4 用例）与 `lockZIndex.b625.test.ts`（2 用例，含反脆弱合成违规）；影响面 29 个测试文件 **221 passed / 0 failed**；`typecheck`、改动文件 `eslint`、`prettier --check` 通过；`build:embedded`/`sync:embedded`/`check:embedded` 全 EXIT=0（1075 文件、`.map=0`、入口 `index-DiDDPMo8.js`）；API 探针错误口令 400 / 正确口令 200，Playwright 锁屏探针文本“用户名或密码错误（追踪号：…）”且可见；探针用户/日志/计数已清理；按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b625.md`（69 表→前端、135 视图→实体表操作级记录、中间层专项、11 能力域对标、优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §34；`tests/e2e/deep-e2e.mjs` M41 改断言 HTTP 400 并补 `.el-message--warning:visible` 选择器，`console-allowlist.json`/`oper-log-allowlist.json` 同步 `400-unlockscreen`。
+
 ## 2026-12-18 — b624：个人改密旧口令接入账号锁定与登录审计、解锁成功清零治理
 
 ### 修复与增强：五条验密入口统一 `login_fail` 配额与复位语义
