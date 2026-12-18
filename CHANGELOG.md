@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b607：确认框封装/直接 request 守卫补盲与行级写动作闸
+
+### 修复与增强：前端可靠性
+
+- **确认框守卫采集面补盲**（P0 可靠性）：`confirmActionGate.guard.test.ts` 的弹框识别从 `ElMessageBox/modal.confirm` 扩展到站内 `confirmAction(...)` 封装，并新增 `@/utils/request` 默认导入识别，使直接 `request({ method: delete/post })` 写请求也进入「弹框/确认后出网前必须有同步占位」判定面；新增 ⑬ 合成正反例，真实树 476 文件、85 个站点、0 违规（此前采集面 67 处）。
+- **租户域名面板行级写动作共享互斥**（P0 可靠性）：`views/system/tenant/TenantDomainPanel.vue` 的 DNS TXT 验证（无确认框）、设主域名、删除与启停统一接入 `useRowActionGuard` 的 `domainId` 行级闸，验证/设主/删除三按钮补按行 loading，连点只触发一次确认/请求，失败原有折叠与租户身份切换重载守卫保持不变。
+- **租户管理/导航与 AI 面板写动作防重入**（P0 可靠性）：`views/system/tenant/index.vue` 的删除/恢复/导出改为 `guarded(tenantId, () => confirmAction(...), action)` 包住确认+请求全程并补按行 loading；`views/system/tenant/nav/index.vue` 删除接入 `useRowActionGuard` + `deletingIds`；`views/ai/panel/index.vue` 历史删除接入 `useRowActionGuard` + `removingHistoryIds`。
+
+### 测试脚本与文档
+
+- 新增 `stepby-vue/src/views/system/tenant/tenantRowActionGate.test.ts`（4 tests）与 `stepby-vue/src/views/ai/panel/aiPanelRowActionGate.test.ts`（1 test）；扩展 `confirmActionGate.guard.test.ts`（14 tests）与 `capabilityGuard.test.ts`（11 tests，含删除/恢复/导出同拍双击各只确认/请求一次与 loading 复位）。最终目标 12 个测试文件 76 passed、0 failed；`npm run typecheck`、`npm run lint`、变更文件 Prettier 检查、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b607.md`（逐 69 张实体表→前端、逐 135 个前端视图→实体表操作级记录、国内外开源/专业后台 11 个能力域对标、P0/P1/P2 优先级与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §16；`docs/optimization/dangling-audit-baseline.json` 记录本轮 lint-staged 备份归档 disposition。
+
 ## 2026-12-18 — b606：写/测动作同步在途闸与配置加载失败闸
 
 ### 修复与增强：前端可靠性

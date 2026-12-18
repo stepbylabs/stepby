@@ -463,3 +463,27 @@
 - 后端：无后端源码改动，仅停旧 pid 32972 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m40s），重启后 pid 10336，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`；运行日志 183 行中仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。`cargo clippy --lib` 早前 EXIT=0 无 warning。
 - 运行态：`config-load-gate-check.mjs` 8/8 通过、`failed=0`；`page-loop-probe.mjs` 改动面 22 条路由 `pages=22 signalPages=0 backendWarnError=0 dbErrors=0`；未执行全量测试。
 - 详细记录、文件清单与提交/门禁/悬挂审计收尾见 `docs/optimization/quality-loop-b606-2026-12-18.md`。
+
+## 16. b607 全链路核查优化方案与确认框封装/直接 request 守卫补盲
+
+### 16.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表（`stepby-axum/src/entity/*.rs`）与逐 135 个前端视图（`stepby-vue/src/views/**/*.vue`）重新用当前源码解析并生成逐表逐界面操作级记录；开源/专业后台对标覆盖账号权限、多租户组织、认证集成、审计合规、运维监控、代码生成低代码、列表检索、操作安全反馈、消息通知、导入导出、高风险企业特性 11 个能力域。完整方案、69 表逐表记录、135 视图逐界面记录、对标结论与 P0/P1/P2 优先级见 `docs/optimization/admin-console-audit-2026-12-18-b607.md`。
+- 本轮新发现缺陷族：`confirmAction(...)` 统一确认封装与直接 `request({ method: post/put/delete })` 出网不在原 `confirmActionGate.guard.test.ts` 采集面内，导致 7 处行动作「确认后请求在途可再次弹框并重复写」且行按钮无 loading：租户管理删除/恢复/导出、租户自建导航删除、租户域名面板验证/设主/删除（验证无确认框且无 loading）、AI 面板历史删除。
+- 方案比较：仅加 `confirmAction` 延时锁会吞掉第二个独立动作且不覆盖裸 `request()` 与无确认框验证接口；仅补按钮 `loading` 在首次渲染前同步占位不成立；采用「扩展守卫采集面识别 `confirmAction` 与 `@/utils/request` 默认导入 + 受影响行动作统一接入 `useRowActionGuard` 同步 Set 占位/按行 loading + 行为测试」。
+
+### 16.2 落地与横向检索
+
+- `stepby-vue/src/utils/confirmActionGate.guard.test.ts`：`DIALOG` 增加 `confirmAction` 备选，新增 `REQUEST_IMPORT_RE` 识别 `@/utils/request` 默认导入并加入 `apiBindings`；新增 ⑬ 合成用例验证未占闸 `confirmAction + request DELETE` 报 1 处并点名 `request`，仅本地清理不误报、接入 `useRowActionGuard` 为 0。
+- `stepby-vue/src/views/system/tenant/TenantDomainPanel.vue`：`handleVerify`（确认回调 `async () => true`）、`handleSetPrimary`、`handleDelete` 与 `handleStatusChange` 共享 `domainId` 行级闸 `useRowActionGuard`；验证/设主/删除三按钮补 `:loading="statusLoadingIds.includes(row.domainId)"`。
+- `stepby-vue/src/views/system/tenant/index.vue`：删除/恢复/导出改为 `await guarded(row.tenantId, () => confirmAction(...), async () => {...})` 包住确认+请求全程；删除/恢复按钮补 `:loading="statusLoadingIds.includes(row.tenantId)"`；导出保留 `exportingIds` 且 finally 清理。
+- `stepby-vue/src/views/system/tenant/nav/index.vue`：新增 `useRowActionGuard<number>()` 与 `deletingIds`/`guardDelete`，删除按钮补 `:loading="deletingIds.includes(row.l3Id)"`。
+- `stepby-vue/src/views/ai/panel/index.vue`：新增 `useRowActionGuard<number>()` 与 `removingHistoryIds`，历史删除走 `guardHistoryRemove` 并补按钮 loading。
+- 横向检索：全仓 `confirmAction(` 调用点与 Vue 内直接 `request` 写请求逐处核对，其余站点均已有 guard/同步占位或仅本地状态切换；真实树确认框/直接 request 守卫采集面由 67 处扩至 85 处（守卫单一实现 72、函数内同步占位 12、调用者反查 1），违规 0。后端与接口契约未改。
+
+### 16.3 验证结果
+
+- 新增/扩展测试：新增 `tenantRowActionGate.test.ts`（4 tests）与 `aiPanelRowActionGate.test.ts`（1 test），扩展 `confirmActionGate.guard.test.ts`（14 tests）与 `capabilityGuard.test.ts`（11 tests）；最终目标 12 个测试文件 76 passed、0 failed。`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）、8 个变更/新增文件 Prettier `--check` 全部 EXIT=0。
+- 构建与嵌入：`npm run build:prod`、`npm run build:embedded`、`npm run sync:embedded`、`npm run check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 chunk `static/js/index-CepVsyHj.js`）；后端无源码改动，仅停旧 pid 10336 后 `cargo build -j 4` 重建嵌入产物 EXIT=0（1m33s），重启后 pid 7536，`/health` 返回 `code=200`、`status=UP`、`db=UP`、`redis=UP`，日志仅 3 条启动期预期 WARN，无运行期 WARN/ERROR。
+- 运行态：`page-loop-probe.mjs --routes=/system/tenant,/tenant-space/my-domain,/tenant-space/my-nav` EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮未执行全量测试。
+- 详细记录、文件清单、文档门禁与悬挂审计收尾见 `docs/optimization/admin-console-audit-2026-12-18-b607.md`。
