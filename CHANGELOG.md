@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b631：请求链路追踪（进程内请求时间线 + W3C traceparent + 运行监控页链路面板）
+
+### 修复与增强：新增零外部依赖的进程内链路追踪核心、中间件阶段 span 与运行监控页链路视图
+
+- **后端链路追踪核心（P1）**：新增 `src/observability/trace.rs`，不新增表/迁移/权限键/外部服务。`TraceSpanRecord`（spanId/parentSpanId 可选/name/kind/startOffsetMs/durationMs）、`TraceRecord`（traceId/requestId/method/path/status/durationMs/startedAt/spans）；`TraceBus` 有界环形缓冲默认容量 200、最新在前、按 traceId（大小写不敏感）或 requestId 查找、清空返回条数、`TraceBus::global()`；`TraceCollector` 挂 task-local `CURRENT_TRACE`，根 span `http.request`/`server` 首位，`begin_span` 以活动栈顶归属父 span，`finish` 未采样返回 None、采样按 `startOffsetMs` 升序与 `durationMs` 降序排序并截断单链路最多 64 子 span；`SpanGuard` RAII 在 Drop 时记录耗时（提前返回/错误路径也落 span 并清理活动栈）；W3C `traceparent` 严格校验（长度/十六进制/全零/`ff` 拒绝/`00` 严格 4 段/高版本附加段/总长 ≤256），合法入站沿用 trace-id/parentSpanId/sampled 位并生成新 span-id，非法或缺失生成 32 位 hex trace-id 且默认采样；`write_trace_headers` 回写 `X-Trace-Id` 与 `traceparent`（sampled 01/00）；`stage`/`handler_span`/`handler_stage_middleware`，作用域外 noop。`observability/mod.rs` 将 `traces: Arc<TraceBus>` 接入 `Observability` 与全局总线。
+- **请求入口与中间件阶段埋点（P1）**：`middleware/request_id.rs` 解析/生成 trace 上下文、以 `CURRENT_TRACE.scope` 包裹下游，完成时写入总线并回写响应头，保留既有 `X-Request-Id`、`CURRENT_REQUEST_ID`/`CURRENT_REQUEST_PATH` 与错误体 `trace_id` 契约；`path` 优先 `MatchedPath` 路由模板并归一 API 前缀，fallback `normalize_path_for_telemetry` 避免高基数；`request_timeout`/`auth`/`rate_limit`/`pwd_gate`/`idempotency`/`permission`/`op_recording`/`response_cache`/`oper_log`/`export_gate` 各入口用 RAII `stage(...)` 埋点（`export_gate` 保持 `precheck(` 早于 `next.run(req)` 的源码形状锁）；`router/mod.rs` 最内层挂 `handler_stage_middleware` 仅包真实 handler，CORS `allow_headers` 增加 `traceparent`、`expose_headers` 增加 `x-trace-id`/`traceparent`。
+- **观测面端点/权限/文档同步（P1）**：`handler/monitor_observability_handler.rs` 新增 `TraceQueryDto`（pageNum/pageSize/method/path/requestId/status/minDurationMs；空白过滤忽略、method 大小写不敏感、path/requestId 子串忽略大小写、status 精确、minDurationMs 含下界）、`trace_list`（过滤分页 `TableDataInfo<TraceRecord>`）、`trace_detail`（traceId 或 requestId 查找，404 `error.monitor.trace_not_found`）、`trace_clear`（返回 `cleared`）；`router/monitor_observability_router.rs` 注册 `GET /monitor/trace/list`、`GET /monitor/trace/{traceId}`、`DELETE /monitor/trace/clear` 并保持 `platform_only_guard`；`middleware/permission.rs` 映射 `monitor:slowSql:list`（列表/详情）与 `monitor:slowSql:remove`（清空）并更新单测；`docs.rs` 注册 3 handler、`TraceRecord`/`TraceSpanRecord` schema、`monitor-observability` tag、expected paths；`locales/zh-CN.yml`/`en-US.yml` 在既有 `error.monitor` 下增加 `trace_not_found`。
+- **前端链路追踪标签页与瀑布详情（P1/P2）**：`api/monitor/observability.ts` 新增 `TraceSpanRecord`/`TraceRecord`/`TraceQueryParams` 与 `listTraces`/`getTraceDetail`/`clearTraces`；`views/monitor/observability/index.vue` 新增“链路追踪”tab（method/path/requestId/minDurationMs 筛选、查询/重置、刷新、清空链路确认与防重入、`v-hasPermi=['monitor:slowSql:remove']`、列表分页/空态/错误条、查看链路详情弹窗展示元信息与 span 瀑布并做 NaN/越界保护），`traceListGuard`/`traceDetailGuard` 用 `createLatestGuard` 防旧响应，`loadAll` 纳入 `getTraceList`，清空成功先刷新再提示；中英文 `observability.tab.trace` 与 `observability.trace.*` 文案对齐；`observabilityPage.test.ts` 新增 5 个链路追踪用例并更新既有断言。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all`、`cargo clippy --all-targets -- -D warnings` 通过；`observability::trace::tests` 6/6、`middleware::request_id::tests` 14/14、`test_observability_perms` 1/1、`docs::tests` 1/1、`export_gate::tests` 2/2、`trace_filter_tests` 1/1 通过；`cargo test --no-run` 全测试目标编译通过；`cargo build --bin stepby-axum` 重建成功。
+- 前端验证：目标 `observabilityPage.test.ts` 14/14；i18n 5 文件 72/72；`npm run typecheck`、`npm run lint` 通过；变更文件 Prettier 格式化；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全通过（入口 `static/js/index-Ces_l6hW.js`、`.map=0`、1078 文件）。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b631_probe.py` 20/20 PASS（未登录 401、admin 登录、清空、合法 traceparent 沿用与响应头、列表/详情/过滤、11 个中间件 span 与 handler 父子耗时、非法 traceparent 再生、flags=00 不落缓冲但回写、404 双语错误、清空后旧 trace 404、嵌入入口与 JS 200）；探针后清理探针库并恢复 8080 `/health` UP；静态审计 view 151/151、perm 175/302 与 540 键、OpenAPI 339/435/385 欠账 93 不扩大、ts-export 89/89 通过；按规则只测变化/影响面，未执行全量测试。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b631.md`、主台账 §40、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 同步。
+
+
 ## 2026-12-19 — b630：团队共享筛选视图（同租户筛选方案共享）
 
 ### 修复与增强：复用偏好扩展 JSON 实现共享开关、分享人快照、同租户共享查询与取消分享
