@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## 2026-12-18 — b618：会话边界收口 401 重登录对话框与排队请求、旧流程身份隔离及每会话钳制提示复位治理
+
+### 修复与增强：会话生命周期与请求层 401 流程收口
+
+- **会话结束不收口 401 重登录对话框与排队请求**（P1 可靠性）：`utils/request.ts` 新增 `ReloginFlow` 身份与 `resetSessionRequestState()`，`store/modules/user.ts` 的 `clearLocalSession()` 统一调用；跨页签 `session-ended`、WS 强退/到期、超时登出、手动登出与锁屏退出时关闭仍在显示的旧重登框（用户确认触发的登出阶段跳过全局 `ElMessageBox.close()` 以免误关其他弹窗）、排队 401 统一按 `common.sessionExpired` + `httpStatus=401` 结清并清掉 60s 兜底定时器、置会话结束闸防止过渡期迟到 401 再弹框。
+- **旧 401 对话框迟到确认/ finally 误伤新会话**（P1 竞态）：每次 `triggerReloginDialog()` 生成独立流程身份，确认分支开头判活（会话已收场时放弃二次登出/跳转），最终 flush 仅对仍活动的流程执行，`.finally` 仅按同一 Promise 身份清理 `isRelogin.show`/`reloginPromise`；旧流程迟到落定不再清掉新会话流程状态，确认登出自身清理链仍照常跳登录页。
+- **分页钳制「每会话一次」提示未随会话边界复位**（P1 一致性）：`resetSessionRequestState()` 同时复位页码/每页条数钳制提示标志，SPA 切号后第二个账号仍能收到真实钳制提示；同会话内仍只提示一次不刷屏。`notifySessionExpired()` 在结束闸为 true 且无活动流程时直接返回，直连下载/分片迟到 401 不再弹第二个框。
+
+### 测试脚本与文档
+
+- 扩展 `src/utils/request.relogin.test.ts`（新增 5 个 b618 行为用例：会话结束关闭旧框/结清队列/保留 traceId 与 httpStatus、旧确认迟到不登出跳转不清闸、新会话重登仍正常、确认登出链不误关全局弹窗仍跳转、结束闸下直连 401 不弹框及每会话钳制提示复位），`src/store/modules/user.test.ts` mock `resetSessionRequestState` 并在 `logOut`/`clearLocalSession` 两条出口断言接线；受影响 10 个测试文件 107 tests 全绿；`npm run typecheck`、`npm run lint`、Prettier、`scripts/eol_discipline.py`、`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（嵌入 1074 文件、`.map=0`、入口 `static/js/index-CB1tbjuq.js`）；后端无源码改动，重建并重启 8080，`/health` status/db/redis 全 UP、启动日志无 ERROR；3 路由探针 `signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 新增全链路核查优化方案 `docs/optimization/admin-console-audit-2026-12-18-b618.md`（69 张实体表→前端、135 个前端视图→实体表操作级记录、前端→数据库全部中间层专项核查、11 能力域对标、优先级排序与落地明细），并在 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §27；`docs/optimization/dangling-audit-baseline.json` 按本轮 lint-staged 备份归档结果更新 disposition。
+
 ## 2026-12-18 — b617：全局检索与防抖搜索输入变化立即换票及关闭取消治理
 
 ### 修复与增强：全局检索与远程候选防抖竞态

@@ -744,3 +744,26 @@
 - 目标/影响面：CommandPalette/HeaderSearch/useRemoteOptions 3 个测试文件 67 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-DPx8CdfZ.js`）。后端无生产源码改动，重建 debug 二进制并重启 pid 22060，`/health` status/db/redis 全 UP，日志 94 行仅启动期 3 条预期 WARN / 0 ERROR。
 - 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
 - 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b617.md` §9。
+
+
+## 27. b618 全链路核查优化方案与会话边界 401 重登录收口及每会话钳制提示复位治理
+
+### 27.1 发现、方案比较与全链路核查
+
+- 逐 69 张实体表与逐 135 个前端视图重新以当前源码解析生成逐表逐界面操作级记录；第 5 节继续覆盖「前端→数据库全部中间层代码与逻辑专项核查」，逐层核对请求层/API 模块/类型层/上传下载/WebSocket/跨标签页/共享组件/组合式取数原语/路由权限与 store，以及后端 router/middleware/handler/service/repository/entity 与 DB/shared_store。完整方案、69 表逐表记录、135 视图逐界面记录、中间层专项、11 能力域对标与优先级排序见 `docs/optimization/admin-console-audit-2026-12-18-b618.md`。
+- 未完成项复核：b617 的全局检索输入变化立即换票、关闭取消与远程下拉防抖窗口旧响应隔离、嵌入构建、探针、文档门禁与悬挂归档均已真实落地；生产源码未发现可执行占位实现，无遗留未完成任务。
+- 本轮新发现缺陷族：① `request.ts` 的 401 重登录对话框/排队队列只在自身决策链 flush，`clearLocalSession()` 从不清旧对话框与队列，跨页签 `session-ended`/WS 强退或到期/超时登出/主动登出/锁屏退出时旧框仍覆盖页面、队列请求挂到 60s 兜底超时；② 旧对话框迟到确认会无条件 `goLogin()` 且 `.finally` 无条件清模块状态，可能对已切换的新会话二次登出/跳转或误清新流程；③ 分页钳制 `pageNumClampNotified`/`pageSizeClampNotified` 只在测试复位函数清零，SPA 切号后新账号收不到钳制提示；④ 直连通道 `notifySessionExpired()` 未看会话结束闸，会话收场过渡期迟到 401 会再弹一个对话框。
+- 方案比较：① 会话结束收口：方案 A 各结束出口各补一套清理（易漏漂移）否决；方案 B 请求层提供 `resetSessionRequestState()` 挂到 `userStore.clearLocalSession()` 唯一清理出口，采纳；方案 C 整页刷新（破坏 SPA 约定）否决。② 旧流程隔离：方案 A 只依赖 `ElMessageBox.close()`（关闭动画/迟到落定仍可能发生）否决；方案 B 每次对话框建 `ReloginFlow` 身份，reset 置 `active=false` 并只按身份清模块状态，确认前判活、finally 只按自身 Promise 身份清理；用户确认触发的登出阶段保留 `goLogin` 且跳过全局 close，采纳。③ 直连通道：结束闸为 true 且无活动流程时 `notifySessionExpired()` 直接返回，新会话由 `permission.ts` bootstrap 收尾复位 `isRelogin.show=false` 与到期闸，采纳。
+- 横向检索：`clearLocalSession` 是 `logOut` 与跨页签 `session-ended` 唯一本地清理出口，覆盖顶部登出/超时登出/WS 强退/WS 到期/锁屏退出/路由 401；`ElMessageBox.close()` 生产调用点（`useSessionTimeout` 超时登出/卸载、`request.ts` 非确认登出入口）互不误关；`pending401TimerCount` 在 flush/超时/reset/HMR dispose 全部归零；受影响 10 个测试文件 107 tests 全绿，未发现同族遗漏。
+
+### 27.2 落地与横向检索
+
+- `stepby-vue/src/utils/request.ts`：新增 `ReloginFlow`/`activeReloginFlow` 身份判活与 `resetSessionRequestState()`；reset 作废旧流程、清空 `reloginPromise`/`activeReloginFlow`、`flush401Queue(queueRejectionFor('confirm'))` 按会话过期结清排队项并清定时器、置结束闸 `isRelogin.show=true`、非确认登出阶段安全调用 `ElMessageBox.close()`、复位两条分页钳制每会话提示；`notifySessionExpired()` 在 `!reloginPromise && isRelogin.show` 时直接返回；`__testables.resetReloginState` 与 HMR dispose 同步清理流程身份。
+- `stepby-vue/src/store/modules/user.ts`：`clearLocalSession()` 在 `unlockScreen()` 后调用 `resetSessionRequestState()`，远程登出与跨页签本地收尾复用同一清理清单；不新增远程 logout 请求，不改变既有用户/权限/字典/偏好/主题/录制/缓存/tagsView 清理项。
+- 测试：`src/utils/request.relogin.test.ts` 新增 5 个 b618 行为用例；`src/store/modules/user.test.ts` mock `@/utils/request` 并在 `logOut`/`clearLocalSession` 两条出口断言 `resetSessionRequestState` 各调用 1 次；受影响 10 个测试文件 107 tests 全绿。
+
+### 27.3 验证结果
+
+- 目标/影响面：请求层/会话/权限/跨页签等 10 个测试文件 107 passed / 0 failed；`npm run typecheck`、`npm run lint`（`eslint . --max-warnings=0`）EXIT=0；变更前端文件 Prettier `--write` 完成；`scripts/eol_discipline.py` 三仓行尾纪律 EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全部 EXIT=0（1074 文件、`.map=0`、入口 `static/js/index-CB1tbjuq.js`）。后端无生产源码改动，重建 debug 二进制并重启 8080，`/health` status/db/redis 全 UP，启动日志无 ERROR。
+- 运行态核查：管理员登录 200（探针 `loginOk=true`）；`page-loop-probe.mjs` 变化/影响面 3 路由（`/index,/monitor/alert,/system/user`）EXIT=0，`pages=3 signalPages=0 backendWarnError=0 dbErrors=0`；本轮按规则只测变化/影响面，未执行全量测试。
+- 静态审计三项 EXIT=0（151/151 可达、175 键/301 引用点命中 535 键、OpenAPI 331/427/378 欠账 93 不扩大）；详细门禁、悬挂提交与三仓收尾见 `docs/optimization/admin-console-audit-2026-12-18-b618.md` §9。
