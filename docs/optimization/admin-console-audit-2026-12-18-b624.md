@@ -365,5 +365,6 @@
 | 视图可达性 | `view_reachability_scan.py`：151/151 可达、孤儿 0、断链 0 |
 | 权限键 | `perm_key_audit.py`：前端 175 键/301 引用点命中后端 535 有效键 |
 | OpenAPI 路由 | `openapi_route_audit.py`：文档出口 331 / 声明 427 / 运行 path 378，欠账 93 不扩大 |
-| 文档门禁 | `run-gates.py --only doc` 与 11 项手工守卫结果见提交前日志（需全 PASS/EXIT=0） |
+| 文档门禁 | `run-gates.py --only doc` **7 PASS / 0 FAIL / 0 UNRUN**（docgate 371.1s）；11 项手工守卫（md_table_guard、doc_heading_guard、eol_discipline、doc_entry_glue_scan --gate、doc_dup_guard --gate、doc_num_guard、n_claim_check、md_surface --consistency、doc_baseline_check --gate、n_ref_check --gate、doc_delta_guard）全部 EXIT=0 |
+| 悬挂提交 | `dangling_audit.py`：b624 lint-staged 备份 `889d98c`（tree=71dc15a 与 HEAD 4e3dd16 整树一致、diff 0 文件）已以旧归档 tip `f29d683` 与本枚为父生成包装 `b5626ef` 并前移 `refs/archive/lint-staged-backups`；基线归档覆盖 403 枚，复跑 EXIT=0“无新增不可达提交” |
 | 范围声明 | 按用户规则本轮只测变化/影响面，未执行全量测试；下一次全量轮按十轮节奏安排 |
