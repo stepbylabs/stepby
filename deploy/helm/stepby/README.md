@@ -57,6 +57,17 @@ helm upgrade --install stepby deploy/helm/stepby \
 Secret 中并用 `extraEnvFromSecretKeys` 注入；鉴权头不进 Settings、不落日志，轮转外部 Secret 时
 同样用 `externalSecretsChecksum` 触发滚动。不配置即零出站。
 
+**国密与全链路加密（b647）**：`config.encryptionAlgorithm`（默认 `aes256gcm`，可设 `sm4gcm`）
+与 `config.requireHttps`（默认 `false`）分别渲染为 `ENCRYPTION_ALGORITHM` / `REQUIRE_HTTPS`。开启
+`sm4gcm` 前须在外部 Secret 配置强 `CONFIG_ENC_KEY`；开启 `requireHttps` 时 `config.trustedProxies`
+不能为空，且流量入口必须终止 TLS/TLCP 并把 `X-Forwarded-Proto: https` 传给后端。chart 前端 Nginx
+仅监听 80 并在各反代 location 覆写 `X-Forwarded-Proto $scheme`：若 Ingress 终止 TLS 后再以 HTTP
+访问前端 Nginx，`$scheme` 仍是 `http`，此时应让入口直接终止于支持国密的前端 Nginx/国密网关，或保持
+`requireHttps=false` 并只在网络层隔离后端端口。备份加密可用 `extraEnv` 传
+`BACKUP_ENCRYPTION=sm4gcm` 并用 `extraEnvFromSecretKeys` 注入 `BACKUP_ENCRYPTION_KEY`（及轮换期
+`BACKUP_ENCRYPTION_KEY_PREVIOUS`），避免明文落 values。SM2/TLCP 证书与握手由外部国密网关承担，
+应用内不内置 TLCP 协议栈；`sm4gcm` 需强 `CONFIG_ENC_KEY` 且非法/缺失密钥启动期 fail-closed。
+
 ## 装出来的东西
 
 | 对象 | 名称 | 说明 |

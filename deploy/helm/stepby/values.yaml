@@ -54,6 +54,16 @@ config:
   # （deploy/README.md 第 7.1 节 MT-4 上线硬要求）。
   trustedProxies:
     - 10.244.0.0/16
+  # b647：应用层数据加密算法（ENCRYPTION_ALGORITHM）：
+  #   aes256gcm（默认，enc3 信封 + SBEN1 备份）| sm4gcm（国密 SM4-GCM + PBKDF2-HMAC-SM3，
+  #   新写入 enc4 信封 + SBEN2 备份，启动回填自动迁移存量；必须已配置强 CONFIG_ENC_KEY）。
+  encryptionAlgorithm: aes256gcm
+  # b647：入站 HTTPS 强约束（REQUIRE_HTTPS）。默认 false 保持 HTTP 探针与存量部署零变化；
+  # true 时除 /health /ready 外仅放行来自 trustedProxies 且 X-Forwarded-Proto=https 的请求。
+  # 注意：全链路 HTTPS 需在流量入口（前端 Nginx 或 Ingress）终止 TLS 并由可信代理写入
+  # X-Forwarded-Proto=https；若 TLS 终止在 Ingress 而前端 Nginx 到后端仍是 HTTP，必须让
+  # 前端 Nginx 自身终止 TLS（或将 requireHttps 保持 false 并在网络层隔离后端端口）。
+  requireHttps: false
   # Swagger / 文档面（DOCS_ENABLED）：生产保持 false
   docsEnabled: false
   # 未登记权限点的接口默认拒绝（PERMISSION_DENY_BY_DEFAULT）

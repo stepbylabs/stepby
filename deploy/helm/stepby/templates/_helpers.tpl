@@ -152,6 +152,11 @@ app.kubernetes.io/component: frontend
   value: {{ .Values.config.docsEnabled | quote }}
 - name: TRUSTED_PROXIES
   value: {{ join "," .Values.config.trustedProxies | quote }}
+# b647：数据加密算法与入站 HTTPS 强约束（默认值分别为 aes256gcm / false，存量零变化）
+- name: ENCRYPTION_ALGORITHM
+  value: {{ .Values.config.encryptionAlgorithm | quote }}
+- name: REQUIRE_HTTPS
+  value: {{ .Values.config.requireHttps | quote }}
 - name: UPLOAD_BACKEND
   value: {{ .Values.config.uploadBackend | quote }}
 - name: CACHE_MODE

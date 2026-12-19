@@ -94,6 +94,11 @@ WEB_PORT=8088                     # 对外 HTTP 端口（nginx 内部 80）
 TRUSTED_PROXIES=                  # 反代/网关 IP 段（逗号分隔）；留空 ⇒ 域名链路静默回落平台租户
 SSO_ISSUER=                       # SSO_ENABLED=true 时必填（https 绝对地址），否则后端拒绝启动
 CONFIG_ENC_KEY_PREVIOUS=          # 密钥轮换过渡期旧密钥（可选）
+ENCRYPTION_ALGORITHM=aes256gcm    # b647：aes256gcm（默认）| sm4gcm（SM4-GCM+PBKDF2-HMAC-SM3，需强 CONFIG_ENC_KEY）
+REQUIRE_HTTPS=false               # b647：true 时除 /health /ready 外仅放行可信反代 X-Forwarded-Proto=https（TRUSTED_PROXIES 必填）
+BACKUP_ENCRYPTION=off             # b647：备份加密 off|aes256gcm|sm4gcm，支持容器纯 env 开启
+BACKUP_ENCRYPTION_KEY=            # 开启备份加密时必填（≥32 强随机；与密钥一起异地保管）
+BACKUP_ENCRYPTION_KEY_PREVIOUS=   # 备份密钥轮换过渡期旧密钥（可选）
 SSO_ACCESS_TOKEN_TTL_SECS=        # SSO 访问令牌有效期（秒，可选）
 # CLI 中也可直接用 export，但 .env 更便于版本外管理
 EOF
@@ -277,6 +282,14 @@ helm upgrade --install stepby deploy/helm/stepby \
 Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`/oauth2`、`/ws`、`/uploads` 到后端 Service。
 详见 `deploy/helm/stepby/README.md`。
 
+**b647 全链路 HTTPS / 国密 TLCP 边界**：应用层 `REQUIRE_HTTPS=true` / `[security].require_https=true`
+按“可信对端 IP（`TRUSTED_PROXIES`）+ `X-Forwarded-Proto` 链末段为 `https`”判定入站协议，非可信直连或明文
+返回 403（`/health`、`/ready` 探活豁免）；反代必须覆盖写 `X-Forwarded-Proto $scheme`，不可透传客户端值，
+后端端口仅对可信反代开放。标准 HTTPS 由入口 Nginx/Ingress 终止 TLS；国密 TLCP/SM2 双证书由外部国密网关
+或 Tongsuo Nginx 终止后转发（应用内不实现 TLCP 握手与证书体系），数据面可配 `ENCRYPTION_ALGORITHM=sm4gcm`。
+`sm4gcm` 与 `SBEN2` 备份不等同商用密码产品认证，正式密评需外部网关/HSM/KMS；Redis/数据库/S3 出站 TLS
+属基础设施配置，不在应用改造范围。详见 `stepby-axum/docs/deployment.md` 4.1.2。
+
 ---
 
 ## 5. 数据库备份（PostgreSQL）
@@ -292,7 +305,9 @@ Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`
 留档与 `restore` 恢复记录不参与轮转；轮转失败仅告警、不影响备份结果。
 
 **at-rest 加密**（b395 能力位，默认 `off`）：`[backup] encryption = "aes256gcm"`
-时 dump 产物整块 AES-256-GCM 加密（SBEN1 自描述格式，文件头内嵌 key_id）；
+时 dump 产物整块 AES-256-GCM 加密（SBEN1 自描述格式，文件头内嵌 key_id）；b647 新增
+`encryption = "sm4gcm"`（国密 SM4-GCM + PBKDF2-HMAC-SM3，`SBEN2` 魔数）及
+`BACKUP_ENCRYPTION`/`BACKUP_ENCRYPTION_KEY`/`BACKUP_ENCRYPTION_KEY_PREVIOUS` 环境变量通道；
 `encryption_key` ≥32 随机字符（弱/占位密钥启动期拒绝），轮换走
 `encryption_key_previous`（k0/k1 双密钥读取期，与 `CONFIG_ENC_KEY` 同方法论）。
 开启态必须真加密：加密失败按备份失败处理并清理明文产物。恢复与下载按**文件头魔数**
@@ -431,7 +446,10 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 
 - [ ] `.env` 中 `DATABASE_URL`/`REDIS_URL`/`JWT_SECRET`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD` 均已设置为强值（`JWT_SECRET` ≥32 字符，避免弱密钥拒绝启动；`REDIS_URL` 必须携带与 `REDIS_PASSWORD` 一致的口令）。
 - [ ] 首次登录后修改默认账号 `admin/admin123`。
-- [ ] 反代层启用 TLS（http 非 443 访问，WebSocket 自动降级 ws）。
+- [ ] 反代层启用 TLS（http 非 443 访问，WebSocket 自动降级 ws）；生产建议叠加 `REQUIRE_HTTPS=true`
+  并把 `TRUSTED_PROXIES` 精确收敛到反代网段（反代必须覆写 `X-Forwarded-Proto`，否则明文直连后端只能靠网络隔离兜底）。
+- [ ] 如启用国密数据面，`ENCRYPTION_ALGORITHM=sm4gcm` 必须配强 `CONFIG_ENC_KEY`（轮换期配 `CONFIG_ENC_KEY_PREVIOUS`）；
+  TLCP/SM2 双证书与合规认证由外部国密网关或 Tongsuo 承担，确认网关到后端写入 `X-Forwarded-Proto: https`。
 - [ ] 若部署 `docs_enabled`（Swagger），生产请通过 `configTomlOverride` 或配置关闭。
 - [ ] `trusted_proxies`（config.toml）按反代网络填写（Compose 场景若要求真实客户端 IP，填前端 Nginx 容器所在网段）。**b349 语义**：仅当反代**重写** X-Forwarded-For（`$remote_addr`）时才可启用——追加式反代（默认 `$proxy_add_x_forwarded_for`）会保留客户端伪造段 ⇒ 限流/锁定/黑名单按伪造身份分键、配额可被每请求换 XFF 绕过（local 档另有 10 万桶硬顶 fail-closed 兜内存攻击）。
 - [ ] Prometheus 采集 `/metrics` 并接入 `deploy/prometheus/rules.yml` 告警。

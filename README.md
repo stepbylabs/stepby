@@ -7,7 +7,7 @@
 - **可访问性（a11y）**：全键盘导航、focus trap（模态焦点循环）、ARIA 语义（`role="dialog"`/`aria-modal`/`aria-label`）、skip-link、`:focus-visible` 焦点指示器、Esc 关闭弹层
 - **国际化（i18n）**：中英文完整支持，基于 `vue-i18n`，Element Plus locale 联动切换，错误消息/ARIA 文案/alt 文本全量提取
 - **性能优化**：大型列表 `shallowRef`（19 个组件）、API 缓存（30s TTL + 并发去重）、重组件懒加载（Monaco Editor / VueCropper `defineAsyncComponent`）
-- **安全加固**：Argon2id 密码哈希、JWT + Redis 在线状态、分布式锁 UUID fencing token、WebSocket token 通过 `Sec-WebSocket-Protocol` 头传递、密码复杂度校验 + 弱口令黑名单
+- **安全加固**：Argon2id 密码哈希、JWT + Redis 在线状态、分布式锁 UUID fencing token、WebSocket token 通过 `Sec-WebSocket-Protocol` 头传递、密码复杂度校验 + 弱口令黑名单；**国密/全链路加密**（`[security]`/`ENCRYPTION_ALGORITHM` 切换 `aes256gcm`|`sm4gcm`：SM4-GCM+PBKDF2-HMAC-SM3 的 `enc4` 信封与 `SBEN2` 备份，存量信封启动回填自动迁移；`require_https` 强制除 `/health` `/ready` 外仅放行可信反代 `X-Forwarded-Proto=https`；TLCP/SM2 由外部国密网关终止，应用不伪装握手）
 - **可观测性**：tracing 结构化日志（JSON / 按日轮转）、request_id 注入 span、Prometheus `/metrics` 端点、oper_log 审计日志（10 字段脱敏）
 - **实时日志监控**：无需登入服务器即可在线查看应用实时日志（文件列表 + 尾部跟踪），支持日志级别/关键字过滤与自动刷新，属顶级后台管理系统常见运维能力
 - **导入导出统一封装**：Excel 导出支持字段选择与大数据量流式导出（O(1) 内存）；用户模块提供「下载模板 → 上传 xlsx → 逐行校验 → 错误行号回显」的完整批量导入链路，失败行不中断整批，初始化密码取系统配置
