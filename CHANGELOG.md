@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b633：团队共享筛选细粒度范围（shareScope tenant/department + 存活部门批量过滤 + 失效分享人隐藏）
+
+### 修复与增强：复用偏好扩展 JSON 补齐共享筛选的跨部门隔离与失效分享人清理
+
+- **后端共享范围与可见性（P1）**：`src/repository/sys_user_pref.rs` 新增 `find_alive_user_dept_ids(tenant_id, user_ids)`，用 `entity::sys_user` + `user_alive_condition()` 一次批量投影同租户存活用户 `(user_id, dept_id)` 返回 `HashMap<i64, Option<i64>>`（键缺失=跨租户/不存在/已软删，键存在 None=存活未分配部门）；`src/service/sys_user_pref_service.rs` 新增 `FilterSchemeShareScope { Tenant, Department }`（Default Tenant、serde camelCase、ToSchema）与 `deserialize_filter_scheme_share_scope`（缺失/null/非字符串/未知值回退 Tenant），`SavedFilterScheme.share_scope`（serde default+自定义反序列化）与 `FilterSchemeSaveDto.share_scope: Option<FilterSchemeShareScope>`，新增 `same_positive_dept` 与 `resolve_filter_scheme_share_state` 统一共享状态/范围解析（shared 省略沿用原值；未共享归一 tenant；已共享省略范围沿用原范围；新建/原未共享默认 tenant；department 要求当前账号 dept_id>0 否则 400 双语）；`save_filter_scheme` 保存前读取当前账号存活部门，按 id 更新/同页同名覆盖/新建三条分支统一经解析器写 `shared`/`share_scope`/`owner_name`；`list_shared_filter_schemes` 同租户粗筛后汇总候选+调用者批量查存活部门，排除自己、跳过软删/不存在/跨租户分享人、department 仅同正部门可见、tenant 保持同租户可见，owner 兜底/倒序/截断 50 保持；既有共享/租户迁移测试补真实存活用户夹具，新增 `department_shared_filter_schemes_are_scoped_and_deleted_owner_hidden` 覆盖 dept NULL/0 按部门共享 400、同部门可见/跨部门与无部门不可见、全租户共享、按 id 扩收范围、取消归一、重新分享默认 tenant、软删分享人隐藏部门与全租户共享、未知 shareScope 回退 tenant，共 16 个单测；无 schema/迁移/权限键/路由/外部服务变更。
+- **前端范围选择与切换（P1）**：`src/types/api/system/pref.ts` 新增 `FilterSchemeShareScope` 与 `SavedFilterScheme.shareScope`/`FilterSchemeSaveForm.shareScope`；`src/components/FilterSchemeMenu/index.vue` 保存弹窗勾选分享后显示“共享范围”下拉（全租户成员/仅本部门成员，默认与重置 tenant，提示语 `shareHint`/`shareDeptHint` 随范围切换），管理弹窗按范围显示“全租户共享/本部门共享”徽标并新增“改为仅本部门/改为全租户”按钮（按 id 提交 `shared:true`+目标 `shareScope`，aria-label 区分），共享下拉每条方案展示范围标签（本部门/全租户），`anyActionBusy` 统一单飞并互斥分享/切换范围/删除，保存仅 shared 时携带 `shareScope`；`src/i18n/locales/{zh-CN,en-US}/common.ts` 的 `filterScheme` 新增 `shareScopeLabel/shareScopeTenant/shareScopeDepartment/shareDeptHint/deptTag/tenantTag/toDeptScope/toTenantScope/toDeptScopeAria/toTenantScopeAria/scopeToDeptDone/scopeToTenantDone/sharedDeptBadge` 并调整 `sharedBadge` 文案；`src/components/FilterSchemeMenu/index.test.ts` 新增 ElSelect/ElOption stub 与部门保存、范围切换用例，更新既有 tenant 期望，共 9 例。
+- **横向影响与边界**：旧数据/未知 shareScope 回退 tenant 不丢方案；取消分享归一 tenant、重新分享默认 tenant（不继承取消时传入的 department）；按 `sys_user.dept_id` 查询时动态判断可见性，分享人/查看者调部门或软删即时生效，跨部门/无部门/软删分享人不泄漏方案内容或部门 ID；租户隔离、排除自己、上限 50、排序、写闸、未知扩展键保留与名称/query/pageKey 校验不变；无新增表/迁移/权限键/菜单/路由/前端 API 导出/外部依赖，OpenAPI schema 随结构体自动更新。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check` 通过；`service::sys_user_pref_service::tests` 16/16、`middleware::permission::tests::test_pref_routes_login_only` 与 `docs::tests` 通过；`cargo clippy --all-targets -- -D warnings` 与 `cargo build --bin stepby-axum` 通过。
+- 前端验证：`FilterSchemeMenu/index.test.ts` 9/9；i18n 5 文件 72/72；`vue-tsc --noEmit`、ESLint `--max-warnings=0`、Prettier `--check` 通过；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全通过。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b633_probe.py` 全 PASS（未登录 401、无部门按部门共享 400、部门共享同部门可见/跨部门与无部门及自己不可见、全租户共享跨部门可见、按 id 扩收范围、取消分享归一 tenant、重新分享默认 tenant、软删分享人后部门与全租户共享均隐藏）；探针后清理探针库并恢复 8080 `/health` UP。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b633.md`，主台账 §42、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 同步；静态审计、文档门禁、悬挂审计与三仓 Git 收尾按流程完成；按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b632：通用异步大导出平台（sys_task 任务类型 + 后台 worker + 三模块入口 + 任务页下载）
 
 ### 修复与增强：复用既有任务中心与存储抽象新增零新表/零迁移/零新权限键的异步大导出闭环
