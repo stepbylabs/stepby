@@ -982,11 +982,17 @@ b90 扩员的三个口径值得单独说明：
   `stepby_frontend_cls{device}`（CLS 是**最新累计值**的 gauge，不是直方图——把它当分布求分位会得到
   无意义数字）。二者都来自机器遥测通道，按 b69 的纪律不写 `oper_log`，所以这里是它们的第二个消费面。
 - 外部 OTLP 导出（`src/observability/otlp.rs`）：`stepby_otlp_exports_total{signal,outcome}`
-  （`signal ∈ traces|metrics|logs`，`outcome ∈ ok|error|dropped`）。`ok` 上升表示外部
+  （`signal ∈ traces|metrics|logs`，`outcome ∈ ok|error|dropped|sampled_out`）。`ok` 上升表示外部
   APM/Collector 接收正常；`error` 持续上升时先查 Collector/APM 端连通性与鉴权、核对
-  `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` 及 60s 限频 WARN 里的状态码；
+  `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT`、协议编码
+  `[monitor.otlp].protocol` / `OTEL_EXPORTER_OTLP_PROTOCOL`（`http-json`/`http-protobuf`，`grpc` 未实现会启动告警禁用）
+  及 60s 限频 WARN 里的状态码/`partial_success` 拒绝原因（HTTP 200 但 Collector 部分拒绝也会计入 error）；
   `dropped` 上升说明导出队列被打满（默认 2048），应上调 `queue_capacity` / `batch_size` 或
-  缩短 `interval_secs`，并排查下游 Collector 响应变慢；`mode="off"`（默认）时该族为 0。
+  缩短 `interval_secs`，并排查下游 Collector 响应变慢；`sampled_out` 是 b650 采样策略下
+  `trace_sample_ratio < 1` 时根 trace 被预期丢弃的计数（不是失败，不触发 `otlp_export_errors_5m` 告警，
+  默认比例 1.0 时为 0）；OTLP metrics 的 `stepby_http_requests_total` 与
+  `stepby_http_request_duration_seconds` dataPoint 可携带 Exemplar（traceId/spanId 关联已采样 trace），
+  当前请求 trace 被采样丢弃时不会写入 Exemplar；`mode="off"`（默认）时该族为 0。
 - 入站 HTTPS 强约束（`src/middleware/https_enforcement.rs` + `src/observability/metrics.rs`，b648）：
   `stepby_https_rejections_total`（无标签 counter）只在 `[security].require_https=true` 且请求不满足
   「可信对端 + `X-Forwarded-Proto` 链末段 `https`」时递增，`/health`、`/ready` 豁免不计。
