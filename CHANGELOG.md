@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b636：通用异步导入（模板、校验、失败行报告）
+
+### 新增与增强：大文件导入从同步阻塞升级为可追踪的异步任务并输出失败行报告
+
+- **后端通用异步导入框架（P1）**：新增 `src/service/async_import_service.rs`、`src/handler/async_import_handler.rs`，新增 4 条路由：`POST /system/async-import/{module}/template`（模板 xlsx + download-filename）、`POST /system/async-import/{module}/precheck`（不触库结构预检：totalRows/validRows/invalidRows/errorList，含物理行号与批内登录名/邮箱重复）、`POST /system/async-import/{module}/submit`（建 `async_import` 任务、落原件 `uploads/async_imports/input-{taskId}.xlsx`、`spawn_tracked("asyncImport", 1830s)` + 业务 `timeout(1800s)` 起 worker、返回 taskId；空数据行 400；初始口令读取失败 503 不建任务）、`GET /system/async-import/report/{taskId}`（成功任务可下载失败行报告，未成功 400/缺失或非导入任务 404/非创建者非超管 403；成功读取后写 `EgressKind::AsyncImportReport` 出站审计，失败下载不落审计）。worker 进度 10→20→70→85→95→100，复用 `enter_waiting(HeavyEntry::UserImport)` 4 路并发闸与 `import_users` 落库，终态检查防孤儿报告，失败行报告 7 列双语（行号/登录名/姓名/部门/手机/邮箱/错误原因）保留原值+错误原因，全成功仅表头；失败/超时 `fail_task` 并任何结局清理 input 原件。`AsyncImportModule` 枚举预留后续模块扩展点。
+- **同步导入单一事实源与横向整改（P1）**：`service/sys_user_service.rs` 抽 `build_user_import_template`/`parse_and_validate_import_rows`/`precheck_import_xlsx`/`ImportPrecheckVo`，`import_users` 改调共用解析并保留全部既有语义；`handler/sys_user_handler.rs` 同步模板改调共享构造与 `common/excel.rs::MAX_IMPORT_SIZE`（5 MiB 单源，删本地副本）；`router/sys_task_router.rs`/`service/sys_task_service.rs`/`entity/sys_task.rs`（`TASK_TYPES` 加 `async_import`）；`handler/sys_task_handler.rs` 删除与 `scheduler/mod.rs` 保留期清理同时清理 `async_export`/`async_import` 文件且清洗循环 Err 标签按族区分并补测试；`common/egress_audit.rs` `EgressKind::AsyncImportReport`（ALL 5→6）、`middleware/oper_log.rs` 模块归并、`middleware/permission.rs` 4 路由 `system:user:import` + 错误方法反例、`initialize/rate_limit.rs` `SENSITIVE_LIMIT_TIERS` 70→74、`docs.rs` OpenAPI 4 handler + 4 schema；`service/async_export_service.rs` 两处 raw `tokio::spawn` 统一改 `spawn_tracked` + 业务超时落 failed；`locales/{zh-CN,en-US}.yml` 新增错误/文案/报告 sheet 键，并修复 en-US 缺 `excel.sheet.audit_change` 与 `common/i18n.rs` `VALIDATION_FIELD_LABELS` 缺 `file_names` 两处预存缺陷；新增 6 个服务单测。
+- **前端异步导入弹窗与任务中心下载（P1）**：新增 `src/api/system/asyncImport.ts`（+2 契约测试）与 `src/components/AsyncImportDialog/index.vue`（模板下载、单 `.xlsx` 拖拽/扩展名校验、更新已存在用户开关、预检统计与失败行表格、提交成功后关闭提示 taskId 并 emit、dirty guard/提交中禁关/`open()` 重置）；`src/plugins/download.ts` 新增 `asyncImportReport(taskId, fallbackName)` 并补契约；`src/views/system/user/index.vue` 新增「异步导入」按钮（`system:user:import`、UploadFilled）与弹窗挂载保留同步导入入口；`src/views/system/task/index.vue` 筛选/类型标签加 `async_import`、成功行新增「下载失败行报告」按钮（同权限、行级 loading、fallback 文件名、onDeactivated 复位）；双语 `tool/common/system` i18n 同步新增键。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings` 通过；`async_import_service::tests` 6/6、`sys_task_service::tests` 2/2、集成 `egress_audit` 3/3、`resource_gate` 3/3、`sys_task` 5/5、`i18n_keys` 3/3；影响面单测 `egress_audit` 9/9、`docs` 1/1、`scheduler` 清理 1/1、`common::i18n` 26/26、`resource_gate` 11/11、`rate_limit` 7/7、`oper_log` 55/55、`permission` 59/59、`fail_closed_guard` 11/11、`background` 8/8、`router` 4/4、`sys_user_service` 28/28；`cargo build --bin stepby-axum` 成功并恢复 8080 `/health` UP。
+- 前端验证：受影响 vitest 6 文件 88/88（`asyncImport` 2、`asyncExport` 2、`download` 30、`i18n locale` 46、`i18n-keys` 5、`taskReplayRef` 3）；Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vite build --mode embedded` + `sync-embedded.mjs` 成功并嵌入后端二进制。
+- 运行态验证：独立探针库 18080 运行 `_logs/b636_probe.py` **37/37 PASS**（模板/预检/混合导入 1 成功 3 失败失败行报告原值与错误/下载 401/403/404/400/200 与归属/超管/出站审计成功落失败不落/updateSupport false·true 与全成功仅表头报告/任务筛选后 DELETE 清文件再下载 404/嵌入前端产物），探针后清理探针库并恢复 8080。
+- 静态审计与文档：view 151/151、perm 176/311 与 540 键、OpenAPI 347/443/393 欠账 93 不扩大、ts-export 89/89；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b636.md`、主台账 §45、`stepby-axum/docs/testing-guide.md` 与 `stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.9) 已更新；文档门禁、悬挂审计与三仓 Git 收尾按流程执行。
+
 ## 2026-12-19 — b635：共享筛选方案细粒度 ACL（指定用户/角色）+ 部门子部门继承 + 所有权转移 + 共享审计
 
 ### 修复与增强：让团队筛选方案支持定向授权、组织树继承、归属移交与可追溯治理
