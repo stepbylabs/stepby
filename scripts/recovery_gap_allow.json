@@ -228,5 +228,10 @@
     "verdict": "历史记录",
     "reason": "b347 G1 已正名迁 stepby-axum/scripts/start_server.py（git mv，内容保留）；现存引用全部来自历史台账（b239/b347 记载当时的工作），指向旧路径属历史事实，不构成悬挂缺口",
     "refs": "docs/optimization/quality-batch-239-2026-11-21.md:104、docs/optimization/quality-batch-347-2026-11-27.md:20、docs/optimization/quality-batch-347-2026-11-27.md:93"
+  },
+  "stepby-vue/src/composables/useChunkUploadAbort.ts": {
+    "verdict": "历史记录",
+    "reason": "b495 已把该 composable 更名为 useUploadAbort.ts（现文件存在且被页面使用）；b494/b495 台账在叙述更名动作时保留了旧路径，属于描述当时变更的历史事实，不构成当前悬挂缺口。",
+    "refs": "docs/optimization/quality-batch-494-2026-12-15.md:134、docs/optimization/quality-batch-495-2026-12-15.md:149、stepby-vue/src/composables/useUploadAbort.ts"
   }
 }

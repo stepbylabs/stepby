@@ -111,8 +111,9 @@ QUALIFIED: dict[tuple[str, str], str] = {
     ("src/service/sys_alert_service.rs", "std::thread::sleep"):
         "collect_system_metric 是同步函数，文档契约『须在 spawn_blocking 中调用』，"
         "调用方 src/scheduler/mod.rs 已包裹；200ms 双采样是 sysinfo CPU 使用率的必要间隔",
-    ("src/utils/xdb_reader.rs", "std::fs::read(path).ok()?"):
-        "from_file 为同步加载入口；ip_location_service.rs:310 起明确在 spawn_blocking 内整读 xdb",
+    # b651 退役：xdb_reader 已改为显式 match + WARN（不再有 `.ok()?` 吞错），
+    # 旧锚点不再命中。无锚点不登记，避免"已定性表"里留一条恒不命中的假豁免。
+    # （保留契约说明：from_file 仍是同步入口，调用方 ip_location_service.rs 在 spawn_blocking 内整读。）
     ("src/service/ip_location_service.rs", "std::fs::metadata(path)"):
         "file_info 的 3 个生产调用点（:284/:287/:344）全部在 spawn_blocking 内",
     # b409 退役：`("src/service/sys_backup_service.rs", "std::fs::create_dir_all(&dir)")` 已删。

@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-20 — b651：全链路质量复评与运营巡检（实体表→后端→前端逐页 + UNRUN 矩阵复核）
+
+### 修复与增强：审计解析盲区、异步错误可观测与过期守卫条目清理
+
+- **链路审计解析盲区（P1）**：`scripts/verify/link-audit.mjs` 的 `extractRequests`/`exprToPath` 新增同文件唯一 `const` 纯静态 URL 解析（仅采信唯一赋值且初值为 `/` 开头纯字面量，动态值或多次赋值返回 null），修复 `url: TEMPLATES_URL`、`url: SUBSCRIPTIONS_URL` 等直接常量引用被静默丢弃的盲区；`exportPreset.ts` 5 处模板串端点与 4 个常量端点共 9 个端点恢复链路核对；新增 2 条 selftest，`--selftest` 71 类判据全部通过；刷新 `scripts/link-audit-baseline.json` 为 `{"tables":69,"routes":492,"apis":406,"pages":135}` 后 `--gate` PASS（L0/L1/L2 均为 0，L3 30 / L4 37 为既有信息级）。
+- **异步任务 Err 分支可观测性（P1）**：修复 `iflet_ok_scan.py --gate` 报出的 6 处 `if let Ok(...)` 异步 `Result` Err 静默折叠：`async_export_service.rs` 2 处（`cleanup_created_export_task`/`cleanup_export_meta`）、`async_import_service.rs` 2 处（`cleanup_created_import_task`/`cleanup_import_files`）、`async_task_control.rs` 1 处（`abort_unspawned_retry`）、`sys_task_handler.rs` 1 处（`delete_tasks_prefetch`）；全部改为显式 `match` 并在 Err 分支输出含 `task_id`/`action`/`fold_abs_paths` 脱敏错误的 `tracing::warn!`，`sys_task_handler` 的 404 保持既有业务语义；全仓 `iflet_ok_scan.py --gate` 面 628 文件 / 静默折叠 0。
+- **恢复缺口误报与历史更名登记（P1）**：修复 `stepby-vue/src/utils/deployProxy.guard.test.ts` 在测试字符串中写整段 import 语句被扫描器误判的问题（改为等价拼接期望串）；`scripts/recovery_gap_allow.json` 为 b494/b495 历史台账引用旧路径 `useChunkUploadAbort.ts` 追加“历史记录 + reason + refs”条目（不改写历史台账）；`recovery_gap.py --gate --strict-docs` 阻断 0 / 代码级悬挂 0 / 文档级 47 已定性 47 未定性 0。
+- **过期守卫豁免退役与运营巡检（P1）**：`scripts/rust_hygiene_scan.py` 删除零命中的 `xdb_reader.rs` `std::fs::read(path).ok()?` 失效豁免并保留 b651 退役注释；8080 真实 dev 服务按 72 条页面路由逐页采集 11 类信号为 `0/72`（全 `sig=0`）；DB 状态审计表 71 为 CRIT 0 / WARN 1（b349 前历史审计行）/ INFO 5；既有 UNRUN 外部环境项（Helm/Docker/Redis/外部 TLS 集群）按本机实测证据登记，不以 mock 伪造通过。
+
+### 测试脚本与文档
+
+- 后端定向单元测试 `_logs/b651_cargo_test_unit.log`：`service::async_export_service::tests` 12、`service::async_import_service::tests` 7、`service::async_task_control::tests` 1、`common::async_task_cancel::tests` 1，合计 **21 passed / 0 failed**；宽口径 `cargo test --lib --offline async_`（`_logs/b651_cargo_test.log`）30 passed / 1 failed，唯一失败为 `integration_tests/mod.rs:487` 本机 Redis 不可达的 UNRUN 环境限制；`cargo fmt --all -- --check` EXIT=0、`cargo clippy --all-targets --offline -- -D warnings` EXIT=0（`_logs/b651_clippy.log`）、`cargo build --offline` EXIT=0 且恢复 8080 `/health` 200、登录/`getInfo` 200（`_logs/b651_build.log`）。
+- 前端定向：`npx vitest run src/utils/deployProxy.guard.test.ts src/api/system/exportPreset.test.ts` 2 文件 8 tests passed（`_logs/b651_vue_targeted.log`）。
+- 静态审计 `_logs/b651_static_audits.log` / `_logs/b651_static_audits_extra.log` 全部 EXIT=0：config parity 38/195/168/38 + schema 195/1 + selftest 54、helm gate 未消费 0/悬空 0 + selftest、perm 176/324/546/撤销 2、OpenAPI 366/462/409 欠账 93 不扩大、view 151/151、metrics 48 族/53 token、iflet gate 0 + selftest 34、recovery gate 阻断 0 + selftest 34 组、rust hygiene gate open 222/qualified 52 + selftest 33、dialect 755 文件 0 FINDING、placeholder 628 文件 0、secret argv 67 文件 0、link gate PASS + selftest 71 类；sensitive 490/71/79、config structure 无 FINDING、db_state CRIT 0/WARN 1/INFO 5（表 71）、ts export 89/89/89/89；文档门禁、11 项手工守卫、graphify、悬挂审计与三仓 Git 收尾见 `_logs/b651_*.log`。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b651.md`、主台账 §60、`stepby-axum/docs/testing-guide.md`；无新表/迁移/权限键/菜单/前端产品路由/OpenAPI 路由；不改写历史台账，不 mock 外部环境。
+
 ## 2026-12-20 — b650：OTLP protobuf / 官方 SDK 互操作、Exemplars 与采样策略
 
 ### 新增与增强：零新增依赖 OTLP protobuf 编码、traceidratio 采样、Exemplar 与 partial_success

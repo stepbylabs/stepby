@@ -398,11 +398,28 @@ function skipDelimited(src, i) {
   return i
 }
 /** 抓请求路径：配置对象里的 `url:` 键，以及 `axios.<verb>(…)` / `fetch(…)` / `new WebSocket(…)` 直调。 */
-function extractRequests(src) {
+function extractRequests(src, rootSrc = src) {
+  // 文件级唯一 const 字符串可作为 url 前缀/整体静态还原（如 exportPreset.ts 的
+  // TEMPLATES_URL）。只在"同文件唯一声明且初值是纯字面量路径"时采信；多赋值或动态初值
+  // 一律返回 null，继续走"未判定"通道，绝不猜。
+  const constCache = new Map()
+  const resolveConst = (name) => {
+    const ident = String(name).trim()
+    if (!/^[A-Za-z_$][\w$]*$/u.test(ident)) return null
+    if (constCache.has(ident)) return constCache.get(ident)
+    const init = constInitializer(rootSrc, ident)
+    let value = null
+    if (init) {
+      const raw = exprToPath(init)
+      if (raw.startsWith('/') && !raw.includes('${x}')) value = raw
+    }
+    constCache.set(ident, value)
+    return value
+  }
   const out = []
   for (const m of src.matchAll(/\burl\s*:/gu)) {
     const expr = readValueExpr(src, m.index + m[0].length)
-    const raw = exprToPath(expr)
+    const raw = exprToPath(expr, resolveConst)
     if (!raw) continue
     if (!raw.startsWith('/')) {
       // 变量开头的 url（`BASE + '/x'`）静态判不了——必须显式记账，不能悄悄丢
@@ -445,12 +462,24 @@ function extractRequests(src) {
  * 只取第一个字面量会把前者截成 `/system/pat/*`，进而把**存在的**后端路由误判成断链
  * （实测 8 条假阳性全是这个成因）。
  */
-function exprToPath(expr) {
+function exprToPath(expr, resolveConst = null) {
   let built = ''
   let other = ''
   let i = 0
   let sawLiteral = false
   const flush = () => {
+    if (resolveConst) {
+      const ident = other.trim().replace(/\s*\+\s*$/u, '').trim()
+      if (/^[A-Za-z_$][\w$]*$/u.test(ident)) {
+        const resolved = resolveConst(ident)
+        if (resolved) {
+          built += resolved
+          sawLiteral = true
+          other = ''
+          return
+        }
+      }
+    }
     if (/[A-Za-z0-9_$.]/u.test(other)) built += '${x}'
     other = ''
   }
@@ -476,7 +505,8 @@ function exprToPath(expr) {
             else if (expr[k] === '}') bd--
             k++
           }
-          content.push('${x}')
+          const resolved = resolveConst ? resolveConst(expr.slice(j + 2, k - 1)) : null
+          content.push(resolved ?? '${x}')
           j = k
           continue
         }
@@ -492,8 +522,8 @@ function exprToPath(expr) {
     i++
   }
   flush()
-  // 一个字符串字面量都没有 ⇒ 这不是 url（如 `interface X { url: string }` 的字段声明），
-  // 归成"未判定"会凭空造噪声，直接丢弃；真带字面量却不以 / 开头的才算审计面破洞。
+  // 一个字符串字面量都没有且未被解析成静态路径 ⇒ 这不是 url（如 `interface X { url: string }`
+  // 的字段声明），归成"未判定"会凭空造噪声，直接丢弃；真带字面量却不以 / 开头的才算审计面破洞。
   return sawLiteral ? built : ''
 }
 
@@ -732,7 +762,7 @@ function collect() {
       const body = functionBody(src, m.index)
       if (!REQ_CALL_RE.test(body)) continue
       apis.push({ name, file })
-      const local = extractRequests(body)
+      const local = extractRequests(body, src)
       for (const u of local.urls) {
         covered.add(urlPattern(u))
         apiRequests.push({ ...u, methods: local.methods, file })
@@ -1124,6 +1154,16 @@ function selftest() {
   ok('exprToPath: 模板插值还原成参数段', exprToPath(tpl + '/x/w/${id}' + tpl) === '/x/w/${x}')
   ok('exprToPath: 插值里的花括号不破坏还原', exprToPath(tpl + '/x/${a ? b : c}/y' + tpl) === '/x/${x}/y')
   ok('exprToPath: 变量开头被标记未判定', extractRequests("request({ url: BASE + '/x/y' })").urls[0].unparsed === true)
+  const constFile = [
+    "const TEMPLATES_URL = '/system/profile/export-templates'",
+    "export function a(){ return request({ url: TEMPLATES_URL, method: 'get' }) }",
+    "export function b(id){ return request({ url: " + tpl + "${TEMPLATES_URL}/${encodeURIComponent(id)}/run" + tpl + ", method: 'post' }) }"
+  ].join('\n')
+  const constTop = extractRequests(constFile)
+  ok('const URL: 直接常量引用不再静默消失', constTop.urls.some((u) => u.raw === '/system/profile/export-templates' && !u.unparsed))
+  const constBody = functionBody(constFile, constFile.indexOf('export function b'))
+  const constLocal = extractRequests(constBody, constFile)
+  ok('const URL: 函数体扫描沿用文件级 const 上下文', constLocal.urls.some((u) => u.raw === '/system/profile/export-templates/${x}/run' && !u.unparsed))
 
   // 直调形态：`axios.post(`${BASE}/path`)` 没有 `url:` 键，方法来自 axios 动词
   const BT2 = String.fromCharCode(96)
