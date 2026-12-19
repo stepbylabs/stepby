@@ -124,6 +124,7 @@ app.kubernetes.io/component: frontend
     secretKeyRef:
       name: {{ include "stepby.secretName" . }}
       key: {{ .Values.jwt.secretKey }}
+{{- if eq .Values.secrets.provider "env" }}
 - name: CONFIG_ENC_KEY
   valueFrom:
     secretKeyRef:
@@ -135,6 +136,7 @@ app.kubernetes.io/component: frontend
     secretKeyRef:
       name: {{ include "stepby.secretName" . }}
       key: {{ .Values.jwt.configEncKeyPreviousSecretKey }}
+{{- end }}
 {{- end }}
 - name: SERVER_HOST
   value: "0.0.0.0"
@@ -157,6 +159,77 @@ app.kubernetes.io/component: frontend
   value: {{ .Values.config.encryptionAlgorithm | quote }}
 - name: REQUIRE_HTTPS
   value: {{ .Values.config.requireHttps | quote }}
+{{- /* b649：密钥外部化与基础设施 TLS（默认 env / url / system = 存量零变化） */}}
+- name: SECRETS_PROVIDER
+  value: {{ .Values.secrets.provider | quote }}
+{{- if eq .Values.secrets.provider "file" }}
+- name: SECRETS_FILE_DIR
+  value: {{ required "secrets.provider=file 时必须设置 secrets.fileDir（挂载密钥目录的容器内绝对路径）" .Values.secrets.fileDir | quote }}
+{{- else if eq .Values.secrets.provider "vault" }}
+- name: VAULT_ADDR
+  value: {{ required "secrets.provider=vault 时必须设置 secrets.vaultAddr" .Values.secrets.vaultAddr | quote }}
+- name: VAULT_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "secrets.provider=vault 时必须设置 secrets.vaultTokenExistingSecret（Vault Token 只能走 Secret）" .Values.secrets.vaultTokenExistingSecret | quote }}
+      key: {{ .Values.secrets.vaultTokenSecretKey | quote }}
+{{- if .Values.secrets.vaultNamespace }}
+- name: VAULT_NAMESPACE
+  value: {{ .Values.secrets.vaultNamespace | quote }}
+{{- end }}
+- name: VAULT_MOUNT
+  value: {{ .Values.secrets.vaultMount | quote }}
+- name: VAULT_PATH
+  value: {{ .Values.secrets.vaultPath | quote }}
+- name: VAULT_TIMEOUT_SECS
+  value: {{ .Values.secrets.vaultTimeoutSecs | quote }}
+{{- else if ne .Values.secrets.provider "env" }}
+{{- fail "secrets.provider 只能是 env | file | vault" }}
+{{- end }}
+- name: DATABASE_TLS_MODE
+  value: {{ .Values.tls.database.mode | quote }}
+{{- if .Values.tls.database.caFile }}
+- name: DATABASE_TLS_CA_FILE
+  value: {{ .Values.tls.database.caFile | quote }}
+{{- end }}
+{{- if .Values.tls.database.clientCertFile }}
+- name: DATABASE_TLS_CLIENT_CERT_FILE
+  value: {{ .Values.tls.database.clientCertFile | quote }}
+{{- end }}
+{{- if .Values.tls.database.clientKeyFile }}
+- name: DATABASE_TLS_CLIENT_KEY_FILE
+  value: {{ .Values.tls.database.clientKeyFile | quote }}
+{{- end }}
+- name: REDIS_TLS_MODE
+  value: {{ .Values.tls.redis.mode | quote }}
+{{- if .Values.tls.redis.caFile }}
+- name: REDIS_TLS_CA_FILE
+  value: {{ .Values.tls.redis.caFile | quote }}
+{{- end }}
+{{- if .Values.tls.redis.clientCertFile }}
+- name: REDIS_TLS_CLIENT_CERT_FILE
+  value: {{ .Values.tls.redis.clientCertFile | quote }}
+{{- end }}
+{{- if .Values.tls.redis.clientKeyFile }}
+- name: REDIS_TLS_CLIENT_KEY_FILE
+  value: {{ .Values.tls.redis.clientKeyFile | quote }}
+{{- end }}
+- name: EGRESS_TLS_MODE
+  value: {{ .Values.tls.egress.mode | quote }}
+{{- if or (eq .Values.tls.egress.mode "custom_ca") (eq .Values.tls.egress.mode "mtls") }}
+- name: EGRESS_TLS_CA_FILE
+  value: {{ required "tls.egress.mode=custom_ca|mtls 时必须设置 tls.egress.caFile" .Values.tls.egress.caFile | quote }}
+{{- if eq .Values.tls.egress.mode "mtls" }}
+- name: EGRESS_TLS_CLIENT_CERT_FILE
+  value: {{ required "tls.egress.mode=mtls 时必须设置 tls.egress.clientCertFile" .Values.tls.egress.clientCertFile | quote }}
+- name: EGRESS_TLS_CLIENT_KEY_FILE
+  value: {{ required "tls.egress.mode=mtls 时必须设置 tls.egress.clientKeyFile" .Values.tls.egress.clientKeyFile | quote }}
+{{- else if or .Values.tls.egress.clientCertFile .Values.tls.egress.clientKeyFile }}
+{{- fail "tls.egress.mode=custom_ca 时不得设置 clientCertFile/clientKeyFile（客户端证书只在 mtls 档使用）" }}
+{{- end }}
+{{- else if or .Values.tls.egress.caFile .Values.tls.egress.clientCertFile .Values.tls.egress.clientKeyFile }}
+{{- fail "tls.egress.mode=system 时不得设置 caFile/clientCertFile/clientKeyFile（请改用 custom_ca 或 mtls）" }}
+{{- end }}
 - name: UPLOAD_BACKEND
   value: {{ .Values.config.uploadBackend | quote }}
 - name: CACHE_MODE

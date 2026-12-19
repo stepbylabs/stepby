@@ -115,8 +115,11 @@ def backend_envs(root: str):
     # b280：b278 把布尔开关收口到 env_bool(...) 单一事实源（大小写/空白不敏感），
     # PERMISSION_DENY_BY_DEFAULT / SSO_ENABLED / SCIM_ENABLED 不再以 `std::env::var`
     # 字面出现，旧正则只认后者 ⇒ 三条真实生效的 env 被误报"后端不认"（假红）。
-    # 两种读取形态都要认；仍只认字面量 env 名（不认变量拼接，保持 fail-closed）。
-    return set(re.findall(r'(?:std::env::var|env_bool)\("([A-Z0-9_]+)"\)', text))
+    # b649：非空字符串开关收口到 env_non_empty(...)（trim 后空串视同未设置，避免容器
+    # 空变量覆盖配置文件值），SECRETS_* / VAULT_* / *_TLS_* 走该形态 ⇒ 一并识别。
+    # 三种读取形态都只认字面量 env 名（不认变量拼接，保持 fail-closed）。
+    return set(re.findall(
+        r'(?:std::env::var|env_bool|env_non_empty)\("([A-Z0-9_]+)"\)', text))
 
 
 # 模板采集面下限：原实现把 _helpers.tpl / deployment.yaml / frontend-deployment.yaml 三个文件名
@@ -624,12 +627,13 @@ def selftest(root: str) -> int:
             '    let a = std::env::var("PLAIN_ENV").ok();\n'
             '    let b = env_bool("BOOL_ENV");\n'
             '    let c = env_bool("PERMISSION_DENY_BY_DEFAULT");\n'
+            '    let d = env_non_empty("NONEMPTY_ENV");\n'
             '}\n'
         )
         probe_envs = backend_envs(probe_root)
-        if probe_envs is None or not {"PLAIN_ENV", "BOOL_ENV", "PERMISSION_DENY_BY_DEFAULT"} <= probe_envs:
-            misses.append(f"后端 env 形态漏识：std::env::var + env_bool 都应识别，实得 {probe_envs}")
-        # 退化夹具：若只认 std::env::var，env_bool 三键会被误判为"后端不认"（本锁要抓这个）
+        if probe_envs is None or not {"PLAIN_ENV", "BOOL_ENV", "PERMISSION_DENY_BY_DEFAULT", "NONEMPTY_ENV"} <= probe_envs:
+            misses.append(f"后端 env 形态漏识：std::env::var + env_bool + env_non_empty 都应识别，实得 {probe_envs}")
+        # 退化夹具：若只认 std::env::var，env_bool/env_non_empty 会被误判为"后端不认"（本锁要抓这个）
 
         # b315 D1：mail.existingSecret 单独设置必须仍是合法注入路径。静态钉住
         # _helpers.tpl 的 MAIL_PASSWORD 块有 else-if existingSecret 分支（与 metricsToken

@@ -441,12 +441,23 @@ def expand(
     运行时的未知键判据必须跳过整支，否则每个能力位都被报成拼错的键。
     """
     out: dict[str, str] = {}
-    seen: set[str] = set()
+    # b649：`active` 必须按调用路径入栈/出栈（祖先链），不能是全局 `seen`：
+    # 同一个共享嵌套结构体（如 `InfraTlsConfig` 同时用于 `[database.tls]` 与
+    # `[redis.tls]`）在第二处会被首处的全局 seen 永久截断 ⇒ 第二段的全部子键
+    # 既进不了 schema 也被 C2 误报成"模板有、结构体无"死键。
+    # 祖先链仍能拦住真正的递归结构体（A→B→A），但允许同类型在不同段各展开一次。
+    active: set[str] = set()
 
     def walk(struct: str, prefix: str) -> None:
-        if struct in seen or struct not in structs:
+        if struct in active or struct not in structs:
             return
-        seen.add(struct)
+        active.add(struct)
+        try:
+            _walk_fields(struct, prefix)
+        finally:
+            active.discard(struct)
+
+    def _walk_fields(struct: str, prefix: str) -> None:
         for name, ty, attrs in struct_fields(structs[struct]):
             joined = f"{prefix}.{name}" if prefix else name
             attr_text = " ".join(attrs)
@@ -927,6 +938,19 @@ def selftest() -> int:
     f3_nested_fields = {n for n, _, _ in struct_fields(split_structs(f3_nested).get("Settings", ""))}
     check("①d F3 嵌套块注释内的 } 不得截断 struct 体（b215 单一源收口）",
           f3_nested_fields == {"enabled", "base_dn"}, f"实得字段 {sorted(f3_nested_fields)}")
+    # b649：同一共享嵌套结构体被两个段字段复用时，两段都必须展开（全局 seen 会把
+    # 第二处永久截断，真实树上 `[redis.tls]` 四个键因此既进不了 schema 又被报死键）。
+    shared_src = (
+        "pub struct Shared { pub mode: String, }\n"
+        "pub struct Db { pub tls: Shared, }\n"
+        "pub struct Redis { pub tls: Shared, }\n"
+        "pub struct Cycle { pub next: Cycle, pub leaf: String, }\n"
+        "pub struct Settings { pub database: Db, pub redis: Redis, pub cycle: Cycle, }\n"
+    )
+    shared_code = expand(split_structs(shared_src), {}, set())
+    check("①e 共享嵌套结构体按路径各展开一次，且真递归结构体仍能终止",
+          {"database.tls.mode", "redis.tls.mode", "cycle.leaf"} <= set(shared_code),
+          f"实得 {sorted(shared_code)}")
     code = expand(structs, defaults, tuple_structs(SYNTH_SETTINGS))
     tmpl = toml_template(SYNTH_TEMPLATE)
     doc = doc_tokens(SYNTH_TEMPLATE)

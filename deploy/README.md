@@ -287,8 +287,23 @@ Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`
 返回 403（`/health`、`/ready` 探活豁免）；反代必须覆盖写 `X-Forwarded-Proto $scheme`，不可透传客户端值，
 后端端口仅对可信反代开放。标准 HTTPS 由入口 Nginx/Ingress 终止 TLS；国密 TLCP/SM2 双证书由外部国密网关
 或 Tongsuo Nginx 终止后转发（应用内不实现 TLCP 握手与证书体系），数据面可配 `ENCRYPTION_ALGORITHM=sm4gcm`。
-`sm4gcm` 与 `SBEN2` 备份不等同商用密码产品认证，正式密评需外部网关/HSM/KMS；Redis/数据库/S3 出站 TLS
-属基础设施配置，不在应用改造范围。详见 `stepby-axum/docs/deployment.md` 4.1.2。
+`sm4gcm` 与 `SBEN2` 备份不等同商用密码产品认证，正式密评需外部网关/HSM/KMS。
+**b649 更新**：数据库/Redis/出站 HTTP/SMTP/Vault 的 TLS 与 mTLS 已纳入应用统一配置（见下段），
+本段"不在应用改造范围"仅指 TLCP 握手与硬件密码机；详见 `stepby-axum/docs/deployment.md` 4.1.2 / 4.1.3。
+
+**b649 密钥外部化与基础设施 TLS / mTLS**：后端支持三档密钥源 `[secrets].provider`
+（`env` 默认零 I/O 与存量等价；`file` 从 `SECRETS_FILE_DIR` 读取
+`config_enc_key`/`config_enc_key_previous`/`backup_encryption_key`/`backup_encryption_key_previous`，
+空文件/空值启动拒绝；`vault` 走 HashiCorp Vault KV v2 `GET /v1/{mount}/data/{path}` +
+`X-Vault-Token`，可选 `X-Vault-Namespace`，远程地址必须 https、回环允许 http，禁重定向、
+响应 256KiB 上限，失败/空响应/零受管键启动拒绝），启动日志只记录解析到的键名不记录密钥值。
+基础设施 TLS 统一走 `url | disable | verify_full`（默认 `url` 零行为变化）：
+`DATABASE_TLS_*`、`REDIS_TLS_*`、`EGRESS_TLS_*`（`system | custom_ca | mtls`）可经
+`deploy/docker-compose.prod.yml` 透传，或通过 Helm `secrets` / `tls` 值块配置（见
+`deploy/helm/stepby/README.md`）；`migrate` 容器与后端共用 `DATABASE_TLS_*` 口径。
+file 目录/证书文件必须位于容器内可见路径（挂载卷或 Secret 投影）；KMS/HSM 不直连厂商 SDK，
+由 Vault Agent / 云 KMS CSI / external-secrets 写盘为 file 档或由 Vault 托管等价接入。
+详见 `stepby-axum/docs/deployment.md` 4.1.3。
 
 ---
 

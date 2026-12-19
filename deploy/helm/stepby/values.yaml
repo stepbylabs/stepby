@@ -97,6 +97,51 @@ config:
   metricsTokenExistingSecret: ""
   metricsTokenSecretKey: MONITOR_METRICS_TOKEN
 
+# ---------- b649：密钥外部化（密钥不由环境变量明文注入） ----------
+# provider: env（默认，与改造前等价）| file（K8s Secret / Vault Agent / 云 KMS/HSM CSI
+# 把文件写到挂载目录）| vault（HashiCorp Vault KV v2 HTTP API，远程必须 https）。
+# file 模式目录下放 config_enc_key / config_enc_key_previous / backup_encryption_key /
+# backup_encryption_key_previous（可选缺省）；vault 模式从同一个 KV v2 secret 的
+# config_enc_key / config_enc_key_previous / backup_encryption_key / backup_encryption_key_previous
+# 键读取。file 目录与 TLS 证书文件需由运维通过卷挂载进 Pod。
+secrets:
+  provider: env
+  # file 模式：挂载密钥目录（容器内绝对路径）
+  fileDir: ""
+  # vault 模式：Vault 地址（远程必须 https；回环地址允许 http）
+  vaultAddr: ""
+  vaultNamespace: ""
+  vaultMount: secret
+  vaultPath: stepby
+  vaultTimeoutSecs: 5
+  # vault 模式的 Vault Token 只能走现成 Secret（不要写进 values）
+  vaultTokenExistingSecret: ""
+  vaultTokenSecretKey: VAULT_TOKEN
+
+# ---------- b649：基础设施 TLS / 出站 mTLS ----------
+# 三个 mode 的默认值均为 url | url | system，存量部署零行为变化。
+# 证书路径为容器内挂载路径；文件不存在/私钥不匹配/模式与连接串冲突时启动拒绝。
+tls:
+  # 数据库 TLS：url（沿用连接串 sslmode/ssl-mode，默认）| disable | verify_full
+  database:
+    mode: url
+    caFile: ""
+    clientCertFile: ""
+    clientKeyFile: ""
+  # Redis TLS：url（连接串决定，默认）| disable | verify_full（redis:// 自动升级 rediss://）
+  redis:
+    mode: url
+    caFile: ""
+    clientCertFile: ""
+    clientKeyFile: ""
+  # 出站 TLS（HTTP 出站 / SMTP / Vault 客户端共用）：
+  # system（系统根证书，默认）| custom_ca（caFile）| mtls（caFile + clientCertFile + clientKeyFile）
+  egress:
+    mode: system
+    caFile: ""
+    clientCertFile: ""
+    clientKeyFile: ""
+
 # ---------- 数据库 / Redis / 密钥（敏感） ----------
 # 单一引用点：`database.existingSecret` 指向的那个 Secret 必须同时承载
 # DATABASE_URL / REDIS_URL / JWT_SECRET / CONFIG_ENC_KEY 四个键（键名可用下面的 *SecretKey 改）。

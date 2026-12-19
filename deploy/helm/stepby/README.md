@@ -68,6 +68,21 @@ Secret 中并用 `extraEnvFromSecretKeys` 注入；鉴权头不进 Settings、�
 `BACKUP_ENCRYPTION_KEY_PREVIOUS`），避免明文落 values。SM2/TLCP 证书与握手由外部国密网关承担，
 应用内不内置 TLCP 协议栈；`sm4gcm` 需强 `CONFIG_ENC_KEY` 且非法/缺失密钥启动期 fail-closed。
 
+**密钥外部化与基础设施 TLS/KMS（b649）**：`secrets.provider` 三档 `env`（默认，读
+`CONFIG_ENC_KEY(_PREVIOUS)` / `BACKUP_ENCRYPTION_KEY(_PREVIOUS)`，与存量等价）| `file`（从
+`secrets.fileDir` 挂载目录读 `config_enc_key` / `config_enc_key_previous` /
+`backup_encryption_key` / `backup_encryption_key_previous` 四个可选文件，对应 K8s Secret、Vault
+Agent 或云 KMS/HSM CSI secret-sync 写盘的等价接入）| `vault`（`secrets.vaultAddr` +
+`secrets.vaultTokenExistingSecret` 注入的 `VAULT_TOKEN` 读 HashiCorp Vault KV v2；远程地址必须
+https，回环地址允许 http，chart 拒绝把 Vault Token 写进 values）。`provider=file|vault` 时模板
+不再注入 `CONFIG_ENC_KEY(_PREVIOUS)`，避免"已切外部源但环境变量仍覆盖"的分裂。`tls.database` /
+`tls.redis` 的 `mode` 为 `url`（默认，沿用连接串 sslmode/ssl-mode）| `disable` | `verify_full`，
+`tls.egress` 的 `mode` 为 `system`（默认，系统根证书）| `custom_ca`（必填 `caFile`）| `mtls`
+（必填 `caFile` + `clientCertFile` + `clientKeyFile`），统一作用于 HTTP 出站、SMTP 与 Vault 客户端；
+冲突模式、缺失/不匹配的证书材料或 `system` 档传证书路径均由后端启动期 fail-closed 拒绝。证书与
+密钥文件由运维通过卷挂载进容器（chart 不代为创建 Secret），`helm_values_audit.py --gate` 对这
+20 个新 env（`VAULT_TOKEN_FILE` 不走 Helm env，Vault Token 统一通过外部 Secret 注入 `VAULT_TOKEN`）与 values/模板做三方对账。
+
 ## 装出来的东西
 
 | 对象 | 名称 | 说明 |

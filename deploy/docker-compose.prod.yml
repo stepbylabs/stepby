@@ -49,6 +49,11 @@ services:
     command: ["/app/migration"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set, e.g. postgres://user:pass@postgres:5432/stepby}
+      # b649：迁移容器与后端共用数据库 TLS 口径（url 默认 / disable / verify_full + 可选证书路径）
+      DATABASE_TLS_MODE: ${DATABASE_TLS_MODE:-url}
+      DATABASE_TLS_CA_FILE: ${DATABASE_TLS_CA_FILE:-}
+      DATABASE_TLS_CLIENT_CERT_FILE: ${DATABASE_TLS_CLIENT_CERT_FILE:-}
+      DATABASE_TLS_CLIENT_KEY_FILE: ${DATABASE_TLS_CLIENT_KEY_FILE:-}
       REDIS_URL: ${REDIS_URL:?REDIS_URL must be set, e.g. redis://:pass@redis:6379/0}
       TZ: Asia/Shanghai
       RUST_LOG: info
@@ -108,6 +113,35 @@ services:
       # helm chart 已转发（b348：configEncKeyPreviousSecretKey + secret/env 接线），
       # compose 形态统一走 env（容器内无 config.toml）。
       CONFIG_ENC_KEY_PREVIOUS: ${CONFIG_ENC_KEY_PREVIOUS:-}
+      # b647：应用层加密算法 / 入站 HTTPS 强约束 / 备份加密（容器形态统一走 env，空值不覆盖）
+      ENCRYPTION_ALGORITHM: ${ENCRYPTION_ALGORITHM:-}
+      REQUIRE_HTTPS: ${REQUIRE_HTTPS:-false}
+      BACKUP_ENCRYPTION: ${BACKUP_ENCRYPTION:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_ENCRYPTION_KEY_PREVIOUS: ${BACKUP_ENCRYPTION_KEY_PREVIOUS:-}
+      # b649：密钥外部化（env 默认 | file | vault）——file 目录/证书路径需在容器内可见
+      SECRETS_PROVIDER: ${SECRETS_PROVIDER:-env}
+      SECRETS_FILE_DIR: ${SECRETS_FILE_DIR:-}
+      VAULT_ADDR: ${VAULT_ADDR:-}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      VAULT_TOKEN_FILE: ${VAULT_TOKEN_FILE:-}
+      VAULT_NAMESPACE: ${VAULT_NAMESPACE:-}
+      VAULT_MOUNT: ${VAULT_MOUNT:-}
+      VAULT_PATH: ${VAULT_PATH:-}
+      VAULT_TIMEOUT_SECS: ${VAULT_TIMEOUT_SECS:-}
+      # b649：数据库/Redis/统一出站（HTTP/SMTP/Vault/OTLP 等）TLS 与 mTLS
+      DATABASE_TLS_MODE: ${DATABASE_TLS_MODE:-url}
+      DATABASE_TLS_CA_FILE: ${DATABASE_TLS_CA_FILE:-}
+      DATABASE_TLS_CLIENT_CERT_FILE: ${DATABASE_TLS_CLIENT_CERT_FILE:-}
+      DATABASE_TLS_CLIENT_KEY_FILE: ${DATABASE_TLS_CLIENT_KEY_FILE:-}
+      REDIS_TLS_MODE: ${REDIS_TLS_MODE:-url}
+      REDIS_TLS_CA_FILE: ${REDIS_TLS_CA_FILE:-}
+      REDIS_TLS_CLIENT_CERT_FILE: ${REDIS_TLS_CLIENT_CERT_FILE:-}
+      REDIS_TLS_CLIENT_KEY_FILE: ${REDIS_TLS_CLIENT_KEY_FILE:-}
+      EGRESS_TLS_MODE: ${EGRESS_TLS_MODE:-system}
+      EGRESS_TLS_CA_FILE: ${EGRESS_TLS_CA_FILE:-}
+      EGRESS_TLS_CLIENT_CERT_FILE: ${EGRESS_TLS_CLIENT_CERT_FILE:-}
+      EGRESS_TLS_CLIENT_KEY_FILE: ${EGRESS_TLS_CLIENT_KEY_FILE:-}
       # SSO 不透明访问令牌有效期（秒，可选）；helm chart 已转发（b348，0 = 用代码缺省），
       # compose 形态统一走 env。
       SSO_ACCESS_TOKEN_TTL_SECS: ${SSO_ACCESS_TOKEN_TTL_SECS:-}
