@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b644：共享 / 租户级导出模板与订阅可见性
+
+### 新增与增强：团队共享范围/ACL、只读复用与复制为我的、同事务审计
+
+- **共享字段与存储复用（P1）**：复用 `sys_user_pref.extra.exportTemplates` / `extra.exportSubscriptions`，模板/订阅项新增 `shared`（默认 false）、`shareScope`（tenant/department/custom，未知回退 tenant，复用 `FilterSchemeShareScope`）、`includeSubDepts`、`sharedUserIds`、`sharedRoleIds`、`ownerName` 快照与仅共享列表下发不持久化的 `ownerUserId`；保存 DTO 共享字段均 `Option`（省略保留原态、显式 `shared:false` 清空范围/ACL/ownerName）；`ShareState` + `resolve_share_state` + `finalize_share_state` 作为筛选方案与导出共享单一事实源，custom 自排除/去重/空目标 400、target 须同租户启用存活用户或角色，department 需调用者有部门；旧数据默认私有/tenant/空 ACL 兼容；无新表/迁移/权限键/菜单。
+- **共享可见性与只读边界（P1）**：`ShareVisibilityContext` + `build_share_visibility_context` + `shared_target_visible`/`dept_within_owner_scope` 由筛选方案与导出模板/订阅共享列表共用（Tenant 同租户存活成员；Department 同部门或 `include_sub_depts` 按 `sys_dept.ancestors` 覆盖子部门，缺链 fail-closed；Custom 指定用户或有效角色；软删/停用/跨租户分享人不下发）；新增三条仅登录 GET 路由 `GET /system/profile/export-templates/shared`、`GET /system/profile/export-presets/share-options`、`GET /system/profile/export-subscriptions/shared`，进 `is_login_only_path` 且不在 `PERM_ROUTE_TABLE`，PAT 被既有 `/system/profile/export-` 前缀阻断；个人列表仍仅本人对象，非所有者对共享订阅 run/覆盖/删除 404；共享模板立即导出/复制保存仍按当前账号模块导出权限复核（共享可见不放大权限）。
+- **同事务审计（P1）**：`record_export_preset_audit` 在业务 `upsert_conn` 同一 `txn` 写 `sys_audit_change`（table=`sys_user_pref`、row_pk=`et_*`/`es_*`、action INSERT/UPDATE/DELETE、operator 当前用户）；`export_template_audit_snapshot`/`export_subscription_audit_snapshot` 含 kind/tenantId/ownerUserId/ownerName/name/module/filters/fields/shareScope/includeSubDepts/sharedUserIds/sharedRoleIds/updatedAt（订阅另含 cron/enabled/notifyChannels）；仅原对象已共享或新对象共享时留痕，私有对象日常改动不留痕、非法保存 400 不留痕、事务失败回滚。
+- **前端（P1）**：`api/system/exportPreset.ts` 新增 `ExportPresetShareFields` 与三条 API；`components/ExportPresetDialog/index.vue` 个人模板/订阅表新增共享范围列，表单新增共享开关/范围 select/department 子部门/custom 用户角色多选（share-options 候选加载/失败重试/空态，watch 自动加载），新增只读团队共享模板/共享订阅分区（分享人/模块/共享范围/更新时间 + 模板立即导出/复制为我的、订阅复制为我的）；`exportPresetMeta.ts` 新增 `nextCopyName` 按 Unicode 截断并避同名；复制订阅默认私有、`enabled=false`、`notifyChannels=[]`；`buildSharePayload`/`existingSharePayload` 保持私有省略、取消共享显式、启停保留共享 ACL；双端 `tool.ts` 补双语键；ESLint/Prettier/vue-tsc 通过，定向 vitest 8 文件 88 测试通过，嵌入构建 1081 文件 `.map=0` 入口 `static/js/index-sARr-AHg.js`。
+- **预存清单修复**：修正 `sys_user_pref_service.rs` clippy `unnecessary_lazy_evaluations` 与审计辅助函数未使用 `tenant_id` 形参，不改变行为。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings` 通过；定向测试 `export_preset_service` 11、`sys_user_pref_service` 24、`middleware::permission::tests` 61、`docs::tests` 1、`api_contract_guard` 24、`common::i18n::tests` 26、`integration_tests::i18n_keys` 3、`audit_ledger_matches_code` 1、`middleware::op_recording::tests` 4、`integration_tests::sys_user_extra` 10、`async_export_service::tests` 12。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 8 文件 88/88；`build:embedded`+`sync:embedded`+`check:embedded` 通过（1081 文件、`.map=0`、入口 `static/js/index-sARr-AHg.js`）。
+- 运行态验证：独立探针库 18081 `_logs/b644_probe.py` **47/47 PASS**（OpenAPI 三路径、候选排除自己、无权限 403、默认私有/tenant/空 ACL、租户共享与私有隔离、本人排除、部门含子部门、custom 用户/角色 ACL、空目标 400 不改写、取消共享/再共享、软删分享人隐藏、共享订阅只读隔离与启停保留、模板/订阅审计动作与快照、探针清理并恢复 8080 `/health` 200；脚本 `_logs/b644_probe_prep.py`/`b644_probe.py`，生命周期脚本 `_logs/b644_rebuild_probe.ps1`）。
+- 静态审计与文档：perm 前端 176 键/323 引用点、后端权限类字面量 545、撤销键 2；OpenAPI 362/458/406 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b644.md`、主台账 §53、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.17）已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾记录见 `_logs/b644_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b643：导出订阅结果通知（站内信 / 账号邮箱 / WebHook 事件）
 
 ### 新增与增强：订阅结果多通道通知、双路径幂等与补偿、WebHook 事件目录 16→18
