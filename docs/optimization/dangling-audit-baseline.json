@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T01:03:28Z",
+  "generatedAt": "2026-12-19T02:22:38Z",
   "repos": {
     "": [
       {
@@ -653,6 +653,7 @@
         "d1d384267ad1f5e9cbe6ba096cecc61418bea169",
         "d1e21649792dd8bb49b989568ebf861e20122e7e",
         "d28ee969c8ab41e8cca87709bf02ffef5e6d9ab3",
+        "d2a75970f5c76cca3086964e367c8eb8e654bccb",
         "d36a04b8d0b82264ed16ef850660651f348d8e29",
         "d3c8f421910c7a1d37912fabc8e5b8eab8aa38b5",
         "d3d42c8c47926a56b4a80d4f508e79e10fa45713",
@@ -698,6 +699,7 @@
         "ec45ca36c8787e3424041b9266516e69d09d0ebe",
         "ec67d55ff2bd825b4fc4f8423f57f699c4ee36ab",
         "ed13a73c1a6897bd28dad248156088867568109c",
+        "eed90bcc83b4e26a8a5163156ce49f8c49b17853",
         "efc31d0d089b2d2e603bd3df664449b85601f3a5",
         "f00e1467d2c007bd34028f118b2ee2570e249d12",
         "f0302c39255afe7f723c45efe19d1d49793ebfc6",
@@ -1222,6 +1224,8 @@
     "e699c20ed14dc18978b31fac6b892b65c6907d87": "b631 提交 stepby-vue（00a0058a5b3b2470c70ee388332fe92daf79f5f3）时 lint-staged 留下的备份 e699c20ed14dc18978b31fac6b892b65c6907d87（WIP on main: d380398）：git rev-parse e699c20^{tree}=be3167087aca39f21c5959998eac86ea76448c57 与提交后 HEAD^{tree}=be3167087aca39f21c5959998eac86ea76448c57 逐字符相同，git diff --name-only e699c20 00a0058 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 8e69da4f827d0c8d7cc0a68b66c9a0968cbf7157 与本枚为父生成归档包装 fbb515c1c9d72ba0969104a666a39c60eebaddea，refs/archive/lint-staged-backups 前移，rev-list（2334 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "f4ca4ead45e73521928d2a625455df8066b691d6": "b632 提交 stepby-vue（7e0c9d02292a50a7a5469bc66f9426cf1d441d68）时 lint-staged 留下的备份 f4ca4ead45e73521928d2a625455df8066b691d6（WIP on main: 00a0058）：git rev-parse f4ca4ea^{tree}=2e48140cb39dde6a405e393cf47d2f6618b780e7 与提交后 HEAD^{tree}=2e48140cb39dde6a405e393cf47d2f6618b780e7 逐字符相同，git diff --name-only f4ca4ea 7e0c9d0 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip fbb515c1c9d72ba0969104a666a39c60eebaddea 与本枚为父生成归档包装 adbb85e777e006b21398707be04e8c36fe814e69，refs/archive/lint-staged-backups 前移，rev-list（2338 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "d1d384267ad1f5e9cbe6ba096cecc61418bea169": "b633 提交 stepby-vue（b77d5920621bea31de1bb6fea756eca147097dc9）时 lint-staged 留下的备份 d1d384267ad1f5e9cbe6ba096cecc61418bea169（WIP on main: 7e0c9d0）：git rev-parse d1d3842^{tree}=0ed3bbb4629b68dfb78c9054c366bd2210eeb438 与提交后 HEAD^{tree}=0ed3bbb4629b68dfb78c9054c366bd2210eeb438 逐字符相同，git diff --name-only d1d3842 b77d592 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip adbb85e777e006b21398707be04e8c36fe814e69 与本枚为父生成归档包装 52606b89d13afd7ac543cf9ada93a79d416ffc7c，refs/archive/lint-staged-backups 前移，rev-list（2342 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
-    "7eef76750b261f96139fadcb3f1e7bae1c61a3ee": "b634 提交 stepby-vue（6bd0c6551264b6b5f09bbfc6d29d21cb935ae7f2）时 lint-staged 留下的备份 7eef767（WIP on main: b77d592）：git rev-parse 7eef767^{tree}=d1c62385673d3649b062c8fca2e7767bb5aaa84e 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 7eef767 6bd0c65 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 52606b89d13afd7ac543cf9ada93a79d416ffc7c 与本枚为父生成归档包装 192adb69bf20c6524213cc036330ea24932a9081，refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "7eef76750b261f96139fadcb3f1e7bae1c61a3ee": "b634 提交 stepby-vue（6bd0c6551264b6b5f09bbfc6d29d21cb935ae7f2）时 lint-staged 留下的备份 7eef767（WIP on main: b77d592）：git rev-parse 7eef767^{tree}=d1c62385673d3649b062c8fca2e7767bb5aaa84e 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 7eef767 6bd0c65 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 52606b89d13afd7ac543cf9ada93a79d416ffc7c 与本枚为父生成归档包装 192adb69bf20c6524213cc036330ea24932a9081，refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "eed90bcc83b4e26a8a5163156ce49f8c49b17853": "b635 提交 stepby-vue（a8b7181a5e177cb053dbe26ec56398c522af97b3）时 commitlint 因 header 超 100 字符首次拒绝，lint-staged 已运行并留下的备份 eed90bcc83b4e26a8a5163156ce49f8c49b17853（WIP on main: 6bd0c65）：git rev-parse eed90bc^{tree}=8dd7bf0fd874f2d112d6dcc4d2782fd0973884bb 与提交后 HEAD^{tree}=8dd7bf0fd874f2d112d6dcc4d2782fd0973884bb 逐字符相同，git diff --name-only eed90bc a8b7181 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 192adb69bf20c6524213cc036330ea24932a9081 与本枚为父生成归档包装 e269dcbd5ff55625921d7213947d5b514497227b，refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "d2a75970f5c76cca3086964e367c8eb8e654bccb": "b635 提交 stepby-vue（a8b7181a5e177cb053dbe26ec56398c522af97b3）缩短 header 后重试成功，lint-staged 再次运行留下的备份 d2a75970f5c76cca3086964e367c8eb8e654bccb（WIP on main: 6bd0c65）：git rev-parse d2a7597^{tree}=8dd7bf0fd874f2d112d6dcc4d2782fd0973884bb 与提交后 HEAD^{tree}=8dd7bf0fd874f2d112d6dcc4d2782fd0973884bb 逐字符相同，git diff --name-only d2a7597 a8b7181 为 0 文件 ⇒ 备份未携带任何未提交内容；已以归档包装 e269dcbd5ff55625921d7213947d5b514497227b 与本枚为父生成归档包装 f41386037c96cca120c17a904c37a2a0655eab14，refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
   }
 }
