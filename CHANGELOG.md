@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b640：异步任务可控性（排队取消 + 失败/取消重试）
+
+### 新增与增强：任务中心可取消排队任务、可重试失败/取消任务并修复终态竞争
+
+- **取消与状态机（P0）**：`sys_task.status` 扩 `cancelled`；`repository::sys_task::cancel_if_pending` 单条 `WHERE status='pending'` CAS + 回读（result_msg 钳制），`service::sys_task_service::cancel_pending_task` 落状态并推 WS；仅 pending 可取消（running 409、cancelled 幂等、非 async_import/async_export 400、非本人/非超管 403）；worker 等资源闸后再 `update_progress(10)` CAS 认领 running，取消/认领同行互斥，迟到 update/complete/fail 冻结在 cancelled。修复预存竞态：`complete_task` 返回现状而 import/export `execute_job` 原当成功，现校验 `done.status=='success'`，否则删除本次报告/产物并 409。
+- **取消通道与资源闸**：新增 `src/common/async_task_cancel.rs` 进程内 watch 注册表 + RAII 注销 + `wait_until_cancelled`（本地通知 + DB 1s 回查跨实例收敛）；`common/resource_gate.rs` 新增 `enter_waiting_cancellable`（等待 HeavyEntry 许可时 select 取消，取消不占许可/不记指标）。
+- **重试与幂等（P1）**：新增 `src/service/async_task_control.rs`：仅 failed/cancelled 可重试，新建任务保留终态历史（operator_id=当前操作者、tenant_id=源租户、task_name 沿用）；按源任务分片锁（30s）+ 幂等槽 `async_task:retry:{source} → 子 taskId`（TTL 30 天，spawn 前 `set_ex`，失败 `abort_unspawned_retry` 回收未 spawn 任务并 503）；并发/重复点击返回同一子任务；陈旧/损坏槽清理；重试按当前操作者重校模块权限/字段/筛选 DTO，导入重新预检非空并按源租户重解析默认口令（侧车不保存口令）。
+- **源输入/元数据保留与清理**：import/export 新增 `meta-{id}.json` 侧车（import：version/module/updateSupport/locale；export：version/module/filters/fields/locale）；成功任务清理 input+meta（export 清理 meta），失败/取消保留供重试直到 DELETE/保留期；`delete_job_files_with_storage` 与调度保留期清理统一包含 meta；新增 meta 往返/keys 单测与 `src/integration_tests/sys_task.rs` b640 状态机/守卫集成测试。
+- **权限/限流/OpenAPI/i18n**：新增两条 POST `/system/task/{taskId}/cancel|retry` handler/路由（`sys_task_handler`、`sys_task_router`），路由权限复用写权限 `system:task:remove`（只读观察者不可操作），服务层再验归属/超管与重试模块权限；`SENSITIVE_LIMIT_TIERS` 新增 cancel 20/0.5、retry 10/0.1（74→76，`AGENTS.md` 同步）；`docs.rs` 注册 2 path/1 schema（OpenAPI 349/445/395 欠账 93 不扩大）；zh/en 对称补 10 个 `error.task.*` 键、`msg.task.async_cancelled_by_user`。
+- **前端（P1）**：`types/api/system/task.ts` 新增 `AsyncTaskActionVo` 与 cancelled 注释；`api/system/task.ts` 新增 `cancelTask`/`retryTask` 与 `task.test.ts` 2 条契约；`views/system/task/index.vue` 状态筛选 cancelled、操作列取消（pending，确认框）/重试（failed/cancelled）按钮（`system:task:remove`）、`taskActionId/taskActionKind` 单飞闸/行级 loading/`onDeactivated` 复位、成功 toast 与刷新、cancelled 文案/标签/进度；`components/TaskProgress` 同步 cancelled 文案/标签/进度/可关闭清理并补测试；双端任务页与 taskProgress i18n 文案；`taskReplayRef.test.ts` 扩 mock + 2 条单飞/复位测试。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin stepby-axum` 通过；`cargo test --lib` 定向：async 过滤 30、`service::sys_task_service::tests` 2、`middleware::permission::tests` 60、`initialize::rate_limit::tests` 7、`common::i18n::tests` 26、`integration_tests::sys_task` 6、`i18n_keys` 3、`resource_gate` 3、`egress_audit` 3、`docs::tests` 1。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 受影响 3 文件 23/23（task.test 2、taskReplayRef 6、TaskProgress 15；另 i18n 5 文件 72/72）；`build:embedded`+`sync:embedded`+`check:embedded` 成功（1081 文件、`.map=0`）。
+- 运行态验证：独立探针库 18081 `_logs/b640_probe.py` **33/33 PASS**（取消状态机/归属/只读 403/超管/running 409/非异步 400/列表筛选；导出失败重试真实成功、幂等同子任务、缺 meta 409、缺模块权限 403；取消导入重试真实导入成功、子清理与源保留/DELETE 清理；嵌入 bundle 含取消/重试文案与端点）；探针后删探针库并恢复 8080 `/health` UP。
+- 静态审计与文档：perm 前端 176 键/323 引用点、后端 544 键、撤销键 2；OpenAPI 349/445/395 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b640.md`、主台账 §49、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.13）、根 `AGENTS.md`（76 条）已更新；文档门禁 `run-gates.py --only doc`、手工守卫 11 项、`graphify update .`、`dangling_audit.py` 与三仓 Git 收尾记录见 `_logs/b640_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b639：第四批异步导入（参数配置）+ 敏感值与信封密文键安全收口
 
 ### 新增与增强：参数配置接入统一异步导入框架并收口敏感配置回显/编辑/密文键边界
