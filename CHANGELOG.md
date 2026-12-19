@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b641：导入模板字段自定义与失败行报告脱敏
+
+### 新增与增强：7 模块模板字段单一事实源、个人模板偏好与敏感失败报告脱敏
+
+- **模板单一事实源（P1）**：新增 `stepby-axum/src/service/import_template.rs`，集中 7 模块 47 字段的 key/中英表头/示例/列宽/required/sensitive 与 `template_fields`/`normalize_selected_fields`/`build_template`/`mask_kind_for_header`/`mask_report_cell`；user/post/dict_type/dict_data/dept/role/config 7 个 service 模板函数全部改为薄包装委托，同步用户模板 `build_user_import_template_with_fields` 与异步模板共用 builder。
+- **模板 `fields` 自定义与兼容**：`POST /system/async-import/{module}/template` 与同步 `POST /system/user/importTemplate` 接受可选 `fields`（英文/中文逗号、trim、去空、去重保序；空白回退默认全列；未知字段/缺必填 400 双语）；新增 `common::extract::OptionalLenientForm<T>` 保持无 body/无 Content-Type 旧调用 200 默认模板；新增 `GET /system/async-import/{module}/template-fields` 返回字段元数据。
+- **个人模板偏好（P1）**：新增 `GET /system/profile/import-template-prefs` 与 `PUT /system/profile/import-template-prefs/{module}`（仅登录白名单、`is_login_only_path`），复用 `sys_user_pref.extra.importTemplatePrefs`（无新表/迁移），写闸 `user_pref_key` 闸内重读合并保留 `tourSeenVersion`/`filterSchemes`/未知键，空数组清除该模块偏好；修复 `extra_with_filter_schemes` 与新 helper 序列化失败 `.ok()` 折成清空偏好（改 `?` 上抛），`api_contract_guard::SNAPSHOT_WIRING` 补登记 `sys_dict_service` 2 处既有 `snapshot_or_null` 消费（62 处/16 服务）。
+- **失败行报告脱敏（P0）**：`build_failure_report_table(module, xlsx_bytes, errors, locale_zh)` 逐单元格脱敏：user/dept 手机号 `mask_phone`、邮箱 `mask_email`，config 参数键值 `***`；覆盖中英表头与解析器别名，保留行号/原列序/错误原因，全成功仅表头；原值不再写入可下载报告。
+- **权限/OpenAPI/i18n/前端（P1）**：`async_import_route_alternatives`/`PERM_ROUTE_TABLE` 加 template-fields（service `ensure_module_permission` 精确校验），profile prefs 仅登录白名单；`docs.rs` 注册 3 path/5 schema（OpenAPI 352/448/398 欠账 93 不扩大），zh/en 新增 3 错误键；前端 `api/system/asyncImport.ts` 新增 3 API/类型，新增 `AsyncImportDialog/templateFields.ts` 纯函数，`AsyncImportDialog/index.vue` 新增字段自定义折叠面板（必填禁用/移除/上下移/保存/恢复默认、下载等待在途加载并传 `fields`、元数据失败降级 `{}`、脏守卫），双端 `tool.ts` 补文案；测试 21/21 + i18n 72/72。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin stepby-axum` 通过；定向测试 `import_template` 11、`async_import_service::tests` 7、`sys_user_pref_service` 22、`middleware::permission::tests` 60、`api_contract_guard` 24、`docs::tests` 1、`common::i18n::tests` 26、集成 `i18n_keys`/`sys_user_extra`/`egress_audit`/`resource_gate`/`sys_task`、`initialize::rate_limit::tests` 7。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 3 文件 21/21（asyncImport 12、templateFields 5、dialog 4）与 i18n 5 文件 72/72；`build:embedded`+`sync:embedded`+`check:embedded` 通过（1081 文件、`.map=0`、入口 `static/js/index-9y3TqY9W.js`）。
+- 运行态验证：独立探针库 18081 `_logs/b641_probe.py` **52/52 PASS**（7 模块元数据/模板自定义/同步端点/跨模块权限 403/偏好持久化与 extra 键保留/配置与用户失败报告脱敏/任务删除/嵌入 bundle），探针后删探针库并恢复 8080 `/health` UP。
+- 静态审计与文档：perm 前端 176 键/323 引用点、后端 544 键、撤销键 2；OpenAPI 352/448/398 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b641.md`、主台账 §50、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.14）已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾记录见 `_logs/b641_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b640：异步任务可控性（排队取消 + 失败/取消重试）
 
 ### 新增与增强：任务中心可取消排队任务、可重试失败/取消任务并修复终态竞争
