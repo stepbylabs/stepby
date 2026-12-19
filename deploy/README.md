@@ -972,6 +972,14 @@ b90 扩员的三个口径值得单独说明：
   `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` 及 60s 限频 WARN 里的状态码；
   `dropped` 上升说明导出队列被打满（默认 2048），应上调 `queue_capacity` / `batch_size` 或
   缩短 `interval_secs`，并排查下游 Collector 响应变慢；`mode="off"`（默认）时该族为 0。
+- 入站 HTTPS 强约束（`src/middleware/https_enforcement.rs` + `src/observability/metrics.rs`，b648）：
+  `stepby_https_rejections_total`（无标签 counter）只在 `[security].require_https=true` 且请求不满足
+  「可信对端 + `X-Forwarded-Proto` 链末段 `https`」时递增，`/health`、`/ready` 豁免不计。
+  该值上升不是性能问题而是**链路配置/绕过探测信号**：先核对前置代理是否补齐
+  `X-Forwarded-Proto $scheme` 与 `[security].trusted_proxies` 是否覆盖实际代理出口 IP，
+  再看拒绝日志中的来源与协议判定；若为外部明文扫描，可结合告警规则
+  `https_rejected_5m`（5 分钟窗口进程内计数，重启清零）与 IP 封禁处置。
+  ⚠ 拒绝请求不进入业务监控与操作日志（在 `monitoring` 层之前拦截），因此本族是观察该拒绝面的唯一指标。
 
 > ⚠ 按实登记（b157）：**指标 ↔ 文档**今天由 `scripts/metrics_doc_coverage.py` 判**方向 A**
 > （代码里每个 `# HELP stepby_*` 序列名必须在本文出现）。载体是 `run-gates.py` 的**两条**条目
