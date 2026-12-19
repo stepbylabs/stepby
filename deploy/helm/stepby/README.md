@@ -51,6 +51,12 @@ helm upgrade --install stepby deploy/helm/stepby \
 留空 = 现状（不新增注解），既有部署零行为变化。`scripts/helm_render_matrix.py` 钉住"内容变化 ⇒
 注解变化、留空 ⇒ 无注解"，防止该集成点变成写了没接线的假开关。
 
+**外部 APM / OTLP 导出（b646）**：后端默认 `[monitor.otlp] mode="off"`，需要接入时通过 chart 的
+`extraEnv` 传 `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME`（设置端点且未显式写 mode 时启动会
+自动启用 `otlp-http`），把 `OTEL_EXPORTER_OTLP_HEADERS`（`key=value,...`）及可选按信号头放在外部
+Secret 中并用 `extraEnvFromSecretKeys` 注入；鉴权头不进 Settings、不落日志，轮转外部 Secret 时
+同样用 `externalSecretsChecksum` 触发滚动。不配置即零出站。
+
 ## 装出来的东西
 
 | 对象 | 名称 | 说明 |

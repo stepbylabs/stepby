@@ -16,7 +16,7 @@
 - **消息渠道与模板**：邮件/站内信渠道 + 模板变量渲染 + 发送记录与失败重试队列（`sys_msg_channel` / `sys_msg_template` / `sys_msg_send_log`）
 - **报表中心与订阅推送**：报表定义（登录/用户/消息统计等类型）保存、快照预览，按 cron 定时计算并通过邮件/站内信订阅推送（复用 job 调度 + mailer），**个人中心消息偏好 + 免打扰**（`sys_user_pref`，投递链路强制生效）
 - **在线 HTTP 调试器**：服务端转发代理，双屏障 SSRF 防护（静态 URL 校验 + DNS 重解析校验）、逐跳重定向安全跟随、请求头/方法/超时可控（`tool:httpDebug` 权限）
-- **运行监控 / 可观测性面板**：慢请求（慢 SQL）缓冲 + 聚合统计、错误日志聚合（按模块/级别）、Redis 运行指标、Prometheus `/metrics`（token 鉴权）+ 告警规则，request_id 贯通 tracing span
+- **运行监控 / 可观测性面板**：慢请求（慢 SQL）缓冲 + 聚合统计、错误日志聚合（按模块/级别）、Redis 运行指标、Prometheus `/metrics`（token 鉴权）+ 告警规则，request_id 贯通 tracing span；**外部 APM/OTLP 导出**（运行期可选、默认 `off`，`[monitor.otlp]` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` 启用，OTLP/HTTP JSON 同源导出 traces/metrics/logs，鉴权头仅由环境变量注入，失败只计数不阻塞业务）
 - **文件存储抽象（F1）**：`StorageBackend` 抽象，`config.toml` / 环境变量（`UPLOAD_BACKEND`、`S3_*`）在本地磁盘与 S3 兼容对象存储间切换，前端零改动
 - **PWA 移动端可用**：可安装到桌面/手机主屏（manifest + Workbox Service Worker 离线缓存）、响应式三档布局（1366/820/768）+ 移动端筛选收纳与卡片化列表——**相对小程序的差异化**：零商店审核、离线可用、桌面与移动同码一套部署，开源项目传播零门槛
 - **IM 群机器人通知**：企业微信 / 钉钉群机器人渠道（`sys_msg_channel` 加密 config_json 承载 webhookUrl/加签密钥），消息模板渲染后推送到群——审批待办、告警通知直达团队 IM（无需注册小程序或企业主体应用）

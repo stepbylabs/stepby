@@ -948,6 +948,12 @@ b90 扩员的三个口径值得单独说明：
 - 前端体验：`stepby_frontend_vital_seconds{name,device}`（Web Vitals 分布，秒）与
   `stepby_frontend_cls{device}`（CLS 是**最新累计值**的 gauge，不是直方图——把它当分布求分位会得到
   无意义数字）。二者都来自机器遥测通道，按 b69 的纪律不写 `oper_log`，所以这里是它们的第二个消费面。
+- 外部 OTLP 导出（`src/observability/otlp.rs`）：`stepby_otlp_exports_total{signal,outcome}`
+  （`signal ∈ traces|metrics|logs`，`outcome ∈ ok|error|dropped`）。`ok` 上升表示外部
+  APM/Collector 接收正常；`error` 持续上升时先查 Collector/APM 端连通性与鉴权、核对
+  `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT` 及 60s 限频 WARN 里的状态码；
+  `dropped` 上升说明导出队列被打满（默认 2048），应上调 `queue_capacity` / `batch_size` 或
+  缩短 `interval_secs`，并排查下游 Collector 响应变慢；`mode="off"`（默认）时该族为 0。
 
 > ⚠ 按实登记（b157）：**指标 ↔ 文档**今天由 `scripts/metrics_doc_coverage.py` 判**方向 A**
 > （代码里每个 `# HELP stepby_*` 序列名必须在本文出现）。载体是 `run-gates.py` 的**两条**条目
