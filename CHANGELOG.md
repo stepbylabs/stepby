@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b639：第四批异步导入（参数配置）+ 敏感值与信封密文键安全收口
+
+### 新增与增强：参数配置接入统一异步导入框架并收口敏感配置回显/编辑/密文键边界
+
+- **参数配置异步导入（P1）**：`AsyncImportModule` 扩为 `user/post/dict_type/dict_data/dept/role/config`（serde `config`，任务名「参数配置导入」/模板名 `config_import_template`/sheet `config_import`）；`sys_config_service.rs` 新增 8 列双语模板（参数名称/参数键名/参数键值/系统内置/作用域/租户可见/租户可改/备注，支持导出列 参数主键/创建时间回读忽略）、`precheck_config_import_xlsx`（纯内存：必填/name、key 1..100/value≤255 空串合法/备注≤500/Y/N 标志/作用域三值/静态 `ensure_value_writable` 拦退役键与非法值域/信封密文键拒绝/批内 key 重复）、`import_configs`（按 `operator_tid` `find_all_by_tenant` 预取，行级复用 `add_config`/`edit_config` 继承写闸/CAS/同事务审计/精确缓存失效/治理判定；无覆盖报重复、覆盖更新备注可清空、行级 4xx 进失败报告、5xx 整任务失败）；`repository/sys_config.rs` 新增 `find_all_by_tenant`；`handler/async_import_handler.rs` OpenAPI 描述补 config；`middleware/permission.rs` any-of 自动扩六键（新增 `system:config:add`，覆盖更新需 `system:config:edit`）；路由/权限键/菜单/schema/资源闸零新增。
+- **敏感值安全收口（P0，预存缺陷修复）**：`CONFIG_MASK_SENTINEL="***"` 单源；`SysConfigService::is_masked_key = is_sensitive_key || governance::is_sealed_config_key`；`mask_sensitive_model` 与 `get_config_by_key` 共用，`handler/sys_config_handler.rs` 的 list/`get_info`/export 统一走共享掩码（修复详情明文/密文与列表掩码口径分裂；导出改为先 `export_configs` 再 `.map(mask_sensitive_model)` 并删除内联掩码副本）；`add_config` 敏感键提交 `***` 拒绝 `masked_value_forbidden`；`edit_config` 敏感旧键提交 `***` 保留旧值、非敏感→敏感 `***` 拒绝、**敏感→非敏感改名遇 `***` 或省略值返回 400 `error.config.sensitive_rename_requires_value`**（修复旧密钥值落进非敏感新键明文外泄，仅显式新值允许改名脱敏）。
+- **信封密文键单源锁定**：`governance/src/lib.rs` 新增 `SEALED_CONFIG_KEYS`/`is_sealed_config_key`（四键：`sys.ai.api_key`/`sys.upload.s3.secret_key`/`ip_location.maxmind_account_id`/`ip_location.maxmind_license_key`），`initialize/oauth_sso.rs` 启动迁移共用；`add_config` 拒绝 `sealed_key_dedicated`，`edit_config` 禁改名进出/改名到该键/改密文（None/`***`/原密文视为不动）但允许元数据修改；`is_masked_key` 纳入 maxmind 密文键修复列表/详情/导出露出密文原文；导入预检拒绝该键。
+- **前端入口与任务中心权限对齐（P1）**：`api/system/asyncImport.ts` 联合类型扩 `'config'`、`asyncImport.test.ts` 七模块 URL 契约（9/9）；`views/system/config/index.vue` 新增「异步导入」按钮（`system:config:add`）与 `AsyncImportDialog`（`module="config"`、模板 `config_import_template`、`:allow-update=canEditValue` 由 `checkPermi(['system:config:edit'])` 判定）及 `handleAsyncImport`；`views/system/task/index.vue` 失败行报告下载按钮 `v-hasPermi` 扩为六模块基础权限 any-of（补 `system:config:add`）。
+- **双端 i18n**：zh-CN/en-US 对称补充 b639 配置导入错误键（含 `error.config.sensitive_rename_requires_value`）、`msg.import.async_task_config`、`excel.sheet.config_import` 等原 5 组键。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin stepby-axum` 通过；`cargo test --lib` 定向：`b63` 21/21（含 `sys_config_service::b639_tests` 5）、`service::async_import_service::tests` 6/6、`middleware::permission::tests` 60/60、`common::i18n::tests` 26/26、`service::sys_config_service::tests` 13/13、`handler::sys_config_handler::b442_config_governance_columns` 4/4、`integration_tests::egress_audit` 3/3、`resource_gate` 3/3、`sys_task` 5/5、`i18n_keys` 3/3、`docs::tests` 1/1。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；受影响 vitest 2 文件 13/13（`asyncImport.test.ts` 9 + `taskReplayRef.test.ts` 4）；`vite build --mode embedded` + `sync-embedded.mjs` + `check:embedded` 成功（1081 文件、入口 `static/js/index-DbpnWeKI.js`、`.map=0`）。
+- 运行态验证：独立探针库 18081 `_logs/b639_probe.py` **40/40 PASS**（模板与权限、预检统计与错误行、混合导入成功 4/失败 7、失败报告 10 列原头原值与原因、下载 ACL、敏感值保留与缓存失效、同事务 INSERT/UPDATE 审计、list/detail/export 敏感与 maxmind 密文全 `***`、密封键 API/导入拒绝与仅元数据修改、敏感改名 400、无覆盖拒绝、任务中心、DELETE 清理、嵌入前端）；探针后删除探针库并恢复 8080 `/health` UP。
+- 静态审计与文档：perm 前端 176 键/321 引用点、后端 542 键、撤销键 2；OpenAPI 347/443/393 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b639.md`、主台账 §48、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.12) 已更新；文档门禁 `run-gates.py --only doc`、11 项手工文档守卫、`graphify update .`、`dangling_audit.py` 与三仓 Git 收尾执行记录见 `_logs/b639_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b638：第三批异步导入（部门、角色）+ 任务中心报告权限对齐
 
 ### 新增与增强：部门/角色主数据接入统一异步导入框架并修复跨模块报告权限失配
