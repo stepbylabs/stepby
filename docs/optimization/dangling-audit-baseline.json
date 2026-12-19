@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T07:14:55Z",
+  "generatedAt": "2026-12-19T08:23:44Z",
   "repos": {
     "": [
       {
@@ -557,6 +557,7 @@
         "8412a5b75b14dd9d92552dbf4c9b660d1e48e587",
         "841d571f7b6a560c1d4f82312e348719296acddd",
         "846907a4f5dc33f026765cabd55177a154adecc4",
+        "85c576955ab0e2d6bfcedec6488be4d3ffca55c8",
         "85ea7532ef245e21089391516e0b3c652d5dc066",
         "86074b857f87926c02e9c4f3172ed43114290b0e",
         "861e4598307cebd3a89e90eff8d3ce4ddd73aabb",
@@ -1250,6 +1251,7 @@
     "98a276782aa3ded4b6954bef1127ec6eb1cc7c12": "b637 提交 stepby-vue（771ea22cbe12dd3be0b07fce139d17eb0750cf2b）时 lint-staged 留下的备份 98a276782aa3ded4b6954bef1127ec6eb1cc7c12（WIP on main: 8ff86d5）：git rev-parse 98a2767^{tree}=5cd3ac4887d6edc52cbce736888c7127ca96a777 与提交后 HEAD 771ea22^{tree} 逐字符相同，git diff 98a2767 HEAD 为 0 文件 ⇒ 备份不含任何未提交内容；已并入 refs/archive/lint-staged-backups 包装提交 951aa3860da7eb530a4ef6ed493cb155b94d3efa（旧归档 tip ebb5c464 与备份为两父，tree 保持 5cd3ac48）",
     "e56d1076f7d4ce7bbdf7150e4d86544d3ae2e33a": "b638 提交 stepby-vue（f509c9401531662fa59d6ef729702253b36eed24）时 lint-staged 留下的备份 e56d1076f7d4ce7bbdf7150e4d86544d3ae2e33a（WIP on main: 771ea22）：git rev-parse e56d107^{tree}=101ac9530416ededa33c87a15a1e23a096016822 与提交后 HEAD f509c94^{tree} 逐字符相同，git diff e56d107 HEAD 为 0 文件 ⇒ 备份不含任何未提交内容；已并入 refs/archive/lint-staged-backups 包装提交 d30ac98b6c47be5f88145efd76856878bdb63e7b（旧归档 tip 951aa386 与备份为两父，tree 保持 101ac953）",
     "27c1b590303964b38905d13ab961f9f9093ff205": "b639 提交 stepby-vue（4f77c09fbe2c00c575c8394747ebe992aa8dfefb）时 lint-staged 留下的备份 27c1b590303964b38905d13ab961f9f9093ff205（WIP on main: f509c94）：git rev-parse 27c1b59^{tree}=3c180036db94291f30ee6d030289da2a25105bea 与提交后 HEAD 4f77c09^{tree} 逐字符相同，git diff 27c1b59 HEAD 为 0 文件 ⇒ 备份不含任何未提交内容；已并入 refs/archive/lint-staged-backups 包装提交 2b27cfea085f52578114e76a620475492f695672（旧归档 tip d30ac98b 与备份为两父，tree 保持 3c180036）",
-    "21c21c1b86cb74978f2540c5c694e6afd8cff29a": "b639 根仓 docs 提交 6b6dcc6 执行 git commit --amend 纳入悬挂审计基线更新后的临时提交 21c21c1（tree 内容 = 6b6dcc6 + dangling-audit-baseline.json 更新）。因 amend 使原 6b6dcc6 不可达，改为 git reset --mixed 6b6dcc6 后将同一基线更新另提为可达提交 f06fc5fd5dd68a318d6984bc750847cffd58f0e9（父=6b6dcc6，改动仅 docs/optimization/dangling-audit-baseline.json 4+/2-）。21c21c1 的全部改动已被 f06fc5f 完整包含，无独有内容 ⇒ 归档登记，不重做内容回查"
+    "21c21c1b86cb74978f2540c5c694e6afd8cff29a": "b639 根仓 docs 提交 6b6dcc6 执行 git commit --amend 纳入悬挂审计基线更新后的临时提交 21c21c1（tree 内容 = 6b6dcc6 + dangling-audit-baseline.json 更新）。因 amend 使原 6b6dcc6 不可达，改为 git reset --mixed 6b6dcc6 后将同一基线更新另提为可达提交 f06fc5fd5dd68a318d6984bc750847cffd58f0e9（父=6b6dcc6，改动仅 docs/optimization/dangling-audit-baseline.json 4+/2-）。21c21c1 的全部改动已被 f06fc5f 完整包含，无独有内容 ⇒ 归档登记，不重做内容回查",
+    "85c576955ab0e2d6bfcedec6488be4d3ffca55c8": "b640 提交 stepby-vue（ecad6d88f7b7aff50e6fb6e782b92ea0f881da20）时 lint-staged 留下的备份 85c576955ab0e2d6bfcedec6488be4d3ffca55c8（WIP on main: 4f77c09）：git rev-parse 85c5769^{tree}=6cff2f0580cb29508c3180301787420bbd5c8103 与提交后 HEAD ecad6d8^{tree}=6cff2f0580cb29508c3180301787420bbd5c8103 逐字符相同，git diff --name-only 85c5769 ecad6d8 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 2b27cfea085f52578114e76a620475492f695672 与本枚为父生成归档包装 a8b16d0dcce8a8f8cc162e4a6b54da991aa6e103，refs/archive/lint-staged-backups 前移，rev-list（2373 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
   }
 }

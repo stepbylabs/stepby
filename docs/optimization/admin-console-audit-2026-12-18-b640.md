@@ -368,4 +368,5 @@
 ### 9.5 门禁、文档与收尾
 
 - 专题文档 `docs/optimization/admin-console-audit-2026-12-18-b640.md`、主台账 §49、根 `CHANGELOG.md`、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.13）、根 `AGENTS.md`（敏感限流 76 条）同步。
-- 文档门禁 `python scripts/run-gates.py --only doc`：7/7 PASS（docgate 首次因公开文档 intra-doc 链接指向私有函数失败，改为纯反引号并清理 `target/doc` 缓存后 docgate 重跑 PASS，其余 6 项一次 PASS）。手工守卫 12 项 EXIT=0；`graphify update .` exit 0（49179 nodes / 102687 edges / 1802 communities）；初始 `dangling_audit.py` exit 0（46 枚历史已归档、无新增不可达提交）。日志见 `_logs/b640_*.log`。
+- 文档门禁 `python scripts/run-gates.py --only doc`：7/7 PASS（docgate 首次因公开文档 intra-doc 链接指向私有函数失败，改为纯反引号并清理 `target/doc` 缓存后 docgate 重跑 PASS，其余 6 项一次 PASS）。手工守卫 12 项 EXIT=0；`graphify update .` exit 0（49179 nodes / 102687 edges / 1802 communities）；初始 `dangling_audit.py` exit 0（46 枚历史已归档、无新增不可达提交）。
+- 三仓提交后复跑 `dangling_audit.py` 检出 stepby-vue lint-staged 备份 `85c5769` 一枚：其 tree `6cff2f05` 与提交后 HEAD `ecad6d8` 整树逐字符相同、`git diff --name-only` 0 文件，无未提交内容；已以旧归档 tip `2b27cfe` 与备份为父生成归档包装 `a8b16d0` 并前移 `refs/archive/lint-staged-backups`（rev-list 2373 枚，旧 tip 与备份均可达），基线 `archived.commits` 与 `dispositions` 登记后复跑 `dangling_audit.py` exit 0（46 枚历史、基线内、无需重构内容回查），日志 `_logs/b640_dangling_post2.log`。
