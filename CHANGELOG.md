@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b642：导出模板与定时订阅
+
+### 新增与增强：个人导出模板、定时导出订阅、调度触发与 PAT/OpenAPI 收口
+
+- **导出模板（P1）**：复用 `sys_user_pref.extra.exportTemplates` 保存个人导出模板（名称/模块/筛选/字段，上限 20，同名覆盖保留 id，名称 trim/30 字符校验）；复用 `async_export_service` 同一字段白名单与筛选归一（operlog/flow_doc 才支持字段选择，`params.beginTime/endTime` 归一顶层）；`write_guard::user_pref_key(user_id)` 闸内重读合并保留其它 extra 键；新增 7 个仅登录路由 `GET/POST /system/profile/export-templates`、`DELETE /system/profile/export-templates/{templateId}`、`GET/POST /system/profile/export-subscriptions`、`DELETE /system/profile/export-subscriptions/{subId}`、`POST /system/profile/export-subscriptions/{subId}/run`。
+- **定时导出订阅与调度（P1）**：`service/export_preset_service.rs` 实现模板/订阅 CRUD、6 段 cron 解析与 `cron_is_due`（按 `[scheduler].timezone` 墙钟、anchor=updatedAt）、订阅上限 10、运行态回写（租户谓词）；保存/手动运行/调度三入口复用模块权限复核（无权限 403，调度按归属人当前权限、账号存活/启用/同租户，手动携带当前 `pat_scopes`）；单条执行写闸 `export_sub_run_key(user_id, sub_id)`；仅切 enabled 或改名保留运行态，模块/筛选/字段/cron 变更清空运行态；`JobScheduler::register_export_subscription_job` 注册内置任务 `export_sub_due`（cron `0 */1 * * * *`，仅生产注册，整轮锁 `lock:scheduler:export_sub_due`，每轮最多 20 条），复用 `async_export_service::submit_for_owner` 生成 `async_export` 任务。
+- **PAT 与权限/OpenAPI/i18n（P0/P1）**：`/system/profile/export-` 加入 `is_pat_management_path` 禁止 PAT 访问（防缩权 PAT 绕过 scope 触发超作用域导出）并补 4 路径断言；7 路由加入 `is_login_only_path` 白名单单测、OpenAPI `paths(...)` 7 handler + 5 schema + expected paths；zh/en 新增 10 个 `error.export_preset.*` 键。
+- **前端（P1）**：新增 `api/system/exportPreset.ts`、`components/ExportPresetDialog/exportPresetMeta.ts`、`ExportPresetDialog/index.vue`（双 tab 模板/订阅列表与表单、operlog/flow_doc 字段勾选归一 null、JSON 筛选校验、cron 预设/自定义、启停、立即导出/立即运行、运行状态与错误展示、`Promise.allSettled` 并行加载）；`views/system/task/index.vue` 工具栏新增仅登录「导出模板/订阅」入口并刷新任务列表；双端 `tool.ts` 补 `exportPreset.*` 文案；测试 API 2 + meta 5 + 组件 4 = 11/11，i18n 3 文件 56/56。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin stepby-axum` 通过；定向测试 `export_preset_service` 7、`async_export_service::tests` 12、`sys_user_pref_service` 23、`middleware::permission::tests` 60、`api_contract_guard` 24、`docs::tests` 1、`common::i18n::tests` 26、`integration_tests::i18n_keys` 3、`initialize::rate_limit::tests` 7、`integration_tests::sys_user_extra` 10、`integration_tests::sys_task` 6、`scheduler::tests` 47。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 3 文件 11/11 与 i18n 3 文件 56/56；`build:embedded`+`sync:embedded`+`check:embedded` 通过（1081 文件、`.map=0`、入口 `static/js/index-DQdG4e50.js`）。
+- 运行态验证：独立探针库 18081 `_logs/b642_probe.py` **43/43 PASS**（模板/订阅 CRUD 与校验/上限/同名覆盖/运行态保留与 cron 变更清空/手动运行生成任务回写/无权限失败脱敏/跨用户隔离/extra 键保留/调度真实到期触发与禁用跳过/启动注册日志/探针清理），探针后删探针库并恢复 8080 `/health` UP。
+- 静态审计与文档：perm 前端 176 键/323 引用点、后端权限类字面量 545（含新增锁键，非权限键）、撤销键 2；OpenAPI 359/455/403 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b642.md`、主台账 §51、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.15）已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾记录见 `_logs/b642_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b641：导入模板字段自定义与失败行报告脱敏
 
 ### 新增与增强：7 模块模板字段单一事实源、个人模板偏好与敏感失败报告脱敏
