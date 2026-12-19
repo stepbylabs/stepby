@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b637：第二批异步导入（岗位、字典类型、字典数据）+ 通用失败行报告
+
+### 新增与增强：岗位与字典主数据接入统一异步导入框架并通用化失败行报告
+
+- **后端四模块异步导入与通用编排（P1）**：`AsyncImportModule` 扩为 `user/post/dict_type/dict_data`（集中 `permission/update_permission/route_permissions/task_name/template_file_name`）；`service/async_import_service.rs` 四模块分派 `template_bytes`/`precheck`（新增 `update_support` 与 `ensure_module_permission(require_update)`）/`submit`（仅 User 解析初始口令，新增 `error.task.async_import_password_missing` 防御）/`execute_job`；`handler/async_import_handler.rs` 读取 `updateSupport` 并更新 OpenAPI 描述；`middleware/permission.rs` 新增 `async_import_route_alternatives` 对 4 条 `/system/async-import/*` 路由按模块基础权限 any-of 放行（新增单测，权限中间件 60/60），service 再按真实模块精确校验基础/编辑权限；敏感限流 74 条、资源闸 22/32、路由/权限键/菜单/schema 零新增。
+- **岗位异步导入（P1）**：`service/sys_post_service.rs` 新增 5 列双语模板、`precheck_post_import_xlsx`（表头/必填/长度/数字/状态/批内编码重复）、`import_posts`（整批 `acquire_rbac_bind`、同租户存活岗位分组判重、`tenant_allowed` 拒绝跨租覆盖、无覆盖重复失败不改原值、`update_time` 快照 CAS、同事务 `audit_insert/audit_update`；覆盖更新额外要求 `system:post:edit`；导入计划大模型 `Box` 化降低枚举体积）；新增 `b637_tests` 2 条覆盖模板/预检/新增/更新/重复/必填/跨租/缺表头 400。
+- **字典类型/字典数据异步导入（P1）**：`service/sys_dict_service.rs` 新增 4/10 列双语模板、预检与 `import_dict_types`/`import_dict_data`（`acquire_dict_refs` 写闸；类型按操作者归属层判重，租户撞平台同名报 `error.dict.platform_type_exists`；数据要求目标类型在归属层存活，租户写平台类型报 `error.task.import_dict_platform_type_forbidden`、缺失/非同层报 `import_dict_type_not_found`；按 `(dict_type,dict_value)` 判重与多条歧义错误；CAS + 同事务审计 + 提交后 `invalidate_caches`；覆盖更新额外要求 `system:dict:edit`）；`repository/sys_dict_{type,data}.rs` 新增 `find_active_by_tenant_types`（400 一批 `is_in` + 租户 + 存活过滤）；新增 `b637_tests` 3 条。
+- **共享解析与通用失败行报告（P1）**：新增 `service/import_parse.rs` 承载跨模块导入 DTO（`ImportErrorItem`/`ImportResultVo`/`ImportPrecheckVo`）与必填/长度/数字 0..999/状态/是否/表头别名/批内去重工具（3 单测），`sys_user_service` 原位 `pub use` 兼容旧路径；`common/excel.rs` 新增 `export_table_xlsx_bytes`/`build_table_xlsx`（动态表头/文本行/spawn_blocking/constant_memory 5000/列宽自适应 8..60/sheet 名清理）；失败行报告改为 `build_failure_report_table`：行号 + 原上传全部表头（保持原列序）+ 错误原因，保留原值，全成功仅表头；`locales/{zh-CN,en-US}.yml` 新增通用导入错误键、`error.dict.data_exists`、三类任务名与 sheet 名，并修正 `error.task.import_invalid_number` 补 `%{min}` 避免调用侧 `min=0` 被静默丢弃（既有 i18n 占位符守卫发现）。
+- **前端三页面异步导入入口与编辑权限门控（P1）**：`api/system/asyncImport.ts` 类型扩四模块、`asyncImport.test.ts` 四模块 URL 契约（6 条）；`components/AsyncImportDialog/index.vue` 新增 `allowUpdate`（默认 true）与 `effectiveUpdateSupport`，无编辑权限禁用覆盖更新勾选并显示 `asyncImport.updateSupportDenied`，预检/提交传有效值；`views/system/post/index.vue`、`views/system/dict/index.vue`、`views/system/dict/data.vue` 新增「异步导入」按钮（`system:post:add`/`system:dict:add`）与弹窗（`module=post|dict_type|dict_data`、`:allow-update=canEditPost|canEditDict`，`checkPermi` 判 `system:post:edit`/`system:dict:edit`）；双语 `tool.ts` 新增 `updateSupportDenied` 并泛化预检全通过提示；用户页默认行为保持 b636。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过（clippy 首轮三处 `large_enum_variant` 已 Box 化修复）；定向单测 `egress_audit` 3/3、`resource_gate` 3/3、`sys_task` 5/5、`i18n_keys` 3/3、`async_import_service::tests` 6/6、`sys_post_service::b637_tests` 2/2、`sys_dict_service::b637_tests` 3/3、`import_parse::tests` 3/3、`middleware::permission::tests` 60/60、`common::i18n::tests` 26/26（首轮发现 `import_invalid_number` 占位符缺 `min` 已修）、`initialize::rate_limit::tests` 7/7、`sys_user_service::tests` 28/28、`docs::tests` 1/1；`cargo build --bin stepby-axum` 成功并重启 8080 `/health` UP。
+- 前端验证：受影响 vitest 6 文件 92/92（`asyncImport` 6、`asyncExport`、`download` 30、`i18n locale` 46、`i18n-keys` 5、`taskReplayRef` 3）；Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vite build --mode embedded` + `sync-embedded.mjs` 成功（1081 文件、入口 `static/js/index-V5qyDJa3.js`、`.map=0`）。
+- 运行态验证：独立探针库 18081 `_logs/b637_probe.py` **43/43 PASS**（三类模板与四模块权限、岗位/字典类型/字典数据预检与混合导入、通用失败报告表头原值、报告 ACL 与超管、覆盖更新无 edit 403 与 editor 成功并写同事务审计、字典层级校验与缓存失效语义、任务中心 `taskType=async_import`、DELETE 清理文件、嵌入首页与产物）；探针后删除探针库并恢复 8080。
+- 静态审计与文档：view 151/151、perm 176/317 与 540 键、OpenAPI 347/443/393 欠账 93 不扩大、ts-export 89/89；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b637.md`、主台账 §46、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.10) 已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾按流程执行。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b636：通用异步导入（模板、校验、失败行报告）
 
 ### 新增与增强：大文件导入从同步阻塞升级为可追踪的异步任务并输出失败行报告
