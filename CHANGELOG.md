@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b643：导出订阅结果通知（站内信 / 账号邮箱 / WebHook 事件）
+
+### 新增与增强：订阅结果多通道通知、双路径幂等与补偿、WebHook 事件目录 16→18
+
+- **订阅通知渠道与运行态（P1）**：复用 `sys_user_pref.extra.exportSubscriptions`，订阅项新增 `notifyChannels`（`site`/`email`，默认 `[]` 兼容 b642 存量）与 `lastNotifyTaskId/lastNotifyStatus/lastNotifyError/lastNotifyAt`（全部 `#[serde(default)]`）；`normalize_notify_channels` 归一 trim/lower/去重/固定顺序并拒绝未知值 400；选 email 保存时预约校验归属账号同租户/启用/邮箱格式（无效 400 `error.export_preset.email_unavailable`）；通知渠道 `None` 沿用 previous、显式 `[]` 清空，仅通知渠道变更清空通知态保留任务态、定义变更清空任务态与通知态。
+- **双路径触发与幂等（P1）**：`async_export_service::run_job` 任务终态后立即调 `export_preset_service::notify_export_task_terminal`；调度 `export_sub_due` 的 `run_due_subscriptions` 末尾调 `sweep_export_subscription_notifications`（每轮最多 50 条）补偿崩溃/回收器判失败场景；两路径共用 `write_guard::export_sub_notify_key(user_id, sub_id, task_id)` 闸与 `sys_user_pref_service::record_export_subscription_notify` 闸内重读（要求 `last_task_id == task_id` 且未通知过同任务）幂等；个人渠道复用 `SysMsgService::send` + 平台模板 `export_sub_notify`（site `to_addr=user_id`、email 账号当前邮箱，按渠道覆写 channel_code，渲染后无残留 `{{`），`send_resolved` status 0 sent/2 queued/其余 failed，结果归并 skipped/sent/partial/queued/failed。
+- **WebHook 事件与种子（P1）**：添加入口目录事件 `export.subscription.completed`（success）与 `export.subscription.failed`（failed/cancelled），每次订阅任务终态始终 `emit_event`，payload 含 subscriptionId/subscriptionName/module/taskId/taskName/status/result/ownerUserId/tenantId，result 经 `sanitize_result_text` 折叠绝对路径并截断 300 字；迁移 `WEBHOOK_SEED_EVENTS` 16→18 旧顺序不变，实体/初始化注释与 `initialize/tests.rs` LEGACY_KEYS/长度断言 18；`ensure_msg_template_seeds` 新增 `sys_msg_channel` 存在检查并幂等补默认 email 渠道（复用全局 SMTP）与 `export_sub_notify` 平台模板（tenant 0，site 默认）。
+- **横向同类修复（P0 预存缺陷）**：新增 `middleware::permission::is_platform_superadmin(pat_scopes, permissions)` 单一事实源，`async_task_control.rs::ensure_action_allowed`、`sys_task_handler.rs::download_async_export`、`async_import_handler.rs::download_report` 三处手写 `*:*:*` 超管旁路统一改用；新增单测覆盖「PAT 满 scope 仍不走超管旁路」，形状锁测试通过。
+- **前端（P1）**：`api/system/exportPreset.ts` 增加 `ExportNotifyChannel`、订阅通知字段/保存参数；`components/ExportPresetDialog/index.vue` 表单新增通知渠道复选（site/email）、订阅表新增「结果通知」列（渠道 tags + 最近通知状态 tag + 错误 tooltip），启停/保存显式携带既有渠道；双端 `tool.ts` 补通知相关文案（zh skipped「仅事件」）；ESLint/Prettier/vue-tsc 通过，定向 vitest 8 文件 83 测试通过，嵌入构建 1081 文件 `.map=0` 入口 `static/js/index-BHA-sPKT.js`。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings` 通过；定向测试 `export_preset_service` 10、`async_export_service::tests` 12、`sys_user_pref_service` 23、`middleware::permission::tests` 61、`production_code_never_hand_rolls_superadmin_permission_checks` 1、`api_contract_guard` 24、`docs::tests` 1、`common::i18n::tests` 26、`integration_tests::i18n_keys` 3、`initialize::rate_limit::tests` 7、`initialize::tests::single_source_sql_tests::webhook_seed_events_match_legacy_set` 1、`integration_tests::sys_user_extra` 10、`integration_tests::sys_task` 6、`scheduler::tests` 47。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 8 文件 83/83；`build:embedded`+`sync:embedded`+`check:embedded` 通过（1081 文件、`.map=0`、入口 `static/js/index-BHA-sPKT.js`）。
+- 运行态验证：独立探针库 18081 `_logs/b643_probe.py` **30/30 PASS**（启动注册与模板/email 渠道种子、历史订阅兼容可删、渠道归一/非法 400、无邮箱 400、省略保留/清空、success 任务站内信/邮件/WebHook completed、同任务仅一条日志幂等、注入失败任务 9943 调度补偿 failed 站内信/WebHook 无盘符路径仅一条、无权限 404/403、extra 保留、清理产物与探针库并恢复 8080 `/health` 200；探针脚本 `_logs/b643_probe_prep.py`/`b643_probe.py`，生命周期脚本 `_logs/b643_rebuild_probe.ps1`）。
+- 静态审计与文档：perm 前端 176 键/323 引用点、后端权限类字面量 545、撤销键 2；OpenAPI 359/455/403 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b643.md`、主台账 §52、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.16）已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾记录见 `_logs/b643_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b642：导出模板与定时订阅
 
 ### 新增与增强：个人导出模板、定时导出订阅、调度触发与 PAT/OpenAPI 收口
