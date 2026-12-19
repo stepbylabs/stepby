@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b645：异步任务产物公开下载分享链接
+
+### 新增与增强：服务端随机票据、管理/撤销/公开下载端点、出站审计与任务页分享弹窗
+
+- **令牌与存储（P1）**：新增 `service/download_share_service.rs`，令牌 `sbdl.{ownerUserId}.{linkId}.{secret}`（`dl_`+16hex，32B `OsRng` secret base64url 无填充，整串 ≤96）；服务端仅存整串令牌 SHA-256（hex）并常量时间比较；元数据复用 `sys_user_pref.extra.downloadShares`（与导出模板/订阅同列、同 `user_pref_key` 写闸），创建时清理 7 天保留窗外历史，单用户最多 50 条、单任务有效最多 20 条；默认有效期 1440 分钟（5..=10080），`maxDownloads` 0 不限或 1..=1000；无新表/迁移/签名密钥/配置/权限键/菜单/前端路由。
+- **归属与公开领取（P1）**：`ensure_share_allowed` 仅任务创建者本人或非 PAT 平台超管（复用 `is_platform_superadmin` 单一事实源，先归属后暴露任务类型/状态差异）；仅 `async_export`/`async_import` 且 `status='success'` 可签发；`resolve_public_download` 校验令牌/哈希/撤销/过期/次数/分享人存活启用/任务存在且 taskTenantId+taskType+taskOperatorId+success 快照一致/产物存在，加载后在写闸内复核并原子递增 `downloadCount`（`maxDownloads=1` 并发仅一次成功）；所有不可用分支统一 404 通用文案。
+- **路由/权限/限流/遥测/OpenAPI（P1）**：`handler/download_share_handler.rs` 4 个 handler；管理面 `GET+POST /system/profile/download-shares`、`DELETE /system/profile/download-shares/{shareId}`（仅登录白名单 + PAT 管理前缀阻断），公开 `GET /public/async-download/{token}`（`PUBLIC_DOWNLOAD_ROUTE` 单源 + 独立 `rate_limit_middleware` 并入 public router）；`initialize/rate_limit.rs` 新增 3 档（20/0.2、20/0.2、30/0.5，敏感限流 76→79）与 POST 方法范围；`middleware/oper_log.rs` 归类 `module.task`；`middleware/request_id.rs` 公开令牌段遥测归一 `{token}`；`docs.rs` 4 路径/3 schema；`locales` 9 个错误键。
+- **安全头与出站审计（P1）**：公开响应追加 `Referrer-Policy: no-referrer`、`X-Robots-Tag: noindex, nofollow`、`Cache-Control: private, no-store`；`egress_audit` 新增 `AsyncTaskPublicDownload`（ALL 6→7）与 `record_public_egress`（`oper_name='public-share'`，复用 `compose_record` 脱敏/截断），`oper_url=/public/async-download/{token}#share=<id>&task=<id>` 不回显令牌，失败路径不写审计；创建/撤销同事务写 `sys_audit_change`（INSERT/UPDATE 快照不含 tokenHash/明文），重复撤销幂等不留痕；下载计数更新不写变更台账。
+- **前端（P1）**：`types/api/system/task.ts` / `api/system/task.ts` 新增下载分享类型与 `listDownloadShares`/`createDownloadShare`/`revokeDownloadShare`；`components/TaskShareDialog/shareUrl.ts` 单源构建公开链接（embedded/同源 `/prod-api`/跨域/绝对/空串）与有效期/次数选项；`components/TaskShareDialog/index.vue` 创建、一次性链接展示/复制（`@/utils/clipboard::copyText`）、本人链接表格（创建/过期/状态/已下载上限/最近下载/撤销）、无明文旧链接、序列号防竞态、关闭重置；`views/system/task/index.vue` 异步任务成功行新增「分享链接」按钮（`v-hasPermi=['system:task:list']`）并挂载弹窗、`onDeactivated` 关闭；双端 `system.ts` 补双语键；Prettier/ESLint/`vue-tsc` 通过，定向 vitest 11 文件 105 测试通过，嵌入构建 1081 文件 `.map=0` 入口 `static/js/index-zV1X6dAx.js`。
+- **预存清单修复**：修正 `download_share_service.rs` clippy `manual_range_contains`；签发归属校验先于任务类型/状态提示，避免非所有者借 400 文案探测他人任务状态。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings` 通过；定向测试 `download_share` 6、`sys_user_pref_service` 24、`middleware::permission::tests` 61、`docs::tests` 1、`api_contract_guard` 24、`common::i18n::tests` 26、`integration_tests::i18n_keys` 3、`audit_ledger_matches_code` 1、`middleware::op_recording::tests` 4、`integration_tests::sys_user_extra` 10、`async_export_service::tests` 12、`async_import_service::tests` 7、`initialize::rate_limit` 7、`middleware::rate_limit` 12、`middleware::request_id::tests` 14、`middleware::oper_log::tests` 55、`common::egress_audit` 9、`integration_tests::sys_task` 6。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vitest run` 11 文件 105/105；`build:embedded`+`sync:embedded`+`check:embedded` 通过（1081 文件、`.map=0`、入口 `static/js/index-zV1X6dAx.js`）。
+- 运行态验证：独立探针库 18081 `_logs/b645_probe.py` **41/41 PASS**（OpenAPI 4 操作、401/403/404/400、一次性令牌/哈希/保留 extra 键、列表不回显凭证、安全头与 xlsx 正文、统一 404 文案、计数/exhausted、不限次数、撤销/幂等、过期、任务失效/恢复、分享人停用/恢复、任务删除、超管代签独立列表、出站审计与失败不写、三条限流档位、令牌不落日志、探针清理并恢复 8080 `/health` 200；脚本 `_logs/b645_probe_prep.py`/`b645_probe.py`/`b645_post_probe.py`，生命周期脚本 `_logs/b645_rebuild_probe.ps1`）。
+- 静态审计与文档：perm 前端 176 键/324 引用点、后端权限类字面量 545、撤销键 2；OpenAPI 366/462/409 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b645.md`、主台账 §54、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md`（4.18）已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾记录见 `_logs/b645_*.log`。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b644：共享 / 租户级导出模板与订阅可见性
 
 ### 新增与增强：团队共享范围/ACL、只读复用与复制为我的、同事务审计
