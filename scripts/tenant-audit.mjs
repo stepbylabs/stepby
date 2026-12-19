@@ -553,12 +553,44 @@ function indexFunctions(code, file) {
   const modules = referencedModules(body)
   for (const fn of extractFunctions(body)) {
     const calls = new Set()
-    for (const m of fn.body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) calls.add(m[1])
+    const callSites = []
+    for (const m of fn.body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
+      calls.add(m[1])
+      // 记录直接点调用的接收者（`menu_repo.find_x(` → `menu_repo`），供 R9 区分
+      // “真正调用该仓储”与“同文件引用了另一个仓储模块导致的同名方法误配”。
+      const before = fn.body.slice(0, m.index)
+      const recv = before.match(/([A-Za-z_]\w*)\s*\.\s*$/)
+      callSites.push({ name: m[1], receiver: recv ? recv[1] : '' })
+    }
     fnIndex.push({
       file: rel(file), name: fn.name, startLine: fn.startLine, layer,
-      hasTenant: TENANT_FILTER_TOKENS.test(fn.body), calls: [...calls], modules,
+      hasTenant: TENANT_FILTER_TOKENS.test(fn.body), calls: [...calls], callSites, modules,
     })
   }
+}
+
+/** R9 精度：接收者 `xxx_repo` 明确指向另一个已知仓储模块时，不把同名方法算到当前白名单函数头上。
+ *  仅在 `xxx` 本身是仓库内真实存在的仓储模块基名（或其分段）时拒绝，未知/泛化接收者
+ *  （`self.repo` / `recorder` / 链式调用）保守放行，避免把真实调用点漏掉。 */
+function receiverIsDifferentRepo(receiver, calleeFile, knownRepoBases) {
+  if (!receiver || !receiver.endsWith('_repo') || !knownRepoBases.has(receiver.slice(0, -5))) {
+    return false
+  }
+  const baseTokens = receiver.slice(0, -5).split('_').filter(Boolean)
+  const stem = String(calleeFile).split('/').pop().replace(/\.rs$/, '').replace(/^sys_/, '')
+  const calleeTokens = stem.split('_').filter(Boolean)
+  return !baseTokens.some((t) => calleeTokens.includes(t))
+}
+
+function repoBaseNames() {
+  const out = new Set()
+  for (const f of fnIndex) {
+    if (!String(f.file).includes('/repository/')) continue
+    const stem = String(f.file).split('/').pop().replace(/\.rs$/, '').replace(/^sys_/, '')
+    out.add(stem)
+    for (const part of stem.split('_')) if (part) out.add(part)
+  }
+  return out
 }
 
 /** R1 后处理：按"调用链上游是否有 tenant 过滤"重定严重度 */
@@ -633,6 +665,7 @@ function ruleQueryFilter(code, file, aliases) {
 function ruleAllowlistedCallSites() {
   const allowQ = allowSet('queries')
   const allowC = allowSet('callSites')
+  const knownRepos = repoBaseNames()
   for (const key of allowQ) {
     if (key.startsWith('_doc')) continue
     const sep = key.indexOf('::')
@@ -647,6 +680,13 @@ function ruleAllowlistedCallSites() {
     const callers = fnIndex.filter(
       (c) => c.name !== calleeName && c.calls.includes(calleeName) && c.layer !== 'other'
         && (c.file === calleeFile || c.modules.includes(ns)))
+      // 第二层精度：接收者明确是另一个仓储（如 sys_menu_service 里 `menu_repo.find_active_by_id_conn`
+      // 被算到 sys_role 的同名方法）时排除；链式/泛化接收者保持既有保守判定。
+      .filter((c) => {
+        const hits = (c.callSites || []).filter((s) => s.name === calleeName)
+        if (!hits.length) return true
+        return !hits.every((h) => receiverIsDifferentRepo(h.receiver, calleeFile, knownRepos))
+      })
     for (const c of callers) {
       if (c.hasTenant) continue
       const pair = `${key} => ${c.file}::${c.name}`
@@ -1869,6 +1909,16 @@ function selftest() {
     repoRef.includes(calleeNamespace('stepby-axum/src/repository/sys_role.rs')), true)
   const groupRef = referencedModules('use crate::repository::{sys_role, sys_user};')
   expect('花括号分组引用逐个识别', groupRef.includes('repository:sys_user'), true)
+  const knownRepos = new Set(['menu', 'role', 'dict_data', 'dict', 'data'])
+  expect('R9 接收者明确指向另一仓储时排除误配（menu_repo vs sys_role）',
+    receiverIsDifferentRepo('menu_repo', 'stepby-axum/src/repository/sys_role.rs', knownRepos), true)
+  expect('R9 接收者属于被调仓储时不能误排除（role_repo vs sys_role）',
+    receiverIsDifferentRepo('role_repo', 'stepby-axum/src/repository/sys_role.rs', knownRepos), false)
+  expect('R9 接收者为复合仓储名时按分段匹配（dict_data_repo vs sys_dict_data）',
+    receiverIsDifferentRepo('dict_data_repo', 'stepby-axum/src/repository/sys_dict_data.rs', knownRepos), false)
+  expect('R9 泛化/未知接收者保守放行（repo / recorder / self）',
+    ['repo', 'recorder', 'self', ''].every((r) =>
+      !receiverIsDifferentRepo(r, 'stepby-axum/src/repository/sys_role.rs', knownRepos)), true)
 
   // --- R5 唯一域：生产 DDL 必报、测试样本必不报（b77 加 stripTests 口径时补的对照组）---
   const tt = new Set(['sys_config'])
@@ -1985,7 +2035,7 @@ function selftest() {
 
   console.log(`自检 ${checks.length} 条双向判据全部符合`
     + '（R3 非键噪声 5 类不报 / 真实键构造 2 类必报 / R3 采集面=生产码视图 3 类（含"注释不得决定刀口"） /'
-    + ' R9 命名空间 4 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条 /'
+    + ' R9 命名空间 8 条 / R5 唯一域 4 条 / 报告落盘形态 5 条 + 易变字段 2 条 /'
     + ' b185 增量游标 6 条（读失败不跳过不推进 / 未变化跳过者仍登记防塌缩 / full 双向） /'
     + ' b341 R10 白名单活性（真键正控 / 函数改名 / 文件消失 / 注释假函数不喂饱判据 / 伪键双形态 / 采集面自证 / callSites 双侧 / uniques 表字段 / 渲染面单源；条数以首行总数为准，此处不再写死））')
   console.log('SYNTH_OK')

@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-20 — b652：全链路写链路验证、租户门禁清账与门禁诚实性修复
+
+### 修复与增强：租户门禁、真实写链路冒烟、性能预算与旧证据误红
+
+- **租户门禁清账与 R9 跨仓储精度（P1）**：首次全量执行 `node scripts/tenant-audit.mjs --full --gate` 暴露 34 条候选（26 条非 info：15 条 R1 + 7 条 R2 + 4 条 R10 白名单腐化；另 8 条 info 为 R6=1/R8=7）；逐条回码复核后登记 15 条 R1、7 条 R2 与 5 条薄包装调用点，删除已随 b585 合入事务而不存在的 `op_recording.rs::compact_seq`/`recount_steps` 旧条目；`tenant-audit.mjs` 新增 callSites 接收者记录与 `receiverIsDifferentRepo`/`repoBaseNames` 跨仓储排除，修复 `menu_repo.find_active_by_id_conn` 被同名算到 `sys_role.rs` 的 R9 误报，新增 4 条 selftest（合计 91 条通过）；刷新 `docs/optimization/tenant-audit-report.md`/`tenant-audit.json` 后 `--full --gate` EXIT=0（645 文件，候选仅 info 级 R6=1、R8=7）。
+- **独立写链路 + 租户隔离真实 HTTP 冒烟（P1）**：新增 `stepby-axum/scripts/verify_b652_write_smoke.py`（`STEPBY_SMOKE_BASE/ADMIN_USER/ADMIN_PASSWORD/TAG/OUT` 参数化，仅用于一次性隔离库，含 stdio UTF-8 编码守卫），覆盖岗位 CRUD→回收站恢复→再删→彻底删除、公告 CRUD、参数 CRUD 与 `configKey` 读取、异步导出提交→成功→下载 xlsx→公开分享→公开下载→撤销拒绝、创建租户→租户管理员登录→岗位/用户/公告/租户隔离与平台专属端点拒绝→租户自助参数 CRUD，共 **54/54 PASS**（独立 SQLite 18083 运行两次，服务端 err 日志 0 字节）；首跑被 `py_console_discipline.py` 拦下缺 stdio 编码守卫后补齐并复跑通过。
+- **主库测试残留清理与测试数据门禁（P1）**：`tests/e2e/test-data-audit.mjs` 发现 3 条历史软删探针用户（5433/5434/5435），通过 8080 真实回收站 API `POST /system/recycle/purge` 物理清理并保留审计/操作日志，等待最近 oper_log 写入超过 2 分钟后复跑 EXIT=0（软删残留/跨表孤儿/状态枚举/未来时间全 0）。
+- **前端 ECharts 包体性能预算（P1）**：`scripts/check-perf-budget.mjs` 报全部 JS chunk gzip 1952/1950KB 超限；排查确认 `DataZoomComponent`/`MarkLineComponent`/`MarkPointComponent` 在当前生产源码与报表设计器零使用后从 `src/utils/echarts.ts` 移除并注释原因；`npm run build:prod` 后 perf budget 全项通过（首屏 JS 446.7/480、首屏 CSS 36.7/40、全部 JS 1935.3/1950、单 chunk 258.1/300、CSS 115.5/120），图表相关 6 文件 76 tests 全过，ESLint/Prettier/vuetsc（0 类型债）通过。
+- **console 豁免自检同批守卫（P1）**：b625 将 `/unlockscreen` 错口令响应由 401 改为 400 并更新登记表，但 committed 数据集仍为 2026-11-19 旧批次导致 `--selftest` 误红；`tests/e2e/console-allowlist-audit.mjs` 新增 `sameBatchEntries` 与 4 条 selftest，异批时跳过旧证据下限自检并保留 `--gate` fail-closed，不手改数据集；selftest 31 条双向通过。
+- **静态审计与收尾**：39 节静态审计矩阵全部 EXIT=0（config parity 38/195/168/38 + schema 195/1 + selftest 54、helm values 未消费 0/悬空 0 + selftest、perm 176/324/546/撤销2、OpenAPI 366/462/409 欠账 93 不扩大、view 151/151 孤儿 0 断链 0、metrics 48 族/53 token、iflet 628 文件 0 站点、recovery 阻断 0/文档级悬挂 46 已定性、rust hygiene open 222/qualified 52、dialect 755 文件 0 FINDING、placeholder 628 文件 0、secret argv 67 文件 0、link-audit 69/492/406/135 L1/L2=0 + selftest、sensitive 490/71/79、config structure 无 FINDING、db_state 表 71 CRIT 0/WARN 1/INFO 5、ts export 89/89/89/89、probe_path/py_console/selftest 全部通过）；`e2e_assertion_scan.py --strict --baseline scripts/e2e-assertion-baseline.json` EXIT=0（26 个 .mjs / 0 处）；`seed_diff.py --selftest` 通过。UNRUN 项（console 豁免全量刷新需 `STEPBY_TEST_USER` 与浏览器、actsynth/actgate/backendlog/operlog/operlogprobe/endpcov/clickfail 需 8080 在线与浏览器/live DB、helm 渲染缺 helm 可执行）如实登记不 mock。
+
+### 测试脚本与文档
+
+- 更新测试脚本：`scripts/tenant-audit.mjs`（R9 精度 + selftest 91）、`stepby-axum/scripts/verify_b652_write_smoke.py`（新增）、`stepby-vue/tests/e2e/console-allowlist-audit.mjs`（同批守卫 + selftest 31）。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b652.md`（含 69 表逐表记录、135 视图逐页记录、中间层专项、国内外开源/专业后台对标、十轮循环记录）、主台账 §61、`stepby-axum/docs/testing-guide.md` b652 条目；无新表/迁移/权限键/菜单/产品路由/OpenAPI 路由。
+- 验证日志：`_logs/b652_static_audits.log`、`_logs/b652_write_smoke.log`、`_logs/b652_write_smoke_repo.log`、`_logs/b652_vue_build.log`、`_logs/b652_perf_budget.log`、`_logs/b652_vuetsc.log`、`_logs/b652_assertscan.log`、`_logs/b652_gates_doc.log`、`_logs/b652_manual_guards.log`、`_logs/b652_graphify.log`、`_logs/b652_dangling_pre.log`、`_logs/b652_dangling_post.log`、`_logs/b652_git_*.log`。
+
 ## 2026-12-20 — b651：全链路质量复评与运营巡检（实体表→后端→前端逐页 + UNRUN 矩阵复核）
 
 ### 修复与增强：审计解析盲区、异步错误可观测与过期守卫条目清理
