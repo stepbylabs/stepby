@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b638：第三批异步导入（部门、角色）+ 任务中心报告权限对齐
+
+### 新增与增强：部门/角色主数据接入统一异步导入框架并修复跨模块报告权限失配
+
+- **六模块异步导入扩展（P1）**：`AsyncImportModule` 扩为 `user/post/dict_type/dict_data/dept/role`（集中 `permission/update_permission/route_permissions/task_name/template_file_name`）；`service/async_import_service.rs` 新增 `precheck_module_bytes` 统一分派、`template_bytes`/`execute_job` 六模块分派，仅 User 解析默认口令；`handler/async_import_handler.rs` OpenAPI 描述补 dept/role；`middleware/permission.rs` any-of 自动消费六模块 `route_permissions()` 五键（`system:user:import`/`system:post:add`/`system:dict:add`/`system:dept:add`/`system:role:add`）并按模块精确校验基础/`updateSupport` 编辑权限；`service/import_parse.rs` 新增 `ensure_chars_range`（字符范围双语错误）；路由/权限键/菜单/schema/资源闸零新增。
+- **部门异步导入（P1）**：`service/sys_dept_service.rs` 新增 7 列双语模板、`precheck_dept_import_xlsx`（名称/路径/层级/负责人/手机号/邮箱/顺序/状态/批内路径重复）、`import_depts`（自身租户层 `find_active_all(Some(operator_tid))`、完整路径幂等键、同路径多条歧义、待处理队列父行后置拓扑解析、父缺失按物理行号报错、ancestors 自动计算与 ≤500 事务内校验、覆盖只改顺序/负责人/电话/邮箱/状态并显式列更新 + `update_time` 快照 CAS + 存活过滤 + 同事务审计、整批 `dept_tree_key(operator_tid)` 的 `with_write_guard` 与 add/edit/delete 四写口同键、覆盖更新额外要求 `system:dept:edit`）；`compute_dept_path_inner` 名称改 `trim_identity` 与导入一致；新增 `b638_tests` 2 条，树闸形状锁 `dept_tree_writers_share_one_guard_key` 钉 3/4 处。
+- **角色异步导入（P1）**：`service/sys_role_service.rs` 新增 6 列双语模板、`precheck_role_import_xlsx`（表头/长度/顺序/状态/data_scope 1..5 缺省 "1" 非法 `import_invalid_data_scope`/批内 role_key 重复）、`import_roles`（自身租户层 role_key 分组与多条歧义、`role_id==SUPER_ADMIN_ROLE_ID` 或 `is_system` 报 `import_protected_record`、新角色零菜单零部门绑定、覆盖保留 role_key/菜单/严格开关/custom_sql、离开或进入自定义(2)同事务清 `sys_role_dept` 旧绑定且原本 2 仍 2 保留、显式列更新 + 快照 CAS + 存活过滤 + 同事务审计、`acquire_rbac_bind` 写闸、`success>0` 提交后 `invalidate_all_perm_cache`、覆盖更新额外要求 `system:role:edit`）；新增 `b638_tests` 3 条（含数据范围切换清旧绑定）。
+- **前端部门/角色入口与任务中心报告权限对齐（P1）**：`api/system/asyncImport.ts` 类型扩 `'dept' | 'role'`、`asyncImport.test.ts` 六模块 URL 契约（8/8）；`views/system/dept/index.vue` 与 `views/system/role/index.vue` 新增「异步导入」按钮（`system:dept:add`/`system:role:add`）与 `AsyncImportDialog`（`module=dept|role`、模板名 `dept_import_template`/`role_import_template`、`:allow-update=canEditDept|canEditRole` 由 `checkPermi` 判对应 `:edit`）；修复预存跨模块权限失配：`views/system/task/index.vue` 失败行报告下载按钮 `v-hasPermi` 从仅 `system:user:import` 扩为五模块基础权限 any-of，`taskReplayRef.test.ts` 新增报告下载单飞/fallback 文件名/失败复位用例（4/4）。
+- **双端 i18n 与文档同步**：zh-CN/en-US 新增 `error.task.import_field_length`/`import_invalid_path`/`import_parent_not_found`/`import_protected_record`/`import_invalid_data_scope`、`msg.import.async_task_dept/role`、`excel.sheet.dept_import/role_import`，并修复 zh-CN 新增键 2 空格误缩进导致 `tr!` 缺翻译回落 key 的缺陷。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin stepby-axum` 通过；`cargo test --lib` 定向：`b63` 16/16（b632–b638 回归 + dept 2 + role 3）、`dept_tree_writers_share_one_guard_key` 1/1、`service::async_import_service::tests` 6/6、`service::import_parse::tests` 3/3、`middleware::permission::tests` 60/60、`common::i18n::tests` 26/26、`integration_tests::egress_audit` 3/3、`resource_gate` 3/3、`sys_task` 5/5、`i18n_keys` 3/3、`initialize::rate_limit::tests` 7/7、`docs::tests` 1/1。
+- 前端验证：Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；受影响 vitest 2 文件 12/12（`asyncImport.test.ts` 8 + `taskReplayRef.test.ts` 4）；`vite build --mode embedded` + `sync-embedded.mjs` + `check:embedded` 成功（1081 文件、入口 `static/js/index-DvaNNdP0.js`、`.map=0`）。
+- 运行态验证：独立探针库 18081 `_logs/b638_probe.py` **40/40 PASS**（部门/角色模板与权限、预检统计与错误行、混合导入与父行后置拓扑 ancestors、通用失败报告原表头原值与逐行原因、下载 ACL、跨租隔离、无覆盖拒绝不改值、editor 覆盖更新保留关键列并写同事务 UPDATE 审计、系统角色保护、任务中心两类任务名、DELETE 清理文件与行、嵌入前端产物）；探针后删除探针库并恢复 8080 `/health` UP。
+- 静态审计与文档：perm 前端 176 键/320 引用点、后端 540 键、撤销键 2；OpenAPI 347/443/393 欠账 93 不扩大；ts-export 89/89；view 151/151；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b638.md`、主台账 §47、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.11) 已更新；文档门禁 `run-gates.py --only doc` 7/7 PASS（总 375s）、11 项手工文档守卫全过（`md_table_guard` 先抓出专题文档 §3/§4 缺表头分隔行 2 处，修生成器重生成后通过）、`graphify update .` exit 0、`dangling_audit.py` 无新增不可达提交；三仓提交并核对 clean 与根仓 gitlink。按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b637：第二批异步导入（岗位、字典类型、字典数据）+ 通用失败行报告
 
 ### 新增与增强：岗位与字典主数据接入统一异步导入框架并通用化失败行报告
@@ -20,7 +37,7 @@
 - 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过（clippy 首轮三处 `large_enum_variant` 已 Box 化修复）；定向单测 `egress_audit` 3/3、`resource_gate` 3/3、`sys_task` 5/5、`i18n_keys` 3/3、`async_import_service::tests` 6/6、`sys_post_service::b637_tests` 2/2、`sys_dict_service::b637_tests` 3/3、`import_parse::tests` 3/3、`middleware::permission::tests` 60/60、`common::i18n::tests` 26/26（首轮发现 `import_invalid_number` 占位符缺 `min` 已修）、`initialize::rate_limit::tests` 7/7、`sys_user_service::tests` 28/28、`docs::tests` 1/1；`cargo build --bin stepby-axum` 成功并重启 8080 `/health` UP。
 - 前端验证：受影响 vitest 6 文件 92/92（`asyncImport` 6、`asyncExport`、`download` 30、`i18n locale` 46、`i18n-keys` 5、`taskReplayRef` 3）；Prettier/ESLint `--max-warnings=0`/`vue-tsc --noEmit` 通过；`vite build --mode embedded` + `sync-embedded.mjs` 成功（1081 文件、入口 `static/js/index-V5qyDJa3.js`、`.map=0`）。
 - 运行态验证：独立探针库 18081 `_logs/b637_probe.py` **43/43 PASS**（三类模板与四模块权限、岗位/字典类型/字典数据预检与混合导入、通用失败报告表头原值、报告 ACL 与超管、覆盖更新无 edit 403 与 editor 成功并写同事务审计、字典层级校验与缓存失效语义、任务中心 `taskType=async_import`、DELETE 清理文件、嵌入首页与产物）；探针后删除探针库并恢复 8080。
-- 静态审计与文档：view 151/151、perm 176/317 与 540 键、OpenAPI 347/443/393 欠账 93 不扩大、ts-export 89/89；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b637.md`、主台账 §46、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.10) 已更新；文档门禁、手工守卫、graphify、悬挂审计与三仓 Git 收尾按流程执行。按规则本轮只测变化/影响面，未执行全量测试。
+- 静态审计与文档：view 151/151、perm 176/317 与 540 键、OpenAPI 347/443/393 欠账 93 不扩大、ts-export 89/89；专题文档 `docs/optimization/admin-console-audit-2026-12-18-b637.md`、主台账 §46、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` §(4.10) 已更新；文档门禁 `run-gates.py --only doc` 7/7 PASS（总 375s）、11 项手工文档守卫全过（`md_table_guard` 先抓出专题文档 §3/§4 缺表头分隔行 2 处，修生成器重生成后通过）、`graphify update .` exit 0、`dangling_audit.py` 无新增不可达提交；三仓提交并核对 clean 与根仓 gitlink。按规则本轮只测变化/影响面，未执行全量测试。
 
 ## 2026-12-19 — b636：通用异步导入（模板、校验、失败行报告）
 
