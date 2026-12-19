@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — b635：共享筛选方案细粒度 ACL（指定用户/角色）+ 部门子部门继承 + 所有权转移 + 共享审计
+
+### 修复与增强：让团队筛选方案支持定向授权、组织树继承、归属移交与可追溯治理
+
+- **后端 ACL 与组织继承（P1）**：`src/repository/sys_user_pref.rs` 新增 `find_enabled_user_profiles`、`find_alive_dept_ancestors`、`find_alive_role_ids`、`find_alive_role_ids_for_user`、`list_enabled_share_users`、`list_enabled_share_roles` 与 `upsert_conn` 事务连接复用。`src/service/sys_user_pref_service.rs`：`FilterSchemeShareScope` 新增 `Custom`；`SavedFilterScheme`/`FilterSchemeSaveDto` 新增 `include_sub_depts`/`shared_user_ids`/`shared_role_ids`（default 兼容旧 JSON）；重写 `list_shared_filter_schemes`（tenant；department 同部门或 `include_sub_depts` 且查看者祖先链含分享者部门；custom 用户命中或与调用者有效角色交集非空；排除自己、隐藏软删分享人、倒序截断 50），新增 `list_filter_scheme_share_options`（同租户启用用户排除本人+启用角色，字段最小化，上限 500/200），`finalize_filter_scheme_share_state`（剔除本人、排序去重、空目标 400、每类>50 400、逐项校验同租户启用存活），重写 `save_filter_scheme`（写闸读取 + 事务 `upsert_conn` + 共享态触发审计：新建共享 INSERT 否则 UPDATE），`delete_filter_scheme` 事务写 DELETE 审计（仅原 shared=true）；新增 `transfer_filter_scheme`（字典序双写闸 + 单事务迁源目标两行与 UPDATE 审计 + 同名 409/容量与每页上限 400/department 无部门目标 400/custom 剔净为空 400 + 保留目标其它 extra 键与其他方案 + owner_name 更新目标用户名）；`dept_within_owner_scope` 祖先链逐段严格解析非负整数、任一脏值整链 fail-closed。`handler`/`router` 新增 `GET /system/profile/filter-schemes/share-options` 与 `POST /system/profile/filter-schemes/transfer`；`middleware/permission.rs` login-only 白名单补两条并补错误方法反例测试；`docs.rs` 注册 OpenAPI；`common/audit_tables.rs` 更新 `sys_user_pref` 说明。新增 4 个 b635 服务测试，`service::sys_user_pref_service::tests` 20/20 通过。
+- **前端交互与缓存（P1）**：`src/types/api/system/pref.ts`、`src/api/system/pref.ts` 扩展 scope/字段与 `listFilterSchemeShareOptions`/`transferFilterScheme`；`src/composables/useFilterSchemes.ts` 新增 `shareOptions` 缓存/`ensureShareOptions(force)`（并发去重、失败不置 loaded、force 刷新、登出 epoch 丢弃迟到响应）与 `transferScheme`（替换源列表 + `invalidateShared()`），清缓存同步复位；`src/components/FilterSchemeMenu/index.vue` 保存/共享设置弹窗支持 custom 用户/角色多选（加载/空态/失败重试/至少一目标校验）与 department 包含子部门开关及提示、管理弹窗四类徽标/共享设置（按 id 保留 name/query/pageKey）/转移弹窗、共享下拉四类范围标签、custom 隐去二元范围切换、全部写动作单飞 loading 与失败不误报成功；`src/i18n/locales/{zh-CN,en-US}/common.ts` 双语同步新增 `filterScheme` 键。
+
+### 测试脚本与文档
+
+- 后端验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；`service::sys_user_pref_service::tests` 20/20（含 `b635_dept_inheritance_helpers_and_custom_scope_deserialize`、`b635_custom_shared_filter_schemes_enforce_user_role_acl`、`b635_department_share_supports_subdepartment_inheritance`、`b635_transfer_filter_scheme_and_share_audit_flow`）、`middleware::permission::tests` 59/59、`docs::tests` 1/1、`common::audit_tables` 5/5 通过；`cargo test --no-run` 成功，停 8080 旧进程后 `cargo build --bin stepby-axum` 成功并重启 8080 `/health` UP、入口 JS 200。
+- 前端验证：受影响 vitest 5 文件 79/79（`src/components/FilterSchemeMenu/index.test.ts` 16、`src/composables/useFilterSchemes.test.ts` 8、`src/composables/filterSchemeWiring.test.ts` 4、`src/i18n/locales/i18n.test.ts` 46、`src/i18n/i18n-keys.test.ts` 5）；Prettier `--check` EXIT=0、ESLint `--max-warnings=0` EXIT=0、`vue-tsc --noEmit` EXIT=0；`build:prod`/`build:embedded`/`sync:embedded`/`check:embedded` 全通过（入口 `static/js/index-4fBE4Ybd.js`、1078 文件、`.map=0`）。
+- 运行态验证：新二进制以独立探针库在 `127.0.0.1:18080` 运行 `_logs/b635_probe.py` 41/41 PASS（未登录两接口 401、admin/owner/sub/peer/target/role_u/plain 登录、候选用户排除本人/停用/删除且仅返回 userId/userName/nickName、角色排除停用、租户共享对其他成员可见且自己共享区不列自己、部门普通仅同部门可见、含子部门对多级孙部门可见并 true→false→true 回写生效、custom 用户/角色并集可见、7 类非法目标 400 不落库、更新目标切换可见、取消共享字段归一、私有/部门/自定义转移成功与同名 409/自转与停用删除不存在用户 400/不存在方案 404/无部门目标承接部门共享 400/自定义剔净为空 400/自定义转后剔除目标本人保留另一目标、目标 extra 未知键保留、删除共享写 DELETE 审计并隐藏、私有删除无新增审计、16 条流水动作/操作人/租户/载荷/ownerUserId 前后快照、audit-change 列表 `tableName=sys_user_pref` total=16）；探针后删除探针库与 18080 进程并恢复 8080。
+- 静态审计与文档：view 151/151、perm 176/309 与 540 键、OpenAPI 343/439/389 欠账 93 不扩大、ts-export 89/89；新增 `docs/optimization/admin-console-audit-2026-12-18-b635.md`，主台账 §44、`stepby-axum/docs/testing-guide.md`、`stepby-vue/tests/e2e/RUN-RECIPE.md` 同步；文档门禁、悬挂审计与三仓 Git 收尾按流程执行；按规则本轮只测变化/影响面，未执行全量测试。
+
 ## 2026-12-19 — b634：第二批异步大导出模块注册（用户 / 调度日志 / WebHook 推送记录 / 审批单据 + 共享列 + 提交者身份）
 
 ### 修复与增强：复用 b632 async_export 框架接入四个业务导出模块，统一列定义并修复权限例外与字段校验
