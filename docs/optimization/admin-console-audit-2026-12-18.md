@@ -1299,3 +1299,28 @@
 - 文档门禁 `scripts/run-gates.py --only doc --log _logs/b655_gates_doc.log` 7 项全部 EXIT=0；11 项手工守卫 `_logs/b655_manual_guards.log` 全部 EXIT=0；文档后复跑静态矩阵 39 节全部 EXIT=0（recovery_gap 文档悬挂 46、已定性 46/未定性 0、阻断 0）；graphify EXIT=0（`_logs/b655_graphify.log`，50721 nodes/106524 edges/1748 communities，产物不入库）。
 - 悬挂审计：提交前 46 枚基线无新增 EXIT=0；提交后 stepby-vue 新增 lint-staged 备份 `c71ec80612811bd9aa32e0204f1808edcc3fb6d4`（tree 与 HEAD `8de145a` 全同、diff 0 文件），以旧归档 tip `2eb2e0018efe65d9e01fd6c6d76380c932986a3d` 与该备份为父生成归档包装 `9bb6a71fc14a23119396078c32a97db3b5d4a617` 前移 `refs/archive/lint-staged-backups`（rev-list 2418 枚、祖先核对通过），补 baseline 40 位 hash disposition 并 `--update-baseline`（archived 429→430），复跑 `dangling_audit.py` EXIT=0（合计 46 枚、无新增，`_logs/b655_dangling_post.log`）。
 - 三仓提交：stepby-axum `a7c6e23ec681098ad9b3cceb8c0d9f70d434d297`、stepby-vue `8de145aecbfc6f9adcdfd41b9c29f80108c1212c`、root `caab0bf17650e89e78d83eab429811e2e3d757ee`（b655 文档与 gitlink）及悬挂基线补提交；最终核验三仓 clean 且 root gitlink 与两子模块 HEAD 一致（`_logs/b655_git_*.log`）。
+
+## 65. b656 后台批处理与平台代管手动触发租户运行态门禁、7 条定向测试与 17 项真实 HTTP
+
+> 日期：2026-12-20；起点：b655 收尾（axum `a7c6e23`、vue `8de145a`、root `c4aa7e8`，三仓 clean）；承接 b655 §10 的 P2，不改表/迁移/权限键/菜单/路由，前端无改动。报告：`docs/optimization/admin-console-audit-2026-12-18-b656.md`（含方案比较、69 表逐表、135 视图逐页、中间层、开源对标、十轮循环、优先级与验证）。
+
+### 65.1 缺陷、方案比较与落地
+
+| 缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 报表订阅后台/平台代管绕过租户运行态 | `run_due_subscriptions` 与平台代管 `run_sub_now` 可在停用/宽限只读租户下生成快照、发邮件与站内信并推进 `last_run_time` | A 各入口分散判定 vs B `SysTenantService::active_tenant_ids()` 单一事实源（平台 0 + Active，读失败 fail-closed）+ 定时按租户分组预检 + `run_subscription_locked` 闸内 `ensure_tenant_active`；采用 B | `run_due_subscriptions` 403 用 DEBUG 静默跳过、其他错误 WARN 跳过且不写 lastRunTime；`run_sub_now` 平台代管与竞态由闸内门禁 403；新增真库测试 `b656_report_subscription_gate_skips_non_active_and_keeps_active_running` |
+| `sys_job` cron/手动执行绕过租户运行态 | `execute_with_logging` 无目标租户校验，停用租户任务仍取锁、执行函数并写 `sys_job_log` | A 在每个 handler/调度调用点分别判 vs B 新增 `ensure_job_tenant_active`，在 `execute_with_logging` 最顶部（早于取锁/并发占位/执行/写日志）统一拦截；cron 闭包再加 403 DEBUG 安静预检；采用 B | 非 Active 返回 `TaskRunReport::not_run`（failed=true，前缀“任务未执行：”），手动接口如实 4xx、不写 job_log；单测 `b656_job_execution_skips_non_active_tenant_and_allows_active` 验证零调用零日志与 Active 日志归属 |
+| 消息重试继续触达停用租户 | `find_pending_retry` 无租户运行态过滤、`retry_logs` 平台代管无门禁，停用租户积压会占满 batch 并继续邮件/短信/站内信出站 | A 先取 batch_limit 后内存跳过 vs B SQL 候选层 `TenantId.is_in(active_tenant_ids)` + 人工 `retry_logs` 越权校验后按去重目标租户 `ensure_tenant_active`；采用 B | `find_pending_retry` 新参数与 SQL 过滤；`SysMsgService` 注入 `tenant_service`；单测 `b656_msg_retry_gate_excludes_non_active_and_blocks_manual_retry`；真实 HTTP 验证停用失败日志重试 403、`retryPending/20` 返回 0 |
+| 流程超时扫描触达停用租户 | `scan_timeouts_with_redis` 为停用租户超期待办写 `timeout_remind` 流水、发站内信/升级提醒，且积压可占满 limit | A 循环内内存跳过 vs B `find_timeout_candidates` 追加 `TenantId.is_in(active_tenant_ids)`，扫描入口先取 Active 清单（读失败上抛 fail-closed）；采用 B | 新增迁移库 + LocalStore 测试 `b656_timeout_scan_skips_non_active_tenant_until_active`：缺失租户不提醒不改 `last_reminded_at`，恢复平台租户后提醒 1 次 |
+| WebHook 人工重试可对停用租户重新出站 | 平台代管 `retry_logs` 在投递前无租户运行态校验，失败回调可再次发 HTTP | A 在投递函数内判（可能已改状态）vs B 越权校验后、任何投递/日志状态变更前按去重目标租户 `ensure_tenant_active`；采用 B | `SysWebHookService` 新增 `tenant_service`（`new`/`with_shared` 都初始化）；单测 `b656_webhook_retry_rejects_non_active_tenant_before_outbound`；真实 HTTP 验证停用租户失败日志重试 403 |
+
+### 65.2 验证与运行态
+
+- 后端：`cargo test --lib --offline b656_` **7 passed / 0 failed**（6 条行为测试 + 形状锁 `b656_background_tenant_gates_cover_scheduler_report_msg_flow_webhook`，`_logs/b656_cargo_test_b656.log`）；模块回归 `service::sys_msg_service::tests` 31、`service::sys_report_service::tests` 40、`service::sys_web_hook_service::tests` 32、`scheduler::tests` 48、`b655_non_http_bypass_channels_call_tenant_runtime_gate` 1，合计 151 passed / 0 failed；`cargo fmt --all -- --check`、`cargo clippy --lib --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0（`_logs/b656_fmt.log`/`b656_clippy.log`/`b656_cargo_build.log`）。8080 主服务重建时短暂停止后经 `start-backend.mjs` 以新二进制重启 `/health` 200，主库未写入；独立探针 18085 使用隔离库 `stepby-axum/data/b656_probe.db`（`_logs/b656_probe_prep.py` 只读复制并注入停用/宽限/正常三态租户与资源），验证后停止并删除隔离库。
+- 新脚本 `stepby-axum/scripts/verify_b656_runtime_gate_smoke.py` 真实 HTTP **17/17 PASS**（`_logs/b656_smoke.log` EXIT=0，JSON `_logs/b656_smoke.json`）：平台管理员登录；报表订阅停用 403 且 lastRunTime 不变、宽限 403、正常 200 且记录时间；任务停用/宽限 400 且消息含“任务未执行”、重复仍阻断、正常 200；启用停用租户后同一订阅 200、同一任务成功，再次停用后订阅立即 403；消息停用失败日志人工重试 403、`retryPending/20` 返回 0；WebHook 停用失败日志重试 403。
+- 静态矩阵 `_logs/b656_static_audits.log` 39 节（含自检）全部 EXIT=0：config parity 38/195/168/38、helm values 0 漂移、perm 176/325/548/撤销 2、OpenAPI 366/462/409 历史欠账 93 不扩大、link 69/492/406/135 L0/L1/L2=0、view 152/152 可达孤儿 0 断链 0、metrics 48 族/53 token、iflet 628/0、recovery 628/代码级悬挂 0/文档级 46 已定性 46 未定性 0、rust hygiene 628/222/52、dialect 755/0 FINDING、placeholder 628/0、secret argv 67/0、sensitive 490/71/79、config structure 无 FINDING、db_state 71 表 CRIT 0/WARN 1/INFO 5、ts export 89/89/89/89、probe_path 通过、py_console 99 个 .py 通过。
+- 前端本轮无改动，沿用 b655 已通过的类型/构建/性能预算基线；UNRUN 项（console 豁免全量刷新缺 `STEPBY_TEST_USER`/浏览器数据集、运行态 live 门禁、helm 缺少 helm 可执行、全量测试按十轮约定本轮不跑）如实登记不 mock。
+
+### 65.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `scripts/run-gates.py --only doc --log _logs/b656_gates_doc.log`；11 项手工守卫 `_logs/b656_manual_guards.log`；graphify `_logs/b656_graphify.log`；悬挂审计 `_logs/b656_dangling_pre.log`/`b656_dangling_post.log`；三仓提交与 clean/gitlink 核验 `_logs/b656_git_*.log`（提交后最终结论见日志与 CHANGELOG b656 段）。
