@@ -402,7 +402,7 @@ b652 已交付：租户门禁 645 文件全量清账转绿、R9 跨仓储误报�
 
 - 文档门禁：执行 `python scripts/run-gates.py --only doc --log _logs/b653_gates_doc.log`；手工守卫 11 项日志 `_logs/b653_manual_guards.log`；逐项 EXIT 以日志为准。
 - graphify：`graphify update .` 日志 `_logs/b653_graphify.log`（产物不入库）。
-- 悬挂审计：`python scripts/dangling_audit.py` 提交前后日志 `_logs/b653_dangling_pre.log` / `_logs/b653_dangling_post.log`；如发现悬挂提交按既有规则合并/定性并复跑。
+- 悬挂审计：提交前 `python scripts/dangling_audit.py` EXIT=0（46 枚在基线内，`_logs/b653_dangling_pre.log`）。三仓提交后复跑发现 stepby-vue 新增 1 枚不可达提交 `777f4d8dd`（lint-staged 备份，tree `9870167968fc31efd3f05f685b70fd11ff81a67a` 与 HEAD `9d01e93` 整树逐字符相同、diff 0 文件，无独有未提交内容）；已按既有规则以旧归档 tip `7506233ca19c` 与 `777f4d8dd` 为父生成归档包装 `dec12d2adfc3` 并前移 `refs/archive/lint-staged-backups`（rev-list 2410 枚、`merge-base --is-ancestor` 核对双父可达），在 baseline `dispositions` 写入逐枚证据后 `--update-baseline` 刷新 `archived` 428 枚；复跑 EXIT=0（46 枚均在基线内、无新增，`_logs/b653_dangling_post.log`）。
 - 三仓提交与核验：stepby-axum、stepby-vue 先行提交，root 再提交文档与更新后的子模块指针；最终核验三仓 clean、root gitlink 与两子模块 HEAD 一致（`_logs/b653_git_*.log`）。
 
 ## 10. 结论与后续优先级建议
