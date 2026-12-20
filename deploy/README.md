@@ -993,6 +993,17 @@ b90 扩员的三个口径值得单独说明：
   默认比例 1.0 时为 0）；OTLP metrics 的 `stepby_http_requests_total` 与
   `stepby_http_request_duration_seconds` dataPoint 可携带 Exemplar（traceId/spanId 关联已采样 trace），
   当前请求 trace 被采样丢弃时不会写入 Exemplar；`mode="off"`（默认）时该族为 0。
+- 租户运行时门禁判定（`src/common/tenant.rs` + `src/service/sys_tenant_service.rs`，b657）：
+  `stepby_tenant_runtime_gate_decisions_total{channel,decision,reason}` 记录绕过 HTTP 鉴权中间件的
+  后台/旁路通道（`channel` ∈ `report_subscription|scheduler_job|msg_retry|flow_timeout_scan|
+  webhook_retry|async_export|async_import|export_preset|export_notify|oauth_callback|scim_access|
+  public_download`）对租户运行时三态的判定。`decision` ∈ `allowed|skipped|rejected`（后台循环跳过记
+  `skipped`，人工/公开/回调拒绝记 `rejected`）；`reason` ∈ `active|grace|disabled|missing|read_error`。
+  三个标签都来自编译期固定枚举，**不含租户 id、用户名、邮箱或错误原文**，基数有界（12×3×5）。
+  `read_error` 上升表示租户事实读取失败并按 fail-closed 拒绝（动作是查 DB/共享存储，不是放宽门禁）；
+  `skipped/grace|disabled` 上升表示后台批处理正在保护性跳过停用/宽限租户（恢复租户后应回落为
+  `allowed/active`）。本族**独立于** `stepby_outbound_requests_total`：门禁跳过是业务保护而不是
+  出站依赖故障，混入会让出站故障率失真。
 - 入站 HTTPS 强约束（`src/middleware/https_enforcement.rs` + `src/observability/metrics.rs`，b648）：
   `stepby_https_rejections_total`（无标签 counter）只在 `[security].require_https=true` 且请求不满足
   「可信对端 + `X-Forwarded-Proto` 链末段 `https`」时递增，`/health`、`/ready` 豁免不计。
