@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## 2026-12-20 — b654：双用户共享导出权限过滤、公开分享边界与 dept/role/config 异步导入
+
+### 修复与增强：共享导出有效模块权限、前端假入口消除与 125 项真实 HTTP 写链路
+
+- **共享导出有效模块权限过滤（后端缺陷修复）**：`stepby-axum/src/service/export_preset_service.rs` 新增 `filter_shared_templates_by_permission` / `filter_shared_subscriptions_by_permission`，统一复用 `middleware::permission::effective_perm_allows`（普通超管 `*:*:*` 放行、PAT 需用户权限与 scope 双覆盖）；`list_shared_export_templates` / `list_shared_export_subscriptions` 先读取调用者权限（`get_permissions_by_user_id(...).await?` 读失败传播错误 fail-closed）再过滤共享条目，消除无模块导出权限用户仍收到共享模板/订阅并点击必 403 的假入口与数据过度下发；新增两项 b654 定向单测（无权限空/精确权限保留/超管全可见/PAT scope 限制），`cargo test --lib --offline service::export_preset_service::tests` **13 passed / 0 failed**。
+- **共享导出弹窗前端模块权限门控（缺陷修复）**：`stepby-vue/src/components/ExportPresetDialog/exportPresetMeta.ts` 新增 `MODULE_PERMISSION_BY_MODULE` 与 `exportPresetModulePermission`（7 模块与后端 `AsyncExportModule::permission()` 对齐）；`index.vue` 引入 `checkPermi`，模块下拉只列当前可导出模块，新建/编辑/运行/复制/共享复制/订阅开关统一守卫与 warning，默认模块无权限回退首个可导出模块、无可导出模块不打开，操作按钮按 `canUseExportModule` 条件渲染/禁用；双端 `tool.ts` 补 `exportPreset.modulePermissionRequired` 与 `shareHint`；新增无权限拒绝新建/运行/复制并回退测试；定向 vitest 3 文件 **19 passed**，Prettier/ESLint/`check-vuetsc.mjs`（类型债 0）/`npm run build:prod`/`check-perf-budget.mjs` 全通过（首屏 JS 446.8/480、首屏 CSS 36.7/40、全部 JS 1935.6/1950、单 chunk 258.1/300、CSS 115.5/120）。
+- **b654 双用户与边界真实 HTTP 冒烟（P2）**：新增 `stepby-axum/scripts/verify_b654_write_smoke.py`（默认独立探针 18084、`STEPBY_SMOKE_*` 参数、UTF-8 控制台守卫、唯一 TAG、finally 清理、429 `Retry-After` 重试与任务状态短重试），保留 b653 63 项并新增 62 项 = **125/125 PASS**（`_logs/b654_smoke.log`）：自建租户（套餐 1→租户 admin 登录→补 11 权限→子部门/最小角色/Alice/Bob）；共享筛选方案同租户/部门（子部门开关）/自定义可见性、share-options 排除本人、私有方案 transfer 后原 owner 列表消失 Bob 出现；共享导出回归（Alice 共享 operlog 模板/订阅；Bob 无权限隐藏且提交 403；授予最小角色 `system:task:list`+`monitor:operlog:export` 重新登录可见且提交 200；回收后再次不可见）；公开分享边界（logininfor 导出任务；非法过期/次数 4 组 400；Bob 不可代建/列表不可见/撤销失败；公开下载 200→撤销幂等 200→再下载拒绝；maxDownloads=1 第二次拒绝 count=1；并发 8 请求恰好 1 个 200）；dept/role/config 异步导入（模板字段、预检失败行 row 5/4/3、提交 success、dept 拓扑 parent/ancestors/leader 与 updateSupport 顺序 9/停用/负责人赵六；role 受保护 admin 未改、改名/dataScope=3/停用；config value/scope/visibleToTenant/tenantEditable 与 value v2/name 更新；finally 清理全部 tracked 数据）。
+- **预存文档问题闭环**：静态矩阵暴露 b653 专题表格把脚本路径写成缺少 `stepby-axum/` 前缀的根路径简写（实际在 `stepby-axum/scripts/`）被 `recovery_gap --strict-docs` 判未定性 1；已修正 b653 文档与 b654 文档表格为完整路径，复跑 recovery 阻断 0/文档级 46 已定性 46 未定性 0。
+- **静态审计与收尾**：后端 `cargo fmt --all -- --check`、`cargo clippy --lib --offline -- -D warnings` 均 EXIT=0；39 节静态审计矩阵（含自检）全部 EXIT=0（`_logs/b654_static_audits.log`：config parity 38/195/168/38 + schema 195/1 + selftest 54、helm values 未消费 0/悬空 0、perm 176/324/546/撤销2、OpenAPI 366/462/409 欠账 93 不扩大、link-audit 69/492/406/135 L0/L1/L2=0、view reachability 152/152 孤儿 0 断链 0、metrics 48 族/53 token、iflet 628 文件 0、recovery 代码级 0/文档级 46 已定性、rust hygiene open 222/qualified 52、dialect 755 文件 0 FINDING、placeholder 628 文件 0、secret argv 67 文件 0、sensitive 490/71/79、db_state 表 71 CRIT 0/WARN 1/INFO 5、ts export 89/89/89/89、probe_path/py_console/selftests 全部通过）；UNRUN 项（console 豁免全量刷新、运行态 live 门禁、helm 渲染、全量测试按十轮约定）如实登记不 mock。
+
+### 测试脚本与文档
+
+- 更新测试脚本：新增 `stepby-axum/scripts/verify_b654_write_smoke.py`；更新后端 `src/service/export_preset_service.rs` 单测；更新前端 `exportPresetMeta.test.ts`/`exportPresetDialog.test.ts`/`i18n-keys.test.ts`。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b654.md`（69 表逐表记录、135 视图逐页记录、中间层专项、国内外开源/专业后台对标、十轮循环记录与优先级），主台账 §63、`stepby-axum/docs/testing-guide.md` b654 条目；修正 b653 专题表格脚本路径；无新表/迁移/权限键/菜单/产品路由/OpenAPI 路由。
+- 验证日志：`_logs/b654_fmt.log`、`_logs/b654_clippy.log`、`_logs/b654_cargo_export_preset_tests.log`、`_logs/b654_vitest_export_preset.log`、`_logs/b654_prettier.log`、`_logs/b654_eslint.log`、`_logs/b654_vuetsc.log`、`_logs/b654_vue_build.log`、`_logs/b654_perf_budget.log`、`_logs/b654_smoke.log`、`_logs/b654_static_audits.log`、`_logs/b654_gates_doc.log`、`_logs/b654_manual_guards.log`、`_logs/b654_graphify.log`、`_logs/b654_dangling_pre.log`、`_logs/b654_dangling_post.log`、`_logs/b654_git_*.log`。
+
 ## 2026-12-20 — b653：写链路冒烟扩展、停用分享人隐藏与任务操作归属门控
 
 ### 修复与增强：共享可见性、任务页假入口与异步写链路真实验证

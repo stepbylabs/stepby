@@ -47,7 +47,7 @@ b652 已交付：租户门禁 645 文件全量清账转绿、R9 跨仓储误报�
 | --- | --- | --- | --- |
 | stepby-axum | `src/repository/sys_user_pref.rs` | 修改 | `find_alive_user_dept_ids` 增加 `status='0'` 并将注释更新为启用且存活；停用分享人历史共享统一隐藏 |
 | stepby-axum | `src/service/sys_user_pref_service.rs` | 修改 | 共享可见性注释补“停用”；新增 `disabled_owner_shared_presets_are_hidden` 测试覆盖三类共享预设 |
-| stepby-axum | `scripts/verify_b653_write_smoke.py` | 新增 | 63 项独立写链路冒烟：模板/偏好/异步导入/导出预设订阅/取消重试/字典回收站，含 429 重试与 finally 清理 |
+| stepby-axum | `stepby-axum/scripts/verify_b653_write_smoke.py` | 新增 | 63 项独立写链路冒烟：模板/偏好/异步导入/导出预设订阅/取消重试/字典回收站，含 429 重试与 finally 清理 |
 | stepby-vue | `src/types/api/system/task.ts` | 修改 | `SysTask` 增加 `operatorId?: number \| null`（任务列表实体已下发字段） |
 | stepby-vue | `src/views/system/task/taskActionPermission.ts` | 新增 | 纯函数 `canOperateTask(row, currentUserId, isPlatformSuperadmin)` 统一归属门控 |
 | stepby-vue | `src/views/system/task/index.vue` | 修改 | 五个归属敏感按钮 v-if 接入 `canOperateTask`；平台超管由 `checkPermi(['*:*:*'])` 判定 |
