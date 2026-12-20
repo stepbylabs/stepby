@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## 2026-12-20 — b653：写链路冒烟扩展、停用分享人隐藏与任务操作归属门控
+
+### 修复与增强：共享可见性、任务页假入口与异步写链路真实验证
+
+- **停用分享人共享隐藏（P2 缺陷修复）**：`stepby-axum/src/repository/sys_user_pref.rs::find_alive_user_dept_ids` 补 `status='0'`（启用且存活），使筛选方案/导出模板/导出订阅三类共享统一经 `ShareVisibilityContext` 在分享人停用时立即隐藏；横向核对同仓储 `find_alive_user_profiles`/`list_enabled_share_users`/`find_enabled_user_profiles` 已同口径；新增 `disabled_owner_shared_presets_are_hidden` 覆盖启用可见→停用全隐藏→重新启用恢复，`service::sys_user_pref_service::tests::` **25 passed / 0 failed**。
+- **任务页归属敏感按钮门控（P2 缺陷修复）**：新增 `stepby-vue/src/views/system/task/taskActionPermission.ts::canOperateTask`，`index.vue` 的下载导出、下载导入报告、分享链接、取消、重试五个按钮 `v-if` 统一按「任务创建者本人或平台超管（`*:*:*`）」显示，与后端 `async_task_control::ensure_action_allowed` / `is_platform_superadmin` 同口径，消除同租户可见他人任务行时点击必 403 的假入口；`SysTask` 补 `operatorId`；新增 `taskActionOwnership.test.ts`（3 条，含 5 按钮静态接线锁）与 `taskReplayRef.test.ts` mock 适配；定向 vitest 3 文件 **14 passed**，ESLint/Prettier 通过，`check-vuetsc.mjs` 类型债 0。
+- **b653 独立写链路冒烟（P2 扩展）**：新增 `stepby-axum/scripts/verify_b653_write_smoke.py`（默认独立探针 18084、独立 SQLite 探针库、`STEPBY_SMOKE_*` 参数、唯一 TAG、finally 清理、stdio UTF-8 守卫），真实 HTTP 覆盖 63 项：模板字段元数据/子集模板 form 下载/偏好保存读取清空；岗位异步导入预检（1 有效 1 失败行 3）/提交/成功/失败报告 xlsx/落库/updateSupport 覆盖更新/回收站清理；导出模板同名覆盖/共享更新/共享列表排除本人/share-options/空自定义目标 400；导出订阅保存/立即运行/任务 success/站内信 `lastNotifyStatus=sent`；并发 16 路登录日志大导出制造 pending/running，验证取消幂等/重试同一 child/child success/成功重试 409/running 取消 409/批量清理；字典父类型级联软删子数据、回收站子行先恢复被上级阻断、恢复父类型原名后恢复子数据、二次删除逐表 purge。脚本首轮 63/63，针对连续运行中 SQLite 状态读空与敏感限流 429 增加短退避重读与 `Retry-After` 重试（不放宽系统限流、不改探针安全配置）后最终版复跑 **63/63 PASS**。
+- **静态审计与收尾**：39 节静态审计矩阵（含 selftest）全部 EXIT=0（config parity 38/195/168/38 + schema 195/1 + selftest 54、helm values 未消费 0/悬空 0、perm 176/324/546/撤销2、OpenAPI 366/462/409 欠账 93 不扩大、link-audit 69/492/406/135 L0/L1/L2=0、view reachability 152/152 孤儿 0 断链 0、metrics 48 族/53 token、iflet 628 文件 0、recovery 代码级 0/文档级 46 已定性、rust hygiene open 222/qualified 52、dialect 755 文件 0 FINDING、placeholder 628 文件 0、secret argv 67 文件 0、sensitive 490/71/79、db_state 表 71 CRIT 0/WARN 1 历史行/INFO 5、ts export 89/89/89/89、probe_path/py_console/selftests 全部通过）；前端生产构建 `build:prod` 30.15s 成功、`check-perf-budget.mjs` 全项通过（全部 JS 1935.5/1950、首屏 JS 446.8/480）；后端 `cargo fmt --all -- --check` 与 `cargo clippy --lib --offline -- -D warnings` EXIT=0；UNRUN 项（console 豁免全量刷新、运行态 live 门禁、helm 渲染、全量测试按十轮约定）如实登记不 mock。
+
+### 测试脚本与文档
+
+- 更新测试脚本：新增 `stepby-axum/scripts/verify_b653_write_smoke.py`；新增前端 `taskActionOwnership.test.ts`、`taskActionPermission.ts`；更新后端偏好服务测试、前端 `taskReplayRef.test.ts`。
+- 文档：新增 `docs/optimization/admin-console-audit-2026-12-18-b653.md`（69 表逐表记录、135 视图逐页记录、中间层专项、国内外开源/专业后台对标、十轮循环记录与优先级），主台账 §62、`stepby-axum/docs/testing-guide.md` b653 条目；无新表/迁移/权限键/菜单/产品路由/OpenAPI 路由。
+- 验证日志：`_logs/b653_cargo_pref_tests.log`、`_logs/b653_vitest_task.log`、`_logs/b653_eslint.log`、`_logs/b653_prettier.log`、`_logs/b653_vuetsc.log`、`_logs/b653_vue_build.log`、`_logs/b653_perf_budget.log`、`_logs/b653_clippy.log`、`_logs/b653_smoke_run.log`、`_logs/b653_smoke_run4.log`、`_logs/b653_static_audits.log`、`_logs/b653_gates_doc.log`、`_logs/b653_manual_guards.log`、`_logs/b653_graphify.log`、`_logs/b653_dangling_pre.log`、`_logs/b653_dangling_post.log`、`_logs/b653_git_*.log`。
+
 ## 2026-12-20 — b652：全链路写链路验证、租户门禁清账与门禁诚实性修复
 
 ### 修复与增强：租户门禁、真实写链路冒烟、性能预算与旧证据误红
