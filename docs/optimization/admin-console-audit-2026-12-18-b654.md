@@ -400,6 +400,7 @@ b653 已交付：停用分享人共享隐藏、任务页归属敏感按钮门控
 - graphify：`graphify update .` 日志 `_logs/b654_graphify.log`（产物不入库）。
 - 悬挂审计：`python scripts/dangling_audit.py` 提交前后日志 `_logs/b654_dangling_pre.log` / `_logs/b654_dangling_post.log`；如发现悬挂提交按既有规则合并/定性并复跑。
 - 三仓提交与核验：stepby-axum、stepby-vue 先行提交，root 再提交文档与更新后的子模块指针；最终核验三仓 clean、root gitlink 与两子模块 HEAD 一致（`_logs/b654_git_*.log`）。
+- 悬挂审计收尾：提交后复跑发现 stepby-vue 新增 1 枚 lint-staged 备份 `e8eb504d2ce0`（tree `d7d46b6` 与提交后 HEAD `954f61b` 整树相同、diff 0 文件），已生成归档包装 `2eb2e0018efe` 前移 `refs/archive/lint-staged-backups`（rev-list 2414 枚）并写入 baseline disposition 刷新 `archived` 429 枚，复跑 `dangling_audit.py` EXIT=0（`_logs/b654_dangling_post.log`）。
 
 ## 10. 结论与后续优先级建议
 
