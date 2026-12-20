@@ -432,7 +432,12 @@ b656 已完成 P2「后台批处理与平台代管手动触发租户运行态门
 - graphify：`graphify update .` 日志 `_logs/b657_graphify.log`（产物不入库）。
 - 悬挂审计：`python scripts/dangling_audit.py` 提交前后日志 `_logs/b657_dangling_pre.log` / `_logs/b657_dangling_post.log`；如发现悬挂提交按既有规则合并/定性并复跑。
 - 三仓提交与核验：stepby-axum、stepby-vue 先行提交，root 再提交文档与更新后的子模块指针；最终核验三仓 clean、gitlink 与两子模块 HEAD 一致（`_logs/b657_git_*.log`）。
-- 收尾结果：见提交后追加的实测结论。
+- 收尾实测结果：
+  - 文档门禁：`python scripts/run-gates.py --only doc --log _logs/b657_gates_doc.log` 7 项 doc 门禁（docgate/dupdoc/docdeltasynth/docdelta/metricsdoc/docnumsynth/docnum）全部 EXIT=0（PASS 7 / FAIL 0 / UNRUN 0，240s）；11 项手工守卫（md_table_guard、doc_heading_guard、eol_discipline、doc_entry_glue_scan --gate、doc_dup_guard --gate、doc_num_guard、n_claim_check、n_ref_check --gate、md_surface --consistency、doc_baseline_check --gate、doc_delta_guard）全部 EXIT=0（`_logs/b657_manual_guards.log`）。
+  - 静态矩阵：报告/主台账/CHANGELOG/testing-guide 落盘后复跑 `_logs/b657_run_static.ps1`，39 节（含自检，日志头部不计）全部 EXIT=0（`_logs/b657_static_audits.log`、`_logs/b657_static_exit.txt` STATIC_EXIT=0）；recovery_gap 文档/命令级悬挂 46、已定性 46/未定性 0、代码级 0；metrics_doc_coverage 代码侧 49 族/说明书 54 token 全覆盖；py_console_discipline 作用域 100 个 .py 通过；db_state 71 表 CRIT 0/WARN 1/INFO 5。
+  - graphify：`graphify update .` EXIT=0（`_logs/b657_graphify.log`：50875 nodes / 107077 edges / 1771 communities；产物不入库）。
+  - 悬挂审计：提交前 `dangling_audit.py` EXIT=0（合计 46 枚、基线有、无新增不可达，`_logs/b657_dangling_pre.log`）；三仓提交后复跑 EXIT=0（仍 46 枚、stepby-vue 归档引用覆盖 archived 430 枚逐枚 rev-list 核对、无新增 lint-staged 备份无需改基线，`_logs/b657_dangling_post.log`）。
+  - 三仓提交与核验：stepby-axum `d1c0571ebe7dcf38b2208f16887ec01ce74829e3`（15 个生产源码文件 + `stepby-axum/scripts/verify_b657_notify_metrics_smoke.py` + `docs/testing-guide.md`，17 files changed，1496 insertions / 73 deletions）、stepby-vue 无改动沿用 `8de145aecbfc6f9adcdfd41b9c29f80108c1212c`、root `053c8da8217853bb9211e04c50d262167741a21e`（CHANGELOG、deploy/README、主台账 §66、b657 报告、stepby-axum gitlink）及收尾补提交（本段实测结论与主台账收尾）；核验三仓 clean、root gitlink 与 stepby-axum/stepby-vue HEAD 一致（`_logs/b657_git_axum.log`/`b657_git_root.log`）。
 
 ## 10. 结论与后续优先级建议
 
