@@ -1296,4 +1296,6 @@
 
 ### 64.3 文档门禁、悬挂与三仓提交
 
-- 文档门禁 `scripts/run-gates.py --only doc --log _logs/b655_gates_doc.log`；11 项手工守卫 `_logs/b655_manual_guards.log`；graphify `_logs/b655_graphify.log`；悬挂审计 `_logs/b655_dangling_pre.log`/`b655_dangling_post.log`；三仓提交与 clean/gitlink 核验 `_logs/b655_git_*.log`（提交后最终结论见日志与 CHANGELOG b655 段）。
+- 文档门禁 `scripts/run-gates.py --only doc --log _logs/b655_gates_doc.log` 7 项全部 EXIT=0；11 项手工守卫 `_logs/b655_manual_guards.log` 全部 EXIT=0；文档后复跑静态矩阵 39 节全部 EXIT=0（recovery_gap 文档悬挂 46、已定性 46/未定性 0、阻断 0）；graphify EXIT=0（`_logs/b655_graphify.log`，50721 nodes/106524 edges/1748 communities，产物不入库）。
+- 悬挂审计：提交前 46 枚基线无新增 EXIT=0；提交后 stepby-vue 新增 lint-staged 备份 `c71ec80612811bd9aa32e0204f1808edcc3fb6d4`（tree 与 HEAD `8de145a` 全同、diff 0 文件），以旧归档 tip `2eb2e0018efe65d9e01fd6c6d76380c932986a3d` 与该备份为父生成归档包装 `9bb6a71fc14a23119396078c32a97db3b5d4a617` 前移 `refs/archive/lint-staged-backups`（rev-list 2418 枚、祖先核对通过），补 baseline 40 位 hash disposition 并 `--update-baseline`（archived 429→430），复跑 `dangling_audit.py` EXIT=0（合计 46 枚、无新增，`_logs/b655_dangling_post.log`）。
+- 三仓提交：stepby-axum `a7c6e23ec681098ad9b3cceb8c0d9f70d434d297`、stepby-vue `8de145aecbfc6f9adcdfd41b9c29f80108c1212c`、root `caab0bf17650e89e78d83eab429811e2e3d757ee`（b655 文档与 gitlink）及悬挂基线补提交；最终核验三仓 clean 且 root gitlink 与两子模块 HEAD 一致（`_logs/b655_git_*.log`）。
