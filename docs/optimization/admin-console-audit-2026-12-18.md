@@ -1323,4 +1323,7 @@
 
 ### 65.3 文档门禁、悬挂与三仓提交
 
-- 文档门禁 `scripts/run-gates.py --only doc --log _logs/b656_gates_doc.log`；11 项手工守卫 `_logs/b656_manual_guards.log`；graphify `_logs/b656_graphify.log`；悬挂审计 `_logs/b656_dangling_pre.log`/`b656_dangling_post.log`；三仓提交与 clean/gitlink 核验 `_logs/b656_git_*.log`（提交后最终结论见日志与 CHANGELOG b656 段）。
+- 文档门禁 `scripts/run-gates.py --only doc --log _logs/b656_gates_doc.log` 7 项全部 EXIT=0（PASS 7 / FAIL 0 / UNRUN 0）；11 项手工守卫 `_logs/b656_manual_guards.log` 全部 EXIT=0；文档落盘后静态矩阵首次发现本报告表格裸相对路径引用被 recovery_gap 判未定性文档悬挂（47/未定性 1），改成 `stepby-axum/scripts/verify_b656_runtime_gate_smoke.py`（同步生成器）后复验通过并复跑静态矩阵 39 节全部 EXIT=0（recovery_gap 文档悬挂 46、已定性 46/未定性 0、阻断 0，`_logs/b656_static_audits.log`）。
+- graphify EXIT=0（`_logs/b656_graphify.log`，50775 nodes/106748 edges/1782 communities，产物不入库）。
+- 悬挂审计：提交前 46 枚基线无新增 EXIT=0；三仓提交后复跑仍 46 枚、archived 430 枚逐枚 rev-list 核对通过、stepby-vue 无改动无新备份无需更新基线（`_logs/b656_dangling_pre.log`/`b656_dangling_post.log`）。
+- 三仓提交：stepby-axum `1d6ce0d91b02f4c8ea92a9eb38cac77e53fe574f`（8 生产文件 + 冒烟脚本 + testing-guide，10 files changed）、stepby-vue 无改动沿用 `8de145aecbfc6f9adcdfd41b9c29f80108c1212c`、root `45d9ed00683d241f248d9ebd6397821ed2235a5c`（b656 文档与 gitlink）及收尾补提交；核验三仓 clean 且 root gitlink 与两子模块 HEAD 一致（`_logs/b656_git_*.log`）。

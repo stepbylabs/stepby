@@ -419,7 +419,12 @@ b655 已交付：用户导入覆盖更新权限统一（同步/异步/前端同�
 - graphify：`graphify update .` 日志 `_logs/b656_graphify.log`（产物不入库）。
 - 悬挂审计：`python scripts/dangling_audit.py` 提交前后日志 `_logs/b656_dangling_pre.log` / `_logs/b656_dangling_post.log`；如发现悬挂提交按既有规则合并/定性并复跑。
 - 三仓提交与核验：stepby-axum、stepby-vue 先行提交，root 再提交文档与更新后的子模块指针；最终核验三仓 clean、gitlink 与两子模块 HEAD 一致（`_logs/b656_git_*.log`）。
-- 收尾结果：见提交后追加的实测结论。
+- 收尾实测结果：
+  - 文档门禁：`python scripts/run-gates.py --only doc --log _logs/b656_gates_doc.log` 7 项 doc 门禁（docgate/dupdoc/docdeltasynth/docdelta/metricsdoc/docnumsynth/docnum）全部 EXIT=0（PASS 7 / FAIL 0 / UNRUN 0）；11 项手工守卫（md_table_guard、doc_heading_guard、eol_discipline、doc_entry_glue_scan --gate、doc_dup_guard --gate、doc_num_guard、n_claim_check、n_ref_check --gate、md_surface --consistency、doc_baseline_check --gate、doc_delta_guard）全部 EXIT=0（`_logs/b656_manual_guards.log`）。
+  - 静态矩阵：首次文档落盘后复跑 39 节中 recovery_gap 抓出本报告表格里的裸相对路径脚本引用（文档级悬挂未定性 1 条，47/已定性 46）；已将报告与生成器改为 `stepby-axum/scripts/verify_b656_runtime_gate_smoke.py` 并复验 recovery_gap 通过（46、已定性 46/未定性 0、阻断 0），随后复跑静态矩阵 39 节（含自检）全部 EXIT=0，计数保持 config parity 38/195/168/38、helm values 0、perm 176/325/548/撤销2、OpenAPI 366/462/409 欠账 93 不扩大、link 69/492/406/135 L0/L1/L2=0、view 152/152、metrics 48/53、iflet 628/0、recovery 628/代码级 0/文档级 46、rust hygiene 628/222/52、dialect 755/0 FINDING、placeholder 628/0、secret argv 67/0、sensitive 490/71/79、config structure 无 FINDING、db_state 71 表 CRIT 0/WARN 1/INFO 5、ts export 89/89/89/89、probe_path 通过、py_console 99 个 .py 通过（`_logs/b656_static_audits.log`）。
+  - graphify：`graphify update .` EXIT=0（`_logs/b656_graphify.log`：50775 nodes / 106748 edges / 1782 communities；产物不入库）。
+  - 悬挂审计：提交前 `dangling_audit.py` EXIT=0（合计 46 枚、基线有、无新增不可达，`_logs/b656_dangling_pre.log`）；三仓提交后复跑 EXIT=0（仍 46 枚、stepby-vue 归档 ref 覆盖 archived 430 枚逐枚 rev-list 核对、无新增 lint-staged 备份无需改基线，`_logs/b656_dangling_post.log`）。
+  - 三仓提交与核验：stepby-axum `1d6ce0d91b02f4c8ea92a9eb38cac77e53fe574f`（8 个生产源码文件 + `stepby-axum/scripts/verify_b656_runtime_gate_smoke.py` + `docs/testing-guide.md`，10 files changed，729 insertions / 4 deletions + 新脚本）、stepby-vue 无改动沿用 `8de145aecbfc6f9adcdfd41b9c29f80108c1212c`、root `45d9ed00683d241f248d9ebd6397821ed2235a5c`（CHANGELOG、主台账 §65、b656 报告、stepby-axum gitlink）及收尾补提交（本实测结论）；核验三仓 clean、root gitlink 与 stepby-axum/stepby-vue HEAD 一致（`_logs/b656_git_axum.log`/`b656_git_vue.log`/`b656_git_root.log`）。
 
 ## 10. 结论与后续优先级建议
 
