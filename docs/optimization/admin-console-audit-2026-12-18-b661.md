@@ -97,8 +97,8 @@ b660 收尾后三仓 clean：root `69201e5f0b94ae6545a2f06794e480d080bb8bfc`、s
 - 文档门禁：`python scripts/run-gates.py --only doc --log _logs/b661_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0**（54s，EXIT=0）；11 项手工守卫 `_logs/b661_manual_guards.log` 全部 **EXIT=0**。
 - 静态矩阵：`_logs/b661_static_audits.log` 39 节全部 **EXIT=0**（OpenAPI 481/481/410 无文档 0、link 69/493/407/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
 - Graphify：`graphify update .` **EXIT=0**（`_logs/b661_graphify.log`：51160 nodes / 107485 edges / 1810 communities，产物不入库）。
-- 悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b661_dangling_pre.log`）；提交后复跑 **EXIT=0** 无新增（`_logs/b661_dangling_post.log`）。
-- 三仓提交：stepby-axum、stepby-vue 与 root 的提交哈希见本段末尾与 `_logs/b661_git_verify.log`；三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` / `stepby-vue` 与子仓 HEAD 一致。
+- 悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b661_dangling_pre.log`）；提交后首跑发现 stepby-vue 2 枚 lint-staged 备份（`dbba2368`/`b1d17244`，tree 均为 `ea177520462d1da75dd91e8b7c167396cb2a30aa` = HEAD `5d2ea623` 整树、`git diff --stat` 为空，内容已全部落地）；按 b658 先例在 stepby-vue 执行 `git reflog expire --expire=now --all` + `git gc --prune=now` 清理后复跑 **EXIT=0**（合计 20 枚、无新增，`_logs/b661_dangling_post.log`）。
+- 三仓提交：stepby-axum **`fcc16b2f930198ccc2c3626f72b1cfd5d7c6eaef`**（13 files，+673/-31）；stepby-vue **`5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`**（6 files，+215/-5）；root 文档提交 **`74606c783b5a50b4517369e9f7f9de551c4c7d86`** + 本收尾记录补提交（最终 HEAD 见 `_logs/b661_git_verify.log`）。三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` / `stepby-vue` 与子仓 HEAD 一致。
 - 三仓收尾顺序：先 stepby-axum（代码 + testing-guide），再 stepby-vue（代码 + 测试），最后 root（报告/主台账/CHANGELOG/link 基线/gitlink）；ignored 日志与探针脚本不入库。
 
 ## 7. 结论与后续优先级建议
