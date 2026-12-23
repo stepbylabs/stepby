@@ -6,6 +6,20 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b666：P2 存量质量债——消息发送记录终态清理、待重试保护与死信导出
+
+### 修复与增强：消息渠道旧数据清理策略与死信归档
+
+- **保留清理修复（axum）**：`sys_msg_send_log` 保留清理原按 `send_time IS NOT NULL AND send_time < cutoff`，失败终态（`status='1'`）`send_time` 恒 NULL 导致死信永不清理；改按 `create_time < cutoff` + 唯一终态谓词 `terminal_send_log_condition()`（成功/失败终态 + `status='2'` 且 `retry_count >= max_retry_count` 的僵尸待重试 + 旧数据 `status IS NULL AND send_time IS NOT NULL`），仍有重试额度的待重试行永不清理；调度注释同步。`scheduler` 清理仍走 `clean_send_logs_expired`。
+- **手工清空安全收口（axum）**：`SysMsgSendLogRepository::clean` 去掉无差别 DELETE 与 `execute_unprepared` 裸 SQL，与保留清理共用终态谓词；`Some(limit)` 按终态 `log_id DESC LIMIT` 选 ids 后 DELETE 再次带终态谓词封住与 `markPending` 并发改判窗口；`status='2'` 尚有额度待重试行不被清空，租户过滤保持；单测覆盖终态/待重试/僵尸/边界/租户/limit。
+- **死亡终态（死信）导出（axum）**：`sys_msg_service.rs` 抽取唯一 `query_send_logs`（过滤/时间/排序白名单/`tenant_scope` 共用）并新增 `export_send_logs`；新增 `POST /system/msg/log/export`（utoipa、`LenientForm<SendLogQueryDto>`、强制 pageNum=1/pageSize=`EXPORT_MAX_ROWS`、状态逐行本地化翻译、`msg_send_log_columns`、走 `export_to_excel` 公共资源闸/截断头/下载头），权限复用 `system:msg:log:list` 不新增权限键；路由/`PERM_ROUTE_TABLE`/`PROTECTED_ROUTES`/`docs.rs`/双 locale 同步。
+- **前端导出入口（vue）**：`views/system/message/log/index.vue` 接入 `useExport('/system/msg/log/export','msg_send_log')`，新增导出按钮（`system:msg:log:list`、loading、透传 `queryParams`+`dateRange`）；中英文新增 `msg.log.btn.export`，`confirmClean` 明确「终态清空、仍有重试额度的待重试保留」；新增 `export.link.test.ts` 4 tests，与既有 6 tests 合计 10 passed。
+- **WebHook 评估结论**：b658/b661 已提供死信筛选、同步/异步导出、批量重放与按 `create_time` 的有界保留，已满足死信归档需求，本轮不新增 schema/配置/权限；评估结论登记于 b666 报告与主台账 §75。
+- **验证与边界**：后端 `sys_msg_send_log::tests` 4 passed、`b666` 3 passed、`docs::tests` 5 passed、`test_msg_log_perms` 1 passed、`export_columns` 4 passed；临时 Redis 容器下集成测试 `it_ret_msg_send_log_clean_expired` 与 `test_msg_send_log_lifecycle`（新增真实 HTTP 表单导出 xlsx 断言）各 1 passed；`cargo fmt --all -- --check`、clippy、build 均 EXIT=0；OpenAPI 审计 14 组 selftest + 本体 488/488/488/412 债务 0；前端 vitest 启动相关 10 passed、全量 eslint/typecheck/build 与 prettier 修改文件 EXIT=0；无 schema/迁移/权限键/菜单/路由表变更，主库与 8080 零写入，未触碰生产容器。运行态 deep-e2e 数据集、GitHub 远端 CI、真实外部 SMTP/IM/WebHook/Alertmanager 为未验证边界，不 mock。
+
+（收尾验证：静态矩阵 39 节全部 EXIT=0（link 基线 routes 494→495 对应新增导出路由）、文档门禁 PASS 7 / FAIL 0 / UNRUN 0、11 项手工守卫 EXIT=0、eol 三仓通过；Graphify 51465 nodes / 108202 edges / 1743 communities；悬挂审计提交前后均无新增。三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`、stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`、root （最终哈希见收尾补提交）；三仓 clean、stash 0、gitlink 一致。）
+
+
 ## 2026-12-23 — b665：P1 全量回归处置 + P2 OpenAPI 响应契约二期、权限元数据与路径占位符归一
 
 ### 修复与增强：全量回归闭环、结构化响应 VO 化与 OpenAPI 契约守卫

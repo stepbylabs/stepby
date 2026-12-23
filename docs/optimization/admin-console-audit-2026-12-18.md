@@ -1561,3 +1561,32 @@
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b665_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（72s，EXIT=0）；11 项手工守卫 `_logs/b665_run_guards.ps1` 全部 EXIT=0（`_logs/b665_manual_guards.log`；首轮 eol_discipline 报 2 文件 mixed，按 `.gitattributes` 声明归一 LF 后复跑全绿）；静态矩阵 `_logs/b665_run_static.ps1` 39 节全部 EXIT=0（`_logs/b665_static_audits.log`：OpenAPI 487/487/487/411 债务 0、link 69/494/407/135、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0）。
 - Graphify `graphify update .` EXIT=0（`_logs/b665_graphify.log`：51416 nodes / 108151 edges / 1758 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b665_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后 `_logs/b665_dangling_post.log` 无新增；三仓提交：stepby-axum `61e3bf09818f0374430f60a6722cb89879cb4939`、stepby-vue `bc4d44856ff10fa7881e79aca159d0428bda5aa3`、root 文档/脚本/子模块指针提交 `532d689c5794c6a78dd17ec1408de23ace9f6102` + 收尾哈希记录补提交（最终 HEAD 与三仓 clean/gitlink/stash 核验见 `_logs/b665_git_verify.log`）。
 - 未验证边界：无 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright npm 模块，运行态 deep-e2e 数据集未刷新、未 mock；GitHub 远端 CI workflow 尚未实际触发；真实外部 SMTP/IM/Alertmanager 未联调；b653 pending 窗口时序保持原登记边界。
+
+
+### 75. b666 P2 存量质量债：消息渠道旧数据清理策略、终态/僵尸待重试收敛与死信导出（2026-12-23）
+
+#### 75.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 失败终态消息死信永不清理 | 旧 `delete_older_than` 过滤 `send_time IS NOT NULL AND send_time < cutoff`；失败终态（`status='1'`，重试耗尽/渠道缺失/参数坏行）`send_time` 恒 NULL ⇒ 永远清不掉、表只增不减 | A 按 `send_time` 兜底/无时间限制全删；B 按 `create_time < cutoff` + 唯一终态谓词；C 不做清理只加导出；采用 B | `sys_msg_send_log.rs` 新增 `terminal_send_log_condition()`（`status IN ('0','1')` + 僵尸待重试 `status='2' AND retry_count>=max_retry_count` + 旧数据 `status IS NULL AND send_time IS NOT NULL`；仍有额度 `status='2'` 永不清理）；`delete_older_than` 改按 `Column::CreateTime.lt(cutoff)` + 谓词 + 可选租户；单测覆盖过期成功/失败终态、僵尸待重试、待重试保留、边界、`status IS NULL` 兼容、租户过滤 |
+| 手工清空误删待重试队列、limit 裸 SQL/竞态 | 旧 `clean` 无差别 DELETE 会清 `status='2'` 队列；`Some(limit)` 拼裸 SQL，且 SELECT ids 后直接按 ID 删存在与 `markPending` 并发改判误删窗口 | A 清空前 SELECT 再循环删（竞态更宽）；B 统一 SeaORM 查询/删除并共用终态谓词、删除时再次带谓词；C 保裸 SQL 仅加 WHERE；采用 B | `clean(limit, tenant_scope)` 与保留清理共用终态谓词；`Some(limit)` 候选取终态 `log_id DESC LIMIT l`，DELETE 同时带 `Column::LogId.is_in(ids)` + `terminal_send_log_condition()`；去掉 `execute_unprepared`；单测覆盖 limit/租户/待重试保留 |
+| 消息发送记录无死信归档导出 | 发送记录页无导出入口/后端无导出端点，管理员无法在保留期清理前按 `status='1'` 等筛选归档失败终态 | A 新异步导出模块 + 新任务元数据 + 新权限；B 复用 `query_send_logs` 与 `system:msg:log:list`，新增同步导出（上限 `EXPORT_MAX_ROWS`，走公共 `export_to_excel` 资源闸/截断头/下载头/本地化）；C 前端直接导 CSV；采用 B | `sys_msg_service.rs` 抽取唯一 `query_send_logs` 并新增 `export_send_logs`；`sys_msg_handler.rs` 新增 `POST /system/msg/log/export` 与 `send_log_status_label`（0/1/2 用后端 locale `msg.send_status.*`，未知原样）；`export_columns.rs` 新增 `msg_send_log_columns()`；路由/权限/OpenAPI 同步登记；前端新增 `useExport` 导出按钮（权限复用 `system:msg:log:list`，透传 `queryParams`+`dateRange`） |
+| WebHook 旧数据清理与归档评估 | 用户要求评估 WebHook/消息渠道旧数据清理策略与死信归档/导出必要性 | A 重复加归档表/配置；B 评估既有 b658/b661 能力并登记结论；C 改 WebHook 保留期；采用 B | WebHook 推送记录已有死信筛选、同步+异步导出、批量重放，保留期按 `create_time` 清理（含死信，有界保留）；评估结论为无需新增 schema/配置/权限，不重复建设 |
+| 同类清理入口排查 | `delete_older_than` 被 audit_change/job_log/logininfor/web_hook_log/msg_send_log 调用 | 逐入口检查是否有队列语义 | 仅消息发送记录存在待重试队列需要终态谓词；其余为单表按时间清理，无同类丢队列问题；`scheduler/mod.rs` 旧注释同步修正 |
+
+#### 75.2 验证、静态审计与影响面
+
+- 后端单测：`sys_msg_send_log::tests` **4 passed**（`_logs/b666_repo_test.log`）；`b666` 定向 **3 passed**（`_logs/b666_b666_test.log`）；`docs::tests` **5 passed**（`_logs/b666_docs_test.log`）；`test_msg_log_perms` **1 passed**（`_logs/b666_perm_test.log`）；`service::export_columns` **4 passed**（`_logs/b666_cols_test.log`）。
+- 后端集成测试（临时 Redis 容器 `stepby-test-redis-b666`，测试后已停止清除）：`integration_tests::retention_cleanup::it_ret_msg_send_log_clean_expired` **1 passed**（`_logs/b666_retention_test.log`）；`integration_tests::sys_msg::test_msg_send_log_lifecycle` **1 passed**（新增真实 HTTP 表单导出 xlsx 断言：ZIP 魔数/Content-Type/下载头，`_logs/b666_msg_lifecycle_test.log`）。
+- 后端格式/静态/构建：`cargo fmt --all -- --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 **EXIT=0**（`_logs/b666_fmt.log`、`b666_clippy.log`、`b666_build.log`）。
+- OpenAPI 审计：`python scripts/openapi_route_audit.py --selftest` **14 组判据 OK**；本体 **文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412**、无文档端点 0（`_logs/b666_openapi_selftest.log`、`b666_openapi_audit.log`）。
+- 前端：`vitest run export.link.test.ts markPending.link.test.ts` **2 files / 10 tests passed**（`_logs/b666_vue_links.log`）；全量 eslint/typecheck/build 与修改文件 `prettier --check` 均 **EXIT=0**（`_logs/b666_vue_lint.log`、`b666_vue_typecheck.log`、`b666_vue_build.log`）。
+- 影响面：无 schema/迁移/权限键/菜单/路由注册表变更；导出复用列表权限与查询实现，租户操作者仅本租户、平台全量；前端仅发送记录页新增导出按钮与双语文案/清空提示更新；主库与 8080 零写入；未触碰生产容器。
+
+#### 75.3 文档门禁、悬挂与三仓提交
+
+- 静态矩阵 **39 节全部 EXIT=0**（`_logs/b666_static_audits.log`）：OpenAPI 488/488/488/412 债务 0、link 69/495/407/135（新路由 `/system/msg/log/export` 使 routes 494→495，已刷新 `scripts/link-audit-baseline.json` 后 `--gate` PASS、selftest 71 类 OK）、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0；文档门禁 **PASS 7 / FAIL 0 / UNRUN 0**（79s，`_logs/b666_gates_doc.log`）；11 项手工守卫全部 EXIT=0（`_logs/b666_manual_guards.log`）；`eol_discipline.py` 三仓行尾符合 `.gitattributes`；Graphify **51465 nodes / 108202 edges / 1743 communities**（`_logs/b666_graphify.log`，产物不入库）。
+- 悬挂审计：提交前 EXIT=0 合计 20 枚与基线一致无新增（stepby-vue archived 430 枚逐枚核对通过），提交后复跑无新增（`_logs/b666_dangling_pre.log`、`b666_dangling_post.log`）。
+- 三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`；stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`；root 文档/脚本/子模块指针提交 （最终哈希见收尾补提交）（三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致，核验见 `_logs/b666_git_verify.log`）。
+- 未验证边界：无 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright npm 模块，运行态 deep-e2e 数据集未刷新、未 mock；GitHub 远端 CI workflow 尚未实际触发；真实外部 SMTP/IM/WebHook/Alertmanager 未联调；b653 pending 窗口时序保持原登记边界。
