@@ -1431,3 +1431,29 @@
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b660_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（100s，EXIT=0）；11 项手工守卫 `_logs/b660_manual_guards.log`：**全部 EXIT=0**（`_logs/b660_manual_guards.log`）；静态矩阵 `_logs/b660_static_audits.log` **39 节全部 EXIT=0**（OpenAPI 480/480/409 债务 0、link 69/492/406/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
 - graphify：**EXIT=0**（`_logs/b660_graphify.log`：51105 nodes / 107387 edges / 1805 communities，产物不入库）；悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b660_dangling_pre.log`）；提交后 **EXIT=0** 无新增（`_logs/b660_dangling_post.log`）；三仓提交与 clean/gitlink：stepby-axum `81cd3da65129721f03123e8775b5de59df8dd1dd`、stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`（无 diff）、root 文档提交 `b4841626e6c4fe8640233bb20fb118991e094be9` + 收尾记录补提交（最终 HEAD 见 `_logs/b660_git_root_head.txt`）；三仓 worktree clean、stash 为空，根仓 `git ls-tree HEAD stepby-axum` 与 axum HEAD 一致。
 
+
+
+### 70. b661 WebHook 死信筛选/一键批量重放/导出贯通与父行接管清除死信态（2026-12-23）
+
+#### 70.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 手动重试后父行 `dead_letter` 永久为 true | `clear_next_retry` 只清 `next_retry_time`；UI 仍显示死信，后续批量重放可能重复向第三方投递同一事件 | A 保留父行死信态（误判仍在） vs B 人工接管即清排期并置 `dead_letter=false`，失败态由新建子行承接；采用 B | `mark_manual_takeover` 替代 `clear_next_retry`；人工重试与批量重放共用 `retry_logs_report`；单测与 HTTP 探针验证父行 deadLetter=false |
+| 批量重放并发/重复点击可能重复投递 | 选 id 与出站之间无状态复核；另一路已接管时仍会再发一次 | A 直接按列表 id 重发 vs B 写闸内重读确认 `status='1' AND dead_letter AND !payload_truncated`，已接管/截断/无 payload/并发 429 计 skipped；采用 B | `replay_dead_letters` 选可重试死信 id 委托 `retry_logs_report(ids, tid, true)`；重复点击 selected=0 不出站；新增 3 条后端单测 |
+| 死信筛选只存在于页面 | `WebHookLogQueryDto` 无 `dead_letter`，list/export/异步导出/导出预设无法一致过滤 | A 前端过滤当前页（漏数据） vs B DTO/仓储/服务/异步导出同一判据；采用 B | `dead_letter: Option<bool>` 贯通 `find_page_filtered`/`find_all_filtered`/异步导出解析；新增租户隔离与导出过滤单测 |
+| 批量重放无边界契约 | limit 缺失/越界若静默截断会产生与请求不符的批量结果 | A 静默 clamp vs B 默认 50、上限 200、越界 400 + 中英错误文案；采用 B | `WebHookDeadLetterReplayDto`、`DeadLetterReplayResult`、`error.web_hook.dead_letter_limit_invalid`、OpenAPI path/schema、权限表/PROTECTED_ROUTES/oper_log 归类（复用 `system:webHook:log:retry`） |
+| 前端无死信筛选与批量入口 | 运营无法只看向死信或一键重放可重试死信 | A 仅保留单行重试 vs B 死信下拉 + 「重放死信」按钮（loading/确认/同步重入闸/结果计数/刷新）+ 中英 i18n；采用 B | `deadLetter` 查询类型与 API 包装、`log/index.vue`、i18n；新增 `deadLetterReplay.guard.test.ts` 2 条静态守卫（含反例夹具） |
+| clippy `--tests` 存量告警 | `mailer_service.rs` 两处 `>= x + 1` 与重复 if 分支、`sys_tenant_service.rs` 两处 `>= x + 1` | 按建议收敛为 `>` 并合并无副作用分支，断言语义等价 | `cargo clippy --lib --tests -- -D warnings` EXIT=0 |
+
+#### 70.2 验证、静态审计与影响面
+
+- 后端定向/影响面：WebHook 服务 **43 passed**、docs **4 passed**、permission **61 passed**、oper_log 归类 **1 passed**、async_export **12 passed**，合计 **121 passed / 0 failed**（`_logs/b661_backend_targeted.log`）；形状锁 `webhook_retry_is_guarded_before_delivery` **1 passed**（`_logs/b661_backend_shape_lock.log`）；`cargo fmt --all -- --check`、`cargo clippy --lib --tests -- -D warnings`、`cargo build --offline` 均 **EXIT=0**。
+- 前端：`npm run typecheck` EXIT=0；受影响 5 个守卫文件 **42 passed**（含新增 `deadLetterReplay.guard.test.ts` 2 passed）；ESLint/Prettier/`npm run build:prod`/`check-perf-budget.mjs`（首屏 JS 447/480KB、CSS 36.7/40KB、全部 JS 1936.6/1950KB、单 chunk 258.1/300KB）/`check-vuetsc.mjs`（类型债 0）全部 EXIT=0（`_logs/b661_vue_checks.log`/`b661_vue_related_guards.log`）。
+- 隔离 HTTP 探针：独立 SQLite + 127.0.0.1:18096 后端 + 18097 收件桩，`_logs/b661_probe.py` **20/20 PASS**（`_logs/b661_http_probe.json`）：OpenAPI 426 paths / 481 operations / 517 schemas / 693 refs（悬空 0、operationId 唯一）、deadLetter 过滤、空参数归一、limit 0/201→400、export xlsx、批量重放计数 1/1/0/0、真实出站 1 次带 HMAC、父行 deadLetter=false/无 nextRetryTime、子行 retry 成功、二次重放 selected=0 且不重复出站；探针进程已停止，主库与 8080 零写入。
+- 静态矩阵：`_logs/b661_run_static.ps1` **39 节全部 EXIT=0**（OpenAPI 481/481/410 无文档 0、link 69/493/407/135 L0/L1/L2=0、view 152/152、metrics 53 族/58 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）；link 基线刷新原因：新增 1 路由 + 1 前端调用（routes 492→493、apis 406→407）。无 schema/迁移/新权限键/实体变更。
+
+#### 70.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b661_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（54s，EXIT=0；首跑 rustdoc 未解析链接已修复后复跑通过）；11 项手工守卫 `_logs/b661_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b661_static_audits.log` 39 节全部 EXIT=0（OpenAPI 481/481/410 债务 0、link 69/493/407/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
+- graphify `graphify update .` EXIT=0（`_logs/b661_graphify.log`：51160 nodes / 107485 edges / 1810 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b661_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后悬挂审计 `_logs/b661_dangling_post.log` EXIT=0（无新增）。三仓提交与 clean/gitlink 见本节末尾回填与 `_logs/b661_git_verify.log`。

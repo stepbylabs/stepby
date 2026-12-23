@@ -6,6 +6,17 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b661：WebHook 死信筛选/一键批量重放/导出贯通与父行接管清除死信态
+
+### 增强与验证：WebHook 死信治理闭环（无 schema/迁移/新权限键变更）
+
+- **死信筛选贯通（后端/前端）**：`WebHookLogQueryDto` 增加 `dead_letter: Option<bool>`，列表、同步导出、异步导出与导出预设解析统一按死信过滤；仓储 `find_page_filtered`/`find_all_filtered` 同判据并沿用 `tenant_scope`；前端推送记录页新增死信状态下拉（仅看死信/排除死信，clearable），中英 i18n 同步。
+- **一键批量重放死信（后端）**：新增 `POST /monitor/webHook/log/dead-letter/retry`（复用 `system:webHook:log:retry` 权限、入 PROTECTED_ROUTES 与 oper_log 归类），`WebHookDeadLetterReplayDto`（`hookId/eventType/beginTime/endTime/limit`，默认 50、上限 200，越界 400 + 中英错误文案）与 `DeadLetterReplayResult {selected,succeeded,failed,skipped}`；批量重放复用唯一人工重试实现 `retry_logs_report(ids, tid, only_dead_letter)`，写闸内二次确认死信态，已接管/截断/无 payload/并发 429 计 skipped；二次点击不重复出站。
+- **修复父行死信态残留缺陷（后端）**：手动重试/批量重放接管后调用 `mark_manual_takeover` 清空 `next_retry_time` 并置 `dead_letter=false`（原 `clear_next_retry` 只清排期导致 UI 仍显示死信、后续批量可能重复投递同一事件）；失败态由新建子行承接。新增后端单测 3 条与异步导出解析断言，更新形状锁指向唯一实现并断言 `retry_logs` 委托。
+- **前端入口与测试**：`replayWebHookDeadLetters` API/类型、推送记录页「重放死信」按钮（loading、确认与 `useRowActionGuard` 同步重入闸、结果计数与刷新）、中英文案；新增 `deadLetterReplay.guard.test.ts`（2 tests，含反例夹具）。
+- **存量 clippy 清理与验证**：收敛 `mailer_service.rs`/`sys_tenant_service.rs` 5 处 `--tests` clippy 告警（断言语义等价）。后端定向 **121 passed / 0 failed**（WebHook 43、docs 4、permission 61、oper_log 1、async_export 12）+ 形状锁 1 passed；`cargo fmt/clippy --lib --tests/build` 均 EXIT=0；前端 typecheck/42 守卫测试/ESLint/Prettier/build:prod/perf-budget（首屏 JS 447/480KB、CSS 36.7/40KB、全部 JS 1936.6/1950KB、单 chunk 258.1/300KB）/vue-tsc 类型债 0 全 EXIT=0；隔离 HTTP 探针 **20/20 PASS**（OpenAPI 426 paths / 481 operations / 517 schemas / 693 refs、真实出站 1 次带 HMAC、父行清死信、二次重放 selected=0 不出站）；静态矩阵 39 节全部 EXIT=0（OpenAPI 481/481/410 债务 0、link 69/493/407/135 基线刷新 1 路由 + 1 前端调用、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5）；主库与 8080 零写入；报告 `docs/optimization/admin-console-audit-2026-12-18-b661.md`、主台账 §70、`stepby-axum/docs/testing-guide.md` 同步。
+
+
 ## 2026-12-23 — b660：OpenAPI 历史欠账收敛——93 条无文档路径/113 handler 全量补齐、注解漏导出闭环与基线清零
 
 ### 增强与验证：OpenAPI 契约补全与运行时完整性闭环（无 schema/迁移/权限/前端变更）
