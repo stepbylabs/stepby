@@ -1,7 +1,42 @@
 {
-  "generatedAt": "2026-12-20T07:12:58Z",
+  "generatedAt": "2026-12-23T16:01:35Z",
   "repos": {
     "": [
+      {
+        "sha": "4682cf91c30e856d123b942b15de0e774da9aeb5",
+        "short": "4682cf9",
+        "date": "2026-11-22T00:49:39+08:00",
+        "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "1923a340a1896251ba5451bfd0078a7cf86b3d4b",
+        "short": "1923a34",
+        "date": "2026-12-19T00:16:26+08:00",
+        "subject": "docs(b627): nginx/helm proxy parity, audit ledger and changelog",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "3faf36da189a1de3d803f7cacaad35d7332a3eab",
+        "short": "3faf36d",
+        "date": "2026-11-23T10:30:01+08:00",
+        "subject": "On main: b275-verify-temp",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "5cb2b06567e11eb97174cfa206d449a7c499c091",
+        "short": "5cb2b06",
+        "date": "2026-12-15T16:35:02+08:00",
+        "subject": "docs(b489): record export request-body contract and dangling baseline",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "763af7e94e08b0b95a48a0029db3217d372d9e6d",
+        "short": "763af7e",
+        "date": "2026-12-19T11:51:06+08:00",
+        "subject": "docs(b636): archive lint-staged backup and refresh dangling baseline",
+        "ancestorOfHead": false
+      },
       {
         "sha": "57c01b3b41a1fd9d71d59ee2d50f149f7054729f",
         "short": "57c01b3",
@@ -14,13 +49,6 @@
         "short": "21c21c1",
         "date": "2026-12-19T15:10:26+08:00",
         "subject": "docs(b639): 参数配置异步导入与敏感值安全收口核查优化方案及三仓收尾",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "4682cf91c30e856d123b942b15de0e774da9aeb5",
-        "short": "4682cf9",
-        "date": "2026-11-22T00:49:39+08:00",
-        "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
         "ancestorOfHead": false
       },
       {
@@ -38,13 +66,6 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "1923a340a1896251ba5451bfd0078a7cf86b3d4b",
-        "short": "1923a34",
-        "date": "2026-12-19T00:16:26+08:00",
-        "subject": "docs(b627): nginx/helm proxy parity, audit ledger and changelog",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "47666688e0656dd2005172f5ec63222d5a846c6b",
         "short": "4766668",
         "date": "2026-12-15T07:32:38+08:00",
@@ -59,31 +80,10 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "3faf36da189a1de3d803f7cacaad35d7332a3eab",
-        "short": "3faf36d",
-        "date": "2026-11-23T10:30:01+08:00",
-        "subject": "On main: b275-verify-temp",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "b4f0132ba927e77f504f796822daa665387f5c1a",
         "short": "b4f0132",
         "date": "2026-12-15T07:32:38+08:00",
         "subject": "docs(b488): record OpenAPI operationId uniqueness and dangling baseline",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "5cb2b06567e11eb97174cfa206d449a7c499c091",
-        "short": "5cb2b06",
-        "date": "2026-12-15T16:35:02+08:00",
-        "subject": "docs(b489): record export request-body contract and dangling baseline",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "763af7e94e08b0b95a48a0029db3217d372d9e6d",
-        "short": "763af7e",
-        "date": "2026-12-19T11:51:06+08:00",
-        "subject": "docs(b636): archive lint-staged backup and refresh dangling baseline",
         "ancestorOfHead": false
       },
       {
@@ -517,6 +517,7 @@
         "dce23814616b1978172535d30e5b1b4896f41d2b",
         "dd01e5c6d507c404ec9a3c15ba47cb4575eaba81",
         "dd9f32ce498f68c07844cf7d53e176bb49e1ed1c",
+        "dee8293ea12b8817e5f219a10426754fc50c1c10",
         "df5e688541c15d649ce30b0983a50d8a3ad050f3",
         "e07185305dd42296a1283cacbdd2f257c9ffa83c",
         "e10883bec968ae0761bec2555886283d1de2409f",
@@ -1091,6 +1092,7 @@
     "7c9893003f1a06a3a90d8ed6a3d925e488ee6c61": "b652 提交 stepby-vue（4437309e218fb16ee7cfd2b017871e1277fc1473）时 lint-staged 留下的备份 7c9893003f1a06a3a90d8ed6a3d925e488ee6c61（WIP on main: 1779479）：git rev-parse 7c98930^{tree}=1b7d362c8ecaeb0d76c6de594098193949c37bd5 与提交后 HEAD^{tree} 逐字符相同，git diff --name-only 7c98930 4437309 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 5f98a17130f540c1c7f235ed0c2afeed33a24260 与本枚为父生成归档包装 7506233ca19c03ac7587a96c84a6f946fb287d6f，refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "777f4d8dd5512b173f1fbc91db28e5692a388c79": "b653 提交 stepby-vue（9d01e937d95e933637969b524bf36288b6de4477）时 lint-staged 留下的备份 777f4d8dd5512b173f1fbc91db28e5692a388c79（WIP on main: 4437309）：git rev-parse 777f4d8^{tree}=9870167968fc31efd3f05f685b70fd11ff81a67a 与提交后 HEAD^{tree}=9870167968fc31efd3f05f685b70fd11ff81a67a 逐字符相同，git diff --name-only 777f4d8 9d01e93 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 7506233ca19c03ac7587a96c84a6f946fb287d6f 与本枚为父生成归档包装 dec12d2adfc3d1d8e0b3902ef27e681b65a7bafa，refs/archive/lint-staged-backups 前移，rev-list（2410 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "e8eb504d2ce0e41fcddf9162a8e3211fce4f42b8": "b654 提交 stepby-vue（954f61b2bf8178b07ccba4093d438970f336ef76）时 lint-staged 留下的备份 e8eb504d2ce0e41fcddf9162a8e3211fce4f42b8（WIP on main: 9d01e937d95e933637969b524bf36288b6de4477）：git rev-parse e8eb504^{tree}=d7d46b66874e1c4b9f4bc56c53ea67c471757985 与提交后 HEAD^{tree}=d7d46b66874e1c4b9f4bc56c53ea67c471757985 逐字符相同，git diff --name-only e8eb504 954f61b 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip dec12d2adfc3d1d8e0b3902ef27e681b65a7bafa 与本枚为父生成归档包装 2eb2e0018efe65d9e01fd6c6d76380c932986a3d，refs/archive/lint-staged-backups 前移，rev-list（2414 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
-    "c71ec80612811bd9aa32e0204f1808edcc3fb6d4": "b655 提交 stepby-vue（8de145aecbfc6f9adcdfd41b9c29f80108c1212c）时 lint-staged 留下的备份 c71ec80612811bd9aa32e0204f1808edcc3fb6d4（WIP on main: 954f61b）：git rev-parse c71ec80612811bd9aa32e0204f1808edcc3fb6d4^{tree}=3376cf47c28a4be8985ec539f2a189a171374289 与提交后 HEAD^{tree}=3376cf47c28a4be8985ec539f2a189a171374289 逐字符相同，git diff --name-only 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 2eb2e0018efe65d9e01fd6c6d76380c932986a3d 与本枚为父生成归档包装 9bb6a71fc14a23119396078c32a97db3b5d4a617，refs/archive/lint-staged-backups 前移，rev-list（2418 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "c71ec80612811bd9aa32e0204f1808edcc3fb6d4": "b655 提交 stepby-vue（8de145aecbfc6f9adcdfd41b9c29f80108c1212c）时 lint-staged 留下的备份 c71ec80612811bd9aa32e0204f1808edcc3fb6d4（WIP on main: 954f61b）：git rev-parse c71ec80612811bd9aa32e0204f1808edcc3fb6d4^{tree}=3376cf47c28a4be8985ec539f2a189a171374289 与提交后 HEAD^{tree}=3376cf47c28a4be8985ec539f2a189a171374289 逐字符相同，git diff --name-only 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 2eb2e0018efe65d9e01fd6c6d76380c932986a3d 与本枚为父生成归档包装 9bb6a71fc14a23119396078c32a97db3b5d4a617，refs/archive/lint-staged-backups 前移，rev-list（2418 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "dee8293ea12b8817e5f219a10426754fc50c1c10": "b666 提交 stepby-vue（1c1e2d3346d3202ef3863bfe2528c1ea2b60b987）时 lint-staged 留下的备份 dee8293ea12b8817e5f219a10426754fc50c1c10（WIP on main: bc4d4485）：git rev-parse dee8293ea^{tree}=3423ac8e588af546a53688f7b4095cfa4ce8b96e 与提交后 HEAD^{tree}=3423ac8e588af546a53688f7b4095cfa4ce8b96e 逐字符相同，git diff --name-only dee8293ea 1c1e2d33 为 0 文件 ⇒ 备份未携带任何未提交内容；已以旧归档 tip 9bb6a71fc14a23119396078c32a97db3b5d4a617 与本枚为父生成归档包装 5401d333b2831c6b860537b95979f53a1743cf4b，refs/archive/lint-staged-backups 前移，rev-list（2425 枚）与 merge-base --is-ancestor 核对旧 tip、本枚均可达。"
   }
 }

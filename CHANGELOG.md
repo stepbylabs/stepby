@@ -17,7 +17,7 @@
 - **WebHook 评估结论**：b658/b661 已提供死信筛选、同步/异步导出、批量重放与按 `create_time` 的有界保留，已满足死信归档需求，本轮不新增 schema/配置/权限；评估结论登记于 b666 报告与主台账 §75。
 - **验证与边界**：后端 `sys_msg_send_log::tests` 4 passed、`b666` 3 passed、`docs::tests` 5 passed、`test_msg_log_perms` 1 passed、`export_columns` 4 passed；临时 Redis 容器下集成测试 `it_ret_msg_send_log_clean_expired` 与 `test_msg_send_log_lifecycle`（新增真实 HTTP 表单导出 xlsx 断言）各 1 passed；`cargo fmt --all -- --check`、clippy、build 均 EXIT=0；OpenAPI 审计 14 组 selftest + 本体 488/488/488/412 债务 0；前端 vitest 启动相关 10 passed、全量 eslint/typecheck/build 与 prettier 修改文件 EXIT=0；无 schema/迁移/权限键/菜单/路由表变更，主库与 8080 零写入，未触碰生产容器。运行态 deep-e2e 数据集、GitHub 远端 CI、真实外部 SMTP/IM/WebHook/Alertmanager 为未验证边界，不 mock。
 
-（收尾验证：静态矩阵 39 节全部 EXIT=0（link 基线 routes 494→495 对应新增导出路由）、文档门禁 PASS 7 / FAIL 0 / UNRUN 0、11 项手工守卫 EXIT=0、eol 三仓通过；Graphify 51465 nodes / 108202 edges / 1743 communities；悬挂审计提交前后均无新增。三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`、stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`、root `919c150d96fbe295320f579f798b331490b256f9` + 收尾哈希记录补提交；三仓 clean、stash 0、gitlink 一致。）
+（收尾验证：静态矩阵 39 节全部 EXIT=0（link 基线 routes 494→495 对应新增导出路由）、文档门禁 PASS 7 / FAIL 0 / UNRUN 0、11 项手工守卫 EXIT=0、eol 三仓通过；Graphify 51465 nodes / 108202 edges / 1743 communities；悬挂审计提交前无新增；提交后捕获的 lint-staged 备份 `dee8293e`（树哈希与 HEAD `1c1e2d33` 完全一致、diff 0 文件）已归档并入 `refs/archive/lint-staged-backups`（431 枚）并更新基线，复跑无新增。三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`、stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`、root `919c150d96fbe295320f579f798b331490b256f9` + 收尾哈希记录/归档基线补提交；三仓 clean、stash 0、gitlink 一致。）
 
 
 ## 2026-12-23 — b665：P1 全量回归处置 + P2 OpenAPI 响应契约二期、权限元数据与路径占位符归一

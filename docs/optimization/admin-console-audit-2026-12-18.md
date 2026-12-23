@@ -1587,6 +1587,6 @@
 #### 75.3 文档门禁、悬挂与三仓提交
 
 - 静态矩阵 **39 节全部 EXIT=0**（`_logs/b666_static_audits.log`）：OpenAPI 488/488/488/412 债务 0、link 69/495/407/135（新路由 `/system/msg/log/export` 使 routes 494→495，已刷新 `scripts/link-audit-baseline.json` 后 `--gate` PASS、selftest 71 类 OK）、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0；文档门禁 **PASS 7 / FAIL 0 / UNRUN 0**（`_logs/b666_gates_doc.log`）；11 项手工守卫全部 EXIT=0（`_logs/b666_manual_guards.log`）；`eol_discipline.py` 三仓行尾符合 `.gitattributes`；Graphify **51465 nodes / 108202 edges / 1743 communities**（`_logs/b666_graphify.log`，产物不入库）。
-- 悬挂审计：提交前 EXIT=0 合计 20 枚与基线一致无新增（stepby-vue archived 430 枚逐枚核对通过），提交后复跑无新增（`_logs/b666_dangling_pre.log`、`b666_dangling_post.log`）。
-- 三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`；stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`；root 文档/脚本/子模块指针提交 `919c150d96fbe295320f579f798b331490b256f9` + 收尾哈希记录补提交（三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致，核验见 `_logs/b666_git_verify.log`）。
+- 悬挂审计：提交前 EXIT=0 合计 20 枚与基线一致无新增（stepby-vue archived 430 枚逐枚核对通过）；提交后首跑捕获 lint-staged 备份 `dee8293e`（树哈希与 HEAD `1c1e2d33` 逐字符相同、diff 0 文件），已归档为 `5401d333` 并入 `refs/archive/lint-staged-backups`（431 枚）并更新基线，复跑 EXIT=0 无新增（`_logs/b666_dangling_pre.log`、`b666_dangling_update.log`、`b666_dangling_post.log`）。
+- 三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`；stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`；root 文档/脚本/子模块指针提交 `919c150d96fbe295320f579f798b331490b256f9` + 收尾哈希记录/归档基线补提交（三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致，核验见 `_logs/b666_git_verify.log`）。
 - 未验证边界：无 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright npm 模块，运行态 deep-e2e 数据集未刷新、未 mock；GitHub 远端 CI workflow 尚未实际触发；真实外部 SMTP/IM/WebHook/Alertmanager 未联调；b653 pending 窗口时序保持原登记边界。
