@@ -112,7 +112,7 @@
 - 11 项手工守卫：`_logs/b664_run_guards.ps1`（`md_table_guard`、`doc_heading_guard`、`eol_discipline`、`doc_entry_glue_scan --gate`、`doc_dup_guard --gate`、`doc_num_guard`、`n_claim_check`、`n_ref_check --gate`、`md_surface --consistency`、`doc_baseline_check --gate`、`doc_delta_guard`）**全部 EXIT=0**（`_logs/b664_manual_guards.log`）。
 - Graphify：`graphify update .` **EXIT=0**（`_logs/b664_graphify.log`：**51338 nodes / 107858 edges / 1740 communities**，产物不入库）。
 - 悬挂审计：提交前 `python scripts/dangling_audit.py` **EXIT=0**（`_logs/b664_dangling_pre.log`：合计 20 枚与基线一致无新增，stepby-vue archived 430 枚逐枚核对通过）；提交后 `_logs/b664_dangling_post.log` 无新增。
-- 三仓提交：stepby-axum **`90920e9465bbf23b87710a8e726359fddba2bb3a`**（`docs/testing-guide.md`，1 file）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 提交见 `_logs/b664_git_verify.log` 与主台账 §73.3（含本报告、主台账 §73、`CHANGELOG.md`、`AGENTS.md`、`TESTING.md`、`deploy/README.md`、`.github/workflows/ci.yml`、`scripts/ci_gate_coverage_guard.py`、`scripts/ci_zero_config_write_smoke.py`、`scripts/run-gates.py`、`scripts/recovery_gap.py`、`stepby-axum` gitlink）+ 收尾记录补提交；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致。
+- 三仓提交：stepby-axum **`90920e9465bbf23b87710a8e726359fddba2bb3a`**（`docs/testing-guide.md`，1 file）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 提交 **`1c19d264e4052d21aaa42ae69f4ed0989af5d58a`**（12 files：本报告、主台账 §73、`CHANGELOG.md`、`AGENTS.md`、`TESTING.md`、`deploy/README.md`、`.github/workflows/ci.yml`、`scripts/ci_gate_coverage_guard.py`、`scripts/ci_zero_config_write_smoke.py`、`scripts/run-gates.py`、`scripts/recovery_gap.py`、`stepby-axum` gitlink）+ 本收尾记录补提交（最终 HEAD 见 `_logs/b664_git_verify.log`）；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致。
 
 ## 7. 结论与后续优先级建议
 
