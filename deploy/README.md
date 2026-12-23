@@ -1039,6 +1039,20 @@ b90 扩员的三个口径值得单独说明：
     `StepbyNotifyChannelDeadLetter`（15m 新增死信）。health 为 0 但无流量时不虚报；
     低流量失败率由 >0.05/s 门槛过滤，排障先看 `/health`、`stepby_outbound_requests_total`
     与对应渠道配置/凭据/网络。
+  - **站内告警规则联动（b667，“自动重试 → 死信 → 告警”闭环）**：`sys_alert_rule.metric`
+    新增 3 项（进程内口径，重启清零），与上列通知渠道族同源、可在「监控 → 告警规则」直接配置：
+    - `notify_failed_5m`：近 5 分钟通知渠道投递失败次数（`record_notify_channel_delivery(_, false)`
+      单点写近期事件窗口，覆盖 SMTP/短信/IM/WebHook 全部渠道）；
+    - `notify_dead_letter_5m`：近 5 分钟通知渠道死信/重试耗尽终态次数（WebHook 死信 +
+      消息重试达上限 `status='1'`；口径与 `stepby_notify_channel_dead_letters_total` 一致，
+      不含租户门禁跳过 / “未启用”停重试）；
+    - `notify_consecutive_failures`：当前全部通知渠道中的**最大**连续失败次数（单渠道成功只归零该渠道）。
+    - 推荐规则组合：死信 `notify_dead_letter_5m gt 0`（静默 30m，挂站内信/邮件渠道与告警模板）——
+      失败自动重试耗尽即记死信事件，下一轮告警评估（每分钟）claim-fire → 站内信/邮件通知 +
+      `alert.triggered` WebHook 事件（payload 含 `metric`/`value`/`threshold`/`notifyStatus`）；
+      渠道持续失败 `notify_consecutive_failures ge 3`（静默 10m）；失败量 `notify_failed_5m gt 5`（静默 10m）。
+      静默期内重复评估返回 `fired=false` 且不重复通知；重启后窗口归零，持续失败会重新累积并再次触发。
+      与 Prometheus 规则互补：PromQL 规则面向外部监控栈，本组面向站内告警规则/站内信/`alert.triggered` 事件。
 - Alertmanager 入站 webhook（`src/service/alertmanager_service.rs`，b662/b663）：
   `stepby_alertmanager_webhook_events_total{outcome}` 记录入站 receiver 结局，`outcome` 为固定枚举
   `accepted|sent|duplicate|ignored|queued|send_failed|rejected|store_error|misconfigured|other`

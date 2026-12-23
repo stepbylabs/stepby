@@ -6,6 +6,19 @@
 ## [Unreleased]
 
 
+## 2026-12-24 — b667：P2 通知渠道生产化闭环——通知失败/死信/连续失败接入站内告警规则引擎
+
+### 增强与验证：“自动重试 → 死信 → 告警”闭环（无 schema/迁移/权限/路由变更）
+
+- **近期事件窗口（axum `observability/metrics.rs`）**：新增常量 `RECENT_EVENT_NOTIFY_FAILED="notify_channel_failed"` 与 `RECENT_EVENT_NOTIFY_DEAD_LETTER="notify_channel_dead_letter"`（`recent_events` 注释列出全部 6 个键）；`record_notify_channel_delivery(_, false)` 与 `record_notify_channel_dead_letter` 两个单点函数在既有累计 counter/健康状态之外追加写近期事件窗口——失败埋点已在单点收敛，自动覆盖 `mailer_service`（email 2 处）、`sys_msg_service::dispatch`、`sys_web_hook_service::record_webhook_outcome` 与 3 处死信来源（WebHook 首次即死信/自动重试耗尽、消息重试达上限终态）；新增 `notify_channel_max_consecutive_failures()`（全渠道最大连续失败，单渠道成功只归零该渠道）。单测 `b667_notify_failures_and_dead_letters_feed_recent_event_windows` 覆盖成功不计失败窗口、两键隔离、死信窗口与 counter 同步、跨渠道 max。
+- **3 项站内告警指标（axum `service/sys_alert_service.rs`）**：`AlertMetric` 追加 `NotifyFailed5m`（`notify_failed_5m`，5min 投递失败次数，300s 窗口）、`NotifyDeadLetter5m`（`notify_dead_letter_5m`，5min 死信/重试耗尽终态次数，300s 窗口）、`NotifyConsecutiveFailures`（`notify_consecutive_failures`，全渠道最大连续失败次数）；`ALL: [Self; 14]`（既有 11 项顺序不变）、`as_str`/`metric_value` 同步实现并补文档注释；单测 `notify_alert_metrics_read_real_notify_failure_and_dead_letter_sources`（全局注册表真实增量 + 形状锁钉住分别读取 `RECENT_EVENT_NOTIFY_FAILED` / `RECENT_EVENT_NOTIFY_DEAD_LETTER` / `notify_channel_max_consecutive_failures()` + `AlertMetric::parse` 接受三值）。复用现有规则引擎的评估/claim-fire/静默期/站内信通知/`alert.triggered` WebHook 事件联动，不新增 schema/权限/路由，不 seed 默认规则。
+- **实体/前端/文档同步（axum/vue/root）**：`entity/sys_alert_rule.rs` 注释枚举补 3 项并 `cargo run --offline --bin export_ts` 重导 89 类型（`SysAlertRule.ts` 仅注释两行变化）；`stepby-vue` 告警规则页 `metricOptions` +3、zh-CN/en-US `monitor.ts` `alert.metric.*` +3（`frontend_options_match_backend_allowlist` 锁住 14 项双向一致）；`deploy/README.md` 新增「站内告警规则联动（b667）」段（3 指标读法/口径边界/推荐规则组合：死信 `notify_dead_letter_5m gt 0` 静默 30m、连续失败 `notify_consecutive_failures ge 3` 静默 10m、失败量 `notify_failed_5m gt 5` 静默 10m；与 `stepby-notify` PromQL 规则互补）；报告 `docs/optimization/admin-console-audit-2026-12-18-b667.md`、主台账 §76、`stepby-axum/docs/testing-guide.md` 同步。
+- **验证与边界**：后端定向 `sys_alert_service::tests` 17 passed / `observability::metrics::tests` 14 passed；`cargo fmt --all -- --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --bin stepby-axum` 均 EXIT=0；隔离运行态探针 `stepby-axum/scripts/verify_b667_notify_deadletter_alert_smoke.py`（`_logs/b667_probe_prep.py` 准备隔离库/本地 CA/STARTTLS SMTP 桩/库侧平台 WebHook，独立端口 18094/18032/18096）**36/36 PASS**：真实 SMTP RCPT 550 拒收 → `notify_failed_5m` 触发 → 站内信 + 签名 `alert.triggered` WebHook；人工重试 3 次耗尽（`status='1', retry_count=3`）→ `notify_dead_letter_5m` 触发；连续失败 4 次 → `notify_consecutive_failures` 触发；静默期无重复通知；`/metrics` email failed=4/dead=1/consec=4 且无收件人/secret 泄漏；SMTP STARTTLS 升级可见；后端日志无 panic/无 JWT secret；前端定向 vitest 3 files / 58 tests passed、`typecheck` EXIT=0；静态矩阵 39 节全部 EXIT=0（OpenAPI 488/488/488/412、metrics 54 族/未说明 0、link 69/495/407/135、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0、ts_export 89/89/89/89）；文档门禁 PASS 7 / FAIL 0 / UNRUN 0；11 项手工守卫 EXIT=0；Graphify 51515 nodes / 108322 edges / 1784 communities；悬挂审计提交前无新增（20 枚与基线一致）。无 schema/迁移/权限键/菜单/路由注册表变更，主库与 8080 零写入，未触碰生产容器；P1 运行态 deep-e2e 数据集（缺 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS`、Playwright 模块、`helm`）、GitHub 远端 CI 与真实外部 SMTP/IM/WebHook/Alertmanager 为未验证边界，不 mock。
+
+
+（收尾验证：静态矩阵 39 节全部 EXIT=0（OpenAPI 488/488/488/412、metrics 54 族/未说明 0、link 69/495/407/135、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0、ts_export 89/89/89/89、probe_path/py_console 通过）；文档门禁 PASS 7 / FAIL 0 / UNRUN 0；11 项手工守卫 EXIT=0；Graphify 51515 nodes / 108322 edges / 1784 communities；悬挂审计提交前无新增（合计 20 枚与基线一致），提交后 lint-staged 备份提交已归档并入 `refs/archive/lint-staged-backups` 与基线、复跑无新增。三仓提交：stepby-axum `10d19f4c73253ed35d29ec90f709d8244de3c9f8`、stepby-vue `82c46fe29267807b5463ac77671042f2bedcdef7`、root `<ROOT_SHA>` + 收尾哈希记录补提交；三仓 clean、stash 0、gitlink 与子仓 HEAD 一致。）
+
+
 ## 2026-12-23 — b666：P2 存量质量债——消息发送记录终态清理、待重试保护与死信导出
 
 ### 修复与增强：消息渠道旧数据清理策略与死信归档
