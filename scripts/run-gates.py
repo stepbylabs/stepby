@@ -1883,6 +1883,10 @@ GATES: list[tuple[str, str, list[str], str | None]] = [
     # cargo 命令（fetch/clippy/test/build/run）必须带 --locked，合成双向 + 真树采集面。
     ("cilocksynth", REPO, ["{py}", "scripts/ci_lockfile_guard.py", "--selftest"], "py"),
     ("cilock",          REPO, ["{py}", "scripts/ci_lockfile_guard.py"], "py"),
+    # b664：CI 静态门禁覆盖守卫（GATES 脚本门禁 × ci.yml 逐条对账：脚本 basename + 旗标同现，
+    # 仅 live-db/浏览器/未提交 diff 等逐条理由豁免；selftest 合成双向 + 真树本体成对在册）。
+    ("cigatecoveragesynth", REPO, ["{py}", "scripts/ci_gate_coverage_guard.py", "--selftest"], "py"),
+    ("cigatecoverage",      REPO, ["{py}", "scripts/ci_gate_coverage_guard.py"], "py"),
     # b281：清理脚本的 `--apply` 无时间窗时会无备份删光 uploads/<tenant>/ 真实附件。
     # 自检常驻钉住"无窗必红 / 带窗正控绿"这条 fail-closed 判据没被回退；脚本内新增
     # `--selftest` 却不在这里登记载体 ⇒ carrier_gaps 判 FATAL「自检永远不被执行」。

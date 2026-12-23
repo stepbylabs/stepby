@@ -6,6 +6,20 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b664：发布级 CI 流水线固化——GATES×CI 覆盖守卫、离线静态/Helm/Graphify/悬挂审计与零配置独立写链路探针
+
+### 增强与验证：发布级 CI 门禁全量接线（无业务源码/schema/权限/前端改动）
+
+- **GATES × CI 覆盖守卫（root 新增）**：新增 `scripts/ci_gate_coverage_guard.py`，AST 解析 `run-gates.py` 的 `GATES` 脚本门禁（127 条），要求 `.github/workflows/ci.yml` 同行出现脚本 basename 与全部旗标（selftest 行不得冒充无旗标本体），15 条 live DB/浏览器运行态/未提交 diff/外部日志门禁逐条理由豁免并校验豁免活性；校验 11 条关键载体（PyYAML 安装、覆盖守卫自检+本体、dangling 自检+本体、`graphify update .`、独立写链路探针、checkout/lockfile 守卫）与采集面下限（≥120 条脚本门禁）；`--selftest` 11 条双向；成对注册进 GATES（132→134 把），同步 `AGENTS.md`/`TESTING.md` 条数。
+- **ci.yml 离线静态/文档/前端门禁补齐（root）**：doc-gates 安装 `scripts/requirements.txt`（PyYAML）并补齐 `md_fence`、`doc_delta_guard --selftest`、`doc_num_guard`、`dialect_audit --gate`、`sensitive_route_audit`、`config_structure_audit --gate`、`probe_path_audit --selftest`、`eol_discipline`、`metrics_doc_coverage`、`openapi_route_audit`、`perm_key_audit`、`recovery_gap --gate --strict-docs`、`n_ref_check --gate`、`libtest_diff`/`exe_diff_regions` selftest、`view_reachability_selftest`、`link-audit` selftest+`--gate`、`e2e_skip_anchor_audit` selftest+body、`cleanup-orphan-uploads --selftest`、`helm_values_audit --gate`、`helm_render_matrix` selftest+body、`helm_nginx_conf_render_check` selftest+body、`main-feature-diff.mjs --selftest`；frontend 用 `check-vuetsc.mjs`（活性探针+棘轮）替换裸 `vue-tsc` 并接入 `prettier_ratchet.py` selftest/本体。
+- **历史审计与 Graphify 进 CI（root）**：新增 `repo-history` job，三仓 checkout `fetch-depth: 0`，运行 `dangling_audit.py --selftest`+本体，安装固定 `graphifyy[all]==0.9.131` 后 `graphify update .` 并断言 `graphify-out/graph.json` 非空；YAML 解析 9 jobs OK。
+- **零配置独立写链路探针（root 新增）**：新增 `scripts/ci_zero_config_write_smoke.py`，在临时目录零配置启动独立 SQLite 后端（默认 18083），仅临时库关闭验证码（`sys_config` + `sys_shared_kv`），重启后真实 HTTP 执行 `stepby-axum/scripts/verify_b652_write_smoke.py`，断言退出码 0、`SUMMARY passed=total` 且 total≥54，finally 清理临时目录/进程；cold-start job 接入。本地 **54/54 PASS**、`WRITE_SMOKE_PASS`；b653 新库 57/62 的 5 项 pending 窗口时序问题不纳入 CI、不改写/不 mock。主库与 8080 零写入。
+- **夹具悬挂误报修复（root）**：`recovery_gap.py::SELF_SOURCE_SKIP` 登记 `scripts/ci_gate_coverage_guard.py`（自检合成夹具路径 `scripts/good.py`/`scripts/live.py`），`recovery_gap --gate --strict-docs` 阻断 0 / 未定性 0（46 条已定性），selftest 34 组。
+- **验证与收尾**：覆盖守卫 selftest 11 条双向 + 本体 127 条/豁免 15；checkout/lockfile 守卫、PyYAML 9 jobs、run-gates count 134/selftest 89 条、doc_baseline_check、py_console（104 .py）、eol 三仓、全部缺失离线门禁、helm 渲染/nginx、静态矩阵 39 节全部 EXIT=0（OpenAPI 无文档 0、link 69/494/407/135、metrics 54 族/59 token、db_state CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）；无业务源码/schema/迁移/权限键/路由/前端产品改动；GitHub 远端 workflow 本次未实际触发、浏览器运行态/真实外部服务为未验证边界；报告 `docs/optimization/admin-console-audit-2026-12-18-b664.md`、主台账 §73、`deploy/README.md`、`stepby-axum/docs/testing-guide.md` 同步。
+
+（收尾门禁/Graphify/悬挂/提交哈希见 b664 报告 §6：文档门禁 PASS 7 / FAIL 0 / UNRUN 0，11 项手工守卫全 EXIT=0，静态矩阵 39/39 EXIT=0；Graphify 51338 nodes / 107858 edges / 1740 communities。）
+
+
 ## 2026-12-23 — b663：Alertmanager 有序多路由规则、恢复通知 seed 模板与 fail-closed 路由级解析
 
 ### 增强与验证：Alertmanager 路由模板增强（无 schema 迁移/新权限键/前端变更）

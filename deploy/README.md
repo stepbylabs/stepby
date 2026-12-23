@@ -1097,3 +1097,6 @@ b90 扩员的三个口径值得单独说明：
       （不得长期 `SKIPPED` 掩盖"其实没配"），再确认 `externalStatus` 与自身依赖事实相符；
       **压测或让 LB 高频抓取前先看 `probe_cache_ttl_secs`**（缓存 + 轮次互斥失效时探活会放大成对依赖的攻击流量），
       并核对 `stepby_outbound_requests_total{component="probe:…"}` 增速 ≈ 缓存档位下的轮次速率，而非 QPS。
+
+**发布级 CI 门禁（b664）**：`.github/workflows/ci.yml` 现固定包含 9 个 job（backend/frontend/compose-config/migration-matrix/tenant-guard/doc-gates/repo-history/security/cold-start）：
+doc-gates 安装 `scripts/requirements.txt` 后运行静态审计矩阵/文档/手工守卫/Helm 渲染与 nginx 模板校验；frontend 以 `stepby-vue/scripts/check-vuetsc.mjs`（活性探针 + 逐文件棘轮）代替裸 `vue-tsc` 并运行 `scripts/prettier_ratchet.py`；repo-history 以三仓 `fetch-depth: 0` 运行 `dangling_audit.py --selftest`+本体与 `graphifyy[all]==0.9.131` 的 `graphify update .`；cold-start 运行 `scripts/ci_zero_config_write_smoke.py`（临时独立 SQLite + 真实 HTTP b652 54 项写链路）。`scripts/ci_gate_coverage_guard.py` 按 `run-gates.py` GATES（现 134 把，其中 127 条脚本门禁）逐条对账 CI 载体（脚本 basename + 全部旗标同现），15 条依赖 live DB/浏览器运行态/未提交 diff/外部日志的门禁带逐条理由豁免；新增门禁若未接 CI 且未豁免会当场判红。live DB/浏览器运行态/真实外部服务不在 PR CI 内 mock，须在受控运行态环境实测。

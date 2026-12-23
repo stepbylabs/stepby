@@ -1507,3 +1507,27 @@
 
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b663_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（EXIT=0，7 把全绿）；11 项手工守卫 `_logs/b663_run_guards.ps1` 全部 EXIT=0（首跑 `eol_discipline` 报主台账混用 LF/CRLF，归一为 LF 后复跑通过）；静态矩阵 `_logs/b663_run_static.ps1` 39 节全部 EXIT=0（OpenAPI 482/482/411、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
 - graphify `graphify update .` EXIT=0（`_logs/b663_graphify.log`：51296 nodes / 107750 edges / 1775 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b663_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；三仓提交：stepby-axum `aaeb8749b2d6f18159613f25e1c00947fee04910`、stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）、root 文档提交 `8da9e94e79449ab675b450906af9a71255f6f475` + 本收尾记录补提交（最终 HEAD 与 clean/gitlink/stash 核验见 `_logs/b663_git_verify.log`）。
+
+### 73. b664 发布级 CI 流水线固化——GATES×CI 覆盖守卫、离线静态/Helm/Graphify/悬挂审计与零配置独立写链路探针（2026-12-23）
+
+#### 73.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| GATES 与 CI 覆盖漂移 | `run-gates.py` GATES 125 条脚本门禁中大量只在本地 `_logs` 手工跑；`ci.yml` 仅部分脚本，且部分只跑 `--selftest` 不跑本体 | A 全塞 CI（live DB/浏览器/未提交 diff 门禁常红）vs B 逐条点名补（下批仍漏）vs C AST 解析 GATES 对账 CI 载体（脚本 basename + 全部旗标同现，selftest 行不得冒充本体，逐条理由豁免 + 关键载体 + 采集面下限）；采用 C | 新增 `scripts/ci_gate_coverage_guard.py`（125→127 条全覆盖、15 条豁免带理由、`--selftest` 11 条双向）；成对注册进 `run-gates.py` GATES（132→134 把），同步 `AGENTS.md`/`TESTING.md` 条数；首跑 `run-gates.py --selftest` 因新脚本未登记报“真实清单当前无缺口”，登记后 89 条双向全绿 |
+| doc-gates 缺依赖与离线静态门禁 | 未安装 `scripts/requirements.txt`（PyYAML）导致 Helm 脚本裸栈退出；`md_fence`/`doc_delta_guard --selftest`/`doc_num_guard`/`dialect_audit --gate`/`sensitive_route_audit`/`config_structure_audit --gate`/`probe_path_audit --selftest`/`eol_discipline`/`metrics_doc_coverage`/`openapi_route_audit`/`perm_key_audit`/`recovery_gap --gate --strict-docs`/`n_ref_check --gate`/`libtest_diff`/`exe_diff_regions`/`view_reachability_selftest`/`link-audit`/`e2e_skip_anchor_audit`/`cleanup-orphan-uploads --selftest`/`helm_values_audit --gate`/`helm_render_matrix`/`helm_nginx_conf_render_check`/`main-feature-diff --selftest` 未接线 | 全部补齐且 selftest 先于本体；缺失本体不得用 selftest 替代；本地逐条复跑全 EXIT=0 | `ci.yml` doc-gates 增 `pip install -r scripts/requirements.txt` 与上述全部门禁；PyYAML 解析 OK（9 jobs：backend/frontend/compose-config/migration-matrix/tenant-guard/doc-gates/repo-history/security/cold-start） |
+| 前端类型/格式门禁形状弱 | 裸 `npx vue-tsc --noEmit` 在类型面塌陷时静默 0 错；prettier ratchet 未进 CI | 改用既有 `check-vuetsc.mjs`（已知必错探针活性 + 逐文件棘轮）selftest/本体与 `prettier_ratchet.py` selftest/本体 | `ci.yml` frontend 更新；本地 selftest 41 条/本体 0 债、prettier 26 条/1106 tracked 0 不合规 |
+| 历史审计与 Graphify 未进 CI | 悬挂提交/图结构漂移只在本地收尾被检查 | 新增 `repo-history` job：三仓 checkout `fetch-depth: 0`、安装 requirements、`dangling_audit.py --selftest`+本体；`pip install graphifyy[all]==0.9.131` 后 `graphify update .` 并断言 `graphify-out/graph.json` 非空 | `ci.yml` 新增 `repo-history`；本地 dangling selftest 45 双向/本体、graphify update 实测通过 |
+| CI 无独立写链路冒烟 | cold-start 仅测零配置启动 `/health` | 新增 `scripts/ci_zero_config_write_smoke.py`：临时目录零配置独立 SQLite 启动（默认 18083）→ 停止后仅临时库关验证码（`sys_config` + `sys_shared_kv`）→ 重启并真实 HTTP 跑 `verify_b652_write_smoke.py`，断言退出码 0、`SUMMARY passed=total` 且 total≥54，finally 清理；b653 新库 57/62 的 5 项 pending 窗口时序失败不纳入 CI、不 mock/不造假 | cold-start 增根仓 checkout + Setup Python + 探针；本地 `SUMMARY passed=54/54`、`WRITE_SMOKE_PASS`；主库与 8080 零触碰 |
+| 自检夹具被当悬挂引用 | `ci_gate_coverage_guard.py` 自检用 `scripts/good.py`/`scripts/live.py` 合成夹具，被 `recovery_gap --strict-docs` 报 2 条未定性 | 按同族判据工具口径登记 `recovery_gap.py::SELF_SOURCE_SKIP` 并写明理由，不改扫描器 | 首跑报 2 条未定性，登记后 `recovery_gap --gate --strict-docs` 阻断 0 / 未定性 0（46 条已定性）；selftest 34 组 |
+
+#### 73.2 验证、静态审计与影响面
+
+- CI 覆盖/结构/依赖：`ci_gate_coverage_guard.py --selftest`（11 条双向）+ 本体（127 条 / 豁免 15）EXIT=0；`ci_checkout_guard.py`、`ci_lockfile_guard.py`（8 条 cargo `--locked`）自检/本体全 EXIT=0；PyYAML `safe_load` 9 jobs OK；`run-gates.py --count` 134、selftest 89 条双向；`doc_baseline_check --gate` 一致；`py_console_discipline` 作用域 104 个 .py 零违规；`eol_discipline` 三仓全绿。
+- 独立写链路：`scripts/ci_zero_config_write_smoke.py` **54/54 PASS**（`_logs/b664_ci_write_smoke.log`）：临时 SQLite 零配置初始化、仅临时库关验证码、重启后真实 HTTP 执行 b652 54 项断言；b653 新库先行 **57/62**（5 项 pending 窗口时序问题，保持边界不接 CI）。
+- 缺失离线门禁与静态矩阵：doc-gates 补齐项本地全 EXIT=0（metrics 54 族/59 token 未说明 0、link 69/494/407/135 L0/L1/L2=0、recovery_gap 未定性 0、helm 渲染 11 形态 OK、nginx -t 通过、check-vuetsc 0 债、prettier 1106 tracked 0 不合规、dangling 45 双向等）；`_logs/b664_run_static.ps1` **39 节全部 EXIT=0**（config_parity 206/1、OpenAPI 无文档 0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5）。无 schema 迁移/新权限键/路由/前端产品变更；stepby-axum、stepby-vue 仅测试口径文档同步（vue 无 diff），主库与 8080 零写入。
+
+#### 73.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b664_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（135s，EXIT=0，7 把全绿）；11 项手工守卫 `_logs/b664_run_guards.ps1` 全部 EXIT=0（`_logs/b664_manual_guards.log`）；静态矩阵 `_logs/b664_run_static.ps1` 39 节全部 EXIT=0（OpenAPI 无文档 0、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
+- graphify `graphify update .` EXIT=0（`_logs/b664_graphify.log`：51338 nodes / 107858 edges / 1740 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b664_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后 `_logs/b664_dangling_post.log` 无新增；三仓提交：stepby-axum `90920e9465bbf23b87710a8e726359fddba2bb3a`（`docs/testing-guide.md`）、stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）、root 文档/脚本提交与收尾记录补提交（最终 HEAD 与 clean/gitlink/stash 核验见 `_logs/b664_git_verify.log`）。

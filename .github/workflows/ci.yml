@@ -148,11 +148,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Type check (vue-tsc)
-        run: npx vue-tsc --noEmit
+      # vue-tsc 活性 + 逐文件棘轮门禁：先用已知必错探针证明类型面活着，再对账错误条数只许降；
+      # 不再裸跑 `npx vue-tsc --noEmit`（遮蔽回归时它会静静报 0 错）。
+      - name: Type check gate selftest (vue-tsc activity + ratchet)
+        run: node scripts/check-vuetsc.mjs --selftest
+
+      - name: Type check gate (vue-tsc activity + ratchet)
+        run: node scripts/check-vuetsc.mjs
 
       - name: Lint
         run: npm run lint
+
+      - name: Prettier ratchet selftest
+        working-directory: .
+        run: python3 scripts/prettier_ratchet.py --selftest
+
+      - name: Prettier ratchet (stepby-vue/src 不合规文件只许降)
+        working-directory: .
+        run: python3 scripts/prettier_ratchet.py
 
       - name: Test
         run: npm run test:run
@@ -441,6 +454,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      # b664：helm 门禁（helm_values_audit / helm_render_matrix / nginx render check）
+      # 依赖 PyYAML；此前 CI 未安装 requirements.txt，靠 runner 偶发预装是假绿/假红。
+      - name: Install gate Python dependencies
+        run: python -m pip install -r scripts/requirements.txt
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -458,6 +476,14 @@ jobs:
         run: |
           python scripts/ci_checkout_guard.py
           python scripts/ci_lockfile_guard.py
+
+      # b664：本地 GATES 电池 × ci.yml 覆盖守卫。任何 GATES 门禁缺席 CI 或只有 selftest
+      # 没有本体/旗标不一致 ⇒ 红；LIVE_DB/浏览器/未提交 diff 类门禁必须逐条豁免并写理由。
+      - name: CI gate coverage guard selftest (GATES × ci.yml 双向)
+        run: python scripts/ci_gate_coverage_guard.py --selftest
+
+      - name: CI gate coverage guard (GATES 脚本门禁全部有 CI 载体或显式豁免)
+        run: python scripts/ci_gate_coverage_guard.py
 
       # 判据自检必须**先于**本体跑：本体绿而自检红 = 判据坏了（看不见问题的那种绿）
       # b79：汇总器自己也得有锁——原来它按 `rc == 1` 计 FAIL，clippy 退出 101 时标签写着
@@ -775,6 +801,153 @@ jobs:
       - name: timezone column audit selftest (落库时间口径逐列分类的双向判据)
         run: python scripts/tz_column_audit.py --selftest
 
+      # ==================== b664：GATES 静态矩阵/手工守卫离线门禁补齐 ====================
+      # 以下每把脚本都已在 `scripts/run-gates.py` 的 GATES 中登记；此前只在本地手工跑
+      # 或只跑 selftest 不跑本体。覆盖守卫 `ci_gate_coverage_guard.py` 钉住「GATES 新增门禁
+      # 必须同步 CI 或显式豁免」，本段即其真实载体。
+      - name: Markdown fence selftest (md_table/heading 共享围栏状态机)
+        run: python scripts/md_fence.py --selftest
+
+      - name: doc delta guard selftest (删除侧标题必须仍在新增侧)
+        run: python scripts/doc_delta_guard.py --selftest
+
+      - name: manual doc number guard selftest + body (手册数字与代码事实一致)
+        run: |
+          python scripts/doc_num_guard.py --selftest
+          python scripts/doc_num_guard.py
+
+      - name: dialect audit body (方言专属 SQL 必须按 backend 分支)
+        run: python scripts/dialect_audit.py --gate
+
+      - name: sensitive route audit body (敏感写端点自有档位)
+        run: python scripts/sensitive_route_audit.py
+
+      - name: config structure audit body (结构自洽无 FINDING)
+        run: python scripts/config_structure_audit.py --gate
+
+      - name: probe path audit selftest
+        run: python scripts/probe_path_audit.py --selftest
+
+      - name: eol discipline selftest + body (三仓行尾与 .gitattributes 一致)
+        run: |
+          python scripts/eol_discipline.py --selftest
+          python scripts/eol_discipline.py
+
+      - name: metrics doc coverage selftest + body (指标族均在 deploy README 说明)
+        run: |
+          python scripts/metrics_doc_coverage.py --selftest
+          python scripts/metrics_doc_coverage.py
+
+      - name: OpenAPI route audit selftest + body (文档×注解×运行路由三段对账)
+        run: |
+          python scripts/openapi_route_audit.py --selftest
+          python scripts/openapi_route_audit.py
+
+      - name: permission key audit selftest + body (前端权限键×后端有效发放点)
+        run: |
+          python scripts/perm_key_audit.py --selftest
+          python scripts/perm_key_audit.py
+
+      - name: recovery gap selftest + body (恢复完整度基线缺失/代码级悬挂零容忍)
+        run: |
+          python scripts/recovery_gap.py --selftest
+          python scripts/recovery_gap.py --gate --strict-docs
+
+      - name: n-ref check selftest + body (N 项引用全部有载体)
+        run: |
+          python scripts/n_ref_check.py --selftest
+          python scripts/n_ref_check.py --gate
+
+      - name: test diff helpers selftest (libtest 用例名 / 可执行差异区域)
+        run: |
+          python scripts/libtest_diff.py --selftest
+          python scripts/exe_diff_regions.py --selftest
+
+      - name: view reachability selftest (孤儿视图/断链菜单双向夹具)
+        run: python scripts/view_reachability_selftest.py
+
+      - name: link audit selftest + body (前端→路由→API→表全链路对账)
+        run: |
+          node scripts/verify/link-audit.mjs --selftest
+          node scripts/verify/link-audit.mjs --gate
+
+      - name: skip anchor audit selftest + body (SKIP 基线锚点活性)
+        run: |
+          python scripts/e2e_skip_anchor_audit.py --selftest
+          python scripts/e2e_skip_anchor_audit.py
+
+      - name: orphan upload cleanup selftest (无时间窗 --apply 必红双向)
+        run: node scripts/cleanup-orphan-uploads.mjs --selftest
+
+      - name: helm values audit body (values 键被消费 / 无假 env)
+        run: python scripts/helm_values_audit.py --gate
+
+      - name: helm render matrix selftest + body (11 形态渲染 + 外部 Secret 活性)
+        run: |
+          python scripts/helm_render_matrix.py --selftest
+          python scripts/helm_render_matrix.py
+
+      - name: helm nginx render check selftest + body (nginx -t + 指令集等价)
+        run: |
+          python scripts/helm_nginx_conf_render_check.py --selftest
+          python scripts/helm_nginx_conf_render_check.py
+
+      - name: main feature diff selftest (逐功能对账 29 条双向)
+        working-directory: stepby-vue/tests/e2e
+        run: node main-feature-diff.mjs --selftest
+
+  # ==================== 历史/血缘门禁（b664：悬挂审计 + Graphify） ====================
+  # dangling_audit 需要三仓完整历史（git fsck/rev-list），故必须 fetch-depth: 0；
+  # graphify 固定 0.9.131 版本在 CI 真跑 `graphify update .` 并验证产物落盘。
+  repo-history:
+    name: History, graph & dangling gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout root (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout stepby-axum (full history)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: main
+          path: stepby-axum
+          fetch-depth: 0
+
+      - name: Checkout stepby-vue (full history)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: main
+          path: stepby-vue
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install gate Python dependencies
+        run: python -m pip install -r scripts/requirements.txt
+
+      - name: Dangling audit selftest (A/B fixture + refs/stash 反证)
+        run: python scripts/dangling_audit.py --selftest
+
+      - name: Dangling audit (root + stepby-axum + stepby-vue 无新增悬挂)
+        run: python scripts/dangling_audit.py
+
+      - name: Install graphify (pinned 0.9.131)
+        run: python -m pip install --disable-pip-version-check "graphifyy[all]==0.9.131"
+
+      - name: Graphify code graph update
+        run: |
+          set -euo pipefail
+          graphify --version
+          graphify update .
+          test -s graphify-out/graph.json
+
   # ==================== 安全扫描（尽力而为，不阻断主 CI） ====================
   # 对 Rust 后端运行 cargo-audit（依赖 CVE），对前端运行 pnpm audit --prod（生产依赖）。
   # 与 security.yml 全量安全流水线（含 gitleaks / cargo-deny / 定时任务）互补：
@@ -859,6 +1032,9 @@ jobs:
     name: Cold Start (Zero Dependency)
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout (root for scripts)
+        uses: actions/checkout@v4
+
       - name: Checkout stepby-axum (backend source)
         uses: actions/checkout@v4
         with:
@@ -877,6 +1053,11 @@ jobs:
       - name: Build (debug)
         working-directory: stepby-axum
         run: cargo build --locked
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Zero-config cold start smoke
         run: |
@@ -916,3 +1097,10 @@ jobs:
           kill "$APP_PID" 2>/dev/null || true
           echo "--- 冷启动冒烟全过 ---"
           tail -10 cold.log
+
+      # b664：冷启动产出的全新 SQLite 是独立写链路探针最真实的底座（不复制主库、
+      # 不碰 :8080）。脚本在临时目录关验证码缓存后真实 HTTP 跑 verify_b652_write_smoke.py 54 项。
+      - name: Zero-config independent write-chain smoke (b652 54 checks)
+        env:
+          STEPBY_SMOKE_TAG: ci${{ github.run_id }}
+        run: python scripts/ci_zero_config_write_smoke.py

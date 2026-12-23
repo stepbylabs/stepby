@@ -190,6 +190,9 @@ SELF_SOURCE_SKIP = {
     # 同族判据工具一律走这张表，不逐条塞 allow：夹具会随判据演进增删，
     # 逐条登记等于让每次改自检都要改 allow（下一轮就会有人选择"不跑 --strict-docs"）。
     "scripts/perm_key_audit.py",
+    # b664：`ci_gate_coverage_guard.py` 自检用 `scripts/good.py` / `scripts/live.py` 合成夹具
+    # 证明"selftest 行不得冒充本体 / 未豁免缺席必报"，不是运行时路径引用；与上面同族走整表豁免。
+    "scripts/ci_gate_coverage_guard.py",
 }
 
 # 「哪些名字算仓库内路径」在两张表上各写了一遍，就是本模块原先的洞：
