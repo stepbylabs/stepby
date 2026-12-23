@@ -1018,6 +1018,26 @@ b90 扩员的三个口径值得单独说明：
   `skipped/grace|disabled` 上升表示后台批处理正在保护性跳过停用/宽限租户（恢复租户后应回落为
   `allowed/active`）。本族**独立于** `stepby_outbound_requests_total`：门禁跳过是业务保护而不是
   出站依赖故障，混入会让出站故障率失真。
+- 通知渠道健康与失败告警（`src/observability/metrics.rs` + `mailer_service.rs` +
+  `sys_msg_service.rs` + `sys_web_hook_service.rs`，b659）：
+  - `stepby_notify_channel_deliveries_total{channel_type,outcome}`：业务侧通知投递结局计数，
+    `channel_type` 固定白名单 `email|sms|site|wecom_robot|dingtalk_robot|webhook|other`
+    （未知/异常输入统一归 `other`，**不含渠道编码、收件人、URL 或错误原文**），`outcome ∈ ok|failed`；
+  - `stepby_notify_channel_health{channel_type}`：最近一次投递健康状态（1=成功，0=失败，按通道类型聚合）；
+  - `stepby_notify_channel_consecutive_failures{channel_type}`：连续失败次数（成功归零）；
+  - `stepby_notify_channel_dead_letters_total{channel_type}`：终态死信/重试耗尽计数
+    （WebHook `dead_letter` 与消息重试达上限终态；不含租户门禁跳过或“未启用”状态）。
+  - 记账边界：`email` 在 `MailerService::send` 统一记录（覆盖消息中心、通知公告、报表订阅、
+    告警邮件；`Off` 不记失败，`Broken` 与真实投递失败记 `failed`，消息中心前置拦截 `Broken`
+    另行补记一次）；其余消息渠道在 `SysMsgService::dispatch` 每次投递记一次；WebHook 在
+    `record_webhook_outcome` 记录。与 `stepby_outbound_requests_total` 互补：出站族衡量外部依赖
+    请求，本族衡量“渠道是否送达”（含收件人/配置校验失败）。
+  - 告警规则见 `deploy/prometheus/rules.yml` 的 `stepby-notify` 组：
+    `StepbyNotifyChannelConsecutiveFailures`（连续失败 ≥3，5m）、
+    `StepbyNotifyChannelFailureRate`（10m 失败率 >20% 且流量 >0.05/s）、
+    `StepbyNotifyChannelDeadLetter`（15m 新增死信）。health 为 0 但无流量时不虚报；
+    低流量失败率由 >0.05/s 门槛过滤，排障先看 `/health`、`stepby_outbound_requests_total`
+    与对应渠道配置/凭据/网络。
 - 入站 HTTPS 强约束（`src/middleware/https_enforcement.rs` + `src/observability/metrics.rs`，b648）：
   `stepby_https_rejections_total`（无标签 counter）只在 `[security].require_https=true` 且请求不满足
   「可信对端 + `X-Forwarded-Proto` 链末段 `https`」时递增，`/health`、`/ready` 豁免不计。

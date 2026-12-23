@@ -297,3 +297,46 @@ groups:
         annotations:
           summary: "前端 TTFB p75 > 800ms（perf-budget.json 的 ttfbMs=800）"
           description: "首字节慢多半是服务端：与 stepby:slo:latency:ratio1h、stepby_db_pool_busy 交叉验证，别急着在前端找原因。"
+
+  - name: stepby-notify
+    rules:
+      # b659：通知渠道（email/sms/site/wecom_robot/dingtalk_robot/webhook）健康与失败告警。
+      # 指标标签 channel_type 为编译期固定白名单（未知输入归 other），不含渠道编码/收件人/URL。
+      - alert: StepbyNotifyChannelConsecutiveFailures
+        expr: stepby_notify_channel_consecutive_failures{job="stepby"} >= 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "通知渠道 {{ $labels.channel_type }} 连续投递失败 ≥3 次"
+          description: "查看 stepby_notify_channel_deliveries_total{channel_type=\"{{ $labels.channel_type }}\",outcome=\"failed\"} 与 stepby_outbound_requests_total 对应 component；先查渠道配置/凭据/网络与 /health。WebHook 终态失败另见 stepby_notify_channel_dead_letters_total。"
+
+      # b659：分子分母同源同窗口；低流量（总速率 <=0.05/s）由下方 and 过滤。
+      # 不得对分母 clamp_min(...,1)：那会把 0.2/s 以下渠道的失败率改写成 failed_rate/1，
+      # 例如 10 分钟 120 次中 60 次失败（50%）会被算成 0.1 而漏报。
+      - alert: StepbyNotifyChannelFailureRate
+        expr: |
+          (
+            sum by (channel_type) (rate(stepby_notify_channel_deliveries_total{job="stepby",outcome="failed"}[10m]))
+            /
+            sum by (channel_type) (rate(stepby_notify_channel_deliveries_total{job="stepby"}[10m]))
+          ) > 0.2
+          and on(channel_type)
+          (
+            sum by (channel_type) (rate(stepby_notify_channel_deliveries_total{job="stepby"}[10m])) > 0.05
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "通知渠道 {{ $labels.channel_type }} 10 分钟失败率 > 20%"
+          description: "低流量已用 >0.05/s 门槛过滤避免小样本误报；结合 stepby_notify_channel_consecutive_failures 与 SMTP/短信网关/IM/WebHook 出站指标定位。"
+
+      - alert: StepbyNotifyChannelDeadLetter
+        expr: increase(stepby_notify_channel_dead_letters_total{job="stepby"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "通知渠道 {{ $labels.channel_type }} 出现死信/重试耗尽终态失败"
+          description: "15 分钟内新增死信。WebHook 在推送记录页按死信筛选并人工重试；消息渠道查 sys_msg_send_log 终态失败行与渠道可用性。"

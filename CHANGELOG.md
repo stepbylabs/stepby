@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## 2026-12-23 — b659：通知渠道生产化剩余项——SMTP STARTTLS/隐式 TLS 双模式真实本地 TLS 桩验证、通知渠道健康/失败率/死信 Prometheus 指标与 3 条告警规则、57 项隔离双运行态探针
+
+### 增强与验证：通知渠道可观测与 SMTP 双模式真实握手闭环（无 schema/权限/前端变更）
+
+- **通知渠道四族 Prometheus 指标（后端可观测增强）**：`src/observability/metrics.rs` 新增固定白名单 `NOTIFY_CHANNEL_TYPES`（`email/sms/site/wecom_robot/dingtalk_robot/webhook/other`，大小写归一、未知归 `other`）与 `record_notify_channel_delivery`/`record_notify_channel_dead_letter`/读取器/`render_notify_channel_prometheus`，渲染 `stepby_notify_channel_deliveries_total{channel_type,outcome}`（counter）、`stepby_notify_channel_health`（gauge，1 成功/0 失败）、`stepby_notify_channel_consecutive_failures`（gauge，成功归零）、`stepby_notify_channel_dead_letters_total`（counter）；标签不含收件人/URL/错误正文，`render_prometheus` 在 tenant gate 之后接入；metrics 模块 12 passed。
+- **服务层单点记账与横向补记（后端可靠性修复）**：`src/service/mailer_service.rs` 将 `send` 拆为包装入口 + `send_inner`（Off 不计数、成功 ok、Broken/真实失败 failed），`send_batch` Broken 分支与 `sys_msg_service.rs` 消息中心前置 Broken 分支补记；`sys_msg_service.rs` 的 `dispatch` 拆包装层 + `dispatch_inner` 按最终结果记一次，重试终态 `status=="1"` 记死信；`sys_web_hook_service.rs` 的 `record_webhook_outcome` 记 `webhook` delivery、首投与自动重试死信产生点记 dead letter。
+- **SMTP STARTTLS/隐式 TLS 双模式真实本地 TLS 桩（后端测试增强）**：`Cargo.toml` 仅 `[dev-dependencies]` 新增离线已有 `tokio-rustls = "0.26"`；`mailer_service.rs` 内嵌一次性测试 CA/服务器证书/私钥，新增 `b659_tls_acceptor`/`b659_smtp_dialog`（`send_greeting` 区分 STARTTLS 升级后与隐式握手后 banner）/`b659_starttls_stub`/`b659_implicit_tls_stub` 与 3 条真实握手单测（STARTTLS 送达、隐式 TLS 送达、`starttls=true` 服务端不广告时 fail-closed 不降级明文）；测试 helper 显式安装 `aws_lc_rs` CryptoProvider；`cargo test --lib --offline b659_` 4 passed / 0 failed，模块回归合计 99 passed / 0 failed。
+- **告警规则与运维文档（可观测增强）**：`deploy/prometheus/rules.yml` 新增 `stepby-notify` 组 3 条规则：连续失败 ≥3（for 5m）、10m 失败率 >20% 且总速率 >0.05/s（for 10m，真实总速率分母、无 `clamp_min` 以防低流量漏报）、15m 死信增量 >0（for 1m）；`deploy/README.md` 增四族指标/记账边界/告警/低流量门槛/排障路径；PyYAML 解析 5 groups / notify 3 rules；本机无 `promtool` 如实 UNRUN。
+- **57 项隔离双实例真实运行态探针**：新增 `stepby-axum/scripts/verify_b659_smtp_dual_mode_metrics_smoke.py`，双隔离后端 18093（STARTTLS）/18091（隐式 TLS）+ 本地 Python TLS SMTP 桩 18030/18031 + WebHook 桩 18089，验证真实 TLS 阶段命令/主题正文/日志/指标/失败 3 次重试终态死信/恢复归零/WebHook 死信与恢复/标签无 PII/规则守卫；首轮夹具问题修复后 **57/57 PASS**（`_logs/b659_smoke.log`），主库与 8080 零写入。
+- **验证、静态审计与收尾**：`cargo fmt --all -- --check`、`cargo clippy --lib --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0；静态审计矩阵 39 节全部 EXIT=0（metrics 53 族/58 token、link 69/492/406/135、view 152/152）；文档门禁与三仓提交见 b659 报告/主台账 §68.3。
+
 ## 2026-12-20 — b658：通知收件人 PII 日志脱敏、WebHook 自动退避重试/死信治理与推送记录四态可视化、24 项真实 HTTP
 
 ### 修复与增强：通知渠道生产化闭环（迁移 5 列+索引、调度自动重试、截断 fail-closed、前端状态面板）
