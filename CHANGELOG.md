@@ -6,6 +6,17 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b663：Alertmanager 有序多路由规则、恢复通知 seed 模板与 fail-closed 路由级解析
+
+### 增强与验证：Alertmanager 路由模板增强（无 schema 迁移/新权限键/前端变更）
+
+- **多路由配置（后端）**：`[alertmanager]` 新增有序 `routes: Vec<AlertmanagerRouteConfig>`（TOML `[[alertmanager.routes]]`，`#[serde(default)]`，上限 `ALERTMANAGER_MAX_ROUTES=32`）；单条路由新增 `alertname` 过滤（默认 `*`，精确匹配或通配，≤128 字符）；`routes` 非空时按声明顺序逐告警取首条命中（忽略 legacy `[alertmanager.route]`），为空时回落单条 `route` 保持旧配置兼容；开启态 `validate_self` 只校验生效路由（逐条 receiver/status/severity/alertname/channel_code/template_code，任一非法或超 32 条拒绝启动），Debug 脱敏 token 并输出 routes。
+- **路由级解析与 fail-closed（后端）**：`AlertmanagerService::process` 用 `effective_routes_with_filters()` 解析全部生效路由（任一 status 拼错即 503 `Misconfigured`）；`matching_route_index` 按声明顺序取首条命中；`resolve_route(&route)` 使用命中路由自身 template/channel，按路由下标缓存解析结果并在同一 payload 内复用；命中路由引用的模板/渠道/收件人不可用直接 503 `misconfigured`，**不回落到后续通配路由**（不静默改道/丢告警）；去重键 `sha256(receiver|fingerprint|status|channel|template)` 继续按路由目标区分。
+- **恢复通知 seed 模板（后端）**：`ensure_msg_template_seeds` 新增幂等 `alertmanager_recovered`（site 渠道，主题 `[{{status_label}}] {{alert_name}} ({{severity}})`，正文含 receiver/alert_name/status_label/severity/summary/description/fingerprint/starts_at/恢复=ends_at），与 `alertmanager_alert` 共同支撑 firing/resolved 模板分流。
+- **配置/示例/schema 对账**：`config/config.toml.example` 增加 `[[alertmanager.routes]]` 示例、`routes = []` 生效行与 `[alertmanager.route] alertname = "*"`；`src/config/config_schema.rs` 由 `--emit-schema` 重新生成；`config_parity_scan.py --gate` EXIT=0（206 已知路径 / 1 开放前缀）。
+- **验证**：定向去重后 **68 passed / 0 failed**（alertmanager 8、settings 42、config_paths 11、docs 4、bearer_auth 1、sys_msg 形状锁 1、metrics 1）；`cargo fmt --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0；隔离 SQLite + 127.0.0.1:18099 多路由 HTTP 探针 **27/27 PASS**（首条命中优先、resolved 恢复模板、receiver 通配、alertname/severity/receiver 不匹配 ignored、同批混合路由、模板停用 503 不回退、恢复后成功、seed/发送日志/指标/去重键/token 不落日志）；b662 legacy 单条路由探针回归 **30/30 PASS**；静态矩阵 39 节全部 EXIT=0（OpenAPI 482/482/411 无文档 0、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5）；主库与 8080 零写入；报告 `docs/optimization/admin-console-audit-2026-12-18-b663.md`、主台账 §72、`stepby-axum/docs/testing-guide.md`、`deploy/README.md` 同步。
+
+
 ## 2026-12-23 — b662：Alertmanager 入站 receiver、Bearer 鉴权、路由模板与消息中心投递闭环
 
 ### 增强与验证：统一告警通知路由与常量时间比较收敛（无 schema 迁移/新权限键/前端变更）

@@ -1484,3 +1484,26 @@
 
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b662_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（最终复跑 11s，EXIT=0；首跑因 `deploy/README.md` 与报告/台账表格内字面竖线，`md_table_guard` 拦 3 处，修正为等价文字后复跑通过）；11 项手工守卫 `_logs/b662_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b662_static_audits.log` 39 节全部 EXIT=0（OpenAPI 482/482/411、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
 - graphify `graphify update .` EXIT=0（`_logs/b662_graphify.log`：51267 nodes / 107707 edges / 1815 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b662_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后审计 `_logs/b662_dangling_post.log` EXIT=0（合计 20 枚、无新增）。三仓提交：stepby-axum `4bd8b1dc2e6ae8b71a4c962b6ae34ad5c03b5f37`、stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）、root 文档提交 `aaab1d711581ed9e5c133b9f1244eaee826d8bda` + 本收尾记录补提交（最终 HEAD 见 `_logs/b662_git_verify.log`）；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致。
+
+
+### 72. b663 Alertmanager 有序多路由规则、恢复通知 seed 模板与 fail-closed 路由级解析（2026-12-23）
+
+#### 72.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 单条路由无法按告警分流 | b662 仅 `[alertmanager.route]` 单条，同一 receiver 的 firing/resolved 或不同 severity/alertname 只能落同一模板 | A 有序 `[[alertmanager.routes]]` 首条命中 + legacy `[alertmanager.route]` 回落 vs B 路由名 map（无顺序、与配置门禁 `Vec<T>` 冲突）vs C 注入 `sys_alert_rule` 规则引擎（拉推语义冲突，b662 已否决）vs D 应用层静默/分组（Alertmanager 原生职责，需产品口径）；采用 A | `AlertmanagerConfig.routes: Vec<AlertmanagerRouteConfig>`（`#[serde(default)]`，上限 `ALERTMANAGER_MAX_ROUTES=32`）；`effective_routes()` routes 非空返回声明顺序、为空返回单条 `route`；`AlertmanagerRouteConfig` 新增 `alertname`（默认 `*`，≤128 字符）；`route_matches` 校验 receiver/status/severity/alertname（status 严格、severity 忽略大小写、alertname 精确/通配） |
+| 坏路由配置或运行期解析失败被静默跳过/改道 | 多路由逐条校验遗漏或命中路由模板/渠道不可用时若继续尝试后续通配路由，会静默把告警送到错误模板/接收人 | A 启动逐条校验 active 路由 + 运行期任一 status 非法整体 503 + 命中路由解析失败 503 不回溯 vs B 跳过坏路由/回溯后续；采用 A（fail-closed） | `validate_self` routes 非空时逐条校验 `alertmanager.routes[i]` 并拒绝 >32 条；`effective_routes_with_filters()` 任一条 status 非法返回 None，process 计 `misconfigured` 并 503；`resolved: Vec<Option<ResolvedRoute>>` 按路由下标缓存，命中路由 `resolve_route(&route)` 失败返回 `Misconfigured` 且不尝试后续路由；Debug 增加 routes 输出且 token 仍脱敏 |
+| 恢复通知缺少模板 | 仅 seed `alertmanager_alert`，resolved 告警无专用恢复主题/正文 | A 追加幂等 seed `alertmanager_recovered`（site，与告警模板并列）vs B 复用告警模板靠参数区分；采用 A | `initialize/schema.rs` seed 列表追加 `alertmanager_recovered`：主题 `[{{status_label}}] {{alert_name}} ({{severity}})`，正文含 receiver/alert_name/status_label/severity/summary/description/fingerprint/starts_at/恢复=ends_at；探针验证模板表存在与发送日志主题/正文 |
+| 配置/示例/schema 漂移 | 新增 `routes` 与 `alertname` 若未进模板与 `config_schema.rs`，运行时报拼错键且配置门禁漂移 | 五处同键集：结构体、默认值、`validate_self`、`config_schema.rs`（由 `--emit-schema` 重新生成）、`config.toml.example`（`routes = []` 生效行 + `[[alertmanager.routes]]` 示例 + `route.alertname = "*"`） | `config_parity_scan.py --gate` EXIT=0（206 已知路径 / 1 开放前缀）；`config::config_paths::tests` 11 passed |
+
+#### 72.2 验证、静态审计与影响面
+
+- 后端定向/影响面：**68 passed / 0 failed**（alertmanager 8、settings 42、config_paths 11、docs 4、common::bearer_auth 1、`delivery_tail_has_exactly_one_implementation` 1、`alertmanager_webhook_metrics_use_bounded_outcomes` 1，`_logs/b663_*_test.log`）；`cargo fmt --all -- --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0（首跑 clippy 因测试 `field_reassign_with_default` 红，改为结构体更新语法后通过）。
+- 隔离 HTTP 探针：独立 SQLite + 127.0.0.1:18099 + 4 条有序 `[[alertmanager.routes]]`，`_logs/b663_probe.py` **27/27 PASS**（`_logs/b663_http_probe.json`）：OpenAPI path、seed 两模板、首条命中 route0 使用 `alertmanager_alert`（覆盖后续重叠 route2）、重复告警去重不新增发送日志、resolved 命中 route1 使用 `alertmanager_recovered`、receiver=other 通配 route3、alertname/severity/receiver 不匹配均 ignored、同批 3 告警逐条路由（sent=2 ignored=1 两模板日志）、命中路由模板停用 503 且不回落到后续通配路由（恢复后 sent=1）、指标 `stepby_alertmanager_webhook_events_total{outcome}` 暴露且无 payload 标签、6 条发送日志模板/主题/正文正确且 status='0'、SharedStore 去重键≥6、Bearer token 未进 backend.log、无 panic；随后复跑 b662 legacy 单条路由探针 **30/30 PASS**（`_logs/b663_b662_regression.log`）；主库与 8080 零写入。
+- 静态矩阵：`_logs/b663_run_static.ps1` **39 节全部 EXIT=0**：config_parity 206 已知路径 / 1 开放前缀；OpenAPI 482/482/411 无文档 0；link 69/494/407/135 L0/L1/L2=0；view 152/152；metrics 54 族/59 token；db_state 71 表 CRIT 0/WARN 1/INFO 5；recovery_gap 未定性 0。无 schema 迁移/新权限键/前端变更；仅新增幂等 seed 模板 `alertmanager_recovered`，无新增路由。
+
+#### 72.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b663_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（EXIT=0，7 把全绿）；11 项手工守卫 `_logs/b663_run_guards.ps1` 全部 EXIT=0（首跑 `eol_discipline` 报主台账混用 LF/CRLF，归一为 LF 后复跑通过）；静态矩阵 `_logs/b663_run_static.ps1` 39 节全部 EXIT=0（OpenAPI 482/482/411、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
+- graphify `graphify update .` EXIT=0（`_logs/b663_graphify.log`：51296 nodes / 107750 edges / 1775 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b663_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；三仓提交：stepby-axum `aaeb8749b2d6f18159613f25e1c00947fee04910`、stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）、root 文档提交与收尾补提交（最终 HEAD 与 clean/gitlink/stash 核验见 `_logs/b663_git_verify.log`）。
