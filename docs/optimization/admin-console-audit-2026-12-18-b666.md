@@ -88,7 +88,7 @@
 | OpenAPI 审计守卫 | `python scripts/openapi_route_audit.py --selftest` / 本体（`_logs/b666_openapi_selftest.log`、`b666_openapi_audit.log`） | selftest **14 组判据 OK**；本体 **文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412**，无文档端点 0，全绿 |
 | 前端定向测试与静态 | `vitest run export.link.test.ts markPending.link.test.ts`、全量 eslint/typecheck/build、修改文件 `prettier --check`（`_logs/b666_vue_links.log`、`b666_vue_lint.log`、`b666_vue_typecheck.log`、`b666_vue_build.log`） | **2 files / 10 tests passed**；eslint/typecheck/build/prettier 均 **EXIT=0** |
 | 静态审计矩阵 | `_logs/b666_run_static.ps1`（`_logs/b666_static_audits.log`） | **39 节全部 EXIT=0**（OpenAPI 488/488/488/412 债务 0、link 69/495/407/135（新路由 `/system/msg/log/export` 使 routes 494→495，已刷新 `scripts/link-audit-baseline.json` 后 `--gate` PASS、L1/L2 0、selftest 71 类 OK）、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 阻断 0/未定性 0） |
-| 文档门禁 | `python scripts/run-gates.py --only doc --log _logs/b666_gates_doc.log` | **PASS 7 / FAIL 0 / UNRUN 0**（79s，EXIT=0；首轮 docgate 报 `clean` 文档注释链接私有函数 `terminal_send_log_condition`，改普通反引号后复跑通过） |
+| 文档门禁 | `python scripts/run-gates.py --only doc --log _logs/b666_gates_doc.log` | **PASS 7 / FAIL 0 / UNRUN 0**（EXIT=0；首轮 docgate 报 `clean` 文档注释链接私有函数 `terminal_send_log_condition`，改普通反引号后复跑通过） |
 | 手工守卫 | `_logs/b666_run_guards.ps1`（`_logs/b666_manual_guards.log`） | **11 项全部 EXIT=0**；`eol_discipline.py` 三仓行尾符合 `.gitattributes` |
 | Graphify | `C:\Users\Jeff\.local\bin\graphify.exe update .`（`_logs/b666_graphify.log`，产物不入库） | EXIT=0，**51465 nodes / 108202 edges / 1743 communities** |
 | 悬挂提交审计 | `python scripts/dangling_audit.py`（`_logs/b666_dangling_pre.log`、`b666_dangling_post.log`） | 提交前 EXIT=0：**合计 20 枚与基线一致无新增**（stepby-vue archived 430 枚逐枚核对通过）；提交后复跑无新增 |
@@ -96,8 +96,8 @@
 
 ## 6. 收尾校验与提交
 
-- 静态审计矩阵 **39 节全部 EXIT=0**（`_logs/b666_static_audits.log`；首轮 link-audit 因新增导出路由 routes 494→495 失败，刷新基线为 `{"tables":69,"routes":495,"apis":407,"pages":135}` 后复跑 link `--gate` PASS、selftest 71 类 OK，再整体重跑矩阵 39 节全绿）；文档门禁 **PASS 7 / FAIL 0 / UNRUN 0**（79s，`_logs/b666_gates_doc.log`）；11 项手工守卫全部 **EXIT=0**（`_logs/b666_manual_guards.log`）；Graphify EXIT=0（**51465 nodes / 108202 edges / 1743 communities**，产物不入库，`_logs/b666_graphify.log`）；提交前悬挂审计 EXIT=0（**合计 20 枚与基线一致无新增**，stepby-vue archived 430 枚逐枚核对通过，`_logs/b666_dangling_pre.log`），提交后复跑无新增（`_logs/b666_dangling_post.log`）。
-- 三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`；stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`；root 文档/脚本/子模块指针提交 （最终哈希见收尾补提交）（最终 HEAD、三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致核验见 `_logs/b666_git_verify.log`）。
+- 静态审计矩阵 **39 节全部 EXIT=0**（`_logs/b666_static_audits.log`；首轮 link-audit 因新增导出路由 routes 494→495 失败，刷新基线为 `{"tables":69,"routes":495,"apis":407,"pages":135}` 后复跑 link `--gate` PASS、selftest 71 类 OK，再整体重跑矩阵 39 节全绿）；文档门禁 **PASS 7 / FAIL 0 / UNRUN 0**（`_logs/b666_gates_doc.log`）；11 项手工守卫全部 **EXIT=0**（`_logs/b666_manual_guards.log`）；Graphify EXIT=0（**51465 nodes / 108202 edges / 1743 communities**，产物不入库，`_logs/b666_graphify.log`）；提交前悬挂审计 EXIT=0（**合计 20 枚与基线一致无新增**，stepby-vue archived 430 枚逐枚核对通过，`_logs/b666_dangling_pre.log`），提交后复跑无新增（`_logs/b666_dangling_post.log`）。
+- 三仓提交：stepby-axum `a4301fa7bbec585a8fdb0a33434a6c0722cf15d1`；stepby-vue `1c1e2d3346d3202ef3863bfe2528c1ea2b60b987`；root 文档/脚本/子模块指针提交 `919c150d96fbe295320f579f798b331490b256f9` + 收尾哈希记录补提交（最终 HEAD、三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致核验见 `_logs/b666_git_verify.log`）。
 - 未验证边界：无 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright npm 模块，运行态 deep-e2e 数据集未刷新、未 mock；GitHub 远端 CI workflow 尚未实际触发；真实外部 SMTP/IM/WebHook/Alertmanager 服务未联调；b653 pending 窗口时序保持原登记边界。
 
 ## 7. 结论与后续优先级建议
