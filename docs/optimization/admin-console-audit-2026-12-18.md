@@ -1405,4 +1405,4 @@
 #### 68.3 文档门禁、悬挂与三仓提交
 
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b659_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0**（203s，EXIT=0）；11 项手工守卫 `_logs/b659_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b659_static_audits.log` 39 节全部 EXIT=0（含修复新报告探针路径引用后复跑；link 69/492/406/135、view 152/152、metrics 53 族/58 token、recovery_gap 未定性 0）。
-- graphify `graphify update .` EXIT=0（`_logs/b659_graphify.log`：51082 nodes / 107342 edges / 1775 communities，产物不入库）；提交前悬挂审计 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚 rev-list 核对通过）；三仓提交与提交后复核结果见最终回复。
+- graphify `graphify update .` EXIT=0（`_logs/b659_graphify.log`：51082 nodes / 107342 edges / 1775 communities，产物不入库）；提交前悬挂审计 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚 rev-list 核对通过）；提交后悬挂审计 `_logs/b659_dangling_post.log` EXIT=0（合计 20 枚仍与基线一致无新增）；三仓提交：stepby-axum `459041ead5958247ed2be2364772eb15f48524d2`、stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`、root 文档提交 `ef7d70abd9034de5c2bbd855ecf6974ae188a747` + 本收尾记录补提交；三仓 clean、根仓 gitlink 与 stepby-axum HEAD 一致。

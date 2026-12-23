@@ -351,8 +351,8 @@ b658 已完成 P2 的 WebHook 自动退避重试/死信治理、推送记录可�
 - 手工守卫：`_logs/b659_run_guards.ps1` **11 项全部 EXIT=0**（md_table_guard/doc_heading_guard/eol_discipline/doc_entry_glue_scan/doc_dup_guard/doc_num_guard/n_claim_check/n_ref_check/md_surface/doc_baseline_check/doc_delta_guard；日志 `_logs/b659_manual_guards.log`）。
 - 静态矩阵：`_logs/b659_static_audits.log` **39 节全部 EXIT=0**（含自检；修复新报告探针路径引用后复跑确认：metrics 53 族/58 token、link 69/492/406/135 L0/L1/L2=0、view 152/152、OpenAPI 366/462/409 债务 93 不扩大、recovery_gap 未定性 0）。
 - graphify：`graphify update .` EXIT=0（`_logs/b659_graphify.log`：51082 nodes / 107342 edges / 1775 communities，产物不入库）。
-- 悬挂审计：提交前 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚 rev-list 核对通过）；提交后复核见收尾记录/最终回复。
-- 三仓提交与核验：stepby-axum 提交见本次收尾记录/最终回复；stepby-vue 无需提交（无 diff）；root 文档提交与 gitlink 更新见本次收尾记录/最终回复；提交后核验三仓 clean 与根仓 gitlink 指针一致。
+- 悬挂审计：提交前 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚 rev-list 核对通过）；提交后复核 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_post.log`：合计 20 枚仍与基线一致、无新增不可达提交）。
+- 三仓提交与核验：stepby-axum `459041ead5958247ed2be2364772eb15f48524d2`（8 files，+1482/-19）；stepby-vue 无 diff 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`；root 文档提交 `ef7d70abd9034de5c2bbd855ecf6974ae188a747`（6 files，+465/-1，含 stepby-axum gitlink 更新为上述 axum 提交），随后本收尾记录补提交回填提交哈希/悬挂复核并保持三仓 clean、根仓 gitlink 指针与 stepby-axum HEAD 一致。
 
 ## 10. 结论与后续优先级建议
 
