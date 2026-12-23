@@ -95,7 +95,7 @@ b662 收尾后三仓 clean：root `aa999db61d1e641900fe974fa62463b934384a62`、s
 - 11 项手工守卫：`_logs/b663_run_guards.ps1`（`md_table_guard`、`doc_heading_guard`、`eol_discipline`、`doc_entry_glue_scan --gate`、`doc_dup_guard --gate`、`doc_num_guard`、`n_claim_check`、`n_ref_check --gate`、`md_surface --consistency`、`doc_baseline_check --gate`、`doc_delta_guard`）**全部 EXIT=0**（`_logs/b663_manual_guards.log`）。首跑 `eol_discipline` 报主台账混用 LF/CRLF（追加章节时引入），按 `.gitattributes` 归一为 LF 后复跑全绿。
 - Graphify：`graphify update .` **EXIT=0**（`_logs/b663_graphify.log`：51296 nodes / 107750 edges / 1775 communities，产物不入库）。
 - 悬挂审计：提交前 `python scripts/dangling_audit.py` **EXIT=0**（`_logs/b663_dangling_pre.log`：合计 20 枚与基线一致无新增，stepby-vue archived 430 枚逐枚核对通过）。
-- 三仓提交：stepby-axum **`aaeb8749b2d6f18159613f25e1c00947fee04910`**（6 files）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 文档提交（本报告、主台账 §72、`CHANGELOG.md`、`deploy/README.md`、`scripts/link-audit-baseline.json`、`stepby-axum` gitlink）与收尾回填补提交；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致（最终 HEAD 与完整核验见 `_logs/b663_git_verify.log`）。
+- 三仓提交：stepby-axum **`aaeb8749b2d6f18159613f25e1c00947fee04910`**（6 files）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 文档提交 **`8da9e94e79449ab675b450906af9a71255f6f475`** + 本收尾记录补提交；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致（最终 HEAD 与完整核验见 `_logs/b663_git_verify.log`）。
 
 ## 7. 结论与后续优先级建议
 
