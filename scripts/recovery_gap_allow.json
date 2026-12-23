@@ -233,5 +233,15 @@
     "verdict": "历史记录",
     "reason": "b495 已把该 composable 更名为 useUploadAbort.ts（现文件存在且被页面使用）；b494/b495 台账在叙述更名动作时保留了旧路径，属于描述当时变更的历史事实，不构成当前悬挂缺口。",
     "refs": "docs/optimization/quality-batch-494-2026-12-15.md:134、docs/optimization/quality-batch-495-2026-12-15.md:149、stepby-vue/src/composables/useUploadAbort.ts"
+  },
+  "scripts/good.py": {
+    "verdict": "自检合成夹具路径",
+    "reason": "b664 新增的 scripts/ci_gate_coverage_guard.py --selftest 使用合成路径 scripts/good.py / scripts/live.py 构造“合规/未接 CI”夹具；源码已在 SELF_SOURCE_SKIP 排除，但 CHANGELOG 与 b664 报告在描述该豁免时按字面引用了这两个夹具名，被文档级扫描误判为悬挂。它们不是可恢复的真实产物，按同族夹具口径定性。",
+    "refs": "CHANGELOG.md:17、docs/optimization/admin-console-audit-2026-12-18-b664.md:40、docs/optimization/admin-console-audit-2026-12-18-b664.md:52、docs/optimization/admin-console-audit-2026-12-18-b664.md:63"
+  },
+  "scripts/live.py": {
+    "verdict": "自检合成夹具路径",
+    "reason": "同 scripts/good.py：仅存在于 scripts/ci_gate_coverage_guard.py --selftest 的合成夹具中，用于验证“未接 CI 的 live 门禁必须报红”；文档描述该自检时引用了夹具名，不构成真实文件悬挂。",
+    "refs": "CHANGELOG.md:17、docs/optimization/admin-console-audit-2026-12-18-b664.md:40、docs/optimization/admin-console-audit-2026-12-18-b664.md:52、docs/optimization/admin-console-audit-2026-12-18-b664.md:86"
   }
 }

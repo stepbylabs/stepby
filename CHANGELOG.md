@@ -6,6 +6,20 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b665：P1 全量回归处置 + P2 OpenAPI 响应契约二期、权限元数据与路径占位符归一
+
+### 修复与增强：全量回归闭环、结构化响应 VO 化与 OpenAPI 契约守卫
+
+- **后端全量回归处置（axum 测试/契约）**：完整 `cargo test --lib --offline` 首跑 3675 passed / 8 failed / 1 ignored，逐条修复 8 条失败：b656 后需 active `sys_tenant` 行的 `flow_approver_tenant`/`sys_report` 夹具、`pwd_expiry` 缺 `ConnectInfo`、`sys_frontend_error` 的 `before_save` 覆盖 `create_time`、`monitor_alert` 中文字段错误断言、`sys_user_pref` 404 断言改用 `send_raw`、`sys_oauth` 响应封装与 `msg` 字段；复跑 **3683 passed / 0 failed / 1 ignored**（495.84s）。同时修复全量回归暴露的 8 项预存扫描/单测问题（`prod_scan`、alertmanager 裸 `unwrap_or_default`、url/text guard 豁免、oper_log 前缀、`sys_audit_change` 孤儿键误报、download_share 测试确定性篡改、tenant 形状锁）。
+- **OpenAPI 响应契约二期（axum）**：新增 `NoData`（序列化 `null`）及 `ClearedVo`/`DatasetPreviewVo`/`SsoConsentVo`/`BindOAuthVo`/`BatchLogoutResultVo`/`SwitchBackendResultVo`/`WebHookLogCleanVo`/`CountVo`/`ReportedVo`/`AffectedVo`/`EmptyVo` 等具名 VO；229 处 `AjaxResult<()>` 与 31 处 message-only 响应改 `AjaxResult<NoData>`；AI 5 个裸 `Json<Value>` 响应 VO 化、`TokenUsage` derive `ToSchema`；全仓仅余 3 个 `AjaxResult<Value>` 白名单（`flow_handler::task_detail`、`webauthn_handler::register_start/login_start`）；`api_contract_guard.rs` 补别名识别与控制组。
+- **OpenAPI 权限元数据与路径占位符归一（axum）**：从运行时 `get_required_perm`/`is_platform_only_perm`/`is_login_only_path` 单源注入 `x-stepby-perm`/`x-stepby-platform-only`/`x-stepby-auth` 并加正向+反向双向测试；精确比对发现 HEAD 482 注解与 343 条 `PERM_ROUTE_TABLE` 缺 31 条，统一 26 条 DELETE 注解 path/params 占位符（`{id}`/`{datasetId}` 等）并为 `upload_chunk_handler` 5 个分片上传端点补 `#[utoipa::path]`、`ChunkInitDto`/`ChunkCompleteDto` `ToSchema` 与 schema/导出登记；docs 测试预期 path 阈值 425→406（19 个 GET/DELETE 伪重复合并），操作数 487；`docs::tests` 5 passed。
+- **OAuth authorize 统一响应封装（axum/vue）**：`begin_oauth` 返回 `AjaxResult<AuthorizeResult>` 并保留 state 绑定 HttpOnly Cookie；前端 `api/oauth.ts`、`login.vue`、`profile/oauth.vue` 改读 `res.data?.authorizeUrl`；根仓审计白名单登记 `begin_oauth` 理由。
+- **OpenAPI 响应契约静态守卫（root）**：`scripts/openapi_route_audit.py` 新增 E/F 守卫（元组泛型与匿名响应白名单、响应包装契约）、`AJAX_VALUE_ALLOWED` 3 条、`RESPONSE_WRAPPER_ALLOWED` 3 条；`--selftest` **14 组双向**；实测 **487 文档出口 / 487 声明 / 487 响应契约 / 411 运行面 path**、无文档债务 0。
+- **前端全量回归与预存修复（vue）**：修复全量 vitest 暴露的 5 文件失败与 2 例并发超时（`ExportPresetDialog`/`HeaderSearch`/`ImageUpload`/`TaskShareDialog`/`AsyncImportDialog`/`FilterSchemeMenu`/`SvgIcon`/`observability`/`task`/`webHook/log` 及守卫/类型夹具）；e2e `config-load-gate-check.mjs` 4 处 `force: true` 改真实 DOM click；全量 **469 Test Files / 4236 Tests passed**（283.35s），lint/typecheck/build:prod/prettier 均 EXIT=0。
+- **文档级悬挂误报收敛（root）**：`recovery_gap_allow.json` 新增 `scripts/good.py`/`scripts/live.py` 两条自检合成夹具定性；`recovery_gap --gate --strict-docs` 阻断 0（文档级 49 已定性 49 / 未定性 0），selftest 34 组。
+- **边界与验证**：无 schema/迁移/权限键/路由注册表/菜单变更，主库与 8080 零写入；`cargo fmt --all -- --check`、clippy、build 与静态矩阵、文档门禁、Graphify、悬挂审计、三仓提交见 b665 报告 §5/§6；运行态 deep-e2e 数据集刷新（缺 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright 模块）与 GitHub 远端 CI 保持未验证边界；报告 `docs/optimization/admin-console-audit-2026-12-18-b665.md`、主台账 §74、`stepby-axum/docs/testing-guide.md` 同步。
+
+
 ## 2026-12-23 — b664：发布级 CI 流水线固化——GATES×CI 覆盖守卫、离线静态/Helm/Graphify/悬挂审计与零配置独立写链路探针
 
 ### 增强与验证：发布级 CI 门禁全量接线（无业务源码/schema/权限/前端改动）

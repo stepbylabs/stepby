@@ -84,6 +84,25 @@ UNDOC_EXEMPT_PREFIXES: tuple[str, ...] = (
     "/common/download/resource",
 )
 
+# b665：AjaxResult<Value> / AjaxResult<serde_json::Value> 的合法例外。
+# 判据 E/F 要求注解响应 schema 与 handler 返回类型一致、且不得把响应体写成裸 Value；
+# 只有协议规范本身是自由 JSON（WebAuthn 选项）或动态聚合结构（审批任务详情）才豁免，
+# 且每条豁免必须命中真实注解（登记了但代码已不裸 Value ⇒ 判例外腐化，必须删掉）。
+AJAX_VALUE_ALLOWED: dict[str, str] = {
+    "crate::handler::flow_handler::task_detail": "审批任务详情为多表动态聚合 JSON",
+    "crate::handler::webauthn_handler::register_start": "WebAuthn PublicKeyCredentialCreationOptions 协议 JSON",
+    "crate::handler::webauthn_handler::login_start": "WebAuthn PublicKeyCredentialRequestOptions 协议 JSON",
+}
+
+# 返回 axum::response::Response（需附加 Cache-Control / Set-Cookie / 302 等响应头）但
+# OpenAPI 仍以 AjaxResult<T> 描述 JSON 响应体的合法包装。非该清单内的 AjaxResult 注解
+# 必须对应 `Result<AjaxResult<T>, AppError>` 返回类型。
+RESPONSE_WRAPPER_ALLOWED: dict[str, str] = {
+    "crate::handler::flow_handler::pending_count": "附加 Cache-Control: no-store 响应头",
+    "crate::handler::sys_oauth_handler::bind_oauth": "成功后需清除 handoff Cookie",
+    "crate::handler::sys_oauth_handler::begin_oauth": "发起授权需附带 state 绑定 HttpOnly Cookie",
+}
+
 
 # ----------------------------------------------------------------------------
 # 文本工具
@@ -368,6 +387,93 @@ def parse_annotations(texts: dict[str, str]) -> dict[tuple[str, str], tuple[str,
     return anns
 
 
+def _match_angle(text: str, open_idx: int) -> int:
+    """`text[open_idx] == '<'`，返回配对 `>` 下标（跳过字符串），失败 -1。"""
+    depth = 0
+    i = open_idx
+    in_str = False
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            if c == BS:
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+        else:
+            if c == '"':
+                in_str = True
+            elif c == "<":
+                depth += 1
+            elif c == ">":
+                depth -= 1
+                if depth == 0:
+                    return i
+        i += 1
+    return -1
+
+
+def canon_contract_type(s: str) -> str:
+    """把响应类型规范化为可比较形态：去空白，限定路径折叠为末段类型名。"""
+    s = re.sub(r"\s+", "", s)
+    return re.sub(
+        r"(?:\b[A-Za-z_][A-Za-z0-9_]*::)+([A-Z][A-Za-z0-9_]*)", r"\1", s
+    )
+
+
+def _extract_ajax_generic(text: str) -> list[str]:
+    """提取文本中全部 `AjaxResult<...>` 的泛型实参（支持嵌套尖括号）。"""
+    out: list[str] = []
+    for m in re.finditer(r"AjaxResult\s*<", text):
+        open_idx = m.end() - 1
+        close = _match_angle(text, open_idx)
+        if close < 0:
+            continue
+        out.append(text[open_idx + 1: close].strip())
+    return out
+
+
+def _fn_signature(code: str, close_idx: int) -> tuple[str | None, str]:
+    """注解块结束位置之后最近函数的 `(函数名, 返回类型文本)`。"""
+    after = code[close_idx + 1:]
+    fm = re.search(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", after)
+    if not fm:
+        return None, ""
+    pclose = match_paren(after, fm.end() - 1)
+    if pclose < 0:
+        return fm.group(1), ""
+    rest = after[pclose + 1:]
+    arrow = rest.find("->")
+    if arrow < 0:
+        return fm.group(1), ""
+    i = arrow + 2
+    depth = 0
+    buf: list[str] = []
+    while i < len(rest):
+        c = rest[i]
+        if c in "([<":
+            depth += 1
+        elif c in ")]>":
+            depth = max(0, depth - 1)
+        elif c == "{" and depth == 0:
+            break
+        buf.append(c)
+        i += 1
+    return fm.group(1), "".join(buf).strip()
+
+
+def _parse_ajax_body_in_annotation(block: str) -> list[str]:
+    """取注解里 `body = AjaxResult<...>` 的泛型实参列表（按出现顺序）。"""
+    out: list[str] = []
+    for m in re.finditer(r"\bbody\s*=\s*AjaxResult\s*<", block):
+        open_idx = m.end() - 1
+        close = _match_angle(block, open_idx)
+        if close < 0:
+            continue
+        out.append(block[open_idx + 1: close].strip())
+    return out
+
+
 def module_of(rel: str) -> str | None:
     rel = rel.replace("\\", "/")
     if not rel.startswith("src/") or not rel.endswith(".rs"):
@@ -384,10 +490,49 @@ def module_of(rel: str) -> str | None:
 # ----------------------------------------------------------------------------
 # 判据
 # ----------------------------------------------------------------------------
-def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, str], exempt_undoc: tuple[str, ...] = UNDOC_EXEMPT_PREFIXES) -> dict:
+def parse_response_contracts(texts: dict[str, str]) -> list[dict]:
+    """每条 `#[utoipa::path]` 的响应契约：模块/函数/注解 AjaxResult 实参/返回类型。
+
+    返回列表每项：
+      key           `crate::handler::x::fn`
+      bodies        注解中 `body = AjaxResult<...>` 的泛型实参列表（原样）
+      annot_block   注解块原文（已去注释）
+      return_type   handler 返回类型文本（去注释）
+    """
+    contracts: list[dict] = []
+    for rel, raw in texts.items():
+        code = strip_comments(raw)
+        module = module_of(rel)
+        if module is None:
+            continue
+        for m in re.finditer(r"#\[utoipa::path\s*\(", code):
+            open_idx = m.end() - 1
+            close = match_paren(code, open_idx)
+            if close < 0:
+                continue
+            block = code[open_idx + 1: close]
+            fn, ret = _fn_signature(code, close)
+            if not fn:
+                continue
+            contracts.append(
+                {
+                    "key": f"{module}::{fn}",
+                    "bodies": _parse_ajax_body_in_annotation(block),
+                    "annot_block": block,
+                    "return_type": ret,
+                }
+            )
+    return contracts
+
+
+def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, str], exempt_undoc: tuple[str, ...] = UNDOC_EXEMPT_PREFIXES,
+          value_allowed: dict[str, str] | None = None, wrappers_allowed: dict[str, str] | None = None) -> dict:
     routes, skipped = parse_routes(route_texts)
     anns = parse_annotations(handler_texts)
     exports = parse_openapi_exports(docs_text)
+    contracts = parse_response_contracts(handler_texts)
+    value_allowed = AJAX_VALUE_ALLOWED if value_allowed is None else value_allowed
+    wrappers_allowed = RESPONSE_WRAPPER_ALLOWED if wrappers_allowed is None else wrappers_allowed
 
     problems: list[str] = []
     documented: set[str] = set()
@@ -438,10 +583,62 @@ def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, 
                 f"[D] `#[utoipa::path]` 声明的 handler 未加入 docs.rs 出口：{module}::{func}"
             )
 
+    # E/F. 响应契约：注解的 AjaxResult<T> 必须与 handler 返回类型一致；禁止裸
+    # Value 响应与 AjaxResult<()>（utoipa path 宏遇到 Tuple 会直接 panic）。
+    seen_value_allowed: set[str] = set()
+    seen_wrappers: set[str] = set()
+    value_bad = {"Value", "serde_json::Value"}
+    for c in contracts:
+        key = c["key"]
+        block = c["annot_block"]
+        ret = c["return_type"]
+        if re.search(r"body\s*=\s*AjaxResult\s*<\s*(?:\(\s*\))?\s*>", block):
+            problems.append(f"[F] 注解使用了 AjaxResult<()>（utoipa path 宏会 panic）：{key}")
+        bodies = c["bodies"]
+        if not bodies:
+            continue
+        ret_canon = canon_contract_type(ret)
+        rm = re.match(r"^Result<AjaxResult<(.*)>,\s*[^<>]+>$", ret_canon)
+        direct = re.match(r"^AjaxResult<(.*)>$", ret_canon)
+        if rm:
+            ret_inner = rm.group(1)
+        elif direct:
+            ret_inner = direct.group(1)
+        elif key in wrappers_allowed:
+            seen_wrappers.add(key)
+            ret_inner = None
+        else:
+            problems.append(
+                f"[E] 注解声明 AjaxResult 响应但 handler 返回类型不是 Result<AjaxResult<...>, ...>：{key} -> {ret or '?'}"
+            )
+            continue
+        for body in bodies:
+            bcanon = canon_contract_type(body)
+            if bcanon in value_bad or bcanon == "Value":
+                if key not in value_allowed:
+                    problems.append(f"[F] 禁止 AjaxResult 裸 Value 响应（须具名 ToSchema VO）：{key} body=AjaxResult<{body}>")
+                else:
+                    seen_value_allowed.add(key)
+                continue
+            if bcanon in ("", "()"):
+                problems.append(f"[F] 注解使用了 AjaxResult<()>（utoipa path 宏会 panic）：{key}")
+                continue
+            if ret_inner is not None and bcanon != canon_contract_type(ret_inner):
+                problems.append(
+                    f"[E] 响应 schema 注解与 handler 返回类型不一致：{key} 注解 AjaxResult<{body}> ≠ 返回 AjaxResult<{ret_inner}>"
+                )
+    stale_allowed = sorted(set(value_allowed) - seen_value_allowed)
+    for key in stale_allowed:
+        problems.append(f"[F] AjaxResult<Value> 例外已腐化（代码已不再使用裸 Value）：{key}")
+    stale_wrappers = sorted(set(wrappers_allowed) - seen_wrappers)
+    for key in stale_wrappers:
+        problems.append(f"[E] Response 包装例外已腐化（handler 已不再返回 Response 或已无 AjaxResult 注解）：{key}")
+
     return {
         "routes": routes,
         "annotations": anns,
         "exports": exports,
+        "contracts": contracts,
         "documented": documented,
         "undoc": undoc,
         "skipped": skipped,
@@ -481,7 +678,7 @@ def run_gate(update_baseline: bool = False) -> int:
     print("=" * 74)
     print(
         f"文档出口 {len(res['exports'])} 项 / 声明 {len(res['annotations'])} 条 / "
-        f"运行面 path {len(res['routes'])} 条"
+        f"响应契约 {len(res['contracts'])} 条 / 运行面 path {len(res['routes'])} 条"
     )
     if res["skipped"]:
         print(f"无法静态判定的注册点 {len(res['skipped'])} 处（方法集未校验，路径仍进面）：")
@@ -491,7 +688,11 @@ def run_gate(update_baseline: bool = False) -> int:
     hard = [
         p
         for p in res["problems"]
-        if p.startswith("[A]") or p.startswith("[B]") or p.startswith("[D]")
+        if p.startswith("[A]")
+        or p.startswith("[B]")
+        or p.startswith("[D]")
+        or p.startswith("[E]")
+        or p.startswith("[F]")
     ]
     soft = res["undoc"]
 
@@ -586,6 +787,11 @@ pub fn r() -> Router {
 
 
 def _selftest() -> int:
+    def selftest_audit(docs: str, handlers: dict[str, str], routes: dict[str, str], **kw) -> dict:
+        kw.setdefault("value_allowed", {})
+        kw.setdefault("wrappers_allowed", {})
+        return audit(docs, handlers, routes, **kw)
+
     fails = []
 
     # 1. 合规仓：出口/声明/路由一致 ⇒ 无问题
@@ -609,7 +815,7 @@ pub async fn v() {}
 ))]
 pub struct Api;
 """
-    res = audit(docs_ok, {"src/handler/a.rs": anns_ok}, routes)
+    res = selftest_audit(docs_ok, {"src/handler/a.rs": anns_ok}, routes)
     if res["problems"]:
         fails.append(f"合规样例误红：{res['problems']}")
 
@@ -624,7 +830,7 @@ pub struct Api;
         fails.append(f"方法变量未回溯：/a/var -> {res['routes'].get('/a/var')}")
 
     # 4. 出口指向不存在的声明 ⇒ [A]
-    res_a = audit(SELFTEST_DOCS, {"src/handler/a.rs": SELFTEST_HANDLER_OK}, routes)
+    res_a = selftest_audit(SELFTEST_DOCS, {"src/handler/a.rs": SELFTEST_HANDLER_OK}, routes)
     if not any(p.startswith("[A]") and "ghost_handler" in p for p in res_a["problems"]):
         fails.append(f"出口幽灵 handler 未报 [A]：{res_a['problems']}")
 
@@ -637,7 +843,7 @@ pub struct Api;
 #[utoipa::path(delete, path = "/monitor/cache/clearCacheAll")]
 pub async fn gone() {}
 """
-    res_b = audit(docs_b, {"src/handler/a.rs": ann_b}, routes)
+    res_b = selftest_audit(docs_b, {"src/handler/a.rs": ann_b}, routes)
     if not any(p.startswith("[B]") and "clearCacheAll" in p for p in res_b["problems"]):
         fails.append(f"声明但无路由未报 [B]：{res_b['problems']}")
 
@@ -650,7 +856,7 @@ pub struct Api;
 #[utoipa::path(get, path = "/a/commented")]
 pub async fn c() {}
 """
-    res_m = audit(docs_m, {"src/handler/a.rs": ann_m}, routes)
+    res_m = selftest_audit(docs_m, {"src/handler/a.rs": ann_m}, routes)
     if not any("只有" in p and "[B]" in p for p in res_m["problems"]):
         fails.append(f"方法不符未报 [B]：{res_m['problems']}")
 
@@ -659,7 +865,7 @@ pub async fn c() {}
 #[openapi(paths(crate::handler::a::ok_handler))]
 pub struct Api;
 """
-    res_c = audit(docs_c, {"src/handler/a.rs": SELFTEST_HANDLER_OK}, routes)
+    res_c = selftest_audit(docs_c, {"src/handler/a.rs": SELFTEST_HANDLER_OK}, routes)
     if not any(p.startswith("[C]") and "/a/other" in p for p in res_c["problems"]):
         fails.append(f"无文档端点未报 [C]：{res_c['problems']}")
 
@@ -674,13 +880,13 @@ pub async fn ok_handler() {}
 #[openapi(paths(crate::handler::a::ok_handler))]
 pub struct Api;
 """
-    res_n = audit(docs_note, {"src/handler/a.rs": ann_note}, {})
+    res_n = selftest_audit(docs_note, {"src/handler/a.rs": ann_note}, {})
     if any("ghost" in p for p in res_n["problems"]):
         fails.append(f"注释里的声明进面（假端点）：{res_n['problems']}")
 
     # 9. 豁免前缀生效（/sso/* 无文档不报 [C]）
     routes_sso = {"src/router/r.rs": 'Router::new().route("/sso/token", post(h))'}
-    res_s = audit("#[openapi(paths())]\npub struct Api;", {}, routes_sso)
+    res_s = selftest_audit("#[openapi(paths())]\npub struct Api;", {}, routes_sso)
     if any(p.startswith("[C]") for p in res_s["problems"]):
         fails.append(f"豁免前缀失效：{res_s['problems']}")
 
@@ -689,16 +895,70 @@ pub struct Api;
 #[openapi(paths(crate::handler::a::ok_handler))]
 pub struct Api;
 """
-    res_d = audit(docs_d, {"src/handler/a.rs": anns_ok}, routes)
+    res_d = selftest_audit(docs_d, {"src/handler/a.rs": anns_ok}, routes)
     if not any(p.startswith("[D]") and "c" in p for p in res_d["problems"]):
         fails.append(f"注解未导出未报 [D]：{res_d['problems']}")
+
+    # 11. 响应 schema 注解必须与 handler 返回类型一致（b665 E）
+    routes_e = {"src/router/r.rs": 'Router::new().route("/a/e", get(h))'}
+    docs_e = "#[openapi(paths(crate::handler::a::h))]\npub struct Api;"
+    ann_e_bad = """\
+#[utoipa::path(get, path = "/a/e", responses((status = 200, body = AjaxResult<Bar>)))]
+pub async fn h() -> Result<AjaxResult<crate::x::Foo>, AppError> {}
+"""
+    res_e = selftest_audit(docs_e, {"src/handler/a.rs": ann_e_bad}, routes_e)
+    if not any(p.startswith("[E]") and "不一致" in p for p in res_e["problems"]):
+        fails.append(f"响应 schema 与返回类型不一致未报 [E]：{res_e['problems']}")
+    ann_e_ok = """\
+#[utoipa::path(get, path = "/a/e", responses((status = 200, body = AjaxResult<Foo>)))]
+pub async fn h() -> Result<AjaxResult<crate::x::Foo>, AppError> {}
+"""
+    res_e_ok = selftest_audit(docs_e, {"src/handler/a.rs": ann_e_ok}, routes_e)
+    if any(p.startswith("[E]") for p in res_e_ok["problems"]):
+        fails.append(f"响应 schema 一致的合规样例误报 [E]：{res_e_ok['problems']}")
+
+    # 12. 禁止裸 Value 响应与 AjaxResult<()>（b665 F）
+    ann_val = """\
+#[utoipa::path(get, path = "/a/e", responses((status = 200, body = AjaxResult<serde_json::Value>)))]
+pub async fn h() -> Result<AjaxResult<Value>, AppError> {}
+"""
+    res_f = selftest_audit(docs_e, {"src/handler/a.rs": ann_val}, routes_e)
+    if not any(p.startswith("[F]") and "裸 Value" in p for p in res_f["problems"]):
+        fails.append(f"裸 Value 响应未报 [F]：{res_f['problems']}")
+    res_f_ok = selftest_audit(
+        docs_e,
+        {"src/handler/a.rs": ann_val.replace("handler::a", "handler::a")},
+        routes_e,
+        value_allowed={"crate::handler::a::h": "协议自由 JSON"},
+    )
+    if any(p.startswith("[F]") for p in res_f_ok["problems"]):
+        fails.append(f"已登记 Value 例外误报 [F]：{res_f_ok['problems']}")
+    ann_unit = """\
+#[utoipa::path(get, path = "/a/e", responses((status = 200, body = AjaxResult<()>)))]
+pub async fn h() -> Result<AjaxResult<NoData>, AppError> {}
+"""
+    res_unit = selftest_audit(docs_e, {"src/handler/a.rs": ann_unit}, routes_e)
+    if not any(p.startswith("[F]") and "AjaxResult<()>" in p for p in res_unit["problems"]):
+        fails.append(f"AjaxResult<()> 未报 [F]：{res_unit['problems']}")
+    ann_stale = ann_e_ok
+    res_stale = selftest_audit(
+        docs_e,
+        {"src/handler/a.rs": ann_stale},
+        routes_e,
+        value_allowed={"crate::handler::a::h": "协议自由 JSON"},
+    )
+    if not any(p.startswith("[F]") and "腐化" in p for p in res_stale["problems"]):
+        fails.append(f"已失效 Value 例外未报复核 [F]：{res_stale['problems']}")
 
     if fails:
         print("SELFTEST FAILED")
         for f in fails:
             print("  ✗", f)
         return 1
-    print(f"SELFTEST OK（{10} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / 注释假阳 / 豁免 / D）")
+    print(
+        f"SELFTEST OK（{14} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / "
+        "注释假阳 / 豁免 / D / E×2 / F×3）"
+    )
     return 0
 
 
