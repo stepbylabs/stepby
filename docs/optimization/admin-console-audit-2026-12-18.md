@@ -1457,3 +1457,30 @@
 
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b661_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（54s，EXIT=0；首跑 rustdoc 未解析链接已修复后复跑通过）；11 项手工守卫 `_logs/b661_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b661_static_audits.log` 39 节全部 EXIT=0（OpenAPI 481/481/410 债务 0、link 69/493/407/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
 - graphify `graphify update .` EXIT=0（`_logs/b661_graphify.log`：51160 nodes / 107485 edges / 1810 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b661_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后首跑发现 stepby-vue 2 枚 lint-staged 备份（`dbba2368`/`b1d17244`，整树均与 HEAD `5d2ea623` 相同、diff 0 文件），`git reflog expire --expire=now --all` + `git gc --prune=now` 清理后复跑 `_logs/b661_dangling_post.log` EXIT=0（合计 20 枚、无新增）。三仓提交：stepby-axum `fcc16b2f930198ccc2c3626f72b1cfd5d7c6eaef`、stepby-vue `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`、root 文档提交 `74606c783b5a50b4517369e9f7f9de551c4c7d86` + 本收尾记录补提交；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致（`_logs/b661_git_verify.log`）。
+
+
+
+### 71. b662 Alertmanager 入站 receiver、Bearer 鉴权、路由模板与消息中心投递闭环（2026-12-23）
+
+#### 71.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 告警通知无入站入口 | `sys_alert_rule` 与外发 WebHook 均不能接收 Prometheus Alertmanager 推送 | A 独立 `[alertmanager]` 配置 + 公开 webhook + 单条路由模板 + SharedStore 去重 + 复用消息中心投递 vs B 注入既有规则引擎（拉/推语义冲突） vs C receiver 直连 SMTP/IM（复制三套实现） vs D 自建 HMAC/mTLS（应用层重复造协议）；采用 A | 新增 `AlertmanagerService`、`alertmanager_handler`、`alertmanager_router`；关闭态 404 先于鉴权；开启态 Bearer；`POST /public/alertmanager/webhook` 入限流中间件并 merge 到 public router |
+| 常量时间比较实现散落 | SCIM/ak_sign/password/OAuth/download_share 5 处各自复制 `constant_time_eq`，实现漂移风险 | A 保留副本 vs B 收敛到唯一 `utils::crypto::constant_time_eq`，Bearer 解析统一走 `common::bearer_auth::bearer_token_matches`；采用 B | 新增 `src/common/bearer_auth.rs` 与 `utils::crypto::constant_time_eq`；4 处删本地副本；`download_share_service` 保留 `pub(crate) use` 兼容既有导入；空期望/缺头/非 Bearer fail-closed |
+| 重复告警导致重复投递 | Alertmanager 重试或重复推送会在去重窗口内刷屏/双投 | A 进程内集合（多实例不共享/重启丢失） vs B SharedStore `set_nx_ex` 按 `receiver + fingerprint + status + channel + template` SHA-256 去重，写失败 fail-closed 503，`dedup_ttl_secs=0` 显式关闭；采用 B | 去重键不含 PII；无指纹按排序后 labels 稳定摘要；发送日志落库失败删键并 503，已落 `status='2'` 重试排队保留键并 `queued`+200 |
+| 投递失败语义混淆 | 消息中心失败可能已落重试行（内部重试兜底），也可能发送日志本身未落库（无重试载体） | A 一律 503（已排队者被 Alertmanager 重试双投） vs B `sys_msg_service` 新增 `SendLogPersistFailed` 保留 source 区分两类；采用 B | `SendLogPersistFailed` 包装原错误，`send_resolved` 唯一投递尾实现未变；`SysAlertService::recipient_for` 改 `pub(crate)` 复用收件人解析 |
+| 不可信告警字段进入消息模板 | annotations/labels 可含 HTML/超长文本，存在注入与模板膨胀 | A 原样渲染 vs B 全部 `html_escape` + 按字段截断；采用 B | `template_params` 统一 `bounded_escaped`（summary/description 1024、其他 256/128/64）；新增幂等 seed 模板 `alertmanager_alert`（site 渠道） |
+| 路由配置错误静默丢告警 | 模板/渠道停用或收件人不可用若 200 忽略会让告警消失且不可见 | A 200 忽略 vs B 返回 503 `misconfigured` 并记指标，让 Alertmanager 持续重试；采用 B | handler 统一 `{code,msg}` 错误体；指标 `stepby_alertmanager_webhook_events_total{outcome}` 固定枚举 accepted/sent/duplicate/ignored/queued/send_failed/rejected/store_error/misconfigured/other |
+| 配置/文档/OpenAPI 出口 | 新增配置段易漏 schema/示例/脱敏/校验，新公开路由易漏 OpenAPI/link 基线 | 五处同键集：Settings 默认值、env 覆盖、`validate_secrets` 启动校验、`config_schema`、`config.toml.example`；OpenAPI path/schema/tag 与 docs.rs 同步；link 基线 routes 493→494 | `config_parity --gate` EXIT=0（204 已知路径 / 1 开放前缀）；`metrics_doc_coverage` 54 族/59 token；OpenAPI 482/482/411 无文档 0；link 69/494/407/135 L0/L1/L2=0 |
+
+#### 71.2 验证、静态审计与影响面
+
+- 后端定向/影响面：去重后 **54 passed / 0 failed**（alertmanager 6、settings 41、docs 4、common::bearer_auth 1、`delivery_tail_has_exactly_one_implementation` 1、`alertmanager_webhook_metrics_use_bounded_outcomes` 1，`_logs/b662_backend_targeted.log`）；`cargo fmt --all -- --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0。
+- 隔离 HTTP 探针：独立 SQLite + 127.0.0.1:18098 两阶段（关闭态/开启态），`_logs/b662_probe.py` **30/30 PASS**（`_logs/b662_http_probe.json`）：关闭态正确/错误 Bearer 均 404 空 JSON；OpenAPI path+schema 且无悬空 ref；缺/错 Bearer 401、非法 JSON/空 alerts/非法 status/超量 400、超 1 MiB 413；receiver/severity/status 不匹配 ignored；首条 sent=1、重复 duplicates=1 且不新增发送日志、不同指纹 sent=1；停用模板 503 后恢复 sent=1；指标暴露 sent/duplicate/ignored 且不含 payload 标签；DB seed 模板存在、3 条发送日志（管理员 `1`、status='0'、remark operator=alertmanager）、HTML 实体化、参数渲染、SharedStore 去重键≥3、无 status='2' 残留；Bearer token 未进 backend.log、无 panic；探针使用 ignored `_logs/b662_probe_run` 隔离副本，主库与 8080 零写入。
+- 静态矩阵：`_logs/b662_run_static.ps1` **39 节全部 EXIT=0**（首跑 link-audit 因 routes 493→494 失败，刷新基线后复跑通过；OpenAPI 482/482/411、link 69/494/407/135、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0、config_parity 204/1）。无 schema 迁移/新权限键/前端变更；仅新增幂等 seed 模板 `alertmanager_alert` 与公开路由。
+
+#### 71.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b662_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（最终复跑 11s，EXIT=0；首跑因 `deploy/README.md` 与报告/台账表格内字面竖线，`md_table_guard` 拦 3 处，修正为等价文字后复跑通过）；11 项手工守卫 `_logs/b662_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b662_static_audits.log` 39 节全部 EXIT=0（OpenAPI 482/482/411、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5）。
+- graphify `graphify update .` EXIT=0（`_logs/b662_graphify.log`：51267 nodes / 107707 edges / 1815 communities，产物不入库）；提交前悬挂审计 EXIT=0（`_logs/b662_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后审计见 `_logs/b662_dangling_post.log`。三仓提交：stepby-axum `4bd8b1dc2e6ae8b71a4c962b6ae34ad5c03b5f37`、stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）、root 文档提交与最终 HEAD 见 `_logs/b662_git_verify.log`；三仓 clean、stash 为空，根仓 gitlink 与子仓 HEAD 一致。

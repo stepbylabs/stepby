@@ -6,6 +6,18 @@
 ## [Unreleased]
 
 
+## 2026-12-23 — b662：Alertmanager 入站 receiver、Bearer 鉴权、路由模板与消息中心投递闭环
+
+### 增强与验证：统一告警通知路由与常量时间比较收敛（无 schema 迁移/新权限键/前端变更）
+
+- **Alertmanager 入站 receiver（后端）**：新增独立 `[alertmanager]` 配置段（默认关闭；`enabled`、`bearer_token`、`max_alerts` 1..=1000、`dedup_ttl_secs` ≤86400、`route` 单条模板 receiver/status/severity → channel_code + template_code）；开启时启动校验 Bearer ≥32 字节、字段非空/长度/status 合法，`Debug` 脱敏 token，`validate_secrets` 调用校验；支持 `ALERTMANAGER_ENABLED`/`ALERTMANAGER_BEARER_TOKEN` 环境变量；`config/config.toml.example` 与 `config_schema.rs` 同步（204 已知路径 / 1 开放前缀）。
+- **公开 Webhook 端点与安全边界（后端）**：新增 `POST /public/alertmanager/webhook`（挂限流中间件），关闭态先返回 404 空 JSON（不暴露端点），开启态 Bearer 校验（共享 `common::bearer_auth::bearer_token_matches`，常量时间比较、空期望/缺头/非 Bearer fail-closed）、请求体 1 MiB 上限（413）、JSON 解析/结构校验（400）；payload 限制 receiver/status/alerts 数量与 labels/annotations/fingerprint/时间戳长度；路由不匹配 200 `ignored`；配置/模板/渠道/收件人不可用 503 `misconfigured`，SharedStore 或发送日志落库失败 503 `storage unavailable`。
+- **路由、去重与投递（后端）**：新增 `AlertmanagerService`：按 receiver（精确或 `*`）、status 过滤（firing/resolved/any 严格解析）、severity（忽略大小写或 `*`）路由；SharedStore `set_nx_ex` 按 SHA-256(receiver|fingerprint|status|channel|template) 去重（`dedup_ttl_secs=0` 关闭，写失败 fail-closed 503），无指纹用排序 labels 稳定摘要；告警字段统一 `html_escape` + 截断后注入幂等 seed 模板 `alertmanager_alert`（site 渠道）；复用 `resolve_send_targets`/`send_resolved` 与 `SysAlertService::recipient_for`（改 `pub(crate)`）。`sys_msg_service` 新增 `SendLogPersistFailed` 保留落库失败 source：无重试载体时删去重键并 503，已落 `status='2'` 重试行时计 `queued` + 200 并保留去重键防双投。
+- **常量时间比较横向收敛（后端）**：新增 `utils::crypto::constant_time_eq` 与 `common::bearer_auth::bearer_token_matches`，删除 SCIM/ak_sign/password/OAuth 4 处本地副本并改为共享实现（download_share 保留 `pub(crate) use` 兼容导入）；SCIM 改用共享 Bearer 解析。
+- **指标、OpenAPI 与文档**：新增 `stepby_alertmanager_webhook_events_total{outcome}`（固定枚举 accepted/sent/duplicate/ignored/queued/send_failed/rejected/store_error/misconfigured/other）；OpenAPI 登记 path/schema/tag；`deploy/README.md` 指标说明与能力矩阵新增 alertmanager 行；`scripts/link-audit-baseline.json` routes 493→494（新增 1 公开路由）。
+- **验证**：后端定向去重后 **54 passed / 0 failed**（alertmanager 6、settings 41、docs 4、bearer_auth 1、sys_msg 形状锁 1、metrics 1）；`cargo fmt --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0；隔离 SQLite + 127.0.0.1:18098 两阶段真实 HTTP 探针 **30/30 PASS**（关闭态 404、401/400/413、路由 ignored、sent/duplicate、模板停用 503 恢复、OpenAPI、指标、发送日志/HTML 转义/去重键、token 不落日志）；静态矩阵 39 节全部 EXIT=0（OpenAPI 482/482/411 无文档 0、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、config_parity 204/1）；主库与 8080 零写入；报告 `docs/optimization/admin-console-audit-2026-12-18-b662.md`、主台账 §71、`stepby-axum/docs/testing-guide.md` 同步。
+
+
 ## 2026-12-23 — b661：WebHook 死信筛选/一键批量重放/导出贯通与父行接管清除死信态
 
 ### 增强与验证：WebHook 死信治理闭环（无 schema/迁移/新权限键变更）
