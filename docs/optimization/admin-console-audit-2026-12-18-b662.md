@@ -98,8 +98,8 @@ b661 收尾后三仓 clean：root `ea25c48279bce54c0c9cfae4d73d95fa5c206ec2`、s
 - 11 项手工守卫：`_logs/b662_run_guards.ps1` **全部 EXIT=0**（`_logs/b662_manual_guards.log`）。
 - 静态矩阵：`_logs/b662_run_static.ps1` **39 节全部 EXIT=0**（`_logs/b662_static_audits.log`：OpenAPI 482/482/411、link 69/494/407/135 L0/L1/L2=0、view 152/152、metrics 54 族/59 token、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
 - Graphify：`graphify update .` **EXIT=0**（`_logs/b662_graphify.log`：51267 nodes / 107707 edges / 1815 communities，产物不入库）。
-- 悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b662_dangling_pre.log`）；提交后见收尾补充。
-- 三仓提交：stepby-axum **`4bd8b1dc2e6ae8b71a4c962b6ae34ad5c03b5f37`**（24 files）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 文档提交（报告/主台账/CHANGELOG/link 基线/gitlink）与最终 HEAD 见 `_logs/b662_git_verify.log`。三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` / `stepby-vue` 与子仓 HEAD 一致。
+- 悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b662_dangling_pre.log`）；提交后 **EXIT=0**（合计 20 枚、无新增，`_logs/b662_dangling_post.log`）。
+- 三仓提交：stepby-axum **`4bd8b1dc2e6ae8b71a4c962b6ae34ad5c03b5f37`**（24 files）；stepby-vue 保持 `5d2ea623b3ce4f36981071f59c94ab1b5c55dee7`（无 diff）；root 文档提交 **`aaab1d711581ed9e5c133b9f1244eaee826d8bda`** + 本收尾记录补提交（最终 HEAD 见 `_logs/b662_git_verify.log`）。三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` / `stepby-vue` 与子仓 HEAD 一致。
 
 ## 7. 结论与后续优先级建议
 
