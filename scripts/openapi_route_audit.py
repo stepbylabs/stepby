@@ -21,6 +21,8 @@ A. 文档出口引用的每个 handler 必须能找到 `#[utoipa::path]` 声明�
    了不存在的文档项，`docs.rs` 与代码已漂移）。
 B. 每条声明的 `(method, path)` 必须能在运行路由表里找到同方法注册。
 C. 运行路由表里每个非豁免 path 必须有文档声明（否则第三方集成看不到真实能力）。
+D. 每条 `#[utoipa::path]` 声明必须被 `docs.rs` 的 `paths(...)` 导出（否则注解编译通过、
+   却永远不会出现在 `/api-docs/openapi.json`；b660 补上 serve_upload 这一条漏导出）。
 
 豁免表必须**逐条活性校验**（登记了但路由已消失 = 假登记，等同腐化）。
 
@@ -426,6 +428,16 @@ def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, 
     for np, ms in undoc:
         problems.append(f"[C] 运行面端点无 OpenAPI 文档：{','.join(ms) or '?'} {np}")
 
+    # D. 已注解的 handler 必须被 docs.rs 导出；否则注解编译通过但永远不出现在
+    # /api-docs/openapi.json（b660 实测 480 条声明中 serve_upload 一条漏导出）。
+    # 有了 D，A/B 才构成闭环：注解存在 ⇔ 被导出 ⇔ 路由真实存在。
+    exported_keys = set(exports)
+    for module, func in sorted(anns):
+        if (module, func) not in exported_keys:
+            problems.append(
+                f"[D] `#[utoipa::path]` 声明的 handler 未加入 docs.rs 出口：{module}::{func}"
+            )
+
     return {
         "routes": routes,
         "annotations": anns,
@@ -476,13 +488,17 @@ def run_gate(update_baseline: bool = False) -> int:
         for s in res["skipped"][:10]:
             print(f"  - {s}")
 
-    hard = [p for p in res["problems"] if p.startswith("[A]") or p.startswith("[B]")]
+    hard = [
+        p
+        for p in res["problems"]
+        if p.startswith("[A]") or p.startswith("[B]") or p.startswith("[D]")
+    ]
     soft = res["undoc"]
 
     if update_baseline:
         os.makedirs(os.path.dirname(BASELINE), exist_ok=True)
         payload = {
-            "_doc": "运行面有路由但缺 OpenAPI 文档的基线（b426 建立）。只许缩小：新增未文档化端点必须补文档，不得往本表追加。",
+            "_doc": "运行面有路由但缺 OpenAPI 文档的基线（b426 建立；b660 清零后为空）。只许缩小：新增未文档化端点必须补文档，不得往本表追加。",
             "undoc": sorted(np for np, _ in soft),
         }
         with io.open(BASELINE, "w", encoding="utf-8", newline="\n") as fh:
@@ -668,12 +684,21 @@ pub struct Api;
     if any(p.startswith("[C]") for p in res_s["problems"]):
         fails.append(f"豁免前缀失效：{res_s['problems']}")
 
+    # 10. 已注解但未加入 docs.rs 出口 ⇒ [D]（b660 新增闭环：注解存在 ≠ 文档出口）
+    docs_d = """\
+#[openapi(paths(crate::handler::a::ok_handler))]
+pub struct Api;
+"""
+    res_d = audit(docs_d, {"src/handler/a.rs": anns_ok}, routes)
+    if not any(p.startswith("[D]") and "c" in p for p in res_d["problems"]):
+        fails.append(f"注解未导出未报 [D]：{res_d['problems']}")
+
     if fails:
         print("SELFTEST FAILED")
         for f in fails:
             print("  ✗", f)
         return 1
-    print(f"SELFTEST OK（{9} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / 注释假阳 / 豁免）")
+    print(f"SELFTEST OK（{10} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / 注释假阳 / 豁免 / D）")
     return 0
 
 

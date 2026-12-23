@@ -1406,3 +1406,28 @@
 
 - 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b659_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0**（203s，EXIT=0）；11 项手工守卫 `_logs/b659_manual_guards.log` 全部 EXIT=0；静态矩阵 `_logs/b659_static_audits.log` 39 节全部 EXIT=0（含修复新报告探针路径引用后复跑；link 69/492/406/135、view 152/152、metrics 53 族/58 token、recovery_gap 未定性 0）。
 - graphify `graphify update .` EXIT=0（`_logs/b659_graphify.log`：51082 nodes / 107342 edges / 1775 communities，产物不入库）；提交前悬挂审计 `python scripts/dangling_audit.py` EXIT=0（`_logs/b659_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚 rev-list 核对通过）；提交后悬挂审计 `_logs/b659_dangling_post.log` EXIT=0（合计 20 枚仍与基线一致无新增）；三仓提交：stepby-axum `459041ead5958247ed2be2364772eb15f48524d2`、stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`、root 文档提交 `ef7d70abd9034de5c2bbd855ecf6974ae188a747` + 本收尾记录补提交；三仓 clean、根仓 gitlink 与 stepby-axum HEAD 一致。
+
+### 69. b660 OpenAPI 历史欠账收敛：93 条无文档路径/113 handler 全量补齐、注解漏导出闭环与基线清零（2026-12-23）
+
+#### 69.1 缺口、方案比较与落地
+
+| 缺口 | 根因与风险 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 93 条基线内无文档路径 / 113 个 handler 未进入 `/api-docs/openapi.json` | `docs.rs` 仅显式导出部分 handler；18 个 handler 完全没有 `#[utoipa::path]`（AI 10、dataRule 4、uploadConfig 4），95 个已注解但未导出；Swagger 与生成式客户端缺失契约 | A build.rs/AST 自动扫描生成 paths（与 utoipa 宏耦合、构建期复杂度高） vs B 显式导出全部 113 个 handler + [D] 形状锁强制「注解 ⇔ 导出」；采用 B | `src/docs.rs` 导出追加 114 项（95 已注解 + 18 新注解 + `serve_upload`）；`scripts/openapi_route_audit.py` 新增 [D]；文档出口 366→**480** / 声明 462→**480** / 运行面 path 409 / 无文档 **93→0** |
+| 18 个无注解 handler 缺少真实 schema | DTO/VO/实体未 derive `ToSchema`，若用 `serde_json::Value` 占位会丢字段契约（禁止占位/假功能） | A `Value` 占位 vs B 给 `AiChatDto`/`AiHistoryPageDto`/`AiReplayDto`/`AiConfigMaskedVo`/`AiConfigUpdateDto`/`DataRuleDto`/`DataRuleVo`/`DataRuleSavedVo` 及 `sys_data_rule::Model`（`#[schema(as = SysDataRule)]` 防撞名）补 `ToSchema`，写真实 params/request_body/responses，并登记 12 个 components schema；采用 B | 18 个 handler 注解与真实返回对齐：`remove_my_history` 不存在/非本人返回 200 `data.deleted=false` 不声明 404；`replay` 服务失败统一 400 不声明 404；AI 历史导出只声明实际消费的 `tenantFilter`，不列 `page/size`；`ai` 44 passed、`data_rule_service::tests` 12 passed、`upload_config` 9 passed |
+| 已注解但未导出的漏网 handler | 审计 A/B/C 只查「出口→声明→路由」与「路由→文档」，不查「声明→出口」；`serve_upload` 因 `/uploads/{path}` 豁免前缀从未暴露 | A 人工核对 vs B 审计新增 [D]「每条 `#[utoipa::path]` 声明必须出现在 `docs.rs` paths」并纳入 hard、selftest 增加第 10 组；采用 B | 导出 `crate::handler::common_handler::serve_upload`（`GET /uploads/{path}`），声明与出口 480=480；`--selftest` 10 组判据 OK |
+| 规范完整性无运行时判据 | 缺 schema 引用、重复 operationId、历史路径遗漏只会在 Swagger/客户端阶段暴露 | A 只断言 docs.rs 文本包含路径 vs B `src/docs.rs` 新增 4 条运行时测试（93 条历史 path 及方法存在、规范 path 数 ≥425、递归序列化所有 `$ref` 可解析、全部 operationId 非空唯一）；采用 B | 首跑 path 数断言写死 409 失败（通配段命名化后实际 424），按真实值改为 ≥425 含 `serve_upload` 后 **4 passed / 0 failed**；`$ref` 悬空 0、operationId 重复/空 0 |
+| Swagger 分组语义缺失 | `tags(...)` 仅声明 36 个，18 个真实注解 tag 无描述，另有 3 个本轮新 tag | A 不加 tag 描述 vs B 单一 tags 表补齐 21 个（3 新：`ai`/`system-data-rule`/`system-upload-config`；18 历史缺失：dashboard/report/system-report/tool-report-board/monitor-frontend-error/system-audit-change/system-backup/system-ip-location/system-msg/system-rate-limit/system-recycle/system-role-field-perm/system-scim-group/system-task/system-tenant/system-tenant-nav/tool-recording/tool-recording-command）；采用 B | 仅文档分组语义，无运行行为变更；运行时规范解析全部 tag 正常 |
+| 历史欠账基线残留噪声 | 93 条豁免基线保留会把新增未文档端点与历史欠账混在一起 | A 保留 93 条豁免 vs B 清零为空数组；采用 B | `python scripts/openapi_route_audit.py --update-baseline` 重写 `docs/optimization/openapi-undoc-baseline.json` 为 `undoc: []`；新端点未文档立即被 [C] 判红 |
+
+#### 69.2 验证、静态审计与影响面
+
+- 后端定向/影响面：`cargo test --lib --offline docs::tests` **4 passed / 0 failed**（`_logs/b660_docs_tests.log`）；直接运行已编译测试二进制定向过滤 `ai::` 44、`service::data_rule_service::tests` 12、`upload_config` 9、`docs::tests` 4，合计 **69 passed / 0 failed**（`_logs/b660_reg_*.log`）；`integration_tests::data_rule` 依赖本机 Redis 127.0.0.1:6379（不可达，本机无 Redis 服务），登记为环境边界 UNRUN，不 mock、不宣称通过。
+- 隔离 HTTP 规范探针：独立 SQLite + 127.0.0.1:18095 后端真实 GET /api-docs/openapi.json 200，425 paths / 480 operations / 480 unique operationId / 514 schemas / 691 refs / 悬空 0，serve_upload 与 3 个新 tag 均在（_logs/b660_http_smoke.log/660_http_smoke.json，探针已停止，主库与 8080 零写入）。\n- 规范/审计：`python scripts/openapi_route_audit.py` → 文档出口 **480** / 声明 **480** / 运行面 path **409** / 基线内无文档 **0** / hard 0，EXIT=0；`--selftest` 输出 **SELFTEST OK（10 组判据）**；`cargo fmt --all -- --check` EXIT=0。
+- 静态矩阵/文档门禁：收尾结果见 §69.3 与 `_logs/b660_*`；本轮无 schema/迁移/权限键/前端变更，stepby-vue 无 diff，主库与 8080 零写入。
+
+#### 69.3 文档门禁、悬挂与三仓提交
+
+- 文档门禁 `python scripts/run-gates.py --only doc --log _logs/b660_gates_doc.log`：**PASS 7 / FAIL 0 / UNRUN 0**（100s，EXIT=0）；11 项手工守卫 `_logs/b660_manual_guards.log`：**全部 EXIT=0**（`_logs/b660_manual_guards.log`）；静态矩阵 `_logs/b660_static_audits.log` **39 节全部 EXIT=0**（OpenAPI 480/480/409 债务 0、link 69/492/406/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
+- graphify：**EXIT=0**（`_logs/b660_graphify.log`：51105 nodes / 107387 edges / 1805 communities，产物不入库）；悬挂审计：提交前 **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b660_dangling_pre.log`）；提交后 **EXIT=0** 无新增（`_logs/b660_dangling_post.log`）；三仓提交与 clean/gitlink：stepby-axum `81cd3da65129721f03123e8775b5de59df8dd1dd`、stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`（无 diff）、root 文档提交 + 收尾记录补提交（最终 HEAD 见 `_logs/b660_git_root_head.txt`）；三仓 worktree clean、stash 为空，根仓 `git ls-tree HEAD stepby-axum` 与 axum HEAD 一致。
+

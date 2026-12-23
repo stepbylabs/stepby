@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+
+## 2026-12-23 — b660：OpenAPI 历史欠账收敛——93 条无文档路径/113 handler 全量补齐、注解漏导出闭环与基线清零
+
+### 增强与验证：OpenAPI 契约补全与运行时完整性闭环（无 schema/迁移/权限/前端变更）
+
+- **93 条无文档路径/113 个 handler 全部补齐导出（后端文档增强）**：`src/docs.rs` 导出清单新增 **114** 项（95 个已注解未导出 + 18 个新注解 + `serve_upload` 漏导出），文档出口由 366 增至 **480**、声明由 462 增至 **480**；补齐 21 个 tag 描述（3 个新 tag `ai`/`system-data-rule`/`system-upload-config` + 18 个历史缺失描述）。
+- **18 个无注解 handler 的真实 schema 与注解（后端契约补全）**：`src/ai/handler.rs` 10 个 handler 补 `#[utoipa::path]` 与 `AiChatDto`/`AiHistoryPageDto`/`AiReplayDto` `ToSchema`；`src/ai/config_service.rs` `AiConfigMaskedVo`/`AiConfigUpdateDto` 补 `ToSchema`；`src/handler/data_rule_handler.rs` 4 个 handler 补注解、`DataRuleSavedVo` 补 `ToSchema`；`src/service/data_rule_service.rs` `DataRuleDto`/`DataRuleVo` 补 `ToSchema`；`src/entity/sys_data_rule.rs` `Model` 补 `ToSchema`（`#[schema(as = SysDataRule)]`，不改字段/序列化）；`src/handler/upload_config_handler.rs` 4 个 handler 补注解；`docs.rs` 登记 12 个相关 components schema。状态码与真实行为对齐：`remove_my_history` 不存在/非本人返回 200 `data.deleted=false` 不声明 404；`replay` 服务失败统一 400 不声明 404；AI 历史导出只声明实际消费的 `tenantFilter`，不列 `page/size`。
+- **运行时规范完整性测试（后端测试增强）**：`src/docs.rs` 新增 4 条测试：`b660_debt_paths_and_methods_are_documented`（93 条历史路径及方法逐一存在、规范 path 数 ≥425）、`openapi_spec_has_no_dangling_schema_refs`（递归序列化检查所有 `$ref` 均可在 components.schemas 解析）、`openapi_spec_operation_ids_are_unique`（8 种 HTTP 方法遍历，operationId 非空且全局唯一），加原有 `registered_paths_contain_operations` 合计 4 passed / 0 failed（`_logs/b660_docs_tests.log`）；首跑因旧版 path 数写死 409 失败（通配段命名化展开实际 424），按真实值改 ≥425（含 `serve_upload`）后全过。
+- **审计脚本 [D] 闭环与基线清零（静态审计增强）**：`scripts/openapi_route_audit.py` 在 A/B/C 后新增 [D]「`#[utoipa::path]` 声明必须被 `docs.rs` paths 导出」硬缺陷并纳入 `hard`；`--selftest` 增加第 10 组用例（共 10 组判据 OK）；导出 `serve_upload` 后声明/出口精确相等 480=480；`--update-baseline` 重写 `docs/optimization/openapi-undoc-baseline.json` 为 `undoc: []`，基线内无文档 93→0。
+- **验证、静态审计与收尾**：`ai::` 44 passed、`service::data_rule_service::tests` 12 passed、`upload_config` 9 passed、`docs::tests` 4 passed（合计 **69 passed / 0 failed**）；`cargo fmt --all -- --check`、clippy、`cargo build --offline` EXIT=0；隔离 SQLite + 18095 HTTP 探针真实 `GET /api-docs/openapi.json` 返回 200：**425 paths / 480 operations / 480 unique operationId / 514 schemas / 691 refs / 悬空 0**，`/uploads/{path}` 与 3 新 tag 均在；静态矩阵 39 节全部 EXIT=0（OpenAPI 480/480/409 债务 0、link 69/492/406/135、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5）；无 schema/迁移/权限/前端变更，stepby-vue 无 diff，主库与 8080 零写入；`integration_tests::data_rule` 依赖本机 Redis 不可达登记 UNRUN 边界不 mock。报告 `docs/optimization/admin-console-audit-2026-12-18-b660.md`、主台账 §69、`stepby-axum/docs/testing-guide.md` 同步。
+
 ## 2026-12-23 — b659：通知渠道生产化剩余项——SMTP STARTTLS/隐式 TLS 双模式真实本地 TLS 桩验证、通知渠道健康/失败率/死信 Prometheus 指标与 3 条告警规则、57 项隔离双运行态探针
 
 ### 增强与验证：通知渠道可观测与 SMTP 双模式真实握手闭环（无 schema/权限/前端变更）
