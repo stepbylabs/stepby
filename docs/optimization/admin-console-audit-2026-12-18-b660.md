@@ -100,7 +100,7 @@ b659 收尾后三仓 clean：root `7761adf6faa88e64779852af4abbce9479a75499`、s
 | 文档门禁 | `python scripts/run-gates.py --only doc --log _logs/b660_gates_doc.log` | **PASS 7 / FAIL 0 / UNRUN 0**（125s，`_logs/b660_gates_doc.log`） |
 | 手工守卫 | `_logs/b660_run_guards.ps1` | **11 项全部 EXIT=0**（md_table/doc_heading/eol/doc_entry_glue/doc_dup/doc_num/n_claim/n_ref/md_surface/doc_baseline/doc_delta；`_logs/b660_manual_guards.log`） |
 | Graphify | `graphify update .` | EXIT=0（`_logs/b660_graphify.log`：51105 nodes / 107387 edges / 1805 communities，产物不入库） |
-| 悬挂提交审计 | `python scripts/dangling_audit.py` | 提交前 EXIT=0（`_logs/b660_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后见 `_logs/b660_dangling_post.log` |
+| 悬挂提交审计 | `python scripts/dangling_audit.py` | 提交前 EXIT=0（`_logs/b660_dangling_pre.log`：合计 20 枚与基线一致无新增，archived 430 枚逐枚核对通过）；提交后 EXIT=0（合计 20 枚与基线一致无新增；`_logs/b660_dangling_post.log`） |
 | 前端 | stepby-vue 无 diff | 保持 b659 收尾提交；本轮无变化面，未重复运行前端门槛 |
 | 隔离 HTTP 运行态探针 | `python _logs/b660_http_probe.py`（独立 SQLite + `127.0.0.1:18095`） | **HTTP_OPENAPI_SMOKE_OK**：`GET /api-docs/openapi.json` 200；**425 paths / 480 operations / 480 unique operationId / 514 schemas / 691 refs / 悬空 0**；93 债务抽样 path 均在，`/uploads/{path}` 在，`ai`/`system-data-rule`/`system-upload-config` 3 个新 tag 在；`_logs/b660_http_smoke.log`/`b660_http_smoke.json`；探针进程已停止，主库与 8080 零写入 |
 | 运行态单测边界 | OpenAPI 规范另由 `docs::tests` 直接调用 `openapi_spec()` 断言 | 4 passed；与 HTTP 探针双证据一致（path 425） |
@@ -111,8 +111,8 @@ b659 收尾后三仓 clean：root `7761adf6faa88e64779852af4abbce9479a75499`、s
 - 文档门禁：`python scripts/run-gates.py --only doc --log _logs/b660_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0**（100s，EXIT=0）；11 项手工守卫 `_logs/b660_manual_guards.log` 全部 **EXIT=0**。
 - 静态矩阵：`_logs/b660_static_audits.log` 39 节全部 **EXIT=0**（openapi_route_audit 480/480/409 债务 0、link 69/492/406/135 L0/L1/L2=0、view 152/152、db_state 71 表 CRIT 0/WARN 1/INFO 5、recovery_gap 未定性 0）。
 - Graphify：`graphify update .` **EXIT=0**（`_logs/b660_graphify.log`：51105 nodes / 107387 edges / 1805 communities，产物不入库）。
-- 悬挂审计：提交前 `python scripts/dangling_audit.py` **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b660_dangling_pre.log`）；提交后复跑见 `_logs/b660_dangling_post.log`。
-- 三仓提交：stepby-axum **`81cd3da65129721f03123e8775b5de59df8dd1dd`**（8 files，+625/-11）；stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`（无 diff）；root 提交包含本报告、主台账 §69、CHANGELOG、审计脚本、清零基线及 gitlink 更新，最终 HEAD 见 `_logs/b660_git_root_head.txt`。三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` 与 axum HEAD 一致（`_logs/b660_git_verify.log`）。
+- 悬挂审计：提交前 `python scripts/dangling_audit.py` **EXIT=0**（20 枚与基线一致无新增、archived 430 枚核对通过，`_logs/b660_dangling_pre.log`）；提交后复跑 **EXIT=0**（合计 20 枚与基线一致无新增，`_logs/b660_dangling_post.log`）。
+- 三仓提交：stepby-axum **`81cd3da65129721f03123e8775b5de59df8dd1dd`**（8 files，+625/-11）；stepby-vue 保持 `8261acef0ab1b7348877393a09b08d4490a3d18f`（无 diff）；root 文档提交 `b4841626e6c4fe8640233bb20fb118991e094be9`（本报告、主台账 §69、CHANGELOG、审计脚本、清零基线及 gitlink 更新）+ 本收尾记录补提交；最终 HEAD 见 `_logs/b660_git_root_head.txt`。三仓 worktree clean、stash 为空，root `git ls-tree HEAD stepby-axum` 与 axum HEAD 一致（`_logs/b660_git_verify.log`）。
 
 ## 7. 结论与后续优先级建议
 
