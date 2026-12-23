@@ -20,6 +20,9 @@
 - **边界与验证**：无 schema/迁移/权限键/路由注册表/菜单变更，主库与 8080 零写入；`cargo fmt --all -- --check`、clippy、build 与静态矩阵、文档门禁、Graphify、悬挂审计、三仓提交见 b665 报告 §5/§6；运行态 deep-e2e 数据集刷新（缺 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright 模块）与 GitHub 远端 CI 保持未验证边界；报告 `docs/optimization/admin-console-audit-2026-12-18-b665.md`、主台账 §74、`stepby-axum/docs/testing-guide.md` 同步。
 
 
+（收尾验证：后端 fmt/clippy/build EXIT=0、最终树定向 `api_contract_guard` 24 passed，文档门禁 PASS 7 / FAIL 0 / UNRUN 0，静态矩阵 39 节、手工守卫 11 项全 EXIT=0；Graphify 51416 nodes / 108151 edges / 1758 communities；悬挂审计提交前后均无新增。三仓提交：stepby-axum `61e3bf09818f0374430f60a6722cb89879cb4939`、stepby-vue `bc4d44856ff10fa7881e79aca159d0428bda5aa3`、root `532d689c5794c6a78dd17ec1408de23ace9f6102` + 收尾记录补提交；三仓 clean、stash 0、gitlink 一致。）
+
+
 ## 2026-12-23 — b664：发布级 CI 流水线固化——GATES×CI 覆盖守卫、离线静态/Helm/Graphify/悬挂审计与零配置独立写链路探针
 
 ### 增强与验证：发布级 CI 门禁全量接线（无业务源码/schema/权限/前端改动）

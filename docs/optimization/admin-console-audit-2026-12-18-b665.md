@@ -109,7 +109,7 @@
 
 - 后端最终树复验：`cargo fmt --all -- --check`、`cargo clippy --lib --tests --offline -- -D warnings`、`cargo build --offline` 均 EXIT=0（`_logs/b665_final_checks.log`）；修正 `src/ai/handler.rs` 注释反引号与 `api_contract_guard.rs` let-chain 后定向 `cargo test --lib --offline api_contract_guard` **24 passed / 0 failed**（`_logs/b665_contract_guard_test.log`）；完整 libtest 3683 passed / 0 failed / 1 ignored 见 §5。临时 Redis 容器 `stepby-test-redis-b665` 已清理，未触碰生产容器/主库/8080。
 - 门禁与静态审计：文档门禁 **PASS 7 / FAIL 0 / UNRUN 0**（72s，EXIT=0，`_logs/b665_gates_doc.log`）；静态矩阵 **39 节全部 EXIT=0**（`_logs/b665_static_audits.log`）；11 项手工守卫全部 EXIT=0（`_logs/b665_manual_guards.log`）；Graphify EXIT=0（51416 nodes / 108151 edges / 1758 communities，产物不入库，`_logs/b665_graphify.log`）；提交前悬挂审计 EXIT=0（合计 20 枚与基线一致无新增，stepby-vue archived 430 枚逐枚核对通过，`_logs/b665_dangling_pre.log`），提交后复跑无新增（`_logs/b665_dangling_post.log`）。
-- 三仓提交：stepby-axum `61e3bf09818f0374430f60a6722cb89879cb4939`；stepby-vue `bc4d44856ff10fa7881e79aca159d0428bda5aa3`；root 文档/脚本/子模块指针提交为本节所在提交，另加收尾哈希记录补提交（最终 HEAD、三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致核验见 `_logs/b665_git_verify.log`）。
+- 三仓提交：stepby-axum `61e3bf09818f0374430f60a6722cb89879cb4939`；stepby-vue `bc4d44856ff10fa7881e79aca159d0428bda5aa3`；root 文档/脚本/子模块指针提交 `532d689c5794c6a78dd17ec1408de23ace9f6102` + 收尾哈希记录补提交（最终 HEAD、三仓 clean、stash 0、根仓 gitlink 与子仓 HEAD 一致核验见 `_logs/b665_git_verify.log`）。
 - 未验证边界（不宣称通过）：无 `STEPBY_TEST_USER`/`STEPBY_TEST_PASS` 与 Playwright npm 模块，运行态 deep-e2e 数据集未刷新、未 mock；GitHub 远端 CI workflow 尚未实际触发；真实外部 SMTP/IM/Alertmanager 服务未联调；b653 pending 窗口时序保持原登记边界。
 
 ## 7. 结论与后续优先级建议
