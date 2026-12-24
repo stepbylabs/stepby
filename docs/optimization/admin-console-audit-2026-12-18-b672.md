@@ -79,5 +79,5 @@
 
 ## 5. 收尾、三仓提交与未验证边界
 
-- 收尾：文档定稿后复跑文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（261s，`_logs/b672_gates_doc_final.log`）**、手工守卫 11/11 EXIT=0（`_logs/b672_manual_guards_final.log`）；三仓提交：stepby-axum `e8194e40e5559f0f95966011a9f57b3ac4b9ef84`、stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 `@@ROOT_SHA@@` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b672_git_verify.log`）；提交后悬挂审计 EXIT=0（`_logs/b672_dangling_post.log`：@@DANGLING_POST@@）；临时容器 `stepby-test-redis-b672` 已移除。
+- 收尾：文档定稿后复跑文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（261s，`_logs/b672_gates_doc_final.log`）**、手工守卫 11/11 EXIT=0（`_logs/b672_manual_guards_final.log`）；三仓提交：stepby-axum `051168295f77dead6b94cac3bab388cf053b7697`、stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 `16d88fd22d7914ed75c77d82c28b6e0e2214293a` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b672_git_verify.log`）；提交后悬挂审计 EXIT=0（`_logs/b672_dangling_post.log`：合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对）；临时容器 `stepby-test-redis-b672` 已移除。
 - 未验证边界：外部真实 SIEM 产品（Splunk/Elastic/QRadar）解析器端到端验收未在本地执行（由真实本地 TCP/TLS RFC5424 接收桩与 CEF 反解断言覆盖协议契约）；真实外部 CA 链/mTLS 客户端证书与云端远端 syslog 未在本机验证（本机无凭据）；真实 PG/MySQL 上三张日志表的增量查询与游标持久化未在本机重跑（SQLite 集成测试 + SeaORM 方言一致查询覆盖）；GitHub 远端 CI 未触发（根仓无远端）。
