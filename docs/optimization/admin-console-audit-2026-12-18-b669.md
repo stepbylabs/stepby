@@ -103,7 +103,7 @@
 ## 4. 文档、Graphify、悬挂审计与三仓提交
 
 - 文档：新增本报告；主台账 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §78；`deploy/README.md` 发布级 CI 段更新为 12 job + 128 脚本/6 命令门禁口径；`README.md` 工程化/CI 与 CI 生效状态段同步（保留「根仓无远端、GitHub 未实际触发」事实）；`CHANGELOG.md` 追加 b669 条目。
-- 门禁与产物收尾：文档门禁 PASS 7 / FAIL 0 / UNRUN 0（189s，docgate 172.6s，EXIT=0，回填后终跑）；静态矩阵 39 节全部 EXIT=0（`_logs/b669_static_audits.log`）；11 项手工守卫全部 EXIT=0（`_logs/b669_manual_guards.log`）；Graphify update EXIT=0（`_logs/b669_graphify.log`：51621 nodes / 108484 edges / 1850 communities，graph.html aggregated 1850 community nodes / 7559 cross-community edges）；提交前悬挂审计 EXIT=0（`_logs/b669_dangling_pre.log`：合计 20 枚无新增，archived 433 枚逐枚核对）；三仓提交：stepby-axum `93dc0333c8cd25c0577bb12ab2d501c6105a935c`、stepby-vue `0d2da6a15812c78318aad04ee62553ec2beeae2a`、root 主提交 + 收尾哈希记录补提交（三仓 clean、stash 0、root gitlink 与子仓 HEAD 一致，核验 `_logs/b669_git_verify.log`）。
+- 门禁与产物收尾：文档门禁 PASS 7 / FAIL 0 / UNRUN 0（189s，docgate 172.6s，EXIT=0，回填后终跑）；静态矩阵 39 节全部 EXIT=0（`_logs/b669_static_audits.log`）；11 项手工守卫全部 EXIT=0（`_logs/b669_manual_guards.log`）；Graphify update EXIT=0（`_logs/b669_graphify.log`：51621 nodes / 108484 edges / 1850 communities，graph.html aggregated 1850 community nodes / 7559 cross-community edges）；提交前悬挂审计 EXIT=0（`_logs/b669_dangling_pre.log`：合计 20 枚无新增，archived 433 枚逐枚核对）；三仓提交：stepby-axum `93dc0333c8cd25c0577bb12ab2d501c6105a935c`、stepby-vue `0d2da6a15812c78318aad04ee62553ec2beeae2a`、root 主提交 `705bf040cf5b2aeab4b314e276b77af4b9dce12c` + 收尾哈希记录补提交（三仓 clean、stash 0、root gitlink 与子仓 HEAD 一致，核验 `_logs/b669_git_verify.log`）。
 
 ## 5. 未验证边界
 
