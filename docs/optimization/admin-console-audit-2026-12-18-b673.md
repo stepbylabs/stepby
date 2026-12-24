@@ -79,6 +79,6 @@
 
 ## 4. 三仓提交与收尾
 
-- 三仓提交（b673）：stepby-axum `b6cd4c45e4f203eb61b14720cb578955d48e8ec0`（主实现 `70840f7af9a8c38611b26531e09a185b5b504de5` + testing-guide 末尾空行清理 `b6cd4c4`）、stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 `@@ROOT_SHA@@` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b673_git_verify.log`）。
-- 悬挂审计：提交前 `_logs/b673_dangling_pre.log` 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0）；提交后 `_logs/b673_dangling_post.log` @@DANGLING_POST@@；archived 433 枚逐枚核对。
+- 三仓提交（b673）：stepby-axum `b6cd4c45e4f203eb61b14720cb578955d48e8ec0`（主实现 `70840f7af9a8c38611b26531e09a185b5b504de5` + testing-guide 末尾空行清理 `b6cd4c4`）、stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 `52d72b7c4cfbc7b664e5108b021b00f8df489252` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b673_git_verify.log`）。
+- 悬挂审计：提交前 `_logs/b673_dangling_pre.log` 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0）；提交后 `_logs/b673_dangling_post.log` EXIT=0，合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对；archived 433 枚逐枚核对。
 - 临时容器 `stepby-test-redis-b673` 收尾移除；生产容器、主库与 8080 零触碰；文档占位符扫描（收尾补提交后）0；不执行远端 push（root 无远端，axum 本地按既定策略不 push）。
