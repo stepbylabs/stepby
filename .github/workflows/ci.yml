@@ -1,16 +1,29 @@
-# Stepby CI 流水线
+# Stepby CI 流水线（发布级；三仓精确 gitlink 快照）
 #
-# 触发条件：push 到 main/master 分支，或针对 main/master 的 Pull Request
+# 触发条件：push / Pull Request 到 main/master；以及 workflow_dispatch（发布前手动全量复验）
 #
-# Jobs:
-# 1. backend       —— Rust 后端：fmt check / clippy / test（SQLite 内存模式）
-# 2. frontend      —— Vue 前端：依赖安装 / 类型检查 / 生产构建
-# 3. migration-matrix —— 多数据库 migration 测试（PostgreSQL 17 / MySQL 8.0 / SQLite）
+# Jobs（12）：
+#   prepare         —— 从根仓 HEAD gitlink 解析 stepby-axum / stepby-vue 精确 SHA（失败即红，拒绝回退 main）
+#   frontend-dist   —— 按 stepby-vue 精确 SHA 构建 embedded 前端产物并上传 artifact
+#   backend         —— Rust 后端：embedded dist / fmt / clippy / docgate / test（SQLite 内存 + Redis）
+#   frontend        —— Vue 前端：vue-tsc 活性+棘轮 / lint / prettier 棘轮 / vitest / build:prod / 性能预算
+#   compose-config  —— docker compose 配置校验（含根仓 prod 编排）
+#   migration-matrix—— 多数据库 migration up→down→up + 活库方言 smoke（SQLite 文件库 / PG 17 / MySQL 8.0）
+#   tenant-guard    —— 租户隔离审计 + 判据自检
+#   doc-gates       —— 文档/静态/Helm/CI 结构守卫（含 preflight --selftest）
+#   repo-history    —— 悬挂提交审计 + Graphify 更新
+#   security        —— cargo-audit / pnpm audit（软失败，不阻断合并）
+#   cold-start      —— 零配置冷启动 + 独立 SQLite 真实 HTTP 写链路探针（b652 54 项）
+#   release-gate    —— 汇总全部阻断 job 结果，给分支保护单一 required check
 #
 # 注意：
-# - 后端工作目录为 stepby-axum（Cargo workspace 根，包含 migration 成员）
-# - 前端构建脚本名为 build:prod（package.json 中未定义 build 别名）
-# - 多数据库测试通过 services 启动 docker 容器，复用 stepby-axum/docker-compose.yml 的连接配置
+# - 根仓是纯导航仓（gitlink 无 .gitmodules）：子仓源码一律显式 checkout，且 ref 必须取
+#   prepare 输出的精确 gitlink SHA，避免 CI 测到"根仓旧指针 + 子仓新 main"的错配组合。
+# - 后端 build.rs（rust-embed）强制要求 stepby-axum/frontend-dist/index.html：
+#   该目录被 .gitignore 忽略，fresh runner 必须先消费 frontend-dist job 的 artifact；
+#   backend / migration-matrix / cold-start 都编译根 crate，三者缺一即构建期 panic。
+# - 多数据库测试通过 services 启动 docker 容器；SQLite 活库 smoke 必须用文件库
+#   （sqlite::memory: 在连接池下每条连接是空库，up→down→up 会失真）。
 
 name: CI
 
@@ -19,20 +32,99 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
-# concurrency：同一分支/PR 上旧的运行会被取消，只保留最新一次，避免浪费 runner 时间
+# concurrency：PR 上取消旧运行节省 runner；main 分支保留每次提交的完整验证结果
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ==================== 三仓指针解析（single source of truth） ====================
+  prepare:
+    name: Resolve subrepo pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      axum: ${{ steps.pins.outputs.axum }}
+      vue: ${{ steps.pins.outputs.vue }}
+    steps:
+      - name: Checkout (root)
+        uses: actions/checkout@v4
+
+      - name: Resolve gitlink SHAs (fail closed)
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          AXUM=$(git ls-tree HEAD -- stepby-axum | awk '$2 == "commit" { print $3 }')
+          VUE=$(git ls-tree HEAD -- stepby-vue | awk '$2 == "commit" { print $3 }')
+          for pair in "axum=$AXUM" "vue=$VUE"; do
+            name=${pair%%=*}
+            sha=${pair#*=}
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::根仓 HEAD 缺少有效 ${name} gitlink（得到 '${sha}'），拒绝回退到 main"
+              exit 1
+            fi
+            echo "${name}=${sha}" >> "$GITHUB_OUTPUT"
+          done
+          echo "pinned stepby-axum=$AXUM stepby-vue=$VUE"
+
+  # ==================== 嵌入前端产物（build.rs 前置，精确 vue SHA） ====================
+  frontend-dist:
+    name: Frontend dist (embedded assets)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout stepby-vue (embedded build source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: ${{ needs.prepare.outputs.vue }}
+          path: stepby-vue
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: stepby-vue/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: stepby-vue
+        run: pnpm install --frozen-lockfile
+
+      - name: Build embedded frontend dist
+        working-directory: stepby-vue
+        run: |
+          set -euo pipefail
+          pnpm run build:embedded
+          test -f dist/index.html
+
+      - name: Upload frontend-dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-vue/dist
+          if-no-files-found: error
+          retention-days: 1
+
   # ==================== 后端：Rust ====================
   backend:
     name: Backend (Rust)
+    needs: [prepare, frontend-dist]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: stepby-axum
@@ -60,7 +152,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
 
       # ts-rs 类型漂移检查需要 ../stepby-vue 工作区（TS_RS_EXPORT_DIR 相对解析）
@@ -68,8 +160,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-vue
-          ref: main
+          ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
+
+      - name: Download embedded frontend dist (build.rs precondition)
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+
+      - name: Verify embedded frontend dist
+        working-directory: .
+        run: test -f stepby-axum/frontend-dist/index.html
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -93,10 +195,16 @@ jobs:
       - name: Clippy (deny warnings)
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+      - name: Doc check (deny rustdoc warnings)
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --no-deps --document-private-items
+
       - name: Test (SQLite in-memory)
         run: cargo test --locked --workspace
         env:
           DATABASE_URL: "sqlite::memory:"
+          RUST_TEST_THREADS: "4"
 
       - name: Check generated TS types are up-to-date
         # ts-rs 在编译期按 .cargo/config.toml 的 TS_RS_EXPORT_DIR 写入 stepby-vue 子模块
@@ -121,18 +229,24 @@ jobs:
   # ==================== 前端：Vue + TypeScript ====================
   frontend:
     name: Frontend (Vue)
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: stepby-vue
 
     steps:
-      # 根仓 gitlink 无 .gitmodules，前端源码显式 checkout（同 backend job 说明）
+      # 根仓必须先检出：prettier_ratchet.py 与 docs/optimization/prettier-ratchet-baseline.json
+      # 都在根仓（此前本 job 只检出 stepby-vue，fresh runner 上两个 python3 步骤恒失败）。
+      - name: Checkout (root for prettier ratchet scripts + baseline)
+        uses: actions/checkout@v4
+
       - name: Checkout stepby-vue (frontend source)
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-vue
-          ref: main
+          ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
 
       - name: Install pnpm
@@ -200,13 +314,15 @@ jobs:
   # 防止交付阶段配置漂移/格式错误未被发现。
   compose-config:
     name: Compose config validation
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout stepby-axum (compose files)
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
 
       # b287：root 仓必须 checkout 到 $GITHUB_WORKSPACE 根（与其它 job 一致），
@@ -246,8 +362,9 @@ jobs:
   # 使用 cargo run -p migration 运行 SeaORM migration
   migration-matrix:
     name: Migration (${{ matrix.db }})
-    needs: backend
+    needs: [prepare, backend, frontend-dist]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: stepby-axum
@@ -258,10 +375,14 @@ jobs:
         include:
           - db: sqlite
             database_url: "sqlite::memory:"
+            # 活库 smoke 必须用文件库：sqlite::memory: 在连接池下每条连接是空库
+            smoke_url: "sqlite://target/ci-smoke.db?mode=rwc"
           - db: postgres
             database_url: postgres://stepby:stepby123@127.0.0.1:5432/stepby
+            smoke_url: postgres://stepby:stepby123@127.0.0.1:5432/stepby
           - db: mysql
             database_url: mysql://stepby:stepby123@127.0.0.1:3306/stepby
+            smoke_url: mysql://stepby:stepby123@127.0.0.1:3306/stepby
 
     services:
       postgres:
@@ -297,8 +418,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
+
+      - name: Download embedded frontend dist (build.rs precondition)
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+
+      - name: Verify embedded frontend dist
+        working-directory: .
+        run: test -f stepby-axum/frontend-dist/index.html
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -345,10 +476,13 @@ jobs:
       # MySQL 1305（隐式提交抹掉 SAVEPOINT）与 PG「SAVEPOINT can only be used in
       # transaction blocks」两处真缺陷。
       - name: Live-dialect startup fallback smoke (all dialects)
-        run: cargo test --locked -j 4 --lib live_db_smoke -- --ignored
+        run: |
+          set -e
+          mkdir -p target
+          cargo test --locked -j 4 --lib live_db_smoke -- --ignored
         env:
           DATABASE_URL: ${{ matrix.database_url }}
-          STEPBY_SMOKE_DATABASE_URL: ${{ matrix.database_url }}
+          STEPBY_SMOKE_DATABASE_URL: ${{ matrix.smoke_url }}
 
   # ==================== 多租户隔离门禁 ====================
   # 全量确定性扫描 + 与 HEAD 已提交报告（docs/optimization/tenant-audit.json）做差集：
@@ -359,7 +493,9 @@ jobs:
   # 属"平台级共享/有意为之"的候选须登记 scripts/tenant-audit-allow.json 并写明理由。
   tenant-guard:
     name: Tenant isolation gate
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -369,14 +505,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
 
       - name: Checkout stepby-vue (audit target)
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-vue
-          ref: main
+          ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
 
       - name: Preflight (subrepos present)
@@ -421,7 +557,9 @@ jobs:
   # （checkout 的两子仓 org 路径已按 stepbylabs/ 对齐，见 726a72d）。
   doc-gates:
     name: Doc & test-surface gates
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout root (docs + scripts)
         uses: actions/checkout@v4
@@ -430,14 +568,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
 
       - name: Checkout stepby-vue (e2e targets)
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-vue
-          ref: main
+          ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
 
       - name: Preflight (targets present)
@@ -892,6 +1030,9 @@ jobs:
           python scripts/helm_nginx_conf_render_check.py --selftest
           python scripts/helm_nginx_conf_render_check.py
 
+      - name: Preflight check selftest (发布预检纯函数 + 三态分类双向)
+        run: bash deploy/scripts/preflight-check.sh --selftest
+
       - name: main feature diff selftest (逐功能对账 29 条双向)
         working-directory: stepby-vue/tests/e2e
         run: node main-feature-diff.mjs --selftest
@@ -901,7 +1042,9 @@ jobs:
   # graphify 固定 0.9.131 版本在 CI 真跑 `graphify update .` 并验证产物落盘。
   repo-history:
     name: History, graph & dangling gates
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout root (full history)
         uses: actions/checkout@v4
@@ -912,7 +1055,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
           fetch-depth: 0
 
@@ -920,7 +1063,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-vue
-          ref: main
+          ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
           fetch-depth: 0
 
@@ -956,7 +1099,9 @@ jobs:
   # `npm audit --omit=dev`；两者均只审计生产依赖。
   security:
     name: Security audit (${{ matrix.name }})
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     continue-on-error: true
     defaults:
       run:
@@ -983,7 +1128,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/${{ matrix.path }}
-          ref: main
+          ref: ${{ matrix.stack == 'rust' && needs.prepare.outputs.axum || needs.prepare.outputs.vue }}
           path: ${{ matrix.path }}
 
       - name: Install Rust toolchain
@@ -1030,7 +1175,9 @@ jobs:
   # 提供 /captchaImage 与 /login 主链路。这是"空目录双击就能运行"的核心验收。
   cold-start:
     name: Cold Start (Zero Dependency)
+    needs: [prepare, frontend-dist]
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout (root for scripts)
         uses: actions/checkout@v4
@@ -1039,8 +1186,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
-          ref: main
+          ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
+
+      - name: Download embedded frontend dist (build.rs precondition)
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+
+      - name: Verify embedded frontend dist
+        working-directory: .
+        run: test -f stepby-axum/frontend-dist/index.html
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -1104,3 +1261,36 @@ jobs:
         env:
           STEPBY_SMOKE_TAG: ci${{ github.run_id }}
         run: python scripts/ci_zero_config_write_smoke.py
+
+  # ==================== 发布闸（分支保护单一 required check） ====================
+  # security 为显式软失败（cargo-audit/pnpm audit 只做趋势，不阻断合并），故不列入阻断 needs。
+  release-gate:
+    name: Release gate (blocking jobs)
+    if: always()
+    needs:
+      - prepare
+      - frontend-dist
+      - backend
+      - frontend
+      - compose-config
+      - migration-matrix
+      - tenant-guard
+      - doc-gates
+      - repo-history
+      - cold-start
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every blocking job success
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          bad = [f"{name}={info.get('result')}" for name, info in sorted(needs.items()) if info.get("result") != "success"]
+          if bad:
+              print("::error::release gate blocked: " + ", ".join(bad))
+              sys.exit(1)
+          print("release gate OK: " + ", ".join(f"{name}=success" for name in sorted(needs)))
+          PY

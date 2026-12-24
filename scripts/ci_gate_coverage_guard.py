@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CI 静态门禁覆盖守卫（b664）。
+"""CI 静态门禁覆盖守卫（b664，b669 补盲）。
 
 ## 立的案
 
@@ -15,15 +15,19 @@
 
 ## 判据
 
-1. 从 `scripts/run-gates.py` 的 `GATES` 声明里 AST 提取每条门禁的脚本路径与脚本后的
-   参数旗标（`--selftest` / `--gate` / `--strict-docs` 等）。
+1. 从 `scripts/run-gates.py` 的 `GATES` 声明里 AST 提取每条脚本门禁的脚本路径与脚本后的
+   参数旗标（`--selftest` / `--gate` / `--strict-docs` 等）。b669 起识别 `.sh` 门禁
+   （`preflight-check.sh --selftest` 曾被后缀白名单整体漏掉）。
 2. 对每条 GATES 门禁，要求 `.github/workflows/ci.yml` 的某一行同时出现该脚本 basename
    与同组全部旗标；无旗标的本体门禁不得被同一脚本的 `--selftest` 行冒充。
-3. 只在确实需要运行库 / 浏览器 / 未提交 diff / 外部日志数据的门禁上允许豁免，
+3. b669 起另提取非脚本命令门禁（5 条 cargo: fmt/clippy/docgate/libtest/migtest +
+   vitest），按「语义覆盖」校验 CI 载体并容忍 `--locked` / `-j N` 等运行器额外旗标；
+   docgate 还必须与 `RUSTDOCFLAGS: "-D warnings"` 同 step 出现；注释行与 echo 行不计入。
+4. 只在确实需要运行库 / 浏览器 / 未提交 diff / 外部日志数据的门禁上允许豁免，
    豁免表逐条写理由且必须与 GATES 活性对账（GATES 里删了门禁，豁免仍留着 ⇒ 红）。
-4. 断言关键 CI 载体自身仍在：覆盖守卫自检/本体、checkout/lockfile 守卫、
+5. 断言关键 CI 载体自身仍在：覆盖守卫自检/本体、checkout/lockfile 守卫、
    dangling 审计、graphify、独立写链路探针（冷启动 job 调用 `ci_zero_config_write_smoke.py`）。
-5. L3 采集面自证：提取到的 GATES 脚本数必须 ≥ 120（低于此说明 AST 结构变了或清单被删空，
+6. L3 采集面自证：提取到的 GATES 脚本门禁数必须 ≥ 120（低于此说明 AST 结构变了或清单被删空，
    「没扫到」不得读成「全都在 CI 里」）。
 
 用法：
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +87,7 @@ REQUIRED_SNIPPETS: tuple[tuple[str, str], ...] = (
     ("悬挂审计本体", "python scripts/dangling_audit.py"),
     ("Graphify 更新", "graphify update ."),
     ("独立写链路探针", "python scripts/ci_zero_config_write_smoke.py"),
+    ("preflight 发布预检自检", "bash deploy/scripts/preflight-check.sh --selftest"),
 )
 
 
@@ -115,7 +121,7 @@ def extract_gates(source: str) -> list[Gate]:
                 continue
             args = [x.value for x in args_el.elts if isinstance(x, ast.Constant) and isinstance(x.value, str)]
             idx = next(
-                (i for i, a in enumerate(args) if a.endswith((".py", ".mjs", ".js")) or a == "node_modules/eslint/bin/eslint.js"),
+                (i for i, a in enumerate(args) if a.endswith((".py", ".mjs", ".js", ".sh")) or a == "node_modules/eslint/bin/eslint.js"),
                 None,
             )
             if idx is None:
@@ -142,6 +148,151 @@ def ci_has_gate(ci_text: str, gate: Gate) -> bool:
             continue
         return True
     return False
+
+
+@dataclass(frozen=True)
+class CommandGate:
+    """GATES 中不以脚本后缀开头的命令门禁（cargo / pwsh-vitest）。"""
+
+    name: str
+    kind: str
+    argv: tuple[str, ...]
+
+
+def extract_command_gates(source: str) -> list[CommandGate]:
+    """提取非脚本命令门禁（AST，不执行源码）：cargo fmt/clippy/docgate/libtest/migtest + vitest。"""
+    tree = ast.parse(source)
+    gates: list[CommandGate] = []
+    for node in tree.body:
+        target = None
+        value = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target, value = node.target.id, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target, value = node.targets[0].id, node.value
+        if target != "GATES" or not isinstance(value, ast.List):
+            continue
+        for elt in value.elts:
+            if not isinstance(elt, ast.Tuple) or len(elt.elts) < 3:
+                continue
+            name_el, args_el = elt.elts[0], elt.elts[2]
+            if not isinstance(name_el, ast.Constant) or not isinstance(name_el.value, str):
+                continue
+            if not isinstance(args_el, ast.List):
+                continue
+            args = [x.value for x in args_el.elts if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+            if not args:
+                continue
+            name = name_el.value
+            if args[0] == "cargo":
+                gates.append(CommandGate(name=name, kind="cargo", argv=tuple(args)))
+            elif name == "vitest" or any("vitest.mjs" in a for a in args):
+                gates.append(CommandGate(name=name, kind="pwsh-vitest", argv=tuple(args)))
+        break
+    return gates
+
+
+def _command_line(raw: str) -> str:
+    """把 YAML/脚本行归一成可计入的命令行：剥 run: 前缀，排除注释/echo/printf 伪接线。"""
+    s = raw.strip()
+    if not s or s.startswith("#"):
+        return ""
+    if s.startswith("run:"):
+        s = s[4:].strip()
+    if not s or s in ("|", ">", "|-", ">-"):
+        return ""
+    if s.startswith("echo ") or s.startswith("echo\t") or s == "echo" or s.startswith("printf "):
+        return ""
+    return s
+
+
+def _has_cargo_doc_command(ci_text: str) -> bool:
+    for raw in ci_text.splitlines():
+        cmd = _command_line(raw)
+        if cmd and re.search(r"\bcargo\s+doc\b", cmd):
+            return True
+    return False
+
+
+def _docgate_has_rustdocflags(ci_text: str) -> bool:
+    """docgate 的 `-D warnings` 只能靠 RUSTDOCFLAGS 传（cargo 无对应旗标）；要求同 step 窗口内出现。"""
+    raw_lines = ci_text.splitlines()
+    for i, raw in enumerate(raw_lines):
+        cmd = _command_line(raw)
+        if cmd and re.search(r"\bcargo\s+doc\b", cmd):
+            window = "\n".join(raw_lines[max(0, i - 10): i + 1])
+            # 必须同一行同时出现 RUSTDOCFLAGS 与 -D warnings（防止相邻 clippy 的 -D warnings
+            # 或空 RUSTDOCFLAGS: "" 被窗口扫描凑成假绿）。
+            for wline in window.splitlines():
+                if "RUSTDOCFLAGS" in wline and re.search(r"-D\s+warnings", wline):
+                    return True
+    return False
+
+
+def ci_has_command_gate(ci_text: str, gate: CommandGate) -> bool:
+    lines = [c for c in (_command_line(raw) for raw in ci_text.splitlines()) if c]
+    if gate.kind == "pwsh-vitest":
+        return any(
+            "npm run test:run" in ln
+            or "pnpm run test:run" in ln
+            or ("vitest" in ln and re.search(r"\bvitest(?:\.mjs)?\s+run\b", ln))
+            for ln in lines
+        )
+    if gate.kind != "cargo":
+        return False
+    # 已知 cargo 门禁按语义覆盖判定（允许 CI 额外带 --locked / -j N / --workspace 等）：
+    # - fmt：必须有 --check（否则只是改写文件）
+    # - clippy：必须 --all-targets + -D warnings
+    # - docgate：必须 --no-deps + --document-private-items + 同 step RUSTDOCFLAGS
+    # - libtest：`--workspace` 是 `--workspace --lib` 的超集（cargo test --workspace 含 lib 测试）
+    # - migtest：`-p migration` 或其超集 `--workspace`（migration 是 workspace 成员）
+    for ln in lines:
+        if gate.name == "fmt":
+            if re.search(r"\bcargo\s+fmt\b", ln) and "--check" in ln:
+                return True
+        elif gate.name == "clippy":
+            if re.search(r"\bcargo\s+clippy\b", ln) and "--all-targets" in ln and re.search(r"-D\s+warnings", ln):
+                return True
+        elif gate.name == "docgate":
+            if (
+                re.search(r"\bcargo\s+doc\b", ln)
+                and "--no-deps" in ln
+                and "--document-private-items" in ln
+                and _docgate_has_rustdocflags(ci_text)
+            ):
+                return True
+        elif gate.name == "libtest":
+            if re.search(r"\bcargo\s+test\b", ln) and "--workspace" in ln:
+                return True
+        elif gate.name == "migtest":
+            if re.search(r"\bcargo\s+test\b", ln) and (
+                re.search(r"(?:-p\s+migration\b|--package\s+migration\b)", ln) or "--workspace" in ln
+            ):
+                return True
+        else:
+            # 未登记的新 cargo 门禁：保守要求 argv 中 cargo 之后的全部非旗标词同现，
+            # 避免"新加门禁但 CI 没跑"被静默放过。
+            toks = [a for a in gate.argv[1:] if a and not a.startswith("-")]
+            if toks and all(tok in ln for tok in toks):
+                return True
+    return False
+
+
+def scan_command_gates(ci_text: str, gates: list[CommandGate]) -> list[str]:
+    problems: list[str] = []
+    for gate in gates:
+        if ci_has_command_gate(ci_text, gate):
+            continue
+        if gate.name == "docgate" and _has_cargo_doc_command(ci_text):
+            problems.append(
+                'GATES 命令门禁 `docgate` 的 cargo doc 缺少同 step 的 RUSTDOCFLAGS: "-D warnings"'
+                "（rustdoc 警告会被放行，与 GATES 文档门禁不同尺）"
+            )
+        elif gate.kind == "pwsh-vitest":
+            problems.append("GATES 命令门禁 `vitest` 未在 ci.yml 接线（需 `npm run test:run` / `pnpm run test:run`）")
+        else:
+            problems.append(f"GATES 命令门禁 `{gate.name}` 未在 ci.yml 接线（cargo argv={list(gate.argv[1:])}）")
+    return problems
 
 
 def scan(ci_text: str, gates: list[Gate]) -> list[str]:
@@ -209,7 +360,85 @@ def selftest() -> int:
         EXEMPT.update(exempt_before)
     check("关键载体缺失 → 必报", any("关键 CI 载体缺失" in p for p in scan("echo none\n", gates)))
     check("采集面塌陷 → 空源码提取 0 条", len(extract_gates("GATES = []\n")) == 0)
-    print(f"SYNTH_OK {checks} 条双向（门禁覆盖 / 旗标同现 / 豁免活性 / 关键载体 / 采集面下限）")
+
+    # ---- b669: .sh 脚本门禁（preflightsynth 曾经整体漏在提取面之外） ----
+    sh_src = '''GATES: list = [
+    ("preflightsynth", REPO, ["{bash}", "deploy/scripts/preflight-check.sh", "--selftest"], "bash"),
+]
+'''
+    sh_gates = extract_gates(sh_src)
+    check(
+        "b669 提取 .sh 门禁（脚本 + 旗标）",
+        [(g.name, g.script, g.flags) for g in sh_gates]
+        == [("preflightsynth", "deploy/scripts/preflight-check.sh", ("--selftest",))],
+    )
+    check(
+        "b669 preflightsynth 有 CI 载体 → 不报 preflightsynth",
+        not any("preflightsynth" in p for p in scan("bash deploy/scripts/preflight-check.sh --selftest\n", sh_gates)),
+    )
+    bad = scan("bash deploy/scripts/preflight-check.sh\n", sh_gates)
+    check("b669 preflightsynth 缺 --selftest 旗标 → 必报", any("preflightsynth" in p for p in bad))
+
+    # ---- b669: 5 条 cargo + vitest 非脚本门禁 ----
+    cmd_src = '''GATES: list = [
+    ("fmt", AXUM, ["cargo", "fmt", "--all", "--", "--check"], "cargo"),
+    ("clippy", AXUM, ["cargo", "clippy", "-j", "4", "--workspace", "--all-targets", "--", "-D", "warnings"], "cargo"),
+    ("docgate", AXUM, ["cargo", "doc", "--no-deps", "--document-private-items"], "cargo"),
+    ("libtest", AXUM, ["cargo", "test", "-j", "4", "--workspace", "--lib"], "cargo"),
+    ("migtest", AXUM, ["cargo", "test", "-j", "4", "-p", "migration"], "cargo"),
+    ("vitest", VUE, ["{pwsh}", "-NoProfile", "-Command", "node node_modules/vitest/vitest.mjs run --reporter=dot --maxWorkers=4"], "pwsh"),
+]
+'''
+    cmd_gates = extract_command_gates(cmd_src)
+    check(
+        "b669 提取 6 条非脚本门禁（5 cargo + vitest）",
+        [g.name for g in cmd_gates] == ["fmt", "clippy", "docgate", "libtest", "migtest", "vitest"]
+        and [g.kind for g in cmd_gates].count("cargo") == 5,
+    )
+    ci_cmd_good = """      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: doc
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --no-deps --document-private-items
+      - name: test
+        run: cargo test --locked -j 2 --workspace
+      - name: vitest
+        run: npm run test:run
+"""
+    check("b669 cargo/vitest 门禁全部语义覆盖（容忍 --locked/-j/workspace 超集）→ 不报", not scan_command_gates(ci_cmd_good, cmd_gates))
+    ci_no_doc = ci_cmd_good.replace(
+        "run: cargo doc --locked --no-deps --document-private-items",
+        "run: true",
+    )
+    check("b669 缺 docgate 的 cargo doc → 必报", any("docgate" in p for p in scan_command_gates(ci_no_doc, cmd_gates)))
+    ci_no_env = ci_cmd_good.replace('RUSTDOCFLAGS: "-D warnings"', 'RUSTDOCFLAGS: ""')
+    bad = scan_command_gates(ci_no_env, cmd_gates)
+    check("b669 docgate 缺 RUSTDOCFLAGS=-D warnings → 必报", any("docgate" in p and "RUSTDOCFLAGS" in p for p in bad))
+    ci_doc_echo = ci_cmd_good.replace(
+        "run: cargo doc --locked --no-deps --document-private-items",
+        "run: echo cargo doc --locked --no-deps --document-private-items",
+    )
+    check("b669 echo 冒充 cargo doc → 必报", any("docgate" in p for p in scan_command_gates(ci_doc_echo, cmd_gates)))
+    ci_doc_comment = ci_cmd_good.replace(
+        "run: cargo doc --locked --no-deps --document-private-items",
+        "# cargo doc --locked --no-deps --document-private-items",
+    )
+    check("b669 注释冒充 cargo doc → 必报", any("docgate" in p for p in scan_command_gates(ci_doc_comment, cmd_gates)))
+    ci_no_workspace = ci_cmd_good.replace(
+        "run: cargo test --locked -j 2 --workspace",
+        "run: cargo test --locked --lib",
+    )
+    check(
+        "b669 只用 cargo test --lib（非 workspace 超集）→ libtest 必报",
+        any("libtest" in p for p in scan_command_gates(ci_no_workspace, cmd_gates)),
+    )
+    ci_no_vitest = ci_cmd_good.replace("run: npm run test:run", "run: echo vitest run")
+    check("b669 缺 vitest 载体 → 必报", any("vitest" in p for p in scan_command_gates(ci_no_vitest, cmd_gates)))
+
+    print(f"SYNTH_OK {checks} 条双向（门禁覆盖 / .sh 与 cargo/vitest 命令门禁 / 注释 echo 防伪 / 旗标同现 / 豁免活性 / 关键载体 / 采集面下限）")
     return 0
 
 
@@ -223,13 +452,21 @@ def main() -> int:
     if len(gates) < MIN_SCRIPT_GATES:
         print(f"FATAL 采集面塌陷：只从 GATES 提取到 {len(gates)} 条脚本门禁（< {MIN_SCRIPT_GATES}）")
         return 2
-    problems = scan(CI.read_text(encoding="utf-8"), gates)
+    cmd_gates = extract_command_gates(RUN_GATES.read_text(encoding="utf-8"))
+    if len(cmd_gates) < 6:
+        print(f"FATAL 采集面塌陷：只从 GATES 提取到 {len(cmd_gates)} 条非脚本命令门禁（< 6：fmt/clippy/docgate/libtest/migtest/vitest）")
+        return 2
+    ci_text = CI.read_text(encoding="utf-8")
+    problems = scan(ci_text, gates) + scan_command_gates(ci_text, cmd_gates)
     if problems:
-        print(f"CI_GATE_COVERAGE FAIL：{len(problems)} 条问题（GATES 脚本门禁 {len(gates)} 条）")
+        print(f"CI_GATE_COVERAGE FAIL：{len(problems)} 条问题（GATES 脚本门禁 {len(gates)} 条 + 命令门禁 {len(cmd_gates)} 条）")
         for p in problems:
             print("  -", p)
         return 1
-    print(f"CI_GATE_COVERAGE OK：GATES 脚本门禁 {len(gates)} 条全部有 CI 载体或显式豁免（豁免 {len(EXEMPT)} 条）")
+    print(
+        f"CI_GATE_COVERAGE OK：GATES 脚本门禁 {len(gates)} 条 + 非脚本命令门禁 {len(cmd_gates)} 条"
+        f"全部有 CI 载体或显式豁免（豁免 {len(EXEMPT)} 条）"
+    )
     return 0
 
 

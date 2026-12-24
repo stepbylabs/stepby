@@ -37,6 +37,7 @@
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -145,6 +146,13 @@ def scan_workflow(text: str) -> list[str]:
                 continue
             # 跳过纯声明行（含 checkout repository/path 与缓存路径提示）
             if CHECKOUT_DECL_RE.match(line):
+                continue
+            # b669：prepare job 用 `git ls-tree HEAD -- stepby-axum` 读根仓 gitlink 指针名，
+            # 只是读 git 树对象（不需要子仓 checkout）；不是源码引用，排除否则 L1 假红。
+            if "git ls-tree" in stripped:
+                continue
+            # 仅打印不执行的 echo 行不构成源码引用（与 L5/L6 的 echo 伪接线同口径）
+            if stripped.startswith("echo "):
                 continue
             refs.update(SUBREPO_REF_RE.findall(stripped))
 
@@ -270,6 +278,242 @@ def scan_gate_bodies(text: str) -> list[str]:
                 f"（需非 selftest 调用 `{script}{' ' + ' '.join(extra) if extra else ''}`）——"
                 f"CI 只跑合成夹具、真实 crate 零扫描"
             )
+    return problems
+
+
+def _job_blocks(text: str) -> list[tuple[str, str]]:
+    """按 jobs: 块内两空格缩进键切出 (job, body)。"""
+    m = re.search(r"(?m)^jobs:\s*$", text)
+    if not m:
+        return []
+    lines = text[m.end():].splitlines()
+    starts = [(i, ln.strip()[:-1].strip()) for i, ln in enumerate(lines) if re.match(r"^  [A-Za-z0-9_-]+:\s*$", ln)]
+    out: list[tuple[str, str]] = []
+    for idx, (i, name) in enumerate(starts):
+        j = starts[idx + 1][0] if idx + 1 < len(starts) else len(lines)
+        out.append((name, "\n".join(lines[i:j])))
+    return out
+
+
+def _job_needs(body: str) -> set[str]:
+    """解析 job 级 needs（支持内联 `[a, b]` / `a` 与块列表两种 YAML 形态）。"""
+    lines = body.splitlines()
+    for i, ln in enumerate(lines):
+        m = re.match(r"^\s{4}needs:\s*(.*?)\s*$", ln)
+        if not m:
+            continue
+        val = m.group(1)
+        if val:
+            return {x.strip().strip("'\"") for x in val.strip("[]").split(",") if x.strip()}
+        out: set[str] = set()
+        for nxt in lines[i + 1:]:
+            mm = re.match(r"^\s{6}-\s*([A-Za-z0-9_-]+)\s*$", nxt)
+            if not mm:
+                break
+            out.add(mm.group(1))
+        return out
+    return set()
+
+
+def _split_steps(body: str) -> list[str]:
+    lines = body.splitlines()
+    starts = [i for i, ln in enumerate(lines) if re.match(r"^      - ", ln)]
+    return ["\n".join(lines[i:(starts[idx + 1] if idx + 1 < len(starts) else len(lines))]) for idx, i in enumerate(starts)]
+
+
+def _step_field(block: str, key: str) -> str | None:
+    m = re.search(rf"(?m)^\s+(?:{re.escape(key)}):\s*(.+?)\s*$", block)
+    return m.group(1).strip().strip("'\"") if m else None
+
+
+def _job_default_wd(body: str) -> str:
+    m = re.search(r"(?m)^    defaults:\n      run:\n        working-directory:\s*(\S+)\s*$", body)
+    return m.group(1).strip().strip("'\"") if m else "."
+
+
+def _command_lines(step: str) -> list[str]:
+    """取 step 的 run 命令行（跳过注释与 echo，防止注释/echo 伪造成执行）。"""
+    lines = step.splitlines()
+    out: list[str] = []
+    in_run = False
+    run_indent = 0
+    for ln in lines:
+        stripped = ln.strip()
+        indent = len(ln) - len(ln.lstrip(" "))
+        if stripped.startswith("run:"):
+            rest = stripped[4:].strip()
+            if rest in ("|", ">", "|-", ">-"):
+                in_run, run_indent = True, indent
+                continue
+            if rest and not rest.startswith("#") and not rest.startswith("echo "):
+                out.append(rest)
+            in_run = False
+            continue
+        if in_run:
+            if not stripped:
+                continue
+            if indent <= run_indent:
+                in_run = False
+            elif not stripped.startswith("#") and not stripped.startswith("echo "):
+                out.append(stripped)
+    return out
+
+
+ROOT_REF_RE = re.compile(r"(?<![\w./-])((?:scripts|docs|deploy|tests|\.github)/[A-Za-z0-9_.\-/]+)")
+
+
+def scan_release_contract(text: str) -> list[str]:
+    """L7/L8/L9/L10：发布级 CI 新检出可跑性与三仓指针契约（b669）。
+
+    立的案（b669 真机取证）：根仓 ci.yml 在 fresh runner 上有四处必然失败，
+    而旧守卫只查「子仓引用有对应 checkout」，一条都抓不到：
+      L7 frontend job 只 checkout stepby-vue，却在根目录执行
+         `python3 scripts/prettier_ratchet.py`（根仓脚本 + 基线都不在场）；
+      L8 所有子仓 checkout 写死 `ref: main`：根仓 gitlink 与 CI 实测组合可以错配；
+      L9 backend / migration-matrix / cold-start 都编译根 crate，而 build.rs
+         （rust-embed）强制要求 frontend-dist/index.html；该目录被 .gitignore，
+         fresh runner 不产出即在构建脚本 panic（b669 干净 worktree 实测 rc=101）；
+      L10 无 workflow_dispatch / 最小权限 / timeout-minutes / 聚合 release-gate，
+         长挂或部分 job 失败在分支保护上不可区分。
+    """
+    problems: list[str] = []
+    jobs = _job_blocks(text)
+    names = {n for n, _ in jobs}
+    if "prepare" not in names:
+        problems.append("L8：缺少 prepare job（必须从根仓 HEAD gitlink 解析子仓精确 SHA）")
+    else:
+        body = dict(jobs)["prepare"]
+        for needle, why in (
+            ("git ls-tree", "未从 git ls-tree 读取 gitlink"),
+            ("stepby-axum", "未读取 stepby-axum 指针"),
+            ("stepby-vue", "未读取 stepby-vue 指针"),
+            ("GITHUB_OUTPUT", "未把解析结果写入 step outputs"),
+            ("[0-9a-f]{40}", "缺少 40 位 SHA fail-closed 校验（不得缺指针时回退 main）"),
+            (".outputs.axum", "outputs.axum 未绑定 steps 输出"),
+            (".outputs.vue", "outputs.vue 未绑定 steps 输出"),
+        ):
+            if needle not in body:
+                problems.append(f"L8：prepare job {why}（缺 `{needle}`）")
+    if not re.search(r"(?m)^  workflow_dispatch:\s*$", text):
+        problems.append("L10：缺少 workflow_dispatch（发布前无法手动全量复验）")
+    if not re.search(r"(?m)^permissions:\s*\n  contents:\s*read\s*$", text):
+        problems.append("L10：缺少最小权限 `permissions: contents: read`")
+    if "github.event_name == 'pull_request'" not in text:
+        problems.append("L10：concurrency.cancel-in-progress 未限定 pull_request（main 提交验证会被取消）")
+
+    for name, body in jobs:
+        if not re.search(r"(?m)^    timeout-minutes:\s*[1-9]\d*\s*$", body):
+            problems.append(f"L10：job '{name}' 缺少 timeout-minutes（长挂会占满 runner）")
+        steps = _split_steps(body)
+        job_wd = _job_default_wd(body)
+        has_root_checkout = False
+        checkouts: list[tuple[str, str]] = []
+        for step in steps:
+            if not CHECKOUT_RE.search(step):
+                continue
+            path = _step_field(step, "path") or "."
+            repo = _step_field(step, "repository") or ""
+            ref = _step_field(step, "ref") or ""
+            if path in (".", "./"):
+                has_root_checkout = True
+            checkouts.append((repo, ref))
+        if name != "prepare":
+            sub_checkouts = [(r, ref) for r, ref in checkouts if "stepby-" in r or "${{" in r]
+            if sub_checkouts and "prepare" not in _job_needs(body):
+                problems.append(f"L8：job '{name}' checkout 子仓但 needs 未包含 prepare（无法使用 gitlink 精确 SHA）")
+            for repo, ref in sub_checkouts:
+                need = []
+                if "stepby-axum" in repo:
+                    need.append("needs.prepare.outputs.axum")
+                if "stepby-vue" in repo:
+                    need.append("needs.prepare.outputs.vue")
+                if not need:  # 动态 repository（如 security matrix）
+                    need = ["needs.prepare.outputs.axum", "needs.prepare.outputs.vue"]
+                if not all(tok in ref for tok in need):
+                    problems.append(
+                        f"L8：job '{name}' 子仓 checkout 未固定到 prepare 输出的 gitlink SHA"
+                        f"（repository={repo!r}, ref={ref!r}，需包含 {need}）"
+                    )
+        # L7：根目录下调用根仓 scripts/docs/deploy/tests，却没有根仓 checkout
+        for step in steps:
+            if CHECKOUT_RE.search(step):
+                continue
+            wd = _step_field(step, "working-directory") or job_wd
+            if wd not in (".", "./", "", "$GITHUB_WORKSPACE", "${{ github.workspace }}"):
+                continue
+            hits: set[str] = set()
+            for cmd in _command_lines(step):
+                hits.update(ROOT_REF_RE.findall(cmd))
+            if hits and not has_root_checkout:
+                sname = _step_field(step, "name") or "?"
+                problems.append(
+                    f"L7：job '{name}' 步骤 `{sname}` 在根目录调用 `{sorted(hits)[0]}`，"
+                    f"但 job 没有根仓 checkout（fresh runner 上该路径不存在）"
+                )
+        # L9：编译根 crate 的 job 必须先消费 frontend-dist artifact（build.rs 依赖）
+        compiles_root = False
+        for step in steps:
+            if CHECKOUT_RE.search(step):
+                continue
+            wd = _step_field(step, "working-directory") or job_wd
+            if "stepby-axum" not in wd.replace("\\", "/"):
+                continue
+            for cmd in _command_lines(step):
+                if not re.search(r"\bcargo\s+(?:clippy|test|build)\b", cmd):
+                    continue
+                # 仅 `cargo test -p migration` 不编译根 crate；其余 workspace/root 命令都会触发 build.rs
+                if re.search(r"\bcargo\s+test\b", cmd) and "-p migration" in cmd:
+                    continue
+                compiles_root = True
+        if compiles_root:
+            if "frontend-dist" not in _job_needs(body):
+                problems.append(f"L9：job '{name}' 编译根 crate 但 needs 未包含 frontend-dist")
+            consumes = any(
+                "actions/download-artifact" in step
+                and "name: frontend-dist" in step
+                and "path: stepby-axum/frontend-dist" in step
+                for step in steps
+            )
+            if not consumes:
+                problems.append(
+                    f"L9：job '{name}' 编译根 crate 但未下载 frontend-dist artifact 到 stepby-axum/frontend-dist"
+                    "（fresh runner 缺 build.rs 要求的 index.html）"
+                )
+            # b669 同类补盲：backend/migration-matrix 的 job defaults 是 working-directory:
+            # stepby-axum，此时再写 `test -f stepby-axum/frontend-dist/index.html` 会解析成
+            # stepby-axum/stepby-axum/... 必然失败；必须按有效工作目录解析后等于
+            # stepby-axum/frontend-dist/index.html 才算真的断言了产物。
+            verified_dist = False
+            for step in steps:
+                if CHECKOUT_RE.search(step):
+                    continue
+                wd = _step_field(step, "working-directory") or job_wd
+                for cmd in _command_lines(step):
+                    m = re.search(r"test\s+-f\s+(\S+)", cmd)
+                    if not m:
+                        continue
+                    target = m.group(1).strip("'\"")
+                    if wd in (".", "./", "", "$GITHUB_WORKSPACE", "${{ github.workspace }}"):
+                        resolved = posixpath.normpath(target)
+                    else:
+                        resolved = posixpath.normpath(f"{wd}/{target}")
+                    if resolved == "stepby-axum/frontend-dist/index.html":
+                        verified_dist = True
+            if not verified_dist:
+                problems.append(
+                    f"L9：job '{name}' 未在有效工作目录下断言 frontend-dist/index.html"
+                    "（按 step 的 working-directory 或 job defaults 解析后必须等于 stepby-axum/frontend-dist/index.html）"
+                )
+    if "release-gate" not in names:
+        problems.append("L10：缺少聚合 release-gate job（分支保护无单一 required check）")
+    else:
+        rg_needs = _job_needs(dict(jobs)["release-gate"])
+        blocking = {n for n, _ in jobs if n not in ("release-gate", "security")}
+        missing = sorted(blocking - rg_needs)
+        if missing:
+            problems.append(f"L10：release-gate.needs 漏掉阻断 job：{missing}")
+        if "if: always()" not in dict(jobs)["release-gate"]:
+            problems.append("L10：release-gate 缺 `if: always()`（依赖失败时自身被 skip，无法报告阻塞）")
     return problems
 
 
@@ -440,6 +684,115 @@ def selftest() -> int:
         )
     ) + "\n"
 
+    # b669 发布级 release contract 夹具（L7 根仓 checkout / L8 gitlink pin /
+    # L9 frontend-dist 前置 / L10 workflow 契约），正反双向。
+    release_good = """name: CI
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      axum: ${{ steps.pins.outputs.axum }}
+      vue: ${{ steps.pins.outputs.vue }}
+    steps:
+      - name: pins
+        run: |
+          AXUM=$(git ls-tree HEAD -- stepby-axum | awk '{print $3}')
+          VUE=$(git ls-tree HEAD -- stepby-vue | awk '{print $3}')
+          if ! [[ "$AXUM" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
+          echo "axum=$AXUM" >> "$GITHUB_OUTPUT"
+          echo "vue=$VUE" >> "$GITHUB_OUTPUT"
+  frontend-dist:
+    runs-on: ubuntu-latest
+    needs: prepare
+    timeout-minutes: 20
+    steps:
+      - name: Checkout vue
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: ${{ needs.prepare.outputs.vue }}
+          path: stepby-vue
+  backend:
+    runs-on: ubuntu-latest
+    needs: [prepare, frontend-dist]
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: stepby-axum
+    steps:
+      - name: Checkout root
+        uses: actions/checkout@v4
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: ${{ needs.prepare.outputs.axum }}
+          path: stepby-axum
+      - name: Download embedded frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+      - name: Verify dist
+        run: test -f frontend-dist/index.html
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+  frontend:
+    runs-on: ubuntu-latest
+    needs: prepare
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (root for prettier)
+        uses: actions/checkout@v4
+      - name: Checkout vue
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: ${{ needs.prepare.outputs.vue }}
+          path: stepby-vue
+      - name: Prettier ratchet
+        working-directory: .
+        run: python3 scripts/prettier_ratchet.py
+  release-gate:
+    if: always()
+    needs:
+      - prepare
+      - frontend-dist
+      - backend
+      - frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gate
+        run: echo release gate
+"""
+    release_no_root = release_good.replace(
+        "      - name: Checkout (root for prettier)\n        uses: actions/checkout@v4\n", ""
+    )
+    release_bad_ref = release_good.replace("ref: ${{ needs.prepare.outputs.axum }}", "ref: main")
+    release_no_dist = release_good.replace(
+        """      - name: Download embedded frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+""",
+        "",
+    )
+    release_bad_gate = release_good.replace("      - backend\n", "")
+    release_bad_verify_path = release_good.replace(
+        "run: test -f frontend-dist/index.html",
+        "run: test -f stepby-axum/frontend-dist/index.html",
+    )
+    release_no_timeout = release_good.replace("    timeout-minutes: 5\n", "", 1)
+
     errs: list[str] = []
     if scan_workflow(good):
         errs.append("合法 job（有 checkout）被误报")
@@ -488,14 +841,30 @@ def selftest() -> int:
     # b312 G2 变异实证：裸 rusthyg 被 --gate-qualified 冒充的旧假锁，现在必须抓出 rusthyg 缺失
     if not any("rusthyg" in p for p in scan_gate_bodies(bodies_rusthyg_qualified_only)):
         errs.append("L5：裸 rusthyg 本体被 --gate-qualified 冒充（旧假锁）的坏夹具没被抓")
-    # 采集面自证：真树至少要解析出 8 个 job；doc-gates 至少要 2 个 checkout
+    # b669 release contract 双向自检
+    if scan_release_contract(release_good):
+        errs.append(f"b669：合法 release 夹具被误报：{scan_release_contract(release_good)[:2]}")
+    if not any("L7" in p and "prettier_ratchet" in p for p in scan_release_contract(release_no_root)):
+        errs.append("b669 L7：根目录调用 root 脚本但缺根仓 checkout 未被抓")
+    if not any("L8" in p and "未固定" in p for p in scan_release_contract(release_bad_ref)):
+        errs.append("b669 L8：子仓 checkout 写死 ref: main 未被抓")
+    if not any("L9" in p and "frontend-dist" in p for p in scan_release_contract(release_no_dist)):
+        errs.append("b669 L9：编译根 crate 却未消费 frontend-dist artifact 未被抓")
+    if not any("L9" in p and "有效工作目录" in p for p in scan_release_contract(release_bad_verify_path)):
+        errs.append("b669 L9：job defaults 下 double-prefix index.html 校验路径未被抓")
+    if not any("L10" in p and "release-gate" in p for p in scan_release_contract(release_bad_gate)):
+        errs.append("b669 L10：release-gate.needs 漏阻断 job 未被抓")
+    if not any("L10" in p and "timeout-minutes" in p for p in scan_release_contract(release_no_timeout)):
+        errs.append("b669 L10：job 缺 timeout-minutes 未被抓")
+    # 采集面自证：真树至少要解析出 12 个 job（prepare/frontend-dist/.../release-gate）；
+    # 旧口径按全文件扫会连 on.push 一起数，改用 _job_blocks 只数 jobs: 块内条目。
     if not CI.exists():
         errs.append("ci.yml 不存在（采集面坏，不得判绿）")
     else:
         text = CI.read_text(encoding="utf-8")
-        jobs = [ln for ln in text.splitlines() if re.match(r"^  [A-Za-z0-9_-]+:\s*$", ln)]
-        if len(jobs) < 8:
-            errs.append(f"真树只解析出 {len(jobs)} 个 job（<8）——YAML 解析或采集面坏了")
+        jobs = _job_blocks(text)
+        if len(jobs) < 12:
+            errs.append(f"真树只解析出 {len(jobs)} 个 job（<12）——YAML 解析或采集面坏了")
     if errs:
         for e in errs:
             print(f"  ✗ {e}")
@@ -515,7 +884,7 @@ def main() -> int:
         print(f"FATAL: {CI} 不存在（判据没跑，不得冒充干净）")
         return 2
     text = CI.read_text(encoding="utf-8")
-    problems = scan_workflow(text) + scan_gate_bodies(text)
+    problems = scan_workflow(text) + scan_gate_bodies(text) + scan_release_contract(text)
     if problems:
         print("=" * 74)
         for p in problems:
@@ -525,6 +894,7 @@ def main() -> int:
     print("=" * 74)
     print("✅ 所有 job 的子仓引用都有对应的显式 checkout")
     print("✅ 六把零容忍静态门禁本体（iflet/rusthyg/hygqualified/probe/cicheckout/cilock）都已在 CI 接线")
+    print("✅ b669 release contract：根仓 checkout / prepare gitlink 精确 SHA / frontend-dist 前置 / timeout+release-gate 全部成立")
     print("CI_CHECKOUT_GUARD 通过")
     return 0
 
