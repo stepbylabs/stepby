@@ -6,6 +6,15 @@
 ## [Unreleased]
 
 
+## 2026-12-25 — b676：活库方言 smoke 收口（真实 MySQL 8.0 索引 IF NOT EXISTS + 软删回填 CAST/collation）
+
+### 修复：真实 MySQL 8.0 活库迁移暴露的 3 处方言缺陷；迁移与启动兜底共用同一份方言正确 SQL，PostgreSQL 17 与 SQLite 回归通过
+
+- **索引 DDL 执行器（`stepby-axum/migration/src/lib.rs`）**：`ensure_index_ddl_impl` 按数据字典探测索引存在后，真正执行前新增 `index_ddl_for_backend(backend, sql)`；MySQL 8.0 不支持 `CREATE [UNIQUE] INDEX IF NOT EXISTS`（MariaDB 专属，真库实测 1064），对 MySQL 剥除紧跟在 `INDEX` 后的 `IF NOT EXISTS` 三个 token，SQLite/PostgreSQL 原样保留；迁移侧 `execute_index_ddl_ic` 与启动兜底 `ensure_index_ddl` 共用该分支，`m20261125_000002`、`m20261126_000001` 等带 `IF NOT EXISTS` 的调用全部兼容。
+- **软删时刻回填迁移与兜底共用方言生成器（`stepby-axum/migration/src/migrations/m20261203_000002_soft_delete_time_backfill.rs`、`src/initialize/schema.rs`）**：MySQL 8.0 不支持 `CAST(... AS VARCHAR(64))`（实测 1064），且库级 `utf8mb4_unicode_ci` 与连接默认 `utf8mb4_0900_ai_ci` 比较会报 1267；新增 `backfill_sql_for_backend` / `backfill_statements_for_backend`：MySQL 生成 `BINARY a.row_pk = BINARY CAST({table}.{pk} AS CHAR)`，PG/SQLite 保持原 `a.row_pk = CAST({table}.{pk} AS VARCHAR(64))`；迁移 `up()` 与启动兜底 `ensure_soft_delete_time_backfilled` 都改为传入 `conn.get_database_backend()`，消除两处一致性漂移。
+- **测试与实测修复**：migration crate 新增 2 条单测（`index_ddl_for_backend` MySQL 剥除/大小写换行/UNIQUE/不误删列清单同名单词/SQLite 与 PG 原样；`mysql_uses_char_cast_and_others_keep_varchar` MySQL `BINARY ... AS CHAR` 与 PG/SQLite 原文本负向断言），`cargo test --offline -p migration --lib` **32 passed / 0 failed**（`_logs/b676_migration_lib_tests_final.log`）。真实容器实跑：MySQL 8.0 首次暴露 1064 `IF NOT EXISTS`、修复后又暴露 1064 `CAST AS VARCHAR`、修复后再暴露 1267 collation（`_logs/b676_smoke_mysql.log` / `b676_smoke_mysql2.log` / `b676_migration_cli_mysql_up.log`）；首版将 `BINARY` 写进公共 format 模板导致 PostgreSQL 17 smoke 报 `syntax error at or near "a"`（`_logs/b676_smoke_pg2.log`），改为仅 MySQL 分支带 `BINARY` 并加断言后三方言全绿：MySQL 8.0 `live_db_smoke` **1 passed（179.14s，`_logs/b676_smoke_mysql4.log`）**、PostgreSQL 17 **1 passed（10.18s，`_logs/b676_smoke_pg3.log`）**、SQLite **1 passed（35.27s，`_logs/b676_smoke_sqlite.log`）**（均为 144 条迁移 `up→down→up`、11 个兜底函数 4 轮、18 个索引、`demo_v2` 种子恰好 1 行）；PostgreSQL/MySQL migration CLI 各自 `up 144 → down 144 → up 144` 全链成功。全量 `cargo test --lib --offline` **3728 passed / 0 failed / 1 ignored（488.45s，`_logs/b676_full_backend.log/.exit`）**，`cargo fmt --all -- --check` EXIT=0。完整根因、同类横向检索与验证见 `docs/optimization/admin-console-audit-2026-12-18-b676.md`、主台账 §85 与 `stepby-axum/docs/testing-guide.md` b676 附录；`stepby-vue` 零改动（沿用 b670 基线 470 files / 4242 tests）；不 mock、不触碰主库/8080/生产容器；GitHub 远端 CI 与 P1 外部账号验收仍为未验证边界。
+
+
 ## 2026-12-25 — b675：OpenAPI 契约质量二期收官（具名 VO + 租户可见性元数据 + 生成式客户端契约测试 + 裸 JSON 守卫）
 
 ### 增强：清零剩余 `AjaxResult<Value>`、每个 operation 注入 `x-stepby-tenant-scope`、全 operation 生成式客户端契约测试、静态审计新增裸 JSON G 判据；不新增表/迁移/路由/权限/依赖/前端改动

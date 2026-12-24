@@ -1864,3 +1864,36 @@
 
 - 三仓提交（b675）：stepby-axum `04f47bba4945ea2863a19b19fbd88ea11b1c7f48`（22 files changed / 695 insertions / 88 deletions）；stepby-vue 无变更（保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交 `c6d2417d2cc8d693fb18d2708aaf5802e4ed7e86`（5 files changed / 222 insertions / 12 deletions）+ 本收尾哈希记录提交；三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致（`_logs/b675_git_verify.log`）。
 - 提交后悬挂审计：`_logs/b675_dangling_post.log` EXIT=0，合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。
+
+### 85. b676 活库方言 smoke 收口（MySQL 8 索引 IF NOT EXISTS + 软删回填 CAST/collation，2026-12-25）
+
+#### 85.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与证据 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 真实 MySQL 8.0 活库 smoke 长期未在本机重跑 | 全量 libtest 唯一 ignored 用例 `live_db_smoke` 需真实 MySQL/PostgreSQL；b669 只跑 SQLite 文件库，b669/b670 报告记录真实 PG 17 / MySQL 8.0 未在本机重复执行；本轮核查 P1 仍阻塞外部账号，P2 存量债 b666 已收口，P3 已完成 b671–b675，故选本地真实容器实跑 | A 继续标记 UNRUN（等远端 CI 才暴露）；B 只修当前两处迁移 SQL（未来新迁移仍会踩坑）；C 真容器实跑 + 执行器统一剥除 + 回填按方言生成 + 迁移与兜底双接线 + 三方言回归；采用 C | 本机临时容器 `stepby-smoke-mysql-b676`（MySQL 8.0，127.0.0.1:53306，库 `utf8mb4_unicode_ci`）与 `stepby-smoke-pg-b676`（PostgreSQL 17，127.0.0.1:55432）；不触碰生产容器/主库/8080 |
+| MySQL 8.0 `CREATE INDEX IF NOT EXISTS` 1064 | `migration/src/lib.rs::ensure_index_ddl_impl` 在索引不存在时直接 `execute_unprepared(sql)`；`m20261125_000002_msg_send_log_send_time_idx` 与 `m20261126_000001_op_recording_run_query_idx`（共 3 条）把带 `IF NOT EXISTS` 的 SQL 交给 `execute_index_ddl_ic`；MySQL 8.0 不认该从句（MariaDB 扩展），真库前滚到 `m20261125_000002` 报 1064（`_logs/b676_smoke_mysql.log`） | 不在各迁移复制方言分支；在唯一共享执行器按 backend 归一，一次覆盖迁移侧与启动兜底侧；采用 | `migration/src/lib.rs` 新增 `index_ddl_for_backend(backend, sql)`，`ensure_index_ddl_impl` MySQL 分支执行前剥离紧跟 `INDEX` 的 `IF NOT EXISTS` 三个 token（大小写/换行不敏感、完整 token 匹配不误伤列清单同名单词），SQLite/PG 原样返回；`ensure_index_ddl_in_tx`（迁移）与 `ensure_index_ddl`（兜底）共享该实现；新增单测 `index_ddl_for_backend_剥掉_mysql_不认的_if_not_exists_从句` |
+| MySQL 8.0 `CAST(... AS VARCHAR(64))` 1064 + collation 1267 | `m20261203_000002_soft_delete_time_backfill::backfill_sql` 写死 `CAST({pk} AS VARCHAR(64))`，MySQL 的 CAST 不支持 `VARCHAR(n)`（真库前滚 140 条后报 1064，`_logs/b676_smoke_mysql2.log`）；改为 `CHAR` 后，库级 `utf8mb4_unicode_ci` 与连接默认 `utf8mb4_0900_ai_ci` 两侧隐式 collation 在 `a.row_pk = CAST(... AS CHAR)` 比较报 1267（`_logs/b676_migration_cli_mysql_up.log`） | 不引入连接级 `SET NAMES ... COLLATE` 或假设库默认排序规则（部署易漂移）；在 SQL 生成器按方言生成确定性语句，MySQL 两侧 `BINARY` 字节比较，PG/SQLite 保持原文；采用 | 新增 `backfill_sql_for_backend(backend, table, pk)` 与 `backfill_statements_for_backend(backend)`：MySQL 生成 `BINARY a.row_pk = BINARY CAST({table}.{pk} AS CHAR)`（两处相关子查询同步），PG/SQLite 生成原 `a.row_pk = CAST({table}.{pk} AS VARCHAR(64))`；迁移 `up()` 与 `initialize/schema.rs::ensure_soft_delete_time_backfilled()` 均改传 `conn.get_database_backend()`；保留 `backfill_sql/backfill_statements` 默认入口兼容既有单测；新增单测 `mysql_uses_char_cast_and_others_keep_varchar`（断言 MySQL 两侧 BINARY + CHAR，PG/SQLite 含 `AND a.row_pk = CAST(` 与 `AS VARCHAR(64))` 且不含 `BINARY`） |
+| PG/SQLite 回归风险 | 首版将 `BINARY` 写入所有方言共用 format 模板，PostgreSQL 17 smoke 重放段报 `syntax error at or near "a"`（`_logs/b676_smoke_pg2.log`），说明方言差异不能只在 MySQL 上验证 | 将 `BINARY` 前缀与 CAST 目标一起纳入 backend 分支，单测显式断言 PG/SQLite 不含 `BINARY`；三方言全部实跑；采用 | 修正后 PG smoke 通过（`_logs/b676_smoke_pg3.log`）、SQLite smoke 通过（`_logs/b676_smoke_sqlite.log`）、MySQL smoke 通过（`_logs/b676_smoke_mysql4.log`）；PG/MySQL migration CLI 各自 up→down→up 144 条全链通过 |
+
+#### 85.2 同类横向检索（四维）
+
+- **同判据**：索引 DDL 方言判据唯一收敛在 `migration::index_ddl_for_backend`（仅 `ensure_index_ddl_impl` 调用）；软删回填方言/collation 判据唯一收敛在 `backfill_sql_for_backend`。全仓检索 `CAST(`：`src` 零命中、`migration/src` 仅本文件非注释代码；检索 `INDEX IF NOT EXISTS`：仅 `m20261125_000002`、`m20261126_000001`（3 条经 `execute_index_ddl_ic` 自动修复）与 `m20261003_000003`（已有 `is_postgres` 或 `is_sqlite` 条件分支，MySQL 走 plain `CREATE INDEX`，无需改动）；`src/initialize` 无裸 `CREATE INDEX IF NOT EXISTS` 残留。
+- **同入口**：`SchemaManagerConnection::execute_index_ddl_ic` → `ensure_index_ddl_in_tx` → `ensure_index_ddl_impl` 与 `DatabaseConnection::ensure_index_ddl` → `ensure_index_ddl_impl` 是两个唯一入口，都在 MySQL 分支走 `index_ddl_for_backend`；软删回填两个调用点（迁移 `up()`、启动兜底 `ensure_soft_delete_time_backfilled`）都切换 `backfill_statements_for_backend`，不存在第二份 SQL 文本。
+- **同配置**：无新增配置项、环境变量、表、迁移、路由、权限键、Redis 键、依赖或前端改动；`config_parity_scan.py --gate` 维持 226 路径 / 模板键 198 / 开放前缀 1；`stepby-vue` 零改动（沿用 b670 基线 470 files / 4242 tests）。
+- **同基础设施**：索引存在性探测三方言（`sqlite_master` / `pg_indexes` / `information_schema.statistics`）沿用既有 `index_exists`；回填相关子查询与 `MAX(operated_at)` 口径未变；本地临时容器 `stepby-smoke-mysql-b676` 与 `stepby-smoke-pg-b676` 收尾移除，未触碰主库/8080/生产容器。
+
+#### 85.3 测试与验证
+
+- migration crate 单测：`cargo test --offline -p migration --lib` **32 passed / 0 failed / 0 ignored（`_logs/b676_migration_lib_tests_final.log`）**，新增 2 条。
+- 三方言活库 smoke：MySQL 8.0 **1 passed / 0 failed / 0 ignored（179.14s，`_logs/b676_smoke_mysql4.log`）**；PostgreSQL 17 **1 passed（10.18s，`_logs/b676_smoke_pg3.log`）**；SQLite 文件库 **1 passed（35.27s，`_logs/b676_smoke_sqlite.log`）**；均验证 144 条迁移 `up→down→up`、11 个兜底函数 4 轮全 Ok、18 个索引齐全、`demo_v2` 种子 1 行。
+- migration CLI：PG 17 与 MySQL 8.0 各自 `up 144 → down 144 → up 144` 成功（`_logs/b676_migration_cli_{pg,mysql}_{up,down,replay,up2}.log`；MySQL up2 为 collation 修复后的 144 条前滚）。
+- 全量后端回归：临时密码 Redis 容器 `stepby-test-redis-b676` 下 `cargo test --lib --offline` **3728 passed / 0 failed / 1 ignored（488.45s，TEST_EXIT=0，`_logs/b676_full_backend.log/.exit`）**；新增测试位于 migration crate，应用层基数维持 3728、消失 0。
+- 格式：`cargo fmt --all -- --check` EXIT=0（`_logs/b676_fmt.log/.exit`）。
+- Clippy：`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m03s，`_logs/b676_clippy.log/.exit`）。
+- 静态矩阵 39/39 EXIT=0（`_logs/b676_static_audits.log`；`config_parity --gate` 结构体 44 / 代码侧键 226 / 模板键 198 / 不可判定 95，`openapi_route_audit` 文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412）；手工守卫 11/11 EXIT=0（`_logs/b676_manual_guards.log`）；Graphify EXIT=0（52061 nodes / 109380 edges / 1840 communities，`_logs/b676_graphify.log`）；提交前悬挂审计 EXIT=0（20 枚既有基线无新增，archived 433 枚逐枚核对，`_logs/b676_dangling_pre.log`）。
+- 文档门禁 PASS 7 / FAIL 0 / UNRUN 0（177s，`_logs/b676_gates_doc.log`）；提交后悬挂审计：待填（`_logs/b676_dangling_post.log`）。
+
+#### 85.4 三仓提交与收尾
+
+- 待填：三仓提交、gitlink 与悬挂审计结果。
