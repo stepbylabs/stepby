@@ -1898,3 +1898,34 @@
 
 - `stepby-axum`：`f7db6f20ea001762756e5f5a933865bdd1414887`（commit `f7db6f2`，4 files / +176 / -7）；`stepby-vue`：无变更，保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`（commit `1f27969d`）；`root` 主提交：`5d61d6cb242ef574e3fc89f2462975359a25b0a4`（commit `5d61d6c`，4 files / +116 / -1，`stepby-axum` gitlink 更新为 `f7db6f2`）。
 - 收尾核验 `_logs/b676_git_verify.log`：三仓 clean、stash 0、root gitlink 与 axum HEAD 一致；提交前后悬挂审计均 EXIT=0（20 枚既有基线无新增，archived 433 枚逐枚核对，`_logs/b676_dangling_pre.log` / `_logs/b676_dangling_post.log`）；临时 PG/MySQL/Redis 容器已移除（`_logs/b676_container_cleanup.log`）；收尾哈希记录提交见根仓 `docs(root,b676)` 提交。
+
+### 86. b677 告警与消息高级路由统一审查（报表订阅模板 fail-closed + 报表快照闸测试串行化，2026-12-25）
+
+#### 86.1 缺口、方案比较与落地
+
+| 缺口/缺陷 | 根因与证据 | 方案比较与采用 | 落地与横向同类 |
+| --- | --- | --- | --- |
+| 审核候选 | P1 运行态/UNRUN 仍受真实外部账号/平台凭据/试点用户与远端 CI 阻塞；P2 高级路由审查为 b663 §7 指定且未收口；P3 b671–b675 已完成 | 选 b663 §7 的 P2 告警与消息高级路由统一审查；不触碰阻塞项、不假验收 | 只读复核 `sys_alert_service.rs`、`alertmanager_service.rs`、`export_preset_service.rs`、`sys_web_hook_service.rs`、`sys_notice_service.rs` 与 `sys_msg_service.rs` 的路由/模板解析路径 |
+| 报表订阅站内信 `report_push` 模板解析失败被静默当成"没有尝试" | 旧 `run_subscription_locked` 先发邮件后查模板：`Ok(None)`（缺失/停用）与 `Err`（查询失败）只 WARN 不计 `delivery_attempts`；只配站内信且模板不可用时 attempts=0 ⇒ 直接越过"全部失败"判定并 `update_last_run_time`，调度器不再补发；同时配邮件且模板查询 Err 时邮件已发出，事后报错会重复邮件 | A 只改日志（仍推进时间，弃）；B 连带把邮件 Off 改失败（改变 b98/b232 既定口径，弃）；C 查询失败只计 attempts 并继续（邮件已发后报错会重复，弃）；D 投递前预检 + `Err` 早退零投递 + `Ok(None)` 按待投递人数计失败 + 全失败返回可归因 400 + 保持邮件 Off/空接收人语义；采用 D | `sys_report_service.rs::run_subscription_locked`：接收人解析/租户收敛与 `render_template_by_code("report_push")` 前移到邮件投递前；`Err` 走 `?` 早退；`Ok(Some)` 存 `site_recipients`；`Ok(None)` 记 `site_template_missing_recipients` 并在站内信段计入 `delivery_attempts`；全失败且模板缺失时返回 400 `error.report_sub.push_template_missing`；新增中英文文案 `locales/{zh-CN,en-US}.yml` |
+| 五条 `sys_report` 集成测试并发挤爆 `report:snapshot` 2 permits | `/system/report/{reportId}/preview` 与 `/system/report/sub/{subId}/run` 均 `try_enter(HeavyEntry::ReportSnapshot)`；新增第 5 条集成测试后 `test_report_chain` 实测 429（`_logs/b677_sys_report_suite.log`）；`resource_gate` 满闸用例注释此前称"ReportSnapshot 无任何测试占用"已失实 | A 放宽生产 `permits` 2→3（为测试改生产，弃）；B 删满闸测试或跳过断言（降覆盖，弃）；C `#[cfg(test)]` 测试专用 `REPORT_SNAPSHOT_TEST_LOCK` 串行化同闸测试，生产零改动；采用 C | `resource_gate.rs` 新增 `#[cfg(test)] pub(crate) static REPORT_SNAPSHOT_TEST_LOCK: tokio::sync::Mutex<()>`；`integration_tests/sys_report.rs` 5 条测试、`integration_tests/resource_gate.rs` 满闸测试、`sys_report_service.rs` b656 用例（直连 service，防御性持锁）入口统一获取；更新 `resource_gate` 过时注释 |
+| 回归判据 | 需证明不是"一律拒绝"且真实 HTTP 链路可恢复 | 采用四段式真实集成测试 | 新增 `test_subscription_site_template_missing_fails_closed_and_recovers`：无模板 ⇒ 400 + 文案含 `report_push` + `last_run_time=NULL` + 发送日志 0；建模板 ⇒ 200 + `siteMsgs=1` + 写入时间；停用并重置时间 ⇒ 仍 400 + NULL；重新启用 ⇒ 恢复 200 + `siteMsgs=1` |
+
+#### 86.2 同类横向检索（四维）
+
+- **同判据**：全仓 `render_template_by_code(` 仅 2 个业务调用点（`sys_report_service.rs` 本轮修复、`sys_notice_service.rs::render_notice_email` 有意回落内置等价默认文案并真实发送）+ 1 处定义；`msg_service.send` 全部调用方复核：`export_preset_service.rs`（错误计 failed 并写 `last_notify_status/error`）、`sys_flow_service.rs`（WARN 不阻断审批流且模板有 flow seed）、`sys_msg_handler.rs`（手动发送直接返回错误），均无解析失败伪装成功。
+- **同入口**：获取 `HeavyEntry::ReportSnapshot` 的唯一两处为 `sys_report_handler::{report_preview,sub_run}`；服务层 `run_due_subscriptions`/`run_sub_now` 直连不经 HTTP 闸保持原样；所有真实进入该闸的测试均持有 `REPORT_SNAPSHOT_TEST_LOCK`。
+- **同配置**：无新增配置项、环境变量、表、迁移、路由、权限键、Redis 键、依赖或前端改动；`config_parity --gate` 维持结构体 44 / 代码侧键 226 / 模板键 198 / 不可判定 95，已知路径 226 / 开放前缀 1；`stepby-vue` 零改动（沿用 b670 基线 470 files / 4242 tests）。
+- **同基础设施**：仅新增 1 条中英文对称的 `error.report_sub.push_template_missing` 文案；生产 `permits=2` 与指标未动；测试串行锁仅在 `cfg(test)` 编译。
+
+#### 86.3 测试与验证
+
+- 定向测试：`integration_tests::sys_report::test_subscription_site_template_missing_fails_closed_and_recovers` **1 passed（6.30s，`_logs/b677_targeted_report_template.log`）**。
+- 并发回归：加锁前 `integration_tests::sys_report::` 实测 **4 passed / 1 failed**（`test_report_chain` 429，`_logs/b677_sys_report_suite.log`）；加锁后全量回归中 5 条全部通过。
+- 全量后端：临时密码 Redis 容器 `stepby-test-redis-b677` 下 `cargo test --lib --offline` **3729 passed / 0 failed / 1 ignored（484.40s，TEST_EXIT=0，`_logs/b677_full_backend.log/.exit`）**，较 b676 3728 **+1 / 消失 0**。
+- 格式：`cargo fmt --all -- --check` EXIT=0（`_logs/b677_fmt.log/.exit`）；Clippy：`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m32s，`_logs/b677_clippy.log/.exit`）。
+- 静态矩阵 39/39 EXIT=0（`_logs/b677_static_audits.log`；`config_parity --gate` 结构体 44 / 代码侧键 226 / 模板键 198 / 不可判定 95，`openapi_route_audit` 文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412，基线内无文档端点 0）。
+- 手工守卫结果、文档门禁、Graphify、提交前后悬挂审计与三仓提交见 §86.4 回填（提交前日志 `_logs/b677_manual_guards.log` / `_logs/b677_gates_doc.log` / `_logs/b677_graphify.log` / `_logs/b677_dangling_pre.log`）。
+
+#### 86.4 三仓提交与收尾
+
+- 待填：三仓提交、gitlink 与悬挂审计结果。

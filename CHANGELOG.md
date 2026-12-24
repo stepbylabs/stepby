@@ -6,6 +6,16 @@
 ## [Unreleased]
 
 
+## 2026-12-25 — b677：告警与消息高级路由统一审查（报表订阅模板解析 fail-closed 收敛 + 报表快照闸测试串行化）
+
+### 修复：报表订阅站内信模板缺失/停用/查询失败不再被当作"没有尝试"而静默成功；同闸集成测试并发 429 消除，生产闸上限不变
+
+- **报表订阅模板解析 fail-closed（`stepby-axum/src/service/sys_report_service.rs`）**：`run_subscription_locked` 将站内信接收人解析/租户收敛与 `render_template_by_code("report_push")` 预检前移到**任何投递动作之前**；模板查询 `Err` 直接上抛（零投递、不推进 `last_run_time`，避免邮件已发后重试重复投递）；模板缺失或停用（`Ok(None)`）按待投递接收人数计入 `delivery_attempts`，全部失败时返回 400 可归因错误（不推进 `last_run_time`），配置恢复后下个周期自然补发；邮件渠道 Off、接收人为空仍沿用 b98/b232 既定"没有尝试也算完成"语义，部分成功策略不变。新增中英文文案 `error.report_sub.push_template_missing`（`locales/zh-CN.yml`、`locales/en-US.yml`）点名 `report_push` 与待投递人数。
+- **测试串行化（`stepby-axum/src/common/resource_gate.rs`、`src/integration_tests/{sys_report,resource_gate}.rs`）**：新增 `#[cfg(test)]` 专用 `REPORT_SNAPSHOT_TEST_LOCK`（tokio const Mutex），5 条 `sys_report` 集成测试（真实经过 `report:snapshot` 2 permits 的 `/preview` 与 `/sub/{id}/run`）、`resource_gate` 满闸测试及 `sys_report_service` b656 用例（防御性持锁）入口统一获取；修复前并发运行 `integration_tests::sys_report::` 实测 `test_report_chain` 429（`_logs/b677_sys_report_suite.log`）；生产 `permits=2`、指标与业务断言零改动。
+- **测试与验证**：新增真实 HTTP 集成测试 `test_subscription_site_template_missing_fails_closed_and_recovers`（无模板 400 + 文案含 `report_push` + `last_run_time` 保持 NULL + 发送日志 0 → 建模板 200/`siteMsgs=1` → 停用模板并重置时间仍 400/NULL → 重新启用恢复 200），定向 **1 passed（6.30s，`_logs/b677_targeted_report_template.log`）**；临时密码 Redis 容器 `stepby-test-redis-b677` 下全量 `cargo test --lib --offline` **3729 passed / 0 failed / 1 ignored（484.40s，`_logs/b677_full_backend.log/.exit`）**，较 b676 3728 +1 / 消失 0；`cargo fmt --all -- --check` EXIT=0；`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m32s）；静态矩阵 39/39 EXIT=0（`_logs/b677_static_audits.log`）；手工守卫、文档门禁、Graphify、悬挂审计与三仓提交见 `docs/optimization/admin-console-audit-2026-12-18-b677.md`、主台账 §86 与 `stepby-axum/docs/testing-guide.md` b677 附录。同轮只读复核 `sys_alert_rule` 外发、Alertmanager 入站、导出订阅结果通知、WebHook 事件与 `notice_email` 模板回退：均已 fail-closed 或有意等价回退，无同类静默改道/静默丢通知缺口。`stepby-vue` 零改动；不 mock、不触碰主库/8080/生产容器；未验证边界为 GitHub 远端 CI（根仓无远端）、P1 真实外部账号/凭据/试点用户验收与外部服务联调。
+- **报表快照闸并发与收尾**：测试串行锁仅编译进 `cfg(test)`，生产二进制不含该静态量；无新增表、迁移、路由、权限、依赖、配置项或前端改动。
+
+
 ## 2026-12-25 — b676：活库方言 smoke 收口（真实 MySQL 8.0 索引 IF NOT EXISTS + 软删回填 CAST/collation）
 
 ### 修复：真实 MySQL 8.0 活库迁移暴露的 3 处方言缺陷；迁移与启动兜底共用同一份方言正确 SQL，PostgreSQL 17 与 SQLite 回归通过
