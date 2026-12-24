@@ -74,5 +74,5 @@
 
 ## 4. 三仓提交与收尾
 
-- 三仓提交（b675）：stepby-axum `04f47bba4945ea2863a19b19fbd88ea11b1c7f48`（`feat(backend,b675): OpenAPI 契约二期收官（具名 VO + 租户可见性元数据 + 生成式客户端契约测试）`，22 files changed / 695 insertions / 88 deletions）；stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交记录于紧随其后的收尾哈希记录提交（代码/脚本/文档同批，三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b675_git_verify.log`）。
-- 悬挂审计：提交前 `_logs/b675_dangling_pre.log` EXIT=0 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0，archived 433 枚逐枚核对）；提交后 `_logs/b675_dangling_post.log` 复核无新增，结论见收尾哈希记录提交。
+- 三仓提交（b675）：stepby-axum `04f47bba4945ea2863a19b19fbd88ea11b1c7f48`（`feat(backend,b675): OpenAPI 契约二期收官（具名 VO + 租户可见性元数据 + 生成式客户端契约测试）`，22 files changed / 695 insertions / 88 deletions）；stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交 `c6d2417d2cc8d693fb18d2708aaf5802e4ed7e86`（`feat(root,b675): OpenAPI 契约二期收官落地、台账与测试口径更新`，5 files changed / 222 insertions / 12 deletions）+ 本收尾哈希记录提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b675_git_verify.log`）。
+- 悬挂审计：提交前 `_logs/b675_dangling_pre.log` EXIT=0 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0，archived 433 枚逐枚核对）；提交后 `_logs/b675_dangling_post.log` EXIT=0，合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。

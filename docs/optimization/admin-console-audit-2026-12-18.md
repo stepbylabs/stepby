@@ -1862,5 +1862,5 @@
 
 #### 84.4 三仓提交与收尾
 
-- 三仓提交（b675）：stepby-axum `04f47bba4945ea2863a19b19fbd88ea11b1c7f48`（22 files changed / 695 insertions / 88 deletions）；stepby-vue 无变更（保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交记录于紧随其后的收尾哈希记录提交；三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致（`_logs/b675_git_verify.log`）。
-- 提交后悬挂审计：`_logs/b675_dangling_post.log` 复核结果见收尾哈希记录提交（提交前后均 20 枚既有基线无新增，archived 433 枚逐枚核对）。
+- 三仓提交（b675）：stepby-axum `04f47bba4945ea2863a19b19fbd88ea11b1c7f48`（22 files changed / 695 insertions / 88 deletions）；stepby-vue 无变更（保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交 `c6d2417d2cc8d693fb18d2708aaf5802e4ed7e86`（5 files changed / 222 insertions / 12 deletions）+ 本收尾哈希记录提交；三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致（`_logs/b675_git_verify.log`）。
+- 提交后悬挂审计：`_logs/b675_dangling_post.log` EXIT=0，合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。
