@@ -676,6 +676,26 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         且本机无 OpenSSL 无法本地验证）。服务层已把库调用收敛在 `webauthn_service` 内，
         **后续若要换库（含 `webauthn-rs`）只需改该文件**，不必动 handler/router/前端契约。
       - 关闭态（默认）⇒ 全部端点 **404**（"能力不存在"），前端登录页入口按浏览器支持性检测隐藏。
+- [ ] **SIEM 安全日志导出上线核对（`[siem]` 段，b672，默认 `off`）**：
+      - `mode = "off"`（默认）⇒ 不启动 worker、不读 `sys_audit_change`/`sys_logininfor`/`sys_oper_log`、
+        不建任何连接、不发一个字节（关闭态即安全态）；`mode = "syslog"` 开启后其余字段全部严格校验，
+        枚举/地址/区间任一非法 ⇒ **启动直接拒绝**（不静默回落）。
+      - 接收端契约：RFC5424 syslog 头 + 每事件一行换行分帧；`format = "json"`（默认）或 `"cef"`
+        （`msg=` 携带完整 JSON）；每条事件带稳定 `eventId`（`<table>:<id>`）与 UTC RFC3339 `occurredAt`，
+        SIEM 侧按 `eventId` 去重即可幂等（投递语义 at-least-once）。
+      - 首次启用默认 `initial_position = "tail"`（只记录当前最新位置，不导出存量）；需要回填历史改
+        `"head"` 并按 `batch_size` 限速。游标持久化在共享态存储
+        `siem_export:cursor:<source>:<租户过滤签名>`（无 TTL），游标损坏/读取失败 fail-closed 报错跳过本轮，
+        不会按"无游标"误判（避免 tail 漏导 / head 重放）。
+      - `payload_mode = "summary"`（默认）不导出 `before_data`/`after_data`/`oper_param`/`json_result`
+        等原文；确认合规需要完整快照时才显式改 `"full"`（仍受 `max_message_bytes` 逐级截断并标
+        `truncated:true`，报文始终合法 JSON 且不跨行）。
+      - `protocol = "tls"`（默认）复用 `[egress_tls]` 三档信任策略（`system`/`custom_ca`/`mtls`），
+        主机名按 `ServerName` 严格校验；`tcp` 仅限内网受控链路。多实例部署由 `ClusterLock` 整轮互斥，
+        出站指标见 `stepby_outbound_requests_total{component="siem"}` / `stepby_outbound_duration_seconds{component="siem"}`。
+      - 多租户：`tenant_ids = []`（默认）导出全部租户并带 `tenantId`；非空最多 64 个非负 ID，只导列出租户；
+        改过滤后游标键随签名变化（不沿用旧过滤位置）。配置在 `config.toml` 启动只读（改后需重启），
+        无租户可写的开启入口、无入站 API 与前端页面。
 - [ ] **出站 webhook 熔断（`[resilience].outbound_breaker`，本轮新增，默认 `off` = 现状）**：
       作用于 `[acme]` 与 `[events]` 共用的出站推送（fire-and-forget POST）。目标端点下线时，
       改造前**每一个事件**都会重新发一次请求 + 一条 WARN；打开熔断后同一目标 URL **连续失败达
@@ -849,6 +869,35 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 > `[sys_log].retention_mode = "keep"`（模式而非裸 bool）；同一清理轮里的
 > `[log].file_retention_days = 0` 是文件轮的"禁用"，两者语义刻意不同，别互套。
 
+**SIEM 安全日志导出集成点（`[siem]` 段，b672，默认 `off`）**
+
+同属准则⑥（原判"不进本仓"改为"提供集成点/开关"）：本仓**不内置 SIEM、不建入站拉取 API**，
+只把 `sys_audit_change` / `sys_logininfor` / `sys_oper_log` 三类安全日志经 TCP/TLS 出站推送到外部
+syslog 接收端（Splunk / Elastic / QRadar / rsyslog 等），全部默认关闭。
+
+| 配置项 | 默认值 | 可选模式 / 范围 | 语义 | 开启影响 |
+|---|---|---|---|---|
+| `[siem].mode` | `off` | `off` / `syslog` | `off` = 不启动 worker、不读日志表、不建连接；`syslog` = 开启后台导出 worker | **启动只读**；关闭态零行为变化；开启后配置非法直接拒绝启动（fail-closed） |
+| `[siem].protocol` | `tls` | `tls` / `tcp` | 传输协议；`tls` 复用 `[egress_tls]`（`system`/`custom_ca`/`mtls`）并严格校验 `ServerName` | `tcp` 为明文，仅限内网受控链路；TLS 握手失败不推进游标 |
+| `[siem].format` | `json` | `json` / `cef` | 载荷格式：RFC5424 头 + JSON 对象，或 CEF（`msg=` 携带转义后的完整 JSON） | 两种格式共用同一归一化事件映射；CEF 按转义后长度迭代收缩保证单行 ≤ 上限 |
+| `[siem].address` | `""` | `host:port` / `[IPv6]:port` | 接收端地址；`mode="syslog"` 时必填，端口 1..=65535，拒绝空白/控制字符与无方括号 IPv6 | 地址非法启动拒绝；运行期不可达返回错误且不推进游标，下轮重试重发 |
+| `[siem].facility` | `13` | `0..=23` | RFC5424 facility（13 = log audit） | 越界启动拒绝 |
+| `[siem].app_name` / `[siem].hostname` | `stepby` / `stepby` | ASCII 字母数字与 `.` `-` `_`（≤48 / ≤255 字节） | RFC5424 APP-NAME / HOSTNAME | 非 token 字符（含空白/换行）启动拒绝，防 syslog 头注入 |
+| `[siem].sources` | `["audit","login","oper"]` | `audit` / `login` / `oper` 的去重非空子集 | 启用数据源（分别读 `sys_audit_change` / `sys_logininfor` / `sys_oper_log`） | 批次按启用源均分配额并轮转起点，避免小 `batch_size` 下某源饿死 |
+| `[siem].payload_mode` | `summary` | `summary` / `full` | `summary` 不导出审计 before/after 与操作参数/快照/结果原文；`full` 显式追加 | 默认最小披露；两种模式均受单条 `max_message_bytes` 截断并标 `truncated:true` |
+| `[siem].initial_position` | `tail` | `tail` / `head` | 无持久游标时：`tail` 只记录当前最新位置（只导新事件）；`head` 从现存最早一行回填 | 默认避免开启瞬间回灌全量历史；`head` 受 `batch_size` 限速逐轮消费 |
+| `[siem].tenant_ids` | `[]` | 空（全部）或最多 64 个非负租户 ID | 非空时三源查询共用同一租户谓词；游标键带过滤签名 | 负值/超限启动拒绝；修改过滤后不沿用旧过滤游标 |
+| `[siem].batch_size` / `[siem].poll_seconds` | `200` / `10` | `1..=500` / `1..=300` | 每轮最多发送事件数 / 正常轮询间隔（秒）；失败指数退避至 300 秒 | 越界启动拒绝；单轮网络操作有超时上限，失败不影响业务请求 |
+| `[siem].connect_timeout_seconds` / `[siem].io_timeout_seconds` | `5` / `10` | `1..=60` / `1..=60` | DNS+TCP+TLS 连接总预算 / 写发送+flush 超时（秒） | 超时即报错且不推进游标（at-least-once；接收端按 `eventId` 去重） |
+| `[siem].max_message_bytes` | `8192` | `1024..=65536` | 单条 syslog 报文最大字节数（含头与载荷，不含换行） | 超限逐级截断字符串并置 `truncated:true`，极端退化最小核心字段，绝不产生半截 JSON/跨行注入 |
+
+- 游标键 `siem_export:cursor:<source>:<sig>`（共享态存储无 TTL：local 档 `sys_shared_kv.expire_at=NULL`，
+  redis 档裸 `SET`）；**只在发送成功后推进**，发送/游标持久化失败返回错误并下轮重发；游标损坏或读取失败
+  fail-closed（不按缺失处理）；源表清空/重建（最新主键回退或同主键时间戳变化）自动游标归零重扫。
+- 多实例由 `ClusterLock`（沿用 `scheduler.cluster_mode`）整轮互斥；worker 带停机信号与指数退避，
+  出站指标 `stepby_outbound_requests_total{component="siem"}` 与 `stepby_outbound_duration_seconds{component="siem"}`。
+- 集成测试基线已在 `integration_tests/mod.rs` 钳制 `settings.siem = SiemConfig::default()`（开关规范⑧）。
+
 **重资源入口的进程内闸门（代码级，b89 项 E2 / b90 扩员，无配置键）**
 
 上表之后补一条**不属于配置矩阵**的容量约束，因为它**故意没有开关**：17 个重资源入口的并发上限写在（b348 与 `HeavyEntry::ALL` 17 项对账）
@@ -1000,6 +1049,11 @@ b90 扩员的三个口径值得单独说明：
 - 出站耗时的另一半：`stepby_outbound_requests_total{component,outcome}` 只在上面写了计数，
   配套的 `stepby_outbound_duration_seconds{component}` 才是"慢"的证据源；两族共用 `component` 命名，
   `probe:` 前缀属 `/health` 探活（增速应≈缓存档位下的轮次速率，不是 QPS）。
+- SIEM 安全日志出站（`src/service/siem_export_service.rs`，b672）：每次发送尝试都经
+  `OutboundGuard::start("siem")` ⇒ `stepby_outbound_requests_total{component="siem",outcome}` 与
+  `stepby_outbound_duration_seconds{component="siem"}`；`outcome="error"` 持续上升时先查
+  `stepby_outbound_*` 与 worker ERROR 日志（DNS/TCP/TLS 握手/写超时/游标持久化失败均不推进游标，
+  下轮重发；`mode="off"` 时该族为 0）。
 - 前端体验：`stepby_frontend_vital_seconds{name,device}`（Web Vitals 分布，秒）与
   `stepby_frontend_cls{device}`（CLS 是**最新累计值**的 gauge，不是直方图——把它当分布求分位会得到
   无意义数字）。二者都来自机器遥测通道，按 b69 的纪律不写 `oper_log`，所以这里是它们的第二个消费面。
