@@ -56,10 +56,10 @@
 - Clippy：`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m32s，`_logs/b677_clippy.log/.exit`）。
 - 静态矩阵：`_logs/b677_run_static.ps1` 39 节全部 EXIT=0（`_logs/b677_static_audits.log`，`STATIC_SCRIPT_EXIT=0`）；`config_parity --gate` 结构体 44 / 代码侧键 226 / 模板键 198 / 模板段 41 / 不可判定 95，已知路径 226 / 开放前缀 1；`openapi_route_audit` 文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412，基线内无文档端点 0。
 - 手工守卫：`_logs/b677_run_guards.ps1` 11/11 EXIT=0（`_logs/b677_manual_guards.log`）。
-- 文档门禁：`python scripts/run-gates.py --only doc --log _logs\b677_gates_doc.log`（提交前/后结果见 §4 回填，日志 `_logs/b677_gates_doc.log` / `_logs/b677_gates_doc_final.log`）。
-- Graphify：`C:\Users\Jeff\.local\bin\graphify.exe update .` 结果见 §4 回填（`_logs/b677_graphify.log`）。
-- 悬挂审计：提交前 `_logs/b677_dangling_pre.log`；提交后 `_logs/b677_dangling_post.log`（结果见 §4 回填）。
-- 未触碰：生产容器、主库 `stepby.db` 与 8080 端口；仅本地临时测试 Redis 容器 `stepby-test-redis-b677`，收尾移除（`_logs/b677_container_cleanup.log`）。
+- 文档门禁：`python scripts/run-gates.py --only doc --log _logs\b677_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0（123s，DOC_GATE_EXIT=0，`_logs/b677_gates_doc.log`）**。
+- Graphify：`C:\Users\Jeff\.local\bin\graphify.exe update .` EXIT=0（52082 nodes / 109436 edges / 1847 communities，`_logs/b677_graphify.log`）。
+- 悬挂审计：提交前 `_logs/b677_dangling_pre.log` EXIT=0、提交后 `_logs/b677_dangling_post.log` EXIT=0，合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。
+- 未触碰：生产容器、主库 `stepby.db` 与 8080 端口；仅本地临时测试 Redis 容器 `stepby-test-redis-b677`，收尾移除（`_logs/b677_container_cleanup.log`，`LEFTOVER` 为空）。
 
 ## 3. 影响面、文档与未验证边界
 
@@ -70,4 +70,7 @@
 
 ## 4. 三仓提交与收尾
 
-- 待填：三仓提交、gitlink 与悬挂审计结果。
+- `stepby-axum`：`9c09908b01d78b7aea437eb0ce29a5397c5f048d`（commit `9c09908`，7 files / +344 / -82：`docs/testing-guide.md`、`locales/en-US.yml`、`locales/zh-CN.yml`、`src/common/resource_gate.rs`、`src/integration_tests/resource_gate.rs`、`src/integration_tests/sys_report.rs`、`src/service/sys_report_service.rs`）。
+- `stepby-vue`：无变更，保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`（commit `1f27969d`）。
+- `root` 主提交：`51651a9be6558f261715a290709368207e1bcf44`（commit `51651a9`，4 files / +115 / -1：`CHANGELOG.md`、主台账 §86、本报告、`stepby-axum` gitlink 更新为 `9c09908`）。
+- 收尾核验 `_logs/b677_git_verify.log`：root/axum/vue 三仓工作区均 clean、stash 0、root gitlink 与 `stepby-axum` HEAD 一致；提交后悬挂审计 20 枚既有基线无新增（`_logs/b677_dangling_post.log`）；临时 Redis 容器已移除（`_logs/b677_container_cleanup.log`）；收尾哈希记录提交见根仓 `docs(root,b677)` 提交。

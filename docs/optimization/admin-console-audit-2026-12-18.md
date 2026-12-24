@@ -1924,8 +1924,9 @@
 - 全量后端：临时密码 Redis 容器 `stepby-test-redis-b677` 下 `cargo test --lib --offline` **3729 passed / 0 failed / 1 ignored（484.40s，TEST_EXIT=0，`_logs/b677_full_backend.log/.exit`）**，较 b676 3728 **+1 / 消失 0**。
 - 格式：`cargo fmt --all -- --check` EXIT=0（`_logs/b677_fmt.log/.exit`）；Clippy：`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m32s，`_logs/b677_clippy.log/.exit`）。
 - 静态矩阵 39/39 EXIT=0（`_logs/b677_static_audits.log`；`config_parity --gate` 结构体 44 / 代码侧键 226 / 模板键 198 / 不可判定 95，`openapi_route_audit` 文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412，基线内无文档端点 0）。
-- 手工守卫结果、文档门禁、Graphify、提交前后悬挂审计与三仓提交见 §86.4 回填（提交前日志 `_logs/b677_manual_guards.log` / `_logs/b677_gates_doc.log` / `_logs/b677_graphify.log` / `_logs/b677_dangling_pre.log`）。
+- 手工守卫 11/11 EXIT=0（`_logs/b677_manual_guards.log`）；文档门禁 PASS 7 / FAIL 0 / UNRUN 0（123s，`_logs/b677_gates_doc.log`）；Graphify EXIT=0（52082 nodes / 109436 edges / 1847 communities，`_logs/b677_graphify.log`）；提交前后悬挂审计 EXIT=0（20 枚既有基线无新增，root 14 / stepby-axum 6 / stepby-vue 0，archived 433 枚逐枚核对，`_logs/b677_dangling_pre.log` / `_logs/b677_dangling_post.log`）。
 
 #### 86.4 三仓提交与收尾
 
-- 待填：三仓提交、gitlink 与悬挂审计结果。
+- `stepby-axum`：`9c09908b01d78b7aea437eb0ce29a5397c5f048d`（commit `9c09908`，7 files / +344 / -82）；`stepby-vue`：无变更，保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`（commit `1f27969d`）；`root` 主提交：`51651a9be6558f261715a290709368207e1bcf44`（commit `51651a9`，4 files / +115 / -1，`stepby-axum` gitlink 更新为 `9c09908`）。
+- 收尾核验 `_logs/b677_git_verify.log`：三仓 clean、stash 0、root gitlink 与 axum HEAD 一致；临时 Redis 容器已移除（`_logs/b677_container_cleanup.log`，`LEFTOVER` 为空）；收尾哈希记录提交见根仓 `docs(root,b677)` 提交。
