@@ -54,7 +54,7 @@
 ## 4. 文档、Graphify、悬挂审计与三仓提交
 
 - 文档：新增本报告；主台账 `docs/optimization/admin-console-audit-2026-12-18.md` 追加 §79；`stepby-axum/docs/testing-guide.md` 追加 b670 附录（全量回归口径、5 处失败与修复、临时 Redis 清理约束）；`CHANGELOG.md` 追加 b670 条目。
-- 收尾：文档写入后复跑文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（119s，docdelta PASS，`_logs/b670_gates_doc.log`）**；11 项手工守卫全部 EXIT=0（`_logs/b670_manual_guards.log`，含行尾归一后复跑）；静态矩阵 39 节全部 EXIT=0（`_logs/b670_static_audits.log`）；Graphify update EXIT=0（`_logs/b670_graphify.log`）；悬挂审计 EXIT=0（`_logs/b670_dangling_pre.log`：合计 20 枚无新增，archived 433 枚逐枚核对）；三仓提交（stepby-axum、stepby-vue、root；clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b670_git_verify.log`）；临时 Redis 容器 `stepby-test-redis-b670` 已移除，生产容器与主库零触碰。
+- 收尾：文档写入后复跑文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（119s，docdelta PASS，`_logs/b670_gates_doc.log`）**；11 项手工守卫全部 EXIT=0（`_logs/b670_manual_guards.log`，含行尾归一后复跑）；静态矩阵 39 节全部 EXIT=0（`_logs/b670_static_audits.log`）；Graphify update EXIT=0（`_logs/b670_graphify.log`：51641 nodes / 108498 edges / 1837 communities，graph.html aggregated 1837 community nodes / 7658 cross-community edges）；悬挂审计 EXIT=0（`_logs/b670_dangling_pre.log`：合计 20 枚无新增，archived 433 枚逐枚核对）；三仓提交：stepby-axum `1759b0944c419b81e20cf4c4b0dac32bbd52b494`、stepby-vue `1f27969d54f6fbbec408e2ef606006fe21c3a29b`、root 主提交 `a55178c2c795f5d91718fc132bf526b6f4f9f74a` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b670_git_verify.log`）；临时 Redis 容器 `stepby-test-redis-b670` 已移除，生产容器与主库零触碰。
 
 ## 5. 未验证边界
 
