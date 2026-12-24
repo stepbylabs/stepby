@@ -84,14 +84,33 @@ UNDOC_EXEMPT_PREFIXES: tuple[str, ...] = (
     "/common/download/resource",
 )
 
-# b665：AjaxResult<Value> / AjaxResult<serde_json::Value> 的合法例外。
-# 判据 E/F 要求注解响应 schema 与 handler 返回类型一致、且不得把响应体写成裸 Value；
-# 只有协议规范本身是自由 JSON（WebAuthn 选项）或动态聚合结构（审批任务详情）才豁免，
-# 且每条豁免必须命中真实注解（登记了但代码已不裸 Value ⇒ 判例外腐化，必须删掉）。
-AJAX_VALUE_ALLOWED: dict[str, str] = {
-    "crate::handler::flow_handler::task_detail": "审批任务详情为多表动态聚合 JSON",
-    "crate::handler::webauthn_handler::register_start": "WebAuthn PublicKeyCredentialCreationOptions 协议 JSON",
-    "crate::handler::webauthn_handler::login_start": "WebAuthn PublicKeyCredentialRequestOptions 协议 JSON",
+# b675：全部 AjaxResult<Value> 例外已清零。后续若再出现裸 Value 响应，必须先在
+# handler 侧定义具名 ToSchema VO（参考 FlowTaskDetailVo / Webauthn*OptionsVo），
+# 不得往本表追加。保留该空表 = 让「例外腐化」判据继续生效（F 判据仍可证伪）。
+AJAX_VALUE_ALLOWED: dict[str, str] = {}
+
+# b675：协议规范本身为自由 JSON 的端点（OIDC/OAuth2 发现/令牌/内省/用户信息/登出 与
+# SCIM 2.0 资源/列表/请求体）。这些端点的响应/请求形状由 RFC 6749/7515/7662/6750/7643
+# 与 RFC 7643/7644 定义，客户端生成器无需也不应把它们收窄成仓库私有 schema。
+# 判据 G 要求其余 `body = serde_json::Value` / `request_body = serde_json::Value` 必须先
+# 具名化；本表逐条活性校验（登记了但代码已不裸 Value ⇒ 腐化必须删掉）。
+BARE_JSON_ALLOWED: dict[str, str] = {
+    "crate::handler::sso_handler::discovery": "OIDC 发现文档（RFC 8414 / OIDC Discovery）",
+    "crate::handler::sso_handler::jwks": "JWKS 公钥集（RFC 7517）",
+    "crate::handler::sso_handler::token": "OAuth2 令牌响应（RFC 6749 §5.1）",
+    "crate::handler::sso_handler::introspect": "OAuth2 令牌内省（RFC 7662）",
+    "crate::handler::sso_handler::userinfo": "OIDC 用户信息 claims（RFC 6750）",
+    "crate::handler::sso_handler::logout": "OIDC RP 发起登出完成响应",
+    "crate::handler::scim_handler::list_users": "SCIM 2.0 ListResponse（RFC 7644 §3.4.2）",
+    "crate::handler::scim_handler::get_user": "SCIM 2.0 User 资源（RFC 7643 §4.1）",
+    "crate::handler::scim_handler::create_user": "SCIM 2.0 创建用户请求/User 资源",
+    "crate::handler::scim_handler::put_user": "SCIM 2.0 替换用户请求/User 资源",
+    "crate::handler::scim_handler::patch_user": "SCIM 2.0 PatchOp 请求/User 资源（RFC 7644 §3.5.2）",
+    "crate::handler::scim_handler::list_groups": "SCIM 2.0 Group ListResponse（RFC 7644 §3.4.2）",
+    "crate::handler::scim_handler::get_group": "SCIM 2.0 Group 资源（RFC 7643 §4.2）",
+    "crate::handler::scim_handler::create_group": "SCIM 2.0 创建组请求/Group 资源",
+    "crate::handler::scim_handler::put_group": "SCIM 2.0 替换组请求/Group 资源",
+    "crate::handler::scim_handler::patch_group": "SCIM 2.0 PatchOp 请求/Group 资源（RFC 7644 §3.5.2）",
 }
 
 # 返回 axum::response::Response（需附加 Cache-Control / Set-Cookie / 302 等响应头）但
@@ -474,6 +493,19 @@ def _parse_ajax_body_in_annotation(block: str) -> list[str]:
     return out
 
 
+def _parse_bare_json_in_annotation(block: str) -> list[str]:
+    """b675：取注解里直接写成 `body = Value` / `request_body = Value`（非 AjaxResult 包裹）的裸 JSON。
+
+    返回原样类型文本列表；AjaxResult<Value> 由 F 判据负责，不在 G 重复登记。
+    """
+    out: list[str] = []
+    for m in re.finditer(r"\bbody\s*=\s*(?!AjaxResult\b)([A-Za-z_][A-Za-z0-9_:<> ]*)", block):
+        out.append(m.group(1).strip())
+    for m in re.finditer(r"\brequest_body\s*=\s*([A-Za-z_][A-Za-z0-9_:<> ]*)", block):
+        out.append(m.group(1).strip())
+    return out
+
+
 def module_of(rel: str) -> str | None:
     rel = rel.replace("\\", "/")
     if not rel.startswith("src/") or not rel.endswith(".rs"):
@@ -518,6 +550,7 @@ def parse_response_contracts(texts: dict[str, str]) -> list[dict]:
                 {
                     "key": f"{module}::{fn}",
                     "bodies": _parse_ajax_body_in_annotation(block),
+                    "bare_json": _parse_bare_json_in_annotation(block),
                     "annot_block": block,
                     "return_type": ret,
                 }
@@ -526,13 +559,15 @@ def parse_response_contracts(texts: dict[str, str]) -> list[dict]:
 
 
 def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, str], exempt_undoc: tuple[str, ...] = UNDOC_EXEMPT_PREFIXES,
-          value_allowed: dict[str, str] | None = None, wrappers_allowed: dict[str, str] | None = None) -> dict:
+          value_allowed: dict[str, str] | None = None, wrappers_allowed: dict[str, str] | None = None,
+          bare_json_allowed: dict[str, str] | None = None) -> dict:
     routes, skipped = parse_routes(route_texts)
     anns = parse_annotations(handler_texts)
     exports = parse_openapi_exports(docs_text)
     contracts = parse_response_contracts(handler_texts)
     value_allowed = AJAX_VALUE_ALLOWED if value_allowed is None else value_allowed
     wrappers_allowed = RESPONSE_WRAPPER_ALLOWED if wrappers_allowed is None else wrappers_allowed
+    bare_json_allowed = BARE_JSON_ALLOWED if bare_json_allowed is None else bare_json_allowed
 
     problems: list[str] = []
     documented: set[str] = set()
@@ -633,6 +668,24 @@ def audit(docs_text: str, handler_texts: dict[str, str], route_texts: dict[str, 
     stale_wrappers = sorted(set(wrappers_allowed) - seen_wrappers)
     for key in stale_wrappers:
         problems.append(f"[E] Response 包装例外已腐化（handler 已不再返回 Response 或已无 AjaxResult 注解）：{key}")
+
+    # G. 禁止新增裸 Value 响应/请求体（b675）：除协议自由 JSON 白名单（OIDC/SCIM）外，
+    # 其余 `body = Value` / `request_body = Value` 必须定义为具名 ToSchema VO/DTO。
+    seen_bare: set[str] = set()
+    for c in contracts:
+        bare = [b for b in c["bare_json"] if canon_contract_type(b) == "Value"]
+        if not bare:
+            continue
+        key = c["key"]
+        if key not in bare_json_allowed:
+            problems.append(
+                f"[G] 禁止裸 Value 响应/请求体（须具名 ToSchema；协议端点走白名单）：{key} -> {bare}"
+            )
+        else:
+            seen_bare.add(key)
+    stale_bare = sorted(set(bare_json_allowed) - seen_bare)
+    for key in stale_bare:
+        problems.append(f"[G] 裸 JSON 协议例外已腐化（代码已不裸 Value）：{key}")
 
     return {
         "routes": routes,
@@ -790,6 +843,7 @@ def _selftest() -> int:
     def selftest_audit(docs: str, handlers: dict[str, str], routes: dict[str, str], **kw) -> dict:
         kw.setdefault("value_allowed", {})
         kw.setdefault("wrappers_allowed", {})
+        kw.setdefault("bare_json_allowed", {})
         return audit(docs, handlers, routes, **kw)
 
     fails = []
@@ -950,14 +1004,47 @@ pub async fn h() -> Result<AjaxResult<NoData>, AppError> {}
     if not any(p.startswith("[F]") and "腐化" in p for p in res_stale["problems"]):
         fails.append(f"已失效 Value 例外未报复核 [F]：{res_stale['problems']}")
 
+    # 13. 禁止新增裸 Value 响应/请求体（b675 G）
+    ann_g = """\
+#[utoipa::path(get, path = "/a/e", responses((status = 200, body = serde_json::Value)))]
+pub async fn h() -> Response {}
+"""
+    res_g = selftest_audit(docs_e, {"src/handler/a.rs": ann_g}, routes_e)
+    if not any(p.startswith("[G]") and "裸 Value" in p for p in res_g["problems"]):
+        fails.append(f"未登记裸 Value 响应未报 [G]：{res_g['problems']}")
+    res_g_ok = selftest_audit(
+        docs_e,
+        {"src/handler/a.rs": ann_g},
+        routes_e,
+        bare_json_allowed={"crate::handler::a::h": "协议自由 JSON"},
+    )
+    if any(p.startswith("[G]") for p in res_g_ok["problems"]):
+        fails.append(f"已登记协议裸 JSON 误报 [G]：{res_g_ok['problems']}")
+    res_g_stale = selftest_audit(
+        docs_e,
+        {"src/handler/a.rs": ann_e_ok},
+        routes_e,
+        bare_json_allowed={"crate::handler::a::h": "协议自由 JSON"},
+    )
+    if not any(p.startswith("[G]") and "腐化" in p for p in res_g_stale["problems"]):
+        fails.append(f"已失效裸 JSON 例外未报复核 [G]：{res_g_stale['problems']}")
+    ann_g_req = """\
+#[utoipa::path(post, path = "/a/e", request_body = serde_json::Value, responses((status = 200, body = AjaxResult<Foo>)))]
+pub async fn h() -> Result<AjaxResult<crate::x::Foo>, AppError> {}
+"""
+    routes_g_req = {"src/router/r.rs": 'Router::new().route("/a/e", post(h))'}
+    res_g_req = selftest_audit(docs_e, {"src/handler/a.rs": ann_g_req}, routes_g_req)
+    if not any(p.startswith("[G]") and "裸 Value" in p for p in res_g_req["problems"]):
+        fails.append(f"未登记裸 Value 请求体未报 [G]：{res_g_req['problems']}")
+
     if fails:
         print("SELFTEST FAILED")
         for f in fails:
             print("  ✗", f)
         return 1
     print(
-        f"SELFTEST OK（{14} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / "
-        "注释假阳 / 豁免 / D / E×2 / F×3）"
+        f"SELFTEST OK（{17} 组判据：合规绿 / 夹注释采集 / 方法回溯 / A / B×2 / C / "
+        "注释假阳 / 豁免 / D / E×2 / F×3 / G×4）"
     )
     return 0
 
