@@ -1892,8 +1892,9 @@
 - 格式：`cargo fmt --all -- --check` EXIT=0（`_logs/b676_fmt.log/.exit`）。
 - Clippy：`cargo clippy --offline --lib --tests --bins -- -D warnings` EXIT=0（1m03s，`_logs/b676_clippy.log/.exit`）。
 - 静态矩阵 39/39 EXIT=0（`_logs/b676_static_audits.log`；`config_parity --gate` 结构体 44 / 代码侧键 226 / 模板键 198 / 不可判定 95，`openapi_route_audit` 文档出口 488 / 声明 488 / 响应契约 488 / 运行面 path 412）；手工守卫 11/11 EXIT=0（`_logs/b676_manual_guards.log`）；Graphify EXIT=0（52061 nodes / 109380 edges / 1840 communities，`_logs/b676_graphify.log`）；提交前悬挂审计 EXIT=0（20 枚既有基线无新增，archived 433 枚逐枚核对，`_logs/b676_dangling_pre.log`）。
-- 文档门禁 PASS 7 / FAIL 0 / UNRUN 0（177s，`_logs/b676_gates_doc.log`）；提交后悬挂审计：待填（`_logs/b676_dangling_post.log`）。
+- 文档门禁 PASS 7 / FAIL 0 / UNRUN 0（177s，`_logs/b676_gates_doc.log`）；提交后悬挂审计 EXIT=0（20 枚既有基线无新增，`_logs/b676_dangling_post.log`）。
 
 #### 85.4 三仓提交与收尾
 
-- 待填：三仓提交、gitlink 与悬挂审计结果。
+- `stepby-axum`：`f7db6f20ea001762756e5f5a933865bdd1414887`（commit `f7db6f2`，4 files / +176 / -7）；`stepby-vue`：无变更，保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`（commit `1f27969d`）；`root` 主提交：`5d61d6cb242ef574e3fc89f2462975359a25b0a4`（commit `5d61d6c`，4 files / +116 / -1，`stepby-axum` gitlink 更新为 `f7db6f2`）。
+- 收尾核验 `_logs/b676_git_verify.log`：三仓 clean、stash 0、root gitlink 与 axum HEAD 一致；提交前后悬挂审计均 EXIT=0（20 枚既有基线无新增，archived 433 枚逐枚核对，`_logs/b676_dangling_pre.log` / `_logs/b676_dangling_post.log`）；临时 PG/MySQL/Redis 容器已移除（`_logs/b676_container_cleanup.log`）；收尾哈希记录提交见根仓 `docs(root,b676)` 提交。

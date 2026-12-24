@@ -60,6 +60,7 @@
 - 文档门禁：`python scripts/run-gates.py --only doc --log _logs\b676_gates_doc.log` **PASS 7 / FAIL 0 / UNRUN 0（177s，`DOC_GATE_EXIT=0`）**，7 项（docgate / dupdoc / docdeltasynth / docdelta / metricsdoc / docnumsynth / docnum）全绿。
 - Graphify：`C:\Users\Jeff\.local\bin\graphify.exe update .` EXIT=0（52061 nodes / 109380 edges / 1840 communities，`_logs/b676_graphify.log`）。
 - 提交前悬挂审计：`_logs/b676_dangling_pre.log` EXIT=0，合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。
+- 提交后悬挂审计：`_logs/b676_dangling_post.log` EXIT=0，合计 20 枚既有基线无新增（archived 433 枚逐枚核对）；临时容器清理 `_logs/b676_container_cleanup.log`（三个 b676 临时容器已移除，`LEFTOVER` 为空）。
 
 ## 3. 影响面、文档与未验证边界
 
@@ -70,4 +71,7 @@
 
 ## 4. 三仓提交与收尾
 
-- 待填：三仓提交、gitlink 与悬挂审计结果。
+- `stepby-axum`：`f7db6f20ea001762756e5f5a933865bdd1414887`（commit `f7db6f2`，4 files / +176 / -7：`migration/src/lib.rs`、`m20261203_000002_soft_delete_time_backfill.rs`、`src/initialize/schema.rs`、`docs/testing-guide.md`）。
+- `stepby-vue`：无变更，保持 `1f27969d54f6fbbec408e2ef606006fe21c3a29b`（commit `1f27969d`）。
+- `root` 主提交：`5d61d6cb242ef574e3fc89f2462975359a25b0a4`（commit `5d61d6c`，4 files / +116 / -1：`CHANGELOG.md`、主台账 §85、本报告、`stepby-axum` gitlink 更新为 `f7db6f2`）。
+- 收尾核验 `_logs/b676_git_verify.log`：root/axum/vue 三仓工作区均 clean、stash 0、root gitlink 与 `stepby-axum` HEAD 一致；提交后悬挂审计 20 枚既有基线无新增（`_logs/b676_dangling_post.log`）；收尾哈希记录提交见根仓 `docs(root,b676)` 提交。
