@@ -68,5 +68,5 @@
 
 ## 4. 三仓提交与收尾
 
-- 三仓提交（b674）：stepby-axum `a920b06a0716f3ce56de71108849c76ad0bc3656`（`feat(backend,b674): OTLP/gRPC 传输（h2 单依赖 + 5 字节成帧，默认 off）`，7 files changed / 1016 insertions / 50 deletions）；stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交（本批文档与 gitlink）+ 收尾哈希记录提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b674_git_verify.log`）。
-- 悬挂审计：提交前 `_logs/b674_dangling_pre.log` 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0，archived 433 枚逐枚核对）；提交后 `_logs/b674_dangling_post.log` 复核结果并入收尾哈希记录提交。
+- 三仓提交（b674）：stepby-axum `a920b06a0716f3ce56de71108849c76ad0bc3656`（`feat(backend,b674): OTLP/gRPC 传输（h2 单依赖 + 5 字节成帧，默认 off）`，7 files changed / 1016 insertions / 50 deletions）；stepby-vue 无变更（保持 b671 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）；root 主提交 `458d88d391508a1ac1ec44c8f210775b2b7d6979`（`feat(root,b674): OTLP/gRPC 传输落地、台账与测试口径更新`，5 files changed / 127 insertions / 4 deletions）+ 本收尾哈希记录提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b674_git_verify.log`）。
+- 悬挂审计：提交前 `_logs/b674_dangling_pre.log` EXIT=0 合计 20 枚既有基线无新增（root 14 / stepby-axum 6 / stepby-vue 0，archived 433 枚逐枚核对）；提交后 `_logs/b674_dangling_post.log` EXIT=0，合计 20 枚无新增（root 14 / stepby-axum 6 / stepby-vue 0），archived 433 枚逐枚核对。
