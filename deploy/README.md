@@ -659,9 +659,16 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         （多级公共后缀如 `a.example.co.uk` 不精确）⇒ **生产必须显式配置**。
       - **必须 HTTPS**（`http://localhost` 例外，仅开发/内网）：WebAuthn 要求安全上下文，否则
         `navigator.credentials` 不可用（前端已做支持性检测并隐藏入口）。
-      - **多租户注意**：passkey 绑定在**单一 `rp_id`** 上；若租户使用**自定义域名**（`[features] tenant.domain_self_service`），
-        该域名下需重新绑定（浏览器按 rp_id 隔离凭据）——如需多域支持，应部署为多实例/多 rp_id。
-      - **登录路径语义**：passkey 登录为**无密码**单步强多因子（持有 + 用户验证），故该路径**不叠加 TOTP**；
+      - **多租户 / 多域注意**：默认只有**单一主入口**（`rp_id` + `origin`）；b671 起可用
+        `[[webauthn.bindings]]`（或 `WEBAUTHN_BINDINGS` JSON 数组）追加**多个信任入口**（多 origin /
+        多 rp_id）——每条 `origin` 与 `rp_id` 成对校验（`rp_id` 必须等于 origin host 或是其子域），
+        开始阶段按浏览器 `Origin` 头选择入口的 `rp.id`、完成阶段按 `clientDataJSON.origin` 匹配入口并
+        校验该入口的 rpIdHash；任一非法项/同 origin 绑定不同 rp_id/超过 32 条 ⇒ 整体 503（fail-closed）。
+        若租户使用**自定义域名**（`[features] tenant.domain_self_service`），需把该域名加入
+        `bindings`（并保证 `rp_id` 与域名的后缀关系），否则该域名下 passkey 不可用；浏览器按 rp_id 隔离
+        凭据，使用独立 `rp_id` 的域名下需重新绑定。
+      - **登录路径语义**：passkey 是持有 + 用户验证的强因素，但若用户另启 TOTP（b478），
+        `login/finish` 仍须同时通过 TOTP 第二因素（`verify_totp_for_webauthn_login`，与密码登录同源）；
         密码登录路径的 TOTP 二次验证不受影响。登录两阶段端点（`/login/webauthn/*`）已挂**限流**；
         对"用户不存在 / 无凭据"返回与密码登录失败**同形**的通用错误（**防用户名枚举**）。
       - **依赖说明（可替换）**：本能力用 **`passkey-server` 0.1.4（纯 Rust，MIT）** 实现——刻意**不**引入
