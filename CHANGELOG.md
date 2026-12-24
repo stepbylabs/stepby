@@ -6,6 +6,16 @@
 ## [Unreleased]
 
 
+## 2026-12-24 — b670：P1-3 下一十轮全量回归——后端/前端/独立集成真实失败修复与基线刷新
+
+### 修复与增强：全量 libtest 3691/0/1、集成目标 3+1+1 全绿、前端 470 文件/4242 用例全绿（无业务运行时行为变更）
+
+- **后端全量回归（`cargo test --lib --offline`）**：首跑 3689 passed / 2 failed / 1 ignored（1665.84s，`_logs/b670_full_backend.log`）暴露两处真实失败——① `export_query_services_honour_sort_whitelist` 把 `sys_msg_service::export_send_logs` 委托同文件 `query_send_logs`（内含 `PageDomain::from` + `resolve_column`）误判为未解析排序白名单：`api_contract_guard.rs` 新增 `fn_signature_name`，守卫识别同文件 `self.<helper>(`/`Self::<helper>(` 委托（去空白匹配，rustfmt 折行也不漏）并补三组正反合成断言；② `non_get_routes_must_not_use_read_only_perms` 报 b666 新增只读导出 `POST /system/msg/log/export` 走 `system:msg:log:list` 未登记：`permission.rs` `NON_GET_READ_PERM_ALLOW` 6→7 条并写只读导出理由，合成夹具同步。终验首跑又暴露 1 条测试竞态 `b586_concurrent_set_add_and_set_rem_keep_all_members`（并发 `set_add` 尚未 await 完成时抓 `expire_at` 基线，合法 TTL 顺延被误判为 `set_rem` 续期）：拆分 `add_handles`/`rem_handles` 先 await add 再抓基线。最终全量 **3691 passed / 0 failed / 1 ignored（543.98s，RC=0）**（`_logs/b670_full_backend_final.log/.exit`）；`libtest_diff` b665 3683 → b670 3691 +8 / 消失 0。
+- **独立集成目标真修复**：`openapi_export_pagination` 首跑 2 passed / 1 failed，报 `/tool/recording/{recordingId}/export` 未声明请求体。取证：该端点运行时为 `Query<ExportQuery>`（只读 `format` query），前端 `api/tool/recording.ts` 固定 `?format=` 调用，并非 `LenientForm` 列表导出，属判据误纳。`tests/openapi_export_pagination.rs` 新增带理由的 `QUERY_DRIVEN_EXPORTS` 例外常量并断言该路径声明 `format` query、无分页字段、例外表条目必须命中 POST 路径（防腐化）；16 条表单 POST 导出仍全部命中 `application/x-www-form-urlencoded` 且不含分页字段。修复后复跑 **3 passed / 0 failed**（`_logs/b670_it_openapi_export_pagination_rerun.log`）；`otlp_export_integration` 1 passed、`otlp_protobuf_exemplar_integration` 1 passed。
+- **前端全量回归**：首跑 4241 passed / 1 failed / 4242，失败 `HeaderSearch/index.test.ts` b617 close 用例——该测试文件只 mount 不 unmount，前一条用例真实定时器排入 250ms 数据搜索，`vi.clearAllTimers()` 管不到真实定时器，旧实例回调跨用例打进后续 `listUser` mock（组件 `onBeforeUnmount` 已有 `cancelPendingDataSearch`）。测试新增 `mountedWrappers` 记录包装器，`afterEach` 最前逐个 `unmount()` 触发清理，再清假定时器/恢复真实定时器；产品逻辑未改。定向 36 tests passed；全量终验 **470 Test Files passed / 4242 Tests passed**（226.08s，RC=0，`_logs/b670_full_frontend.log/.exit`）；lint/typecheck/build:prod 全 EXIT=0（`_logs/b670_fe_checks.exit` = `CODES=lint=0 typecheck=0 build=0`）。
+- **同类横向检索与验证**：导出排序守卫全仓仅 `api_contract_guard.rs` 一份；`NON_GET_READ_PERM_ALLOW` 仅 `permission.rs` 一份 7 条并恰等于真实非 GET 读权限端点集合；枚举 18 个 `path = ".*export"` 注解（`/system/backup/self-export` 不在 `/export` 判据内，17 个 `/export` POST 中 16 表单 + 1 查询串脚本导出，无第二处 Query POST `/export`）；28 个含定时器重置的 `.test.ts` 中仅 `CommandPalette` 仍 mount 无 unmount 但其防抖用例全用假定时器 + `afterEach useRealTimers` 无真实定时器泄漏（判定不同缺陷）；`local_store.rs` 4 处 `kv_expire_at` 仅并发用例快照需等待 add 落定。静态矩阵 **39 节全部 EXIT=0**（OpenAPI 488/488/488/412、metrics 54 族/未说明 0、link 69/495/407/135、db_state 71 表 CRIT 0/WARN 1/INFO 5、ts_export 89/89/89/89 逐字一致）；11 项手工守卫全部 EXIT=0；文档门禁、Graphify、悬挂审计（合计 20 枚无新增，archived 433 枚逐枚核对）与三仓提交见 `docs/optimization/admin-console-audit-2026-12-18-b670.md` §4。临时 Redis `stepby-test-redis-b670` 收尾移除；边界：GitHub 远端 CI 未触发、真实 PG/MySQL 与 hosted runner 未在本机重跑（不 mock）；主库、8080 与生产容器零触碰，不改写历史证据。
+
+
 ## 2026-12-24 — b669：P1-2 发布级 CI 流水线固化——fresh runner 可跑性修复、gitlink 精确 pin、artifact 前置与守卫补盲
 
 ### 修复与增强：根 CI 9→12 job、子仓 CI 同类对齐、门禁守卫扩面、既有迁移回滚与 migration 单测缺陷修复（无业务源码/权限/路由变更）
