@@ -1063,9 +1063,14 @@ b90 扩员的三个口径值得单独说明：
 - 外部 OTLP 导出（`src/observability/otlp.rs`）：`stepby_otlp_exports_total{signal,outcome}`
   （`signal ∈ traces|metrics|logs`，`outcome ∈ ok|error|dropped|sampled_out`）。`ok` 上升表示外部
   APM/Collector 接收正常；`error` 持续上升时先查 Collector/APM 端连通性与鉴权、核对
-  `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT`、协议编码
-  `[monitor.otlp].protocol` / `OTEL_EXPORTER_OTLP_PROTOCOL`（`http-json`/`http-protobuf`，`grpc` 未实现会启动告警禁用）
-  及 60s 限频 WARN 里的状态码/`partial_success` 拒绝原因（HTTP 200 但 Collector 部分拒绝也会计入 error）；
+  `[monitor.otlp].endpoint` / `OTEL_EXPORTER_OTLP_ENDPOINT`、传输模式与编码
+  `[monitor.otlp].mode` / `[monitor.otlp].protocol` / `OTEL_EXPORTER_OTLP_PROTOCOL`
+  （`otlp-http` 支持 `http-json`/`http-protobuf`；`otlp-grpc` 或环境变量 `grpc` 走标准 gRPC：
+  endpoint 用 `http://collector:4317`/`https://collector:4317` 且不得带路径，HTTP/2 + 5 字节 gRPC 成帧，
+  `application/grpc` + `te: trailers`，并校验 `grpc-status` 与 protobuf `partial_success`；TLS 强制 ALPN `h2`
+  并复用 `[egress_tls]` 同一信任策略（`system`/`custom_ca`/`mtls`））
+  及 60s 限频 WARN 里的 HTTP 状态码/gRPC status/`partial_success` 拒绝原因（HTTP 200 但 Collector 部分拒绝、
+  gRPC `grpc-status != 0` 也会计入 error）；
   `dropped` 上升说明导出队列被打满（默认 2048），应上调 `queue_capacity` / `batch_size` 或
   缩短 `interval_secs`，并排查下游 Collector 响应变慢；`sampled_out` 是 b650 采样策略下
   `trace_sample_ratio < 1` 时根 trace 被预期丢弃的计数（不是失败，不触发 `otlp_export_errors_5m` 告警，
