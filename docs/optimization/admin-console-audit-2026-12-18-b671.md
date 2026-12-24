@@ -76,5 +76,5 @@
 
 ## 5. 收尾、三仓提交与未验证边界
 
-- 收尾：文档定稿后复跑文档门禁与手工守卫（结果见主台账 §80.3 与 `_logs/b671_gates_doc.log`）；三仓提交：stepby-axum 主提交见 §5.1、stepby-vue 无变更（保持 b670 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b671_git_verify.log`）。
+- 收尾：文档定稿后复跑文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（204s，`_logs/b671_gates_doc.log`）** 与 11 项手工守卫全部 EXIT=0（`_logs/b671_manual_guards.log`）；三仓提交：stepby-axum `60c1459dbf777824ae87a89b034943fb58b3b29e`、stepby-vue 无变更（保持 b670 HEAD `1f27969d54f6fbbec408e2ef606006fe21c3a29b`）、root 主提交 `56943383a0001cc738fd6d990ca11de417ec219e` + 收尾哈希记录补提交（三仓 clean / stash 0 / gitlink 与子仓 HEAD 一致，核验 `_logs/b671_git_verify.log`）；提交后悬挂审计 EXIT=0（`_logs/b671_dangling_post.log`：合计 20 枚无新增，archived 433 枚逐枚核对）；临时容器 `stepby-test-redis-b671` 已移除。
 - 未验证边界：浏览器真实多域/多 RP 的端到端手工操作（由真实软认证器 ES256 集成测试覆盖多入口注册/登录/跨入口拼配拒绝，浏览器需实际 HTTPS 域名才能触发）；GitHub 远端 CI 未触发（根仓无远端）；真实 PG/MySQL 与 hosted runner 未在本机重跑（不 mock）。
