@@ -574,11 +574,17 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         无效 → **拒绝启动**（fail-closed）。切换矩阵与验证方法见
         `docs/optimization/ZERO-DEPENDENCY-DEPLOYMENT-PLAN-2026-10-01.md` §4.5。
       - ⚠️ `local` 档 + `replicas > 1` 时多实例共享 DB 权威层；但 WS 定向消息仍仅
-        本实例可见（既有单实例语义），如需跨实例定向推送请使用 `redis` 档并扩展
-        WS 广播通道（后续路线）。b679 站内信实时提醒（`siteMessage` 帧）同样只推本实例
-        在线用户：该帧只携带「有新消息」信号（`action=received` + `logId`），前端收到后
-        回源走登录态 HTTP 接口读取权威未读数与列表，跨实例/离线期间产生的消息重新进入
-        收件箱或刷新时仍可见，不会因未收到推送而丢失。
+        本实例可见（`local` 档单进程语义，无跨实例总线）。`redis` 档（b680 起）自动启用
+        跨实例 WebSocket 推送总线：每个实例在 `broadcast_to_user` / `broadcast_to_tenant`
+        完成本地投递的同时，经有界队列（容量 1024）把最小扇出帧发布到 Redis Pub/Sub 频道
+        `stepby:ws:fanout`；其它实例的订阅 worker 收到后只投本机连接，并按帧内 `origin`
+        实例标识跳过发布者自己避免重复。覆盖 `siteMessage`（站内信实时提醒）、`notice`
+        公告、`flowTodo`/`flowFinished`、`taskProgress`、`forceLogout` 等全部既有定向/租户
+        推送入口；`local` 档保持单进程语义（`supports_realtime_bus=false`，不启 worker）。
+        总线是 best-effort：队列满或 Redis 不可用时仅丢弃提示帧并 WARN，本机投递与业务请求
+        不受影响；`siteMessage` 帧只携带「有新消息」信号（`action=received` + `logId`），
+        前端收到后回源走登录态 HTTP 接口读取权威未读数与列表，未收到帧时重进收件箱或展开
+        下拉仍可见，不会丢消息。
 - [ ] **SSO 指标告警（SSO-6 / 终稿 D7）**：`deploy/prometheus/rules.yml` 的 `stepby-sso` 规则组
       已内置 4 条模板（`StepbySsoTokenFailureRate` 令牌失败率 / `StepbySsoTokenServerError`
       服务端错误 / `StepbySsoAuthorizeRejectedSpike` 授权被拒突增 / `StepbySsoRevocationSilent`
