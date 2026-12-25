@@ -62,4 +62,6 @@
 
 - `stepby-axum`：代码提交 `a0e5e88899cd22f9d499c9ddf78b49ef5ed6b823`（`a0e5e88`，11 files / +1082 / -56，含 b680 总线 9 个代码文件 + `sys_oauth_service.rs` 3 处闭包多余借用修复 + `crypto.rs` `OnlineSession` 项顺序修复）；docs 回填提交 `0275309a7b34a951a7025083c11b8392be19f9f8`（`0275309`，1 file / +7，`docs/testing-guide.md` 回填全量/Clippy/门禁/悬挂与代码提交实测结果），最终 gitlink 指向 `0275309`。
 - `stepby-vue`：无改动（保持 b679 基线 `01693161d28c77b95eaa17d4fc072c6b6b6e0960`，工作区 clean）。
-- `root` 主提交（`docs(root,b680)`）：包含 gitlink `stepby-axum → 0275309`、`stepby-vue → 01693161`、新建本报告、主台账 §89、`CHANGELOG.md` 顶部 b680 条目、`deploy/README.md` 跨实例总线说明；root 定稿文档提交回填 root 主提交哈希、提交后悬挂审计结果（是否归档 stepby-vue lint-staged 备份及基线更新）与三仓 clean / stash 空 / gitlink 一致核验（`_logs/b680_git_verify.log`）；临时 Redis 容器 `stepby-test-redis-b680` 已移除（生产容器保持运行，`_logs/b680_container_cleanup.log`）。
+- `root` 主提交：`33bc8b12d70bf40d918a02a3df1f3627250756bb`（`33bc8b1`，5 files / +115 / -6，含 gitlink `stepby-axum → 0275309`、`stepby-vue → 01693161`、新建本报告、主台账 §89、`CHANGELOG.md` 顶部 b680 条目、`deploy/README.md` 跨实例总线说明）。
+- 提交后悬挂审计：**EXIT=0（合计 20 枚既有基线无新增，未产生 lint-staged 备份，`docs/optimization/dangling-audit-baseline.json` 未变，`_logs/b680_dangling_post.log`）**；临时 Redis 容器 `stepby-test-redis-b680` 已移除（`LEFTOVER` 为空，`stepby-backend`/`stepby-frontend`/`stepby-postgres-prod`/`stepby-redis-prod` 保持运行，`_logs/b680_container_cleanup.log`）。
+- root 定稿文档提交（本轮 `docs(root,b680)` 收尾提交）：回填 root 主提交哈希 `33bc8b1`、提交后悬挂审计、容器清理与三仓 clean / stash 空 / gitlink 一致核验（`_logs/b680_git_verify.log`）。
