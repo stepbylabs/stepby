@@ -1,0 +1,139 @@
+# 可插拔消息队列（MQ）集成路线图与当前未完成项优先级（2026-12-25）
+
+> 性质：**路线图 / 规划文档**（不是已实现能力声明）。本轮不新增 MQ 配置键、不新增依赖、不暴露未实现的 provider 分支；代码、示例配置与主台账的现状描述保持一致。
+> 关联依据：b680 报告 §1.2 / §3（跨实例 WS 采用 Redis Pub/Sub 缓存总线，未引入独立 MQ）
+> 取舍订正：b680 当时把独立 MQ 列为该轮弃选是为守住单轮零新增依赖边界，并非永久排除；本轮按批注将其纳入路线图并分阶段实施，WS 仍保持 Redis Pub/Sub 提示通道不变。
+、`src/service/event_outbox_service.rs`（既有 `[events]` webhook 出站契约）、`deploy/README.md` 出站领域事件段、b663 §7 与 b671 §1.1（当前剩余项与候选核查结论）、b680 收尾边界。
+
+## 1. 现状取证与问题定义
+
+| 现状事实 | 证据位置 | 对 MQ 路线图的约束 |
+| --- | --- | --- |
+| 既有 `[events]` 只有 `off` / `webhook` 两档，`webhook` 为 fire-and-forget：无持久化表、无重试与死信，失败只 WARN，调用不进入租户写事务 | `src/config/settings.rs` `EventsConfig` / `EventsOutboundMode`；`src/service/event_outbox_service.rs::spawn_emit`；调用点 `src/handler/sys_tenant_handler.rs` 4 处 | MQ 不能复用“发后不管”语义；要提供真实持久化 outbox、重试/死信与可观测，且开启失败不能静默丢事件 |
+| 当前已发布领域事件冻结为 4 个租户生命周期事件，信封 `{ source, event, occurredAt, data }` | `event_outbox_service.rs::ALL_EVENTS` / `build_envelope` | MQ 消息需带稳定事件 id 作为幂等键；不得破坏既有 webhook 信封字段与消费者 |
+| `SharedStore` 只承载 token/会话/锁/幂等等共享态（`local` / `redis` 双档）；b680 的 WebSocket 跨实例总线是 Redis Pub/Sub 的**易失提示通道**，队列满/Redis 不可用只丢提示帧并靠前端回源兜底 | `src/shared_store/mod.rs`；`src/service/ws_realtime_service.rs`；b680 报告 §3 | MQ 是**持久投递**语义，不能塞进 `SharedStore` 或复用 WS Pub/Sub 频道；两者开关互相独立、互不替代 |
+| 仓内无 `mq` / `kafka` / `rabbitmq` / `nats` 依赖，也无消息队列表；`Cargo.toml` 以离线可构建为先 | `stepby-axum/Cargo.toml`、`src/entity/` 清单 | 每个 provider 必须有真实驱动与真实联调后才进入可选集合，禁止先放枚举再返回“未实现” |
+| 平台配置分“启动只读（`config.toml`）”与“运行时热改（`sys_config`）”；能力位三层收敛为平台 `[features]` → 租户套餐 `sys_tenant_package.features` → 角色授权 | `AGENTS.md` 工程硬基线 A.3 / C.7、项目定位第 2 条；`config/config.toml.example` `[features]` | `[mq]` 连接与驱动属启动只读；若需要按租户控制是否允许出站，必须落到租户套餐能力位，不制造“菜单可见但发不出去”的假入口 |
+
+**要解决的诉求**：运维/部署方能够显式选择“不启用消息队列”或“启用并选择某一种实现”，且启用与不启用两种运行态都保持既有行为可预期、可回退、可验证；不启用时维持默认零额外依赖/连接/worker 的现状。
+
+## 2. 可插拔 MQ 目标设计
+
+### 2.1 配置模型（启动只读、模式而非裸 bool）
+
+规划中的配置面（**以最终实现轮的 `config.toml.example` 与 schema 对账为准**）：
+
+```toml
+[mq]
+# off = 不启用（默认，与现状逐字节兼容）；启用时显式填写具体 provider
+provider = "off"          # off | redis_stream | rabbitmq | kafka | nats
+topic_prefix = "stepby.events"
+max_attempts = 5
+batch_size = 50
+lease_secs = 30
+
+[mq.redis_stream]
+stream = "stepby:events"
+max_len = 100000
+
+[mq.rabbitmq]
+# url 可用 MQ_RABBITMQ_URL 或 [secrets] 注入，日志/审计只打掩码
+url = ""
+exchange = "stepby.events"
+
+[mq.kafka]
+brokers = []
+topic = "stepby.events"
+
+[mq.nats]
+url = ""
+subject = "stepby.events"
+```
+
+- **是否启用与选哪种实现是同一个决策**：`provider = "off"` 即不启用；`provider = "redis_stream" | "rabbitmq" | "kafka" | "nats"` 即启用对应实现。不增加独立的 `enabled = true/false` 布尔键，避免出现 `enabled = true` + `provider = "off"` 这类自相矛盾组合（沿用仓内“开关取模式而非裸 bool”的既有约定）。
+- **配置层归属**：`[mq]` 是**启动只读**配置（连接池、dispatcher worker、编译特性都在启动期确定，不支持 `sys_config` 热改；避免“管理端显示已开启、进程实际未启 worker”的分裂）。环境变量覆盖优先级与既有配置一致；敏感 URL 走现有密钥/掩码口径，不落明文日志。
+- **租户维度**：平台 `[mq].provider` 决定“这个部署能跑什么”；是否允许某租户的领域事件入队由**租户套餐能力位**（规划键 `mq.outbound`，默认 `off`）决定，服务层在入队前按租户校验；平台事件（`tenant_id=0`）只受平台配置约束。M5 若增加死信重放/查询管理界面，再按三层模型登记平台/租户权限键，不提前发明权限。
+- **配置校验方向**：缺省整段 / `provider = "off"` ⇒ 关闭态；`provider` 取值非法、选了未编译进二进制的驱动、必填连接项缺失、URL 协议不合法 ⇒ **启动失败并点名配置项（fail-closed）**，不静默回落 `off`——运维显式写了 provider 却静默不投递是数据丢失型误导。broker 暂时不可达与“配置错误”分开：配置形态合法但连接探活失败时允许进程启动（WARN + 健康检查降级 + outbox 积压），由 dispatcher 自动重试恢复，避免 broker 抖动把管理后台整体拖垮。
+- **与 `[events].outbound` 的关系**：两者是独立出口，不互相覆盖：`[events].outbound = "webhook"` 保持现状；`[mq].provider` 启用后新增 MQ 出口。同时开启时同一业务事件会分别进入 webhook 与 MQ，两侧失败隔离；下游按事件 id 幂等去重。实现 M1 时同步复核 `[events].outbound` 旧“非法值回落 off + WARN”与新 `[mq].provider` “非法值拒启”的严格度差异，按同一严格度口径收敛或给出书面例外，不能留下两套默认。
+
+### 2.2 兼容矩阵（启用 / 不启用 / 切换 / 回退）
+
+| 场景 | 行为与判据 | 验证要求 |
+| --- | --- | --- |
+| 未写 `[mq]` 或 `provider = "off"`（默认） | 现状等价：不建连接、不启 dispatcher、不写 outbox；无新增必需依赖/端口；`[events].outbound`、b680 WS 总线均按各自配置独立运行 | 关闭态回归：带开关与不带开关的配置解析结果一致；事件入口零 outbox 写入；全量既有测试通过 |
+| `off → provider X`（首次开启） | 启动校验配置/驱动/依赖；通过后新事件在同一业务事务内写入 outbox，再由 dispatcher 投递；开启前的历史事件**不回溯补发**（文档明示） | 开启态集成：业务提交成功才产生待投递行；事务回滚则 outbox 行也回滚 |
+| 启用态 broker 暂时不可达 | 业务写与 HTTP 响应不受影响；outbox 留存待重试；按退避重试至上限进死信；健康检查/指标可见积压；不允许丢事件或把失败伪装成成功 | 断连/恢复测试：恢复后按幂等键继续投递；超过 `max_attempts` 留死信可查/可重放 |
+| `provider X → off`（回退/排障） | 停止 dispatcher，不再写新 outbox；**不删除**已有待投递与死信行，保留只读可观测；重新开启后继续消费未完成行（至少一次语义，重复由事件 id 幂等吸收） | 回退重启测试：行数不丢、不新增写入；再开启恢复投递 |
+| `provider X → provider Y`（换实现） | outbox 行保持 provider 无关；先停旧 dispatcher 再以新 driver 接管未完成行；租约保证不会两实例并发抢同一行；已投递未标记的极端窗口按至少一次由下游按事件 id 去重 | 双实例租约测试 + 跨 provider 接管测试（真实驱动，不 mock） |
+| 启用态但驱动未编译/配置缺失/枚举拼错 | 启动直接拒绝并点名字段；运行时不存在“假成功”分支 | 配置解析单测 + 启动失败断言 |
+| `local` 缓存档（无 Redis） | `off` 正常工作；`redis_stream` 需显式可用的 `[redis]` 连接配置（与 `cache.mode` 解耦，`local` + 显式 Redis URL 可启用；无 Redis URL 则启动拒绝）；其它 broker 驱动不依赖本地缓存档 | 三档配置解析测试 + 仅 `off` 保证零 Redis 依赖 |
+| 多实例部署 | outbox 取批用租约/CAS 保证同一行只被一个实例领取；b680 WS 总线不受 `[mq]` 开关影响，仍由 `cache.mode=redis` 决定 | 两实例并发 dispatch 测试；关闭 MQ 时 b680 集成测试仍通过 |
+
+### 2.3 投递与存储模型
+
+- **事务型 outbox（M2 核心）**：新增 provider 无关的 outbox 表（规划名 `sys_event_outbox`），至少包含：自增/雪花主键、唯一 `event_id`（UUID/ULID，幂等键）、`tenant_id`、`event_type`、`payload`（JSON）、`status`（pending/dead 等窄枚举）、`attempts`、`next_retry_at`、`lease_owner` / `lease_until`、`last_error`（脱敏摘要）、`created_at` / `published_at`。业务写与 outbox INSERT **必须在同一事务**（沿用 `*_conn` 事务写法；回滚共沉）；当前 `sys_tenant_handler` 在业务成功后调用 `spawn_emit`，实施时需把 outbox 入队下沉到同一事务，不能先提交再补写。
+- **dispatcher**：长驻后台 worker（登记 `fail_closed_guard` EXEMPT，理由写明 shutdown、单批超时、panic 隔离、租约）；按 `batch_size` 领取到期行，租约 CAS 防并发重投，成功后标记已投递；失败按指数退避重试，超过 `max_attempts` 留死信并计数/告警；不因 broker 失败阻塞业务请求。按 `(event_type, tenant_id)` 做分片键/消息键，减少乱序。
+- **消息契约**：MQ 线消息保留既有信封字段，并额外携带稳定 `id`（= outbox `event_id`）与可选 `attempt`；`source/event/occurredAt/data` 不改名不删除；下游按 `id` 幂等。既有 webhook body 仍保持原 4 字段不变，避免破坏已接入消费者。
+- **驱动抽象**：拆出 `MessageQueuePublisher`（及仅在确有内部消费者时增加 consumer）trait；`off` 走快速返回而不是造一个“空驱动”对象；Redis Stream 复用 `db::redis::build_redis_client`（同一份 `[redis]` / `[redis.tls]` 配置，不绕 TLS），其它驱动放独立模块并按 Cargo feature 条件编译（如 `mq-rabbitmq` / `mq-kafka` / `mq-nats`），**只有真实实现并验收通过的 provider 才允许出现在运行期可选集合**。
+- **外部驱动耐久性底线**：RabbitMQ 用 publisher confirms（并声明耐久队列）；Kafka 用 `acks=all` + 幂等生产者；NATS 用 JetStream 持久流（core NATS 不算耐久投递）；Redis Stream 用 `XADD` + 合理 `MAXLEN ~`。每条驱动都要有真实 broker/真实 Redis 集成测试，不用 mock 宣称通过。
+- **可观测**：新增 `stepby_mq_*` 指标族承接待投递数、最老待投递时长（积压年龄）、投递成功/失败/重试/死信、断开重连；与既有 `stepby_outbound_*` 口径区分（MQ 队列积压不是 HTTP 出站），并接入 `/metrics` 与健康检查降级；标签不含 payload/密钥/原始错误。
+
+### 2.4 分阶段落地与验收（每阶段默认关闭态可发布）
+
+| 阶段 | 范围 | 主要改动面 | 验收判据 | 体量 |
+| --- | --- | --- | --- | --- |
+| **M1 配置与契约** | `[mq]` 解析、provider 枚举（仅已实现驱动可选）、启动姿态校验/日志、配置示例与 schema 对账；`[events]` 严格度对齐复核 | `config/settings.rs`、`config/config.toml.example`、`config_schema.rs`、`initialize/helpers.rs`、启动校验测试 | 缺省=off 与现状等价；非法值/未编译驱动/缺必填项启动拒绝；schema/模板对账 PASS；无网络/无新驱动依赖 | S |
+| **M2 持久化 outbox + dispatcher** | `sys_event_outbox` 三方言迁移 + 实体/仓储 + 同事务入队 + 租约/重试/死信 dispatcher + 指标 + EXEMPT 登记 + 租户能力位 `mq.outbound` 接线 | migration、entity/repository、event_outbox_service（改造为入队 + 投递端口）、scheduler/initialize、每租户能力位与测试 | 关闭态零写入零 worker；事务回滚不残留 outbox；多实例租约不重复领取；重试退避与死信闭环；三方言迁移测试 | M |
+| **M3 Redis Stream 内置驱动** | 首个可离线真实联调的 provider：`XADD` 发布、确认后标记、连接失败重连与积压指标；可基于现有临时 Redis 容器做真实集成 | 新增 MQ driver 模块、依赖复用 `redis` crate、TLS 复用 `build_redis_client`、集成测试 | `off` 全量回归不回归；`redis_stream` 在真实 Redis 下：投递成功/断连重试/恢复续投/`MAXLEN` 边界/双实例竞争通过 | M |
+| **M4 可选外部驱动** | RabbitMQ / Kafka / NATS(JetStream) 按 Cargo feature 独立接入；每驱动独立特性、启动未编译即拒启、真实 broker 联调与 CI 容器验证 | 各 driver 模块 + Cargo feature + 依赖审批/离线 vendor + 真实集成测试 | 每个 provider 各自通过真实 broker 集成；feature off 的默认构建体积与依赖不变；不得出现未实现占位分支 | M×3 |
+| **M5 管理面与运维手册** | 死信/待投递只读列表与人工重放（分页上限、权限键、审计、独立敏感操作限流）、积压与延迟告警、部署/切换/回退 runbook | 新查询/重放端点、权限种子与 `PERM_ROUTE_TABLE`、前端入口、docs/deploy | 平台/租户边界与权限前后端一致；重放幂等且受写闸/限流；文档门禁与静态矩阵全绿；不使用假入口 | S–M |
+
+> 依赖前置：M4 的第三方 crate 在离线环境需先确认可用/允许 vendor，不能为了填 enum 先合入空壳；若某驱动前置不具备，就停在 M1–M3 的 `off | redis_stream` 两档，仍满足“可配置是否启用以及选择实现”的最小闭环，其余 provider 在路线图保留但不暴露假分支。
+
+### 2.5 非目标与风险
+
+- **不替代 WebSocket 实时总线**：b680 的 Redis Pub/Sub 只做跨实例提示帧（best-effort、不持久、靠回源兜底）；`[mq]` 面向领域事件/异步投递，不改变 WS 行为，也不把 WS 通道改成消费 MQ。
+- **不把站内信/通知发送直接改成 MQ 耦合**：现有通知中心与站内信链路仍走数据库投递/重试语义；未来若要让通知消费 MQ，需单独评估幂等与投递状态机，不混在本路线图内。
+- **不承诺 exactly-once**：outbox + 至少一次投递；下游以事件 `id` 幂等；状态标记与外部 broker 提交之间存在极窄重复窗口，文档如实声明。
+- **不改变默认部署形态**：默认 `off` 时仍可单文件 SQLite 零外部依赖启动；开启 MQ 是部署方显式决策，需自行提供并运维对应 broker。
+- **风险**：新增外部驱动引入依赖与运维面；跨租户 outbox 扫描属平台级内部 worker，必须限制为内部循环且管理面按租户/平台权限隔离；payload 可能含敏感字段，入队前沿用既有脱敏/最小化口径，日志只打事件类型与 id；provider 切换与回退需按 runbook 操作，避免双写竞争。
+
+## 3. 当前未完成项清单（按证据去重）
+
+> 口径：只列**当前仍未闭环**的项；已由 b659–b680 收口的 P2/P3 项不重复列出（详见对应报告）。P1/P2/P3 沿用近期轮次优先级：P1=上线/验收阻塞或治理前置，P2=可明确增值且可在本地真实闭环，P3=按需立项/外部承接。
+
+| 编号 | 未完成项 | 类别与现状证据 | 前置 / 阻塞 | 体量 | 可验证性 |
+| --- | --- | --- | --- | --- | --- |
+| E1 | 运行态门禁与 deep-e2e 数据集 CI 化刷新（含 UNRUN 项转常态巡检） | P1 治理前置；b663 §7 第 1 条、b668/b669 本地化收口、b670 回归 | 需远端仓库 CI 与具备 Docker/Redis/Helm/浏览器及 `STEPBY_TEST_USER` 的 runner；根仓当前无 remote | M–L | 需外部 CI 环境，不在本机伪造通过 |
+| E2 | 真实外部账号、平台凭据与试点用户验收（微信/企微/飞书/钉钉/IdP、真实 SMTP 商、第三方 WebHook/Alertmanager、5–10 名试点用户） | P1 上线阻塞；b663 §7 第 4 条、b678–b680 未验证边界 | 需业务方提供真实凭据与试点用户；禁止用夹具/mock 冒充外部验收 | L | 需外部环境，分项留存真实证据 |
+| E3 | 多主机跨网络 TLS Redis 集群联调（含 mTLS/集群形态）与真实浏览器 E2E | P2 验证边界；b680 仅验证单机密码 Redis 上两个独立订阅客户端/实例；b678 未做真实浏览器 E2E | 需独立多主机/集群环境与浏览器执行环境；不触碰生产容器与主库 | S–M | 需独立环境；本机临时容器只覆盖单机形态 |
+| R1 | 可插拔 MQ 路线图（本次已文档化，代码未实现）：M1 配置与契约、M2 outbox+dispatcher、M3 Redis Stream 驱动、M4 RabbitMQ/Kafka/NATS 可选驱动、M5 管理面与 runbook | P2 能力型增强；§2 全节；复核依据 b680 §1.2 放弃独立 MQ 的边界现已按路线图重新纳入 | M1/M2/M3 可在本地真实闭环；M4 需新增依赖/vendor 与真实 broker；不得先造假 provider | M–L（分 5 阶段） | M1–M3 本机可实测；M4 依赖外部 broker |
+| R2 | 跨实例 WS 总线可观测性补齐：发布/订阅失败、重连次数、队列丢弃、远端投递等指标族（b680 当前仅 WARN/ERROR 日志与连接重建，沿用 `stepby_ws_queue_total`，未新增 Prometheus 指标） | P2 可观测增强；b680 报告 §3 未验证边界 | 无外部阻塞；本地可闭环（指标注册 + `/metrics` 渲染 + 形状锁/单测 + 真实 Redis 集成） | S | 本地可验证 |
+| R3 | ABAC / OPA 策略引擎 | P3 长期增强；b671/b673 候选复核：侵入全鉴权链，无明确业务需求 | 需产品需求与策略模型立项；涉及权限单一事实源评审 | L | 需先定策/产品口径 |
+| R4 | 云 KMS SDK 原生 provider | P3 长期增强；b671 复核：现有 `[secrets] env\|file\|vault` + 云 CSI/Vault Agent/secret-sync 落盘等价路径，非法 provider 已 fail-closed | 需真实云凭据与依赖/许可审批；无本地凭据无法真实联调 | M | 需外部云环境 |
+| R5 | 高级 BPMN 流程引擎 / BI 分析子系统 | P3 长期增强；b671/b673 复核：属全新子系统，超出既有增强边界 | 需独立立项与数据/前端配套 | XL | 需分阶段立项 |
+| R6 | NL2SQL 专题 | 已暂缓（业主明示后续专项）；`all-topics-open-items-2026-09-26.md` §5 记为范围外 | 需重新立项与数据权限/安全模型评审 | L | 暂不排期 |
+
+## 4. 多维优先级排序
+
+### 4.1 按不同维度分别排序
+
+- **按阻塞度 / 上线紧迫性（先解决挡住验收与治理的）**：`E1` > `E2` > `R1(M1–M2)` > `E3/R2` > `R3–R5` > `R6`。
+- **按本机可真实闭环 / 投入产出（下一批代码优先做）**：`R2`（S，低风险、可立即验收）→ `R1 M1+M2`（先落默认 `off` 的配置契约与事务型 outbox，不引入外部 broker）→ `R1 M3`（Redis Stream 真实集成）→ 其余需外部环境项。若按用户指定优先推进 MQ，则 `R1 M1+M2` 可先于 `R2`，两者无代码冲突。
+- **按复杂度与引入风险（越低越先）**：`R2`（低）< `R1 M1`（低）< `R1 M2/M3`（中）< `R4`（中，外部依赖）< `R1 M4`（中高，各 broker 独立驱动）< `R3`（高，全鉴权链）< `R5`（很高，全新子系统）；`R6` 暂不评估。
+- **按依赖类型**：本机代码闭环=`R2`、`R1 M1–M3`；外部运维/业务配合=`E1`、`E2`、`E3`；外部凭据/商业评审=`R4`、`R3`、`R5`；业主暂缓=`R6`。
+
+### 4.2 综合优先级与建议顺序
+
+| 顺序 | 项 | 综合优先级 | 理由 |
+| --- | --- | --- | --- |
+| 1 | E1 / E2（可并行，均由业务/运维推动） | P1（阻塞） | 决定“能否上线验收”的外部前置；本机代码无法替代，不 mock；每轮持续跟踪凭据与 runner 到位情况 |
+| 2 | R1 M1–M2（MQ 配置契约 + 事务型 outbox/dispatcher，默认 off） | P2（推荐下一批本地代码首选） | 直接承接本次路线图；先把开关/兼容矩阵与持久化基础做真，默认关闭不扰存量，为后续 provider 提供唯一底座 |
+| 3 | R2（跨实例 WS 总线指标补齐） | P2（可与 MQ 同批/紧随） | 工作量小且无依赖，补齐 b680 已声明的可观测缺口，与 MQ 无耦合可并行推进 |
+| 4 | R1 M3（Redis Stream 驱动真实集成） | P2 | 复用既有 Redis 依赖与临时容器可真实联调，形成 `off` 与 `redis_stream` 两档最小可配置实现选择；仍不碰外部 broker 依赖 |
+| 5 | E3（多主机 TLS Redis 集群 + 真实浏览器 E2E） | P2（外部环境） | 在 E1/E2 环境具备后一并执行，补齐多实例/前端运行态证据 |
+| 6 | R1 M4（RabbitMQ/Kafka/NATS 可选驱动） | P3（条件触发：依赖审批 + 真实 broker） | 取决于实际部署所选技术栈；未具备前不暴露 provider，不造假分支 |
+| 7 | R3 ABAC/OPA、R4 云 KMS SDK、R5 高级 BPMN/BI | P3（按需立项） | 需产品/商业决策或外部凭据，当前无明确需求，不作为默认开发队列 |
+| 8 | R6 NL2SQL | 暂缓 | 业主已明示后续专项，不纳入近期排期 |
+
+> 结论：若下一轮继续本地代码循环，优先执行 **R1 M1–M2**（或先做体量最小的 R2 再进 M1–M2）；若以全局上线为目标，优先推动 E1/E2 的外部前置到位。任何 provider 的实现都必须等真实驱动与真实联调就绪后再对外暴露，禁止以占位/假实现充数。

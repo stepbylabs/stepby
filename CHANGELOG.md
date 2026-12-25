@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 路线图：可插拔消息队列（MQ）集成规划
+
+- 新增 `docs/optimization/message-queue-roadmap-2026-12-25.md`：规划 `[mq].provider = off | redis_stream | rabbitmq | kafka | nats`（默认 `off` 零依赖、与现状兼容；启用后经事务型 outbox + dispatcher 至少一次投递，非法配置/未编译驱动启动拒绝，支持回退与 provider 切换，租户维度由套餐能力位 `mq.outbound` 控制）；明确 M1–M5 分阶段验收与“实现前不暴露假 provider”约束，并汇总当前未完成项与多维优先级排序。**本轮仅路线图文档，不宣称 MQ 已实现**；出站领域事件默认仍为 `[events].outbound = "off"`（仅 webhook 契约）。
+
 
 ## 2026-12-25 — b680：跨实例 WebSocket 实时推送总线（Redis Pub/Sub 扇出 + SharedStore 抽象 + WsHub 自动发布 + origin 去重）
 

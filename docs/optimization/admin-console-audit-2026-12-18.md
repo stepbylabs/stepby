@@ -2028,3 +2028,11 @@
 - `stepby-axum`：代码提交 `a0e5e88899cd22f9d499c9ddf78b49ef5ed6b823`（`a0e5e88`，11 files / +1082 / -56）；docs 回填提交 `0275309a7b34a951a7025083c11b8392be19f9f8`（`0275309`，1 file / +7，`docs/testing-guide.md`），最终 gitlink 指向 `0275309`。
 - `stepby-vue`：无改动（保持 b679 基线 `01693161d28c77b95eaa17d4fc072c6b6b6e0960`，工作区 clean）。
 - `root` 主提交：`33bc8b12d70bf40d918a02a3df1f3627250756bb`（`33bc8b1`，5 files / +115 / -6，含 gitlink `stepby-axum → 0275309` / `stepby-vue → 01693161`、本台账 §89、新建 b680 报告、`CHANGELOG.md` 顶部条目、`deploy/README.md` 跨实例总线说明）；提交后悬挂审计 **EXIT=0（合计 20 枚既有基线无新增，未产生 lint-staged 备份，基线未变，`_logs/b680_dangling_post.log`）**；临时 Redis 容器 `stepby-test-redis-b680` 已移除（`LEFTOVER` 为空，生产四容器保持运行，`_logs/b680_container_cleanup.log`）；root 定稿文档提交（本轮 `docs(root,b680)` 收尾提交）回填 `33bc8b1`、悬挂/清理结果与三仓 clean / stash 空 / gitlink 一致核验（`_logs/b680_git_verify.log`）。
+
+### 90. b681 可插拔消息队列路线图与当前未完成项多维优先级（文档轮，2026-12-25）
+
+- **背景与订正**：b680 在比较跨实例 WS 路径时以“不新增外部依赖、复用 Redis Pub/Sub”为边界把独立 MQ 列为该轮弃选；业主批注要求将消息队列纳入路线图，并让部署方可配置是否启用、选择具体实现，同时保证启用/不启用兼容。本轮据此补路线图，不回溯改写 b680 的实现结论（WS 仍走 Redis Pub/Sub 提示通道）。
+- **产出**：新建 `docs/optimization/message-queue-roadmap-2026-12-25.md`，含现状取证、`[mq].provider = off | redis_stream | rabbitmq | kafka | nats` 配置模型（默认 `off` 零依赖，缺省/关闭态与现状兼容；非法值/未编译驱动/缺必填项启动拒绝；broker 暂不可达时启动不阻断、outbox 积压重试；`off↔启用`、回退、provider 切换、多实例租约与 `local` 缓存档兼容矩阵）、事务型 outbox + dispatcher 设计、M1–M5 分阶段验收与“实现前不暴露假 provider”约束、当前未完成项 E1/E2/E3、R1–R6 与多维排序。
+- **同步文档**：`deploy/README.md` 出站领域事件段改为“当前未内置 MQ、路线图规划可插拔 provider”，`CHANGELOG.md` `[Unreleased]` 增路线图条目，`stepby-axum/src/service/event_outbox_service.rs` 模块文档同步指向路线图（仅注释，无行为改动）。
+- **边界**：本轮不实现 MQ 驱动、不新增 `[mq]` 配置键/依赖/表；`[events].outbound` 默认仍 `off`（仅 webhook 契约）。
+- **验证**：手工守卫 11/11 EXIT=0（`_logs/b681_guards.log`；首跑 `md_table_guard` 抓到表格单元格内字面竖线，已改为文字并复跑全绿）；文档门禁 **PASS 7 / FAIL 0 / UNRUN 0（56s，EXIT=0，`_logs/b681_gates_doc.log`）**；`cargo fmt --all -- --check` EXIT=0（`_logs/b681_fmt.log`）。提交记录见根仓本轮 `docs(root,b681)` 提交。

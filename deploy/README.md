@@ -634,7 +634,8 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       过渡期启动日志会打 INFO「JWT 密钥轮换过渡期」；缺省 `[]` = 单密钥（与改造前逐字节等价）。
 - [ ] **出站领域事件（`[events]`，本轮新增）**：默认 `off` = 一个字节都不发。
       `outbound = "webhook"` 时把租户生命周期事件推给 `webhook_url`，由**你自己的接收端**转发到
-      MQ / 通知 / 数仓（本项目**不内置** Kafka/RabbitMQ/Redis Stream，避免把你锁死在单一栈上）。
+      MQ / 通知 / 数仓（**当前尚未内置** MQ 驱动，默认 `off` 零依赖；可插拔 MQ 已纳入路线图：
+      `docs/optimization/message-queue-roadmap-2026-12-25.md`，规划支持 `[mq].provider = off | redis_stream | rabbitmq | kafka | nats`，默认 `off` 与现状兼容、启用后经事务型 outbox 投递，未实现前不暴露假 provider）。
       信封 `{ source, event, occurredAt, data }`；请求头 `X-Stepby-Event`，配置 `secret` 后追加
       `X-Stepby-Signature: sha256=<HMAC-SHA256(body)>`。
       事件：`tenant.created` / `tenant.status_changed` / `tenant.deleted` / `tenant.restored`。
