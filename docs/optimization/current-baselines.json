@@ -2,7 +2,7 @@
   "generatedAt": "2026-12-05T02:40:00+08:00",
   "source": "b473（2026-12-05）治理面审计闭环 + 重资源入口闸补齐轮刷新：后端 libtest **3160 passed / 0 failed / 1 ignored**（`cargo test --lib` EXIT=0，330.89s）。相对 b472 的 3156 增 4 例（`write_with_audit_is_the_single_row_write_port` + `b473_policy_snapshot_matches_clamp_ceiling` + `b473_scim_user_writes_leave_audit_change`（真实链路集成）+ `test_assign_user_roles_allows_same_tenant_role` 的审计断言扩展）。本批主线：①治理面审计零留痕（`sys_user_role` 四个授权入口 / `sys_tenant_menu` 三写口 / SCIM 四写口 / 状态类四写口 / 回收站 purge+restore / GDPR 匿名化 / `sys_data_rule` 删除操作人）；②三张治理表被 `is_schema_table` 前缀白名单结构性排除于台账采集面之外（`flow_definition` / `report_dataset` / `report_dashboard` / `ai_chat_history`）；③`POST /system/backup/restore` 缺重资源闸（返回 400 而非统一 429 + Retry-After）；④前端假入口（operlog 权限键不符）+ 静默失败（报表预览空白 / 回收站假空态 / Cron 预览浏览器时区 / 三处手写分页不消费钳制 / PAT 上限写死 3650）。判据缺口两处：`SNAPSHOT_WIRING` 少 5 个新消费者（补后 66 处 / 18 文件，编译期钉住）、`add_wires_the_retry_helper` 刀口跟着写出口换。全量门禁 132 把：PASS 119 / FAIL 4 / UNRUN 9（4 个 FAIL 已在本轮内逐个修复：tsexport 补 `export_ts.rs` 根清单登记 / linkaudit 刷新基线路由 455→456 与 apis 369→370 / tenant 补 R9 callSites 类 F 登记 / libtest 修 `batch_ids` 登记表消费点）。前端变化面 29 文件 / 162 例全绿。",
   "main": {
-    "features": 166,
+    "features": 168,
     "checks": 1412
   },
   "deep": {

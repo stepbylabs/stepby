@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 增强：近期新增 UI 功能真实浏览器 E2E 覆盖（b686）
+
+- `stepby-vue/tests/e2e/main.mjs` 新增功能 167（`/monitor/mq` MQ Outbox 监控与死信重放：pending/dead/published 三态夹具与概览卡片、DTO 无 payload、仅 dead 可勾选与按钮联动、筛选/重置、取消确认零 POST 零审计、确认重放回执与结果弹窗、DB 状态重置与同事务审计前后快照、同 id 幂等 skipped、清理零残留）与功能 168（`/user/profile/messages` 我的消息：site+成功+有发送时间+本人过滤口径与干扰行隐藏、深链页签、未读角标、单条已读与 DB read_time、全部已读、列表 500 失败态与重试恢复、夹具与基线未读状态清理恢复），注册表 168 项。
+- 验证：隔离真实后端 + 隔离 SQLite + Playwright Chromium 下 F167 **21 passed**、F168 **10 passed**、合并 `--feature=167,168` **30 passed / 0 failed / 0 SKIP**；点击落地失败 0、capture-hub 未分类 0、后端日志窗口无 ERROR/WARN（`_logs/b686_e2e_f167_2.log`、`b686_e2e_f168.log`、`b686_e2e_merged.log`）。
+- 文档与基线：新增 `docs/optimization/admin-console-audit-2026-12-18-b686.md`、主台账 §95、`TESTING.md` 条目；`docs/optimization/current-baselines.json` `main.features` 166→168；悬挂基线登记 lint-staged 备份归档（archived 438→439）。
+
 ### 增强：RabbitMQ / Kafka / NATS JetStream 可选外部 MQ 驱动（b685 / R1 M4）
 
 - **Cargo feature 与依赖隔离**：`stepby-axum/Cargo.toml` 新增 `mq-rabbitmq`（`lapin`，rustls/aws-lc-rs + tokio）、`mq-kafka`（`rdkafka`，tokio + cmake-build）、`mq-nats`（`async-nats`，jetstream/ring/nkeys/crypto）三个默认关闭的 feature 与 optional 依赖，`Cargo.lock` 离线锁定；默认构建不引入依赖、不编入分支。

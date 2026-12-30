@@ -203,6 +203,7 @@ node scripts/check-perf-budget.mjs --selftest # 19 条双向夹具（改哪一�
 
 ## 3. 真实浏览器 E2E（stepby-vue/tests/e2e）
 
+- **b686 增量轮（2026-12-31，近期新增 UI 功能补齐真实浏览器 E2E）**：`stepby-vue/tests/e2e/main.mjs` 注册表 **166→168**——功能 167（`/monitor/mq` MQ Outbox 监控与死信重放：三态 outbox 夹具/概览卡片与 API 对账/列表 DTO 无 payload/仅 dead 可勾选与按钮联动/筛选与重置/取消确认零 POST 零审计/确认重放回执与结果弹窗/DB 状态重置与同事务 1 条 UPDATE 前后快照/同 id 幂等 skipped=1 且审计仍 1 条/清理零残留）与功能 168（`/user/profile/messages` 我的消息收件箱：列表过滤口径与两条干扰行隐藏/深链活动 Tab/未读角标=基线+2/点击未读详情并单条已读 affected=1 与 DB read_time/全部已读/列表 500 失败态而非空态 + 重试 200 恢复/夹具与基线未读行清理恢复）。隔离真实后端（SQLite 隔离库，端口 18096）+ 真实 Playwright Chromium：F167 **21 passed**（`_logs/b686_e2e_f167_2.log`）、F168 **10 passed**（`_logs/b686_e2e_f168.log`）、合并 `--feature=167,168` **30 passed / 0 failed / 0 SKIP**（F0 1 + F167 20 + F168 9，`_logs/b686_e2e_merged.log`）；点击落地失败 0、capture-hub 未分类 0、后端日志窗口无 ERROR/WARN；F168 的 1 次 HTTP 500 为 `page.route` 测试注入以验证失败态与重试。未覆盖边界：F167 租户用户 403/菜单不可见浏览器面、F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标（均有 Vitest/后端测试）；默认只跑本会话相关测试，未跑全量。台账 `docs/optimization/admin-console-audit-2026-12-18-b686.md`。
 - **用例预算不是判据**（批八十八收口实测，台账 b88 §12）：`vitest.config.ts` 的 `test.testTimeout = 30_000`。
   起因是整跑门禁时 5 条用例报 `Test timed out in 5000ms`，而这四个文件隔离复跑 34 条全绿——用
   `--reporter=json` 取 vitest 自己给的耗时，最重一条 4281ms 与默认 5000ms 只差 1.17 倍，同轮整批 636s → 1059s
