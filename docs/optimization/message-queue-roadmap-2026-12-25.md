@@ -107,7 +107,7 @@ subject = "stepby.events"
 | E1 | 运行态门禁与 deep-e2e 数据集 CI 化刷新（含 UNRUN 项转常态巡检） | P1 治理前置；b663 §7 第 1 条、b668/b669 本地化收口、b670 回归 | 需远端仓库 CI 与具备 Docker/Redis/Helm/浏览器及 `STEPBY_TEST_USER` 的 runner；根仓当前无 remote | M–L | 需外部 CI 环境，不在本机伪造通过 |
 | E2 | 真实外部账号、平台凭据与试点用户验收（微信/企微/飞书/钉钉/IdP、真实 SMTP 商、第三方 WebHook/Alertmanager、5–10 名试点用户） | P1 上线阻塞；b663 §7 第 4 条、b678–b680 未验证边界 | 需业务方提供真实凭据与试点用户；禁止用夹具/mock 冒充外部验收 | L | 需外部环境，分项留存真实证据 |
 | E3 | 多主机跨网络 TLS Redis 集群联调（含 mTLS/集群形态）与真实浏览器 E2E | P2 验证边界；b680 仅验证单机密码 Redis 上两个独立订阅客户端/实例；b678 未做真实浏览器 E2E | 需独立多主机/集群环境与浏览器执行环境；不触碰生产容器与主库 | S–M | 需独立环境；本机临时容器只覆盖单机形态 |
-| R1 | 可插拔 MQ 路线图（b682 已落地 M1+M2 主体+M3：`[mq].provider` 取值 off / redis_stream、事务型 outbox+dispatcher、真实 Redis Stream 驱动；未完成：M4 RabbitMQ/Kafka/NATS 可选驱动、M5 管理面/死信重放/runbook、租户能力位 `mq.outbound` 与健康探针） | P2 能力型增强；§2 全节；b682 报告见 `admin-console-audit-2026-12-18-b682.md` | M4 需新增依赖/vendor 与真实 broker；M5 可本地闭环；不得先造假 provider | M–L（剩余 M4/M5） | M1–M3 已本机实测；M4 依赖外部 broker |
+| R1 | 可插拔 MQ 路线图（b682 已落地 M1+M2 主体+M3：`[mq].provider` 取值 off / redis_stream、事务型 outbox+dispatcher、真实 Redis Stream 驱动；未完成：M4 RabbitMQ/Kafka/NATS 可选驱动、M5 管理面/死信重放/runbook、租户能力位 `mq.outbound` 与健康探针） | P2 能力型增强；§2 全节；b682 报告见 `admin-console-audit-2026-12-18-b682.md`；b683 已完成 R2 并复核本项 | M4 需新增依赖/vendor 与真实 broker；M5 可本地闭环；不得先造假 provider | M–L（剩余 M4/M5） | M1–M3 已本机实测；M4 依赖外部 broker |
 | R2 | 跨实例 WS 总线可观测性补齐：发布/订阅失败、重连次数、队列丢弃、远端投递等指标族（b680 当前仅 WARN/ERROR 日志与连接重建，沿用 `stepby_ws_queue_total`，未新增 Prometheus 指标） | P2 可观测增强；b680 报告 §3 未验证边界 | ✅ **b683 已落地**：`src/common/ws_realtime_metrics.rs` 10 族（队列容量/深度/结局、发布 scope×outcome、发布订阅端数、订阅生命周期、重连原因、活跃订阅、远端帧、远端逐连接投递）+ `/metrics` 接线 + 真实 Redis 两实例集成；无新配置/依赖/路由/前端 | S（已完成） | 本机可验证（b683 报告 §5） |
 | R3 | ABAC / OPA 策略引擎 | P3 长期增强；b671/b673 候选复核：侵入全鉴权链，无明确业务需求 | 需产品需求与策略模型立项；涉及权限单一事实源评审 | L | 需先定策/产品口径 |
 | R4 | 云 KMS SDK 原生 provider | P3 长期增强；b671 复核：现有 `[secrets] env\|file\|vault` + 云 CSI/Vault Agent/secret-sync 落盘等价路径，非法 provider 已 fail-closed | 需真实云凭据与依赖/许可审批；无本地凭据无法真实联调 | M | 需外部云环境 |
@@ -128,12 +128,10 @@ subject = "stepby.events"
 | 顺序 | 项 | 综合优先级 | 理由 |
 | --- | --- | --- | --- |
 | 1 | E1 / E2（可并行，均由业务/运维推动） | P1（阻塞） | 决定“能否上线验收”的外部前置；本机代码无法替代，不 mock；每轮持续跟踪凭据与 runner 到位情况 |
-| 2 | R1 M1–M2（MQ 配置契约 + 事务型 outbox/dispatcher，默认 off） | P2（推荐下一批本地代码首选） | 直接承接本次路线图；先把开关/兼容矩阵与持久化基础做真，默认关闭不扰存量，为后续 provider 提供唯一底座 |
-| 3 | R2（跨实例 WS 总线指标补齐） | P2（可与 MQ 同批/紧随） | 工作量小且无依赖，补齐 b680 已声明的可观测缺口，与 MQ 无耦合可并行推进 |
-| 4 | R1 M3（Redis Stream 驱动真实集成） | P2 | 复用既有 Redis 依赖与临时容器可真实联调，形成 `off` 与 `redis_stream` 两档最小可配置实现选择；仍不碰外部 broker 依赖 |
-| 5 | E3（多主机 TLS Redis 集群 + 真实浏览器 E2E） | P2（外部环境） | 在 E1/E2 环境具备后一并执行，补齐多实例/前端运行态证据 |
-| 6 | R1 M4（RabbitMQ/Kafka/NATS 可选驱动） | P3（条件触发：依赖审批 + 真实 broker） | 取决于实际部署所选技术栈；未具备前不暴露 provider，不造假分支 |
-| 7 | R3 ABAC/OPA、R4 云 KMS SDK、R5 高级 BPMN/BI | P3（按需立项） | 需产品/商业决策或外部凭据，当前无明确需求，不作为默认开发队列 |
-| 8 | R6 NL2SQL | 暂缓 | 业主已明示后续专项，不纳入近期排期 |
+| 2 | R1 M5（管理面/死信重放/租户能力位 `mq.outbound`/健康探针/runbook） | P2（下一批本地代码首选） | 直接承接 b682 outbox，本地可闭环且投入产出最高；补齐后 M1–M3 的运维闭环才完整 |
+| 3 | E3（多主机 TLS Redis 集群 + 真实浏览器 E2E） | P2（外部环境） | 在 E1/E2 环境具备后一并执行，补齐多实例/前端运行态证据 |
+| 4 | R1 M4（RabbitMQ/Kafka/NATS 可选驱动） | P3（条件触发：依赖审批 + 真实 broker） | 取决于实际部署所选技术栈；未具备前不暴露 provider，不造假分支 |
+| 5 | R3 ABAC/OPA、R4 云 KMS SDK、R5 高级 BPMN/BI | P3（按需立项） | 需产品/商业决策或外部凭据，当前无明确需求，不作为默认开发队列 |
+| 6 | R6 NL2SQL | 暂缓 | 业主已明示后续专项，不纳入近期排期 |
 
-> 结论：b682 已落地 **R1 M1–M3 纵向闭环**，b683 已落地 **R2（跨实例 WS 总线指标，S 体量）**；若下一轮继续本地代码循环，优先执行 **R1 M5 管理面/死信重放/能力位/健康探针**；若以全局上线为目标，优先推动 E1/E2 的外部前置到位。任何 provider 的实现都必须等真实驱动与真实联调就绪后再对外暴露，禁止以占位/假实现充数。
+> 已完成基线：b682 落地 **R1 M1–M3 纵向闭环**，b683 落地 **R2（跨实例 WS 总线指标，S 体量）**。结论不变：若下一轮继续本地代码循环，优先执行 **R1 M5 管理面/死信重放/能力位/健康探针**；若以全局上线为目标，优先推动 E1/E2 的外部前置到位。任何 provider 的实现都必须等真实驱动与真实联调就绪后再对外暴露，禁止以占位/假实现充数。
