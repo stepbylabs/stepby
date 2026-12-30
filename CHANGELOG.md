@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 增强：可插拔消息队列 M1–M3 纵向闭环（`[mq]` 配置 + 事务型 outbox/dispatcher + Redis Stream 真实驱动）
+
+- **配置与启动校验（b682 M1）**：`Settings` 新增 `[mq]` 段（`provider = "off"` 默认，零连接零 worker 零 outbox；可选 `redis_stream`，其余 provider 如未实现的 rabbitmq/kafka/nats 严格拒启不造假）；参数越界、缺/占位 Redis URL、非 redis(s) 协议、TLS 冲突在 `validate_secrets` 启动 fail-closed 拒绝并点名字段；配置示例与 `config_schema.rs` 同步（新增 8 条 `mq.*`，共 234 条）。
+- **事务型 outbox 与 dispatcher（b682 M2）**：新增 `sys_event_outbox` 三方言迁移 `m20261230_000001_event_outbox` + 启动兜底 `ensure_event_outbox_table`（纳入 initialize harness/清单）；租户生命周期四写入口（`add` / `change_status` / `remove` / `restore`）在业务事务内入队（off 显式零 SQL；回滚共沉；`change_status` 将状态 CAS + PAT 吊销 + 入队收进同一事务）；dispatcher 以 `lease_owner/lease_until` CAS 领取（多实例不重复），成功标记 `published`，失败指数退避 5s→300s，超过 `max_attempts` 进入 `dead` 并保留 `last_error`；`fail_closed_guard` EXEMPT 登记长驻 worker；`/metrics` 新增固定指标族 `stepby_mq_events_total{outcome}`、`stepby_mq_dispatch_errors_total`、`stepby_mq_pending`、`stepby_mq_oldest_pending_age_seconds`。
+- **Redis Stream 真实驱动（b682 M3）**：`RedisStreamPublisher` 复用 `db::redis::build_redis_client`（复用 `[redis]`/`[redis.tls]`，与 `[cache].mode` 解耦），真实 `XADD <stream> MAXLEN ~ <max_len> * ...` 发布线消息（保留既有信封四字段 + 顶层 `id`/`attempt`/`topic`，至少一次语义下游按 `id` 幂等）；不替代 b680 WS 总线，既有 `[events]` webhook 路径保持兼容。
+- **测试与验证**：MQ 单测（配置严格拒启/off 零写入/事务回滚共沉/退避重试进死信/成功 published/租约防重复领取）+ 真实 Redis 端到端集成测试（`integration_tests::mq_outbox`，真实 HTTP 建租户/停用租户 → outbox pending → 后台 dispatcher → `XRANGE` 校验线消息 → `published` → `/metrics`）；详见 `docs/optimization/admin-console-audit-2026-12-18-b682.md` 与主台账 §91。未完成边界：M4 RabbitMQ/Kafka/NATS 驱动（需依赖审批与真实 broker）、M5 死信/待投递管理面/人工重放/租户能力位 `mq.outbound`/健康探针/runbook；不触碰前端与生产容器。
+
 ### 路线图：可插拔消息队列（MQ）集成规划
 
 - 新增 `docs/optimization/message-queue-roadmap-2026-12-25.md`：规划 `[mq].provider = off | redis_stream | rabbitmq | kafka | nats`（默认 `off` 零依赖、与现状兼容；启用后经事务型 outbox + dispatcher 至少一次投递，非法配置/未编译驱动启动拒绝，支持回退与 provider 切换，租户维度由套餐能力位 `mq.outbound` 控制）；明确 M1–M5 分阶段验收与“实现前不暴露假 provider”约束，并汇总当前未完成项与多维优先级排序。**本轮仅路线图文档，不宣称 MQ 已实现**；出站领域事件默认仍为 `[events].outbound = "off"`（仅 webhook 契约）。

@@ -632,15 +632,31 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       ③ 待超过 `expire_hours`（最长有效期）后**清空该列表** ⇒ 轮换完成。
       ⚠️ 旧密钥同样受强密钥校验（≥32 字符、不得命中弱模式）——弱旧密钥会**拒绝启动**（fail-closed）；
       过渡期启动日志会打 INFO「JWT 密钥轮换过渡期」；缺省 `[]` = 单密钥（与改造前逐字节等价）。
-- [ ] **出站领域事件（`[events]`，本轮新增）**：默认 `off` = 一个字节都不发。
+- [ ] **出站领域事件（`[events]`，webhook 契约）**：默认 `off` = 一个字节都不发。
       `outbound = "webhook"` 时把租户生命周期事件推给 `webhook_url`，由**你自己的接收端**转发到
-      MQ / 通知 / 数仓（**当前尚未内置** MQ 驱动，默认 `off` 零依赖；可插拔 MQ 已纳入路线图：
-      `docs/optimization/message-queue-roadmap-2026-12-25.md`，规划支持 `[mq].provider = off | redis_stream | rabbitmq | kafka | nats`，默认 `off` 与现状兼容、启用后经事务型 outbox 投递，未实现前不暴露假 provider）。
-      信封 `{ source, event, occurredAt, data }`；请求头 `X-Stepby-Event`，配置 `secret` 后追加
-      `X-Stepby-Signature: sha256=<HMAC-SHA256(body)>`。
+      MQ / 通知 / 数仓。信封 `{ source, event, occurredAt, data }`；请求头 `X-Stepby-Event`，配置
+      `secret` 后追加 `X-Stepby-Signature: sha256=<HMAC-SHA256(body)>`。
       事件：`tenant.created` / `tenant.status_changed` / `tenant.deleted` / `tenant.restored`。
       ⚠️ fire-and-forget（失败只 WARN，不影响租户业务）；`outbound = webhook` 但地址缺失/非 http(s)
       ⇒ 启动打 **WARN** 并按 `off` 处理（拒绝静默失效）。
+- [ ] **可插拔消息队列（`[mq]`，b682 M1–M3）**：默认 `provider = "off"` = 不建连、不启 worker、
+      不写 outbox，与单文件零依赖部署等价。显式配置 `provider = "redis_stream"` 后，租户生命周期
+      四类事件与业务写**同事务**写 `sys_event_outbox`，后台 dispatcher 按租约经真实 `XADD`
+      投递到 Redis Stream（`[mq.redis_stream].stream`，复用 `[redis]` / `[redis.tls]` 配置，
+      `MAXLEN ~ max_len`）；至少一次语义，线消息顶层 `id` 为下游幂等键，失败指数退避重试、
+      超过 `max_attempts` 进入 `dead` 保留行。非法/未实现 provider（如未接入的 rabbitmq/kafka/nats）
+      或缺 Redis URL/协议非法 ⇒ 启动 fail-closed 拒绝；broker 暂不可达不阻断启动，由
+      `/metrics` 暴露指标。指标族与动作方向：
+      `stepby_mq_events_total{outcome}`（`enqueued` 业务事务已落 outbox / `published` 已投递 /
+      `failed` 单次投递失败待重试 / `retry` 已排退避重试 / `dead` 达上限进入死信；任一失败档非零先查
+      broker 连通性与 `stepby_mq_dispatch_errors_total`）、`stepby_mq_dispatch_errors_total`
+      （dispatcher 轮次级异常计数，上涨先查 DB/Redis 与日志）、`stepby_mq_pending`（当前未投递
+      outbox 行数，持续上涨说明消费停摆或 broker 故障）、`stepby_mq_oldest_pending_age_seconds`
+      （最老未投递行年龄秒；接近/超过重试窗口即人工介入；`provider=off` 时该族不产生流量）。
+      ⚠ 严格度书面例外：`[events].outbound` 为既有 webhook 契约，非法值仍按历史 fail-safe 回落 `off`
+      并 WARN（不改存量部署行为）；`[mq].provider` 是 b682 新契约，非法/未实现值启动拒绝。
+      剩余 M4 外部驱动与 M5 管理面/死信重放/能力位/健康探针见
+      `docs/optimization/message-queue-roadmap-2026-12-25.md`。配置模板见 `stepby-axum/config/config.toml.example` `[mq]`。
 - [ ] **SSO `client_secret` 零停机轮换（SSO D9，本轮由「定案不做」改判为落地）**：
       客户端管理页 每行新增「轮换密钥」与「结束读取期」两个动作
       （`POST` / `DELETE /system/oauth/client/{id}/rotate-secret`，复用 `system:oauth:client:edit` 权限，
