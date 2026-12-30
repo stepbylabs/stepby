@@ -304,6 +304,12 @@ Ingress 把 `/` 路由到前端 Service，前端 Nginx 再代理 `/prod-api`、`
 file 目录/证书文件必须位于容器内可见路径（挂载卷或 Secret 投影）；KMS/HSM 不直连厂商 SDK，
 由 Vault Agent / 云 KMS CSI / external-secrets 写盘为 file 档或由 Vault 托管等价接入。
 详见 `stepby-axum/docs/deployment.md` 4.1.3。
+**b687 更新**：Redis TLS/mTLS 已用真实 Redis 7 TLS 容器完成握手级联调（`verify_full` 自动升级、
+`url`+自定义 CA、强制 mTLS、错 CA/错主机名/缺客户端证书/无 CA 拒绝、`disable` 冲突共 8 场景全过）；
+修复了 rustls 依赖图同时含 `aws-lc-rs` 与 `ring` 时 redis-rs 默认 builder 因未安装进程级
+CryptoProvider 而 panic 的启动缺陷（启动入口与 `build_redis_client` 均幂等安装 `aws-lc-rs`）。
+真实 Redis TLS/mTLS 回归用 `#[ignore]` 测试 `db::redis::tests::redis_tls_it_real_handshake`（环境变量
+`STEPBY_REDIS_TLS_IT_*`，见 `stepby-axum/docs/testing-guide.md` b687 附录），生产部署无需新增配置或依赖。
 
 ---
 

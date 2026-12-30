@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 修复：E3 Redis TLS/mTLS 真实联调与 rustls CryptoProvider 启动 panic（b687）
+
+- **真实缺陷修复**：真实 Redis 7 TLS 容器首跑复现生产级缺陷——依赖图同时启用 `aws-lc-rs` 与 `ring` 时，redis-rs 的 TLS 客户端走 `rustls::ClientConfig::builder()` 因未安装进程级 CryptoProvider 直接 panic 退出。`utils::tls` 新增 `install_crypto_provider_once()`（`Once` 幂等安装 `aws-lc-rs`，与既有显式 provider 同源），`AppInitializer::run` 入口与 `db::redis::build_redis_client` 均调用（覆盖启动主路径与所有直接库调用/PubSub/MQ Stream 构造点）；不新增依赖/配置/数据表/路由/前端改动。
+- **真实 TLS/mTLS 8 场景联调**：3 台 `redis:7-alpine` 临时容器（普通 TLS / 强制 mTLS / 错主机名证书）+ OpenSSL 自签 CA/服务端/客户端/错 CA 证书，隔离端口 18097：`verify_full` 自动升级、`url`+CA、mTLS 三正向均完成 `/login`+`/getInfo` 全链且 Redis 实例实写会话/限流/在线态键（DBSIZE 20 / 19）；mTLS 缺客户端证书、错 CA、错主机名、`rediss` 无 CA、`disable` 冲突五负向全部 fail-closed 拒绝（8/8 PASS，无 panic、无密码泄露）。
+- **测试与文档**：新增 `utils::tls` provider 幂等单测与 `db::redis::tests::redis_tls_it_real_handshake`（`#[ignore]`，环境变量 `STEPBY_REDIS_TLS_IT_*`，支持 `EXPECT=ok|reject` 走真实 `init_redis` PING/SET/GET/DEL 或 fail-closed 断言）；新增 `docs/optimization/admin-console-audit-2026-12-18-b687.md`、主台账 §96，同步 `TESTING.md`、`stepby-axum/docs/{testing-guide,deployment}.md`、`deploy/README.md`、`CHANGELOG.md`、MQ 路线图 E3 进展。详见 b687 报告与主台账 §96。
+
 ### 增强：近期新增 UI 功能真实浏览器 E2E 覆盖（b686）
 
 - `stepby-vue/tests/e2e/main.mjs` 新增功能 167（`/monitor/mq` MQ Outbox 监控与死信重放：pending/dead/published 三态夹具与概览卡片、DTO 无 payload、仅 dead 可勾选与按钮联动、筛选/重置、取消确认零 POST 零审计、确认重放回执与结果弹窗、DB 状态重置与同事务审计前后快照、同 id 幂等 skipped、清理零残留）与功能 168（`/user/profile/messages` 我的消息：site+成功+有发送时间+本人过滤口径与干扰行隐藏、深链页签、未读角标、单条已读与 DB read_time、全部已读、列表 500 失败态与重试恢复、夹具与基线未读状态清理恢复），注册表 168 项。
