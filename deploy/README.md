@@ -639,14 +639,30 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       事件：`tenant.created` / `tenant.status_changed` / `tenant.deleted` / `tenant.restored`。
       ⚠️ fire-and-forget（失败只 WARN，不影响租户业务）；`outbound = webhook` 但地址缺失/非 http(s)
       ⇒ 启动打 **WARN** 并按 `off` 处理（拒绝静默失效）。
-- [ ] **可插拔消息队列（`[mq]`，b682 M1–M3 + b684 M5）**：默认 `provider = "off"` = 不建连、不启 worker、
+- [ ] **可插拔消息队列（`[mq]`，b682 M1–M3 + b684 M5 + b685 M4）**：默认 `provider = "off"` = 不建连、不启 worker、
       不写 outbox，与单文件零依赖部署等价。显式配置 `provider = "redis_stream"` 后，租户生命周期
       四类事件与业务写**同事务**写 `sys_event_outbox`，后台 dispatcher 按租约经真实 `XADD`
       投递到 Redis Stream（`[mq.redis_stream].stream`，复用 `[redis]` / `[redis.tls]` 配置，
       `MAXLEN ~ max_len`）；至少一次语义，线消息顶层 `id` 为下游幂等键，失败指数退避重试、
-      超过 `max_attempts` 进入 `dead` 保留行。非法/未实现 provider（如未接入的 rabbitmq/kafka/nats）
-      或缺 Redis URL/协议非法 ⇒ 启动 fail-closed 拒绝；broker 暂不可达不阻断启动，由
-      `/metrics` 暴露指标。指标族与动作方向：
+      超过 `max_attempts` 进入 `dead` 保留行。**外部 broker（b685 M4）**：`rabbitmq` / `kafka` /
+      `nats` 三个 provider 各由独立 Cargo feature 条件编译（默认构建不引入依赖、不编入分支）：
+      - RabbitMQ（`--features mq-rabbitmq`）：`[mq.rabbitmq] url/exchange`（URL 可用 `MQ_RABBITMQ_URL`
+        或 `[secrets]` `mq_rabbitmq_url` 注入）；懒建连后声明 durable topic exchange、耐久队列
+        `{exchange}.queue` 并以 AMQP 通配绑定 `{topic_prefix}.#`（注意 AMQP topic 通配符是 `#`/`*`，
+        不是 NATS 的 `>`）绑定；`delivery_mode=2` + publisher confirms，nack/超时视为失败重试。
+      - Kafka（`--features mq-kafka`）：`[mq.kafka] brokers/topic`（`MQ_KAFKA_BROKERS` 逗号分隔）；
+        `acks=all` + `enable.idempotence=true`；消息 key = `{event_type}:{tenant_id}` 保证同类型同租户
+        分区有序；**当前仅支持 PLAINTEXT 内网形态**（TLS/SASL 需另加原生依赖特性，未覆盖）。
+      - NATS JetStream（`--features mq-nats`）：`[mq.nats] url/subject`（URL 可用 `MQ_NATS_URL` 或
+        `[secrets]` `mq_nats_url` 注入）；要求 File 存储的持久流（core NATS 不满足持久投递），
+        流自动 `get_or_create_stream`，捕获 `{subject}.>`，`Nats-Msg-Id = event_id` 去重；
+        `subject` 必须等于 `[mq].topic_prefix`（否则发布主题不被流捕获会静默丢消息，启动校验拒绝）。
+      - 未编译对应 feature 的 provider（或非法 provider）启动 fail-closed 拒绝并点名 feature；
+        空连接配置/占位符/非法协议/非法主题在 `validate_self` 阶段拒绝启动；三类 broker 均沿用
+        同一 outbox/dispatcher/重试/死信/管理面重放/探针/指标链路，broker 暂不可达不阻断启动，
+        由 `/metrics` 暴露指标。
+      三个外部驱动均通过真实 broker 测试（RabbitMQ 3.13 / Kafka 3.9 / NATS JetStream），见
+      `stepby-axum/docs/testing-guide.md` b685 附录与 `src/service/mq_drivers.rs` `#[ignore]` 用例。指标族与动作方向：
       `stepby_mq_events_total{outcome}`（`enqueued` 业务事务已落 outbox / `published` 已投递 /
       `failed` 单次投递失败待重试 / `retry` 已排退避重试 / `dead` 达上限进入死信；任一失败档非零先查
       broker 连通性与 `stepby_mq_dispatch_errors_total`）、`stepby_mq_dispatch_errors_total`
@@ -687,8 +703,11 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       `stepby_mq_oldest_pending_age_seconds` 配同阈值。
       ⚠ 严格度书面例外：`[events].outbound` 为既有 webhook 契约，非法值仍按历史 fail-safe 回落 `off`
       并 WARN（不改存量部署行为）；`[mq].provider` 是 b682 新契约，非法/未实现值启动拒绝。
-      剩余 M4 外部驱动（Kafka/NATS 等外部 broker 实现）见
-      `docs/optimization/message-queue-roadmap-2026-12-25.md`。配置模板见 `stepby-axum/config/config.toml.example` `[mq]`。
+      M4 已由 b685 落地（RabbitMQ / Kafka / NATS JetStream 可选 feature）；回退方式：把 `provider`
+      改回 `"off"`（或 `"redis_stream"`）并去掉/保留编译 feature 均可，已存在 outbox 行保留在表内，
+      可用 `redis_stream` 或对应外部驱动继续补投或在管理面重放；历史边界（Kafka TLS/SASL 未启用）
+      见 `docs/optimization/message-queue-roadmap-2026-12-25.md` 与 b685 报告。
+      配置模板见 `stepby-axum/config/config.toml.example` `[mq]` 三段外部驱动配置。
 - [ ] **SSO `client_secret` 零停机轮换（SSO D9，本轮由「定案不做」改判为落地）**：
       客户端管理页 每行新增「轮换密钥」与「结束读取期」两个动作
       （`POST` / `DELETE /system/oauth/client/{id}/rotate-secret`，复用 `system:oauth:client:edit` 权限，

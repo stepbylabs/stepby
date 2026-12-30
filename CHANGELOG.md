@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+### 增强：RabbitMQ / Kafka / NATS JetStream 可选外部 MQ 驱动（b685 / R1 M4）
+
+- **Cargo feature 与依赖隔离**：`stepby-axum/Cargo.toml` 新增 `mq-rabbitmq`（`lapin`，rustls/aws-lc-rs + tokio）、`mq-kafka`（`rdkafka`，tokio + cmake-build）、`mq-nats`（`async-nats`，jetstream/ring/nkeys/crypto）三个默认关闭的 feature 与 optional 依赖，`Cargo.lock` 离线锁定；默认构建不引入依赖、不编入分支。
+- **provider 五档与 fail-closed**：`MqProvider` 扩为 `off | redis_stream | rabbitmq | kafka | nats`；`parse_strict` 按 `#[cfg(feature)]` 返回对应枚举，未编译 feature 返回点名 feature 的明确错误（启动拒绝）；`validate_self` 校 RabbitMQ URL(`amqp(s)://`)/exchange、Kafka brokers(`host:port`) 列表/topic、NATS URL(`nats(s)://`/`tls://`)/subject（subject 必须等于 `[mq].topic_prefix` 防止发布主题不被 `{subject}.>` 捕获静默丢消息），拒占位符/空白/非法协议；`MqConfig`/`MqRabbitmqConfig`/`MqNatsConfig` 手动 `Debug` 掩码 broker URL；`public_target_summary()` 非敏感目标摘要用于启动日志。
+- **配置注入**：`config.toml.example` 新增 `[mq.rabbitmq] url/exchange`、`[mq.kafka] brokers/topic`、`[mq.nats] url/subject`；`MQ_RABBITMQ_URL` / `MQ_KAFKA_BROKERS`(逗号分隔) / `MQ_NATS_URL` 环境变量覆盖；`[secrets]` 受管密钥 4→6 新增 `mq_rabbitmq_url`/`mq_nats_url`（file/vault 注入，Debug 不泄值）；`config_schema.rs` 由 `config_parity_scan.py --emit-schema` 重生成（已知路径 240 / 开放前缀 1）。
+- **三驱动真实实现（`src/service/mq_drivers.rs`）**：
+  - RabbitMQ：懒建连声明 durable topic exchange + 耐久队列 `{exchange}.queue` + AMQP 绑定 `{topic_prefix}.#`（真实 broker 联调抓到并修正最初误用 NATS 通配符 `>` 导致路由不到队列、交换机确认 ack 但队列为空的缺陷），`delivery_mode=2`、`message_id=event_id`、`type=event_type`、publisher confirms 逐条确认，nack/超时/错误丢弃缓存连接下次重连。
+  - Kafka：`acks=all` + `enable.idempotence=true`，消息 key `{event_type}:{tenant_id}`，返回 partition/offset 即成功、5s 超时；当前仅 PLAINTEXT 内网形态（TLS/SASL 未启用为文档化边界）。
+  - NATS JetStream：懒建连自动 `get_or_create_stream`（File 持久存储，捕获 `{subject}.>`），`Nats-Msg-Id = event_id` broker 端去重，失败/超时丢弃缓存连接。
+  - `MessageQueuePublisher::publish` 新增 `tenant_id` 参数（Kafka key、Redis Stream XADD `tenant` 字段）；dispatcher 按 provider 构造真实驱动，未编译 feature 分支记 ERROR 并拒绝启动 dispatcher；默认构建 `mq_service` 旧测试按 `cfg!(feature)` 区分未编译拒绝与空配置拒绝。
+- **测试与文档**：新增 `mq_drivers` 单测（配置掩码/派生名/严格校验/真实 outbox `dispatch_once` 通路）与三条 `#[ignore]` 真实 broker 集成测试（RabbitMQ 3.13 容器 + `basic_get` 校验 routing_key/message_id/payload/ack；Kafka 3.9 KRaft + `StreamConsumer` 校验 payload/key；NATS JetStream `Stream::info().messages==1` 验 `Nats-Msg-Id` 去重 + PullConsumer ack）；本机真实双容器 + 本地 Kafka 三条全过。更新 `deploy/README.md`、`docs/optimization/message-queue-roadmap-2026-12-25.md`（M4 ✅、MQ 路线图代码侧全闭环）、`stepby-axum/docs/testing-guide.md` b685 附录与 b685 报告/主台账 §94。详见 `docs/optimization/admin-console-audit-2026-12-18-b685.md` 与主台账 §94。
+
 ### 增强：MQ 管理面/死信重放/租户能力位/健康探针/积压告警（b684 / R1 M5）
 
 - **租户出站能力位 `mq.outbound`**：`governance` FEATURES 注册（默认 `"off"`，取值 off/on）；`MqService` 按实例持有平台层 `FeatureSet`，入队前在同一事务连接内判定：平台事件（`tenant_id=0`）只受 `[mq].provider` 约束；租户事件须平台层 on 且租户套餐 `features` 未显式 off（`narrowed_by` 语义，故意不过滤软删租户以覆盖 `tenant.deleted` 事件，租户行不存在 fail-closed 丢弃、不回落平台层）。
