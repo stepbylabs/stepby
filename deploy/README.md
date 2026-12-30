@@ -1019,6 +1019,26 @@ b90 扩员的三个口径值得单独说明：
   `dropped_full` 非零 ⇒ 有提示被丢弃；`closed` 是正常收场，两者不得并档。
   （三个全名各写一次是**刻意的**：`scripts/metrics_doc_coverage.py` 按序列名全文检索说明书，
   缩写形式 `_live_connections` 让"已经写了"读成"没写"——⑯(a) 在文档侧的断面。）
+- `stepby_ws_realtime_queue_capacity` / `stepby_ws_realtime_queue_depth` /
+  `stepby_ws_realtime_queue_total{outcome}` + `stepby_ws_realtime_publish_total{scope,outcome}` /
+  `stepby_ws_realtime_publish_subscribers` + `stepby_ws_realtime_subscribe_total{outcome}` /
+  `stepby_ws_realtime_reconnects_total{reason}` / `stepby_ws_realtime_active_subscriptions` +
+  `stepby_ws_realtime_remote_frames_total{outcome}` /
+  `stepby_ws_realtime_remote_deliveries_total{scope,outcome}`（`src/common/ws_realtime_metrics.rs`，
+  b683/R2）：跨实例 WS 总线（b680）的发布队列/发布/订阅/远端投递指标。`queue_capacity=0`
+  表示本实例未启用跨实例总线（local 档单进程正常）；`queue_depth` 持续逼近容量先查发布 worker/Redis；
+  `queue_total{outcome}` 三档 `enqueued` 正常 / `dropped_full` 队列满已丢帧（提示通道，客户端回源刷新）/
+  `closed` 发布 worker 已停止；`publish_total{scope,outcome}` 五档 `published` / `failed`（查 Redis 连通性）/
+  `serialize_failed`、`too_large`（本地拦截，查帧载荷与大小上限）/ `panic`（查 ERROR 日志）；
+  `publish_subscribers` 是最近一次成功发布收到的订阅端数——**多实例部署长期为 0 说明没有实例在订阅、
+  跨实例推送静默失效，单实例 0 正常**；`subscribe_total{outcome}` 六档 `connected` / `connect_failed`、
+  `connect_panic`（查 Redis 与日志）/ `disconnected` / `idle_timeout`（120s 空闲主动重建探测半开连接，
+  正常维护）/ `frame_panic`；`reconnects_total{reason}` 只数将进入退避重连的四档原因（`connect_failed` /
+  `connect_panic` / `disconnected` / `idle_timeout`），持续增长查网络/broker；`active_subscriptions`
+  是当前活跃订阅数（启用总线的实例应约等于副本数×1，掉 0 查订阅 worker）；`remote_frames_total{outcome}`
+  三档 `applied` / `loopback_skipped`（同源回环去重，正常）/ `rejected`（坏 JSON、超长或字段非法，
+  非零查消息来源）；`remote_deliveries_total{scope,outcome}` 按每条目标连接计 `delivered` /
+  `dropped_full` / `closed`，与本地全部投递的 `stepby_ws_queue_total` 分账，避免远端链路与本地慢连接互相背锅。
 - `stepby_token_binding_total{site,verdict}`（`verdict ∈ absent|not_target|target|unreadable|read_failed`，
   `src/common/token_binding.rs`）：SSO 吊销与租户踢线的**归属判定**结局。`absent` = 令牌本就已过期，
   **不是漏吊销**；`unreadable` / `read_failed` 才是"这次吊销可能不完整"。改造前这两支被

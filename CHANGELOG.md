@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 增强：跨实例 WebSocket 总线 Prometheus 指标（b683 / R2）
+
+- **可观测闭环**：新增 `stepby-axum/src/common/ws_realtime_metrics.rs`，固定枚举标签（无 origin/user_id/target_id/msg_type/payload/错误原文）渲染 10 个指标族：`stepby_ws_realtime_queue_capacity` / `stepby_ws_realtime_queue_depth` / `stepby_ws_realtime_queue_total{outcome}`、`stepby_ws_realtime_publish_total{scope,outcome}` / `stepby_ws_realtime_publish_subscribers`、`stepby_ws_realtime_subscribe_total{outcome}` / `stepby_ws_realtime_reconnects_total{reason}` / `stepby_ws_realtime_active_subscriptions`、`stepby_ws_realtime_remote_frames_total{outcome}`、`stepby_ws_realtime_remote_deliveries_total{scope,outcome}`，接在 `/metrics` 的 `stepby_ws_queue_*` 之后（`handler/health.rs` 单点追加）。
+- **接线**：`WsHub::enqueue_fanout` 三结局（enqueued/dropped_full/closed）记账 + `WsHub::ws_realtime_queue_snapshot`/`AppState::ws_realtime_queue_snapshot` 现取队列容量与深度；发布 worker 五结局（published/failed/serialize_failed/too_large/panic）与最近发布订阅端数；订阅 worker 六种生命周期、四种重连原因与 `SubscriptionGuard` RAII 活跃订阅；`apply_remote_frame` 统一记 loopback_skipped/rejected/applied 与逐连接远端投递（复用 `ws_queue::QueueOutcome` 三档，与本地全部投递 `stepby_ws_queue_total` 分账）。
+- **测试与验证**：`ws_realtime` 定向 10 passed（指标模块 5 + 服务单测 4 + 真实 Redis 两实例集成 1，集成用例追加 `/metrics` 断言并将停机固定 sleep 改为轮询活跃订阅归零）；6 组定向守卫 84 passed（health/ws_queue/ws_handler/api_contract/fail_closed_guard/integration_tests::ws）；fmt/clippy 均 EXIT=0（0 warning）。无新配置项/依赖/表/迁移/HTTP 路由/权限键，前端零改动；详见 `docs/optimization/admin-console-audit-2026-12-18-b683.md` 与主台账 §92。
+
 ### 增强：可插拔消息队列 M1–M3 纵向闭环（`[mq]` 配置 + 事务型 outbox/dispatcher + Redis Stream 真实驱动）
 
 - **配置与启动校验（b682 M1）**：`Settings` 新增 `[mq]` 段（`provider = "off"` 默认，零连接零 worker 零 outbox；可选 `redis_stream`，其余 provider 如未实现的 rabbitmq/kafka/nats 严格拒启不造假）；参数越界、缺/占位 Redis URL、非 redis(s) 协议、TLS 冲突在 `validate_secrets` 启动 fail-closed 拒绝并点名字段；配置示例与 `config_schema.rs` 同步（新增 8 条 `mq.*`，共 234 条）。
