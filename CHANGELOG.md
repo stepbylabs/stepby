@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 增强：MQ 管理面/死信重放/租户能力位/健康探针/积压告警（b684 / R1 M5）
+
+- **租户出站能力位 `mq.outbound`**：`governance` FEATURES 注册（默认 `"off"`，取值 off/on）；`MqService` 按实例持有平台层 `FeatureSet`，入队前在同一事务连接内判定：平台事件（`tenant_id=0`）只受 `[mq].provider` 约束；租户事件须平台层 on 且租户套餐 `features` 未显式 off（`narrowed_by` 语义，故意不过滤软删租户以覆盖 `tenant.deleted` 事件，租户行不存在 fail-closed 丢弃、不回落平台层）。
+- **平台专属管理面（3 端点 + 权限/审计/限流/菜单）**：新增 `GET /monitor/mq/overview`、`GET /monitor/mq/outbox/list`（状态/事件类型/租户过滤，分页上限 100，DTO 不含 payload）、`POST /monitor/mq/outbox/replay`（批量 1..=100，仅 dead 行可重放；共享态写闸 `mq:outbox:replay` 串行化 + 单事务逐行 CAS 重置 pending/attempts=0/lease/last_error/published_at 并保留 event_id；幂等 skipped 不写审计；每次真实重放写 `sys_audit_change` 的 `sys_event_outbox` UPDATE，before/after 仅状态机字段无 payload）。`monitor:mq:` 进 `PLATFORM_ONLY_PERM_PREFIXES`，路由层 `platform_only_guard` + 服务层 `tid==0` 双保险；菜单 4220/4221 迁移 `m20261230_000002_mq_menu` + 启动兜底 `ensure_mq_menu`（不向 common 授权）；独立敏感限流档位容量 5（总档位 79→80）；审计台账登记 `sys_event_outbox`（Governance / Update）；`error.mq.*` 6 键双语。
+- **健康探针与告警指标**：`/health` `basic` 档新增 `mq` 被动探针（共 6 项：`provider=off`⇒SKIPPED，启用时 dead>0 或最老 pending>300s⇒DEGRADED，仅报计数不读 payload）；`AlertMetric` 新增 `mq_pending` / `mq_dead` / `mq_oldest_pending_age_seconds`（14→17），后端穷尽采集 + 前端告警页选项与中英文案同步；`deploy/README.md` 补 M5 runbook、探针表、建议阈值与回退步骤。
+- **前端与测试**：新增 `stepby-vue/src/api/monitor/mq.ts` 与 `src/views/monitor/mq/index.vue`（Tailwind 工具类概览卡片 + 筛选/分页/仅 dead 行可勾选重放/逐条结果弹窗/请求竞态与失败态），菜单/页面双语；`integration_tests::mq_outbox` 开通能力位并新增 M5 管理面全链与探针集成测试；平台守卫清单加入 `/monitor/mq/overview` 与租户路由树剪除断言。详见 `docs/optimization/admin-console-audit-2026-12-18-b684.md` 与主台账 §93。
+
 ### 增强：跨实例 WebSocket 总线 Prometheus 指标（b683 / R2）
 
 - **可观测闭环**：新增 `stepby-axum/src/common/ws_realtime_metrics.rs`，固定枚举标签（无 origin/user_id/target_id/msg_type/payload/错误原文）渲染 10 个指标族：`stepby_ws_realtime_queue_capacity` / `stepby_ws_realtime_queue_depth` / `stepby_ws_realtime_queue_total{outcome}`、`stepby_ws_realtime_publish_total{scope,outcome}` / `stepby_ws_realtime_publish_subscribers`、`stepby_ws_realtime_subscribe_total{outcome}` / `stepby_ws_realtime_reconnects_total{reason}` / `stepby_ws_realtime_active_subscriptions`、`stepby_ws_realtime_remote_frames_total{outcome}`、`stepby_ws_realtime_remote_deliveries_total{scope,outcome}`，接在 `/metrics` 的 `stepby_ws_queue_*` 之后（`handler/health.rs` 单点追加）。

@@ -639,7 +639,7 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       事件：`tenant.created` / `tenant.status_changed` / `tenant.deleted` / `tenant.restored`。
       ⚠️ fire-and-forget（失败只 WARN，不影响租户业务）；`outbound = webhook` 但地址缺失/非 http(s)
       ⇒ 启动打 **WARN** 并按 `off` 处理（拒绝静默失效）。
-- [ ] **可插拔消息队列（`[mq]`，b682 M1–M3）**：默认 `provider = "off"` = 不建连、不启 worker、
+- [ ] **可插拔消息队列（`[mq]`，b682 M1–M3 + b684 M5）**：默认 `provider = "off"` = 不建连、不启 worker、
       不写 outbox，与单文件零依赖部署等价。显式配置 `provider = "redis_stream"` 后，租户生命周期
       四类事件与业务写**同事务**写 `sys_event_outbox`，后台 dispatcher 按租约经真实 `XADD`
       投递到 Redis Stream（`[mq.redis_stream].stream`，复用 `[redis]` / `[redis.tls]` 配置，
@@ -653,9 +653,41 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       （dispatcher 轮次级异常计数，上涨先查 DB/Redis 与日志）、`stepby_mq_pending`（当前未投递
       outbox 行数，持续上涨说明消费停摆或 broker 故障）、`stepby_mq_oldest_pending_age_seconds`
       （最老未投递行年龄秒；接近/超过重试窗口即人工介入；`provider=off` 时该族不产生流量）。
+      **租户出站能力位 `[features] "mq.outbound"`（b684，默认 `"off"`）**：`provider` 是平台
+      总闸，能力位是租户业务事件的第二道开关——`tenant_id = 0` 的平台事件只受 `provider` 约束；
+      租户事件（`tenant_id != 0`）须同时满足「平台层 `mq.outbound` 为 on」且「租户所属套餐
+      `features` 未显式 off」（套餐缺省跟随平台，`narrowed_by` 语义；租户行不存在 fail-closed
+      丢弃，不回落平台层）。**启用顺序**：先 `provider = "redis_stream"`，再把平台
+      `mq.outbound = "on"`，需要租户级放行/收窄则在租户套餐 `features` 配 `"mq.outbound"`。
+      **切回 off**：关闭 `mq.outbound` 仅停止**新**租户事件入队，已存在 outbox 行仍由
+      dispatcher 补投；要完全停投并保留存量行排查，把 `provider` 改回 `"off"`（不建连、不启
+      worker，历史行保留在表内供管理面查看/重放）。两项均为 `config.toml` 启动期只读配置，改后重启生效。
+      **MQ 管理面与死信重放（b684，平台专属）**：菜单 4220/4221「系统监控 → MQ 监控」
+      （`GET /monitor/mq/overview`、`GET /monitor/mq/outbox/list`、`POST /monitor/mq/outbox/replay`，
+      权限 `monitor:mq:list` / `monitor:mq:replay`，`monitor:mq:` 在
+      `PLATFORM_ONLY_PERM_PREFIXES` 内，租户操作者 403 且路由树剪除）。列表/概览 DTO **不含
+      payload**；重放仅接受 `dead` 行（批量 1..=100，逐条 `skipped` 幂等），在 30s 共享态写闸内
+      单事务逐行 CAS 重置 `status=pending`/`attempts=0`/`next_retry_at`/`lease_*`/`last_error`/
+      `published_at` 为空并**保留 `event_id`**，每次真实重置写一条 `sys_audit_change`
+      （`table_name=sys_event_outbox`，before/after 仅状态机字段、无 payload），重复提交不再写审计；
+      独立敏感限流档位 `/monitor/mq/outbox/replay`（capacity 5，refill 0.05/s）。**死信处置
+      runbook**：① `/monitor/mq/overview` 看 `dead` 与 `oldestPendingAgeSeconds`；② 列表筛
+      `status=dead` 按 `eventType`/`lastError` 定位根因（broker 连通性、认证或下游拒收）；
+      ③ 修复后勾选死信重放并核对逐条结果与 `sys_audit_change`；若 broker 仍不可用，重放后
+      `attempts` 归零会按退避再次进入 `dead`，不会丢事件；④ 不确定时直接保留死信行并先修环境。
+      **健康探针 `mq`（`[health].external_probes = "basic"`）**：`provider=off` ⇒ `SKIPPED`；
+      启用时读 outbox 计数（零出站请求、不读 payload）：`dead > 0` 或最老 pending 年龄超过
+      300 秒 ⇒ `DEGRADED`，否则 `UP`；`detail` 仅报 `dead/pending/oldestPendingAgeSeconds` 数字。
+      **站内告警指标（b684，`sys_alert_rule.metric`）**：`mq_pending`（pending 行数）、`mq_dead`
+      （dead 行数）、`mq_oldest_pending_age_seconds`（最老 pending 秒数），与 `/metrics` 同口径
+      （直接读库，重启不清零）；建议规则：`mq_dead >= 1`（静默 5m，死信即告警）、
+      `mq_oldest_pending_age_seconds >= 300`（静默 10m，投递停摆/延迟）、`mq_pending >= N`
+      （N 取业务峰值积压的 2 倍，防持续堆积）。告警评估走既有每分钟引擎，可在「监控 → 告警规则」
+      配置站内信/邮件/WebHook 通知；Prometheus 外部规则可对 `stepby_mq_pending` /
+      `stepby_mq_oldest_pending_age_seconds` 配同阈值。
       ⚠ 严格度书面例外：`[events].outbound` 为既有 webhook 契约，非法值仍按历史 fail-safe 回落 `off`
       并 WARN（不改存量部署行为）；`[mq].provider` 是 b682 新契约，非法/未实现值启动拒绝。
-      剩余 M4 外部驱动与 M5 管理面/死信重放/能力位/健康探针见
+      剩余 M4 外部驱动（Kafka/NATS 等外部 broker 实现）见
       `docs/optimization/message-queue-roadmap-2026-12-25.md`。配置模板见 `stepby-axum/config/config.toml.example` `[mq]`。
 - [ ] **SSO `client_secret` 零停机轮换（SSO D9，本轮由「定案不做」改判为落地）**：
       客户端管理页 每行新增「轮换密钥」与「结束读取期」两个动作
@@ -852,7 +884,7 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
 
 | 配置项 | 默认值 | 可选模式 | 语义 | 开启影响 |
 |---|---|---|---|---|
-| `[health].external_probes` | `off` | `off` / `basic` | `basic` = `/health` 聚合五个外部依赖探针（`mail` SMTP handshake（**绝不发信**）/ `ai` `GET {base}/models`（**零 token**）/ `storage` 写-删往返（无残留）/ `webhook` 只数库不投递 / `ip_geo` DNS TXT），响应新增 `external`（数组）与 `externalStatus`（`UP\|DEGRADED\|DOWN`）。可选依赖未配置 ⇒ `SKIPPED`，在聚合中**中性**（不误杀实例） | 每次真实探测构成对外呼：受 `probe_timeout_ms`（clamp 200..=10000）+ `probe_cache_ttl_secs`（clamp 5..=3600）**结果缓存** + **轮次互斥**（同轮并发只跑一次）三重预算约束；`detail` 一律脱敏（URL userinfo 剥离、`password=/token=/secret=/bearer` → `<redacted>`、**文件系统绝对路径折叠为 `<path>`**（b73：`/health` 挂在 `router/public.rs` 是免鉴权端点，带出 `D:\...\uploads\file` 等于把部署目录结构交给未认证访问者；源头 `writable_probe` 亦已改为只报目录名）、200 字符截断）；探活自身计入 `stepby_outbound_*{component="probe:…"}`。**不提供 `full` 档**（真实发信/发回调属攻击面而非健康面）；非法取值回落 `off` 并告警 |
+| `[health].external_probes` | `off` | `off` / `basic` | `basic` = `/health` 聚合六个外部依赖探针（`mail` SMTP handshake（**绝不发信**）/ `ai` `GET {base}/models`（**零 token**）/ `storage` 写-删往返（无残留）/ `webhook` 只数库不投递 / `ip_geo` DNS TXT / `mq` 只数 outbox（`provider=off` ⇒ `SKIPPED`，`dead>0` 或最老 pending>300s ⇒ `DEGRADED`，detail 只报计数无 payload）），响应新增 `external`（数组）与 `externalStatus`（`UP\|DEGRADED\|DOWN`）。可选依赖未配置 ⇒ `SKIPPED`，在聚合中**中性**（不误杀实例） | 每次真实探测构成对外呼：受 `probe_timeout_ms`（clamp 200..=10000）+ `probe_cache_ttl_secs`（clamp 5..=3600）**结果缓存** + **轮次互斥**（同轮并发只跑一次）三重预算约束；`detail` 一律脱敏（URL userinfo 剥离、`password=/token=/secret=/bearer` → `<redacted>`、**文件系统绝对路径折叠为 `<path>`**（b73：`/health` 挂在 `router/public.rs` 是免鉴权端点，带出 `D:\...\uploads\file` 等于把部署目录结构交给未认证访问者；源头 `writable_probe` 亦已改为只报目录名）、200 字符截断）；探活自身计入 `stepby_outbound_*{component="probe:…"}`。**不提供 `full` 档**（真实发信/发回调属攻击面而非健康面）；非法取值回落 `off` 并告警 |
 | `[ai].max_concurrency` | `4` | 1..256（越界收敛） | LLM 推理入口（`/ai/chat` 与 `/ai/replay` **共用同一闸**）的进程内并发上限；闸满 ⇒ **立即 429 + `Retry-After` + `error.ai.busy`**，并记 `stepby_outbound_requests_total{component="ai",outcome="rejected"}`。`/ai/replay` 刻意也占一个额度却**不调模型**（`ai/service.rs:308-346`：只把库里存的 SQL 重新过 `sql_guard` 再本地执行，`token_usage: None`）——占额度是因为重放同样打 DB 与结果集，放开它等于给"批量重跑历史"留一条无闸通道 | 与 WebHook 出站闸（不可重放 ⇒ 排队）**刻意相反**：推理是可重来的人类请求，等 60s 不如立即拒。**启动只读**（改后需重启）——刻意不读 `sys.ai.*` 热键，否则"管理端显示 8、实际 4"的行为分裂（AGENTS C.7） |
 | `[sys_log].retention_catchup_on_start` | `true` | `true` / `false` | 启动期若 `retention:last_success_at` 标记缺失/不可解析/距今 **≥20 小时** ⇒ 补跑一轮保留期清理（`cleanup_expired_logs` 唯一补偿路径；cron 固定在 03:00，而发布/重启几乎总在凌晨之外 ⇒ 漏跑即整日无补偿，dev 库实测 30529 行超期堆积） | 默认开**不构成新增删除风险**：补跑调用的就是每日那一轮，删除口径仍完全由 `[sys_log].retention_mode` 与各 `*_retention_days` 决定（`keep` 档下补跑为空转跳过）。多副本共库经 `set_nx_ex` 抢占键收敛到**单实例**执行（claim TTL 600s），整体受 `spawn_tracked` 的 600s 超时 + 结局留痕 + `bg:` 指标约束；阈值不变式（`<24h`、标记 TTL `>` 阈值）用**编译期 assert** 钳住。**启动只读**；集成测试基线钳为 `false`（AGENTS 开关规范⑧已登记） |
 | `[sys_log].frontend_vital_retention_days` | *未配置*（等价于沿用错误档） | 正整数天（`≤0` 视为非法 ⇒ WARN 后回落） | `sys_frontend_error` 是统一埋点表，其中性能采样（`source=vital`）的**独立**保留期；错误/资源类仍按 `frontend_error_retention_days`。 | 缺省不写 ⇒ 走改造前那一条无条件删除，**存量零行为变化**。两档谓词互斥且并集覆盖全表（`source IN ('vital')` 与 `NOT IN ('vital')`），不存在漏清或重复删。开启的动机是实测采样占表 **99.93%**（101 272 / 101 342，b78）——按错误的 7 天清它，等于每周把性能基线丢掉一次，而回归往往要隔几个月回头对数据。**启动只读**；集成测试基线钳 `None`（开关规范⑧已登记），档位解析由 `settings::tests::sys_log_frontend_vital_retention_bucket_resolution`、分档落库由 `retention_cleanup::it_ret_frontend_vital_split_*` 四把锁钉住 |
@@ -1220,7 +1252,7 @@ b90 扩员的三个口径值得单独说明：
 - [ ] **敏感操作独立限流（b72，AGENTS C.10）生效后必须双向验证**：① 爆破侧——连续请求
       `/system/user/profile/updatePwd` 至桶满，确认返回 **429 + `Retry-After`**；② 业务侧——打满之后
       `GET /system/user/list` **仍须正常放行**（跨档饿死是 b72 修掉的真实缺陷：桶键曾按 (租户,IP) 全规则共用）；
-      ③ 播种侧——`SELECT route_pattern, capacity, refill_per_second FROM sys_rate_limit` 应有 **67** 条敏感档（与代码 `SENSITIVE_LIMIT_TIERS` 常量双向对账，`doc_num_guard.py` 钉住；
+      ③ 播种侧——`SELECT route_pattern, capacity, refill_per_second FROM sys_rate_limit` 应有 **80** 条敏感档（与代码 `SENSITIVE_LIMIT_TIERS` 常量双向对账，`doc_num_guard.py` 钉住；
       且**管理员调过的配额不被重启覆盖**（`ensure_sensitive_rate_limit_tiers` 只补缺失键）。
 - [ ] 若开启 `[health].external_probes = "basic"`：先确认 `/health` 里 `external[]` 的每个 `name` 都有终态
       （不得长期 `SKIPPED` 掩盖"其实没配"），再确认 `externalStatus` 与自身依赖事实相符；

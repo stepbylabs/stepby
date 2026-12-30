@@ -86,7 +86,7 @@ subject = "stepby.events"
 | **M2 持久化 outbox + dispatcher**（✅ b682 主体已落地：迁移/实体/同事务入队/租约/重试/死信/指标/EXEMPT；`mq.outbound` 能力位与健康探针随 M5 补齐） | `sys_event_outbox` 三方言迁移 + 实体/仓储 + 同事务入队 + 租约/重试/死信 dispatcher + 指标 + EXEMPT 登记 + 租户能力位 `mq.outbound` 接线 | migration、entity/repository、event_outbox_service（改造为入队 + 投递端口）、scheduler/initialize、每租户能力位与测试 | 关闭态零写入零 worker；事务回滚不残留 outbox；多实例租约不重复领取；重试退避与死信闭环；三方言迁移测试 | M |
 | **M3 Redis Stream 内置驱动**（✅ b682 已落地并真实 Redis 集成验证） | 首个可离线真实联调的 provider：`XADD` 发布、确认后标记、连接失败重连与积压指标；可基于现有临时 Redis 容器做真实集成 | 新增 MQ driver 模块、依赖复用 `redis` crate、TLS 复用 `build_redis_client`、集成测试 | `off` 全量回归不回归；`redis_stream` 在真实 Redis 下：投递成功/断连重试/恢复续投/`MAXLEN` 边界/双实例竞争通过 | M |
 | **M4 可选外部驱动** | RabbitMQ / Kafka / NATS(JetStream) 按 Cargo feature 独立接入；每驱动独立特性、启动未编译即拒启、真实 broker 联调与 CI 容器验证 | 各 driver 模块 + Cargo feature + 依赖审批/离线 vendor + 真实集成测试 | 每个 provider 各自通过真实 broker 集成；feature off 的默认构建体积与依赖不变；不得出现未实现占位分支 | M×3 |
-| **M5 管理面与运维手册** | 死信/待投递只读列表与人工重放（分页上限、权限键、审计、独立敏感操作限流）、积压与延迟告警、部署/切换/回退 runbook | 新查询/重放端点、权限种子与 `PERM_ROUTE_TABLE`、前端入口、docs/deploy | 平台/租户边界与权限前后端一致；重放幂等且受写闸/限流；文档门禁与静态矩阵全绿；不使用假入口 | S–M |
+| **M5 管理面与运维手册**（✅ b684 已落地：`GET /monitor/mq/overview` / `GET /monitor/mq/outbox/list` / `POST /monitor/mq/outbox/replay` + 平台专属守卫/菜单 4220-4221/审计台账/独立限流/前端「MQ 监控」页；租户能力位 `mq.outbound`（FEATURES 注册 + `MqService` 同事务判定）；`/health` `mq` 协议探针；告警指标 `mq_pending`/`mq_dead`/`mq_oldest_pending_age_seconds`；runbook 见 `deploy/README.md`、报告 `admin-console-audit-2026-12-18-b684.md`） | 死信/待投递只读列表与人工重放（分页上限、权限键、审计、独立敏感操作限流）、积压与延迟告警、部署/切换/回退 runbook | 新查询/重放端点、权限种子与 `PERM_ROUTE_TABLE`、前端入口、docs/deploy | 平台/租户边界与权限前后端一致；重放幂等且受写闸/限流；文档门禁与静态矩阵全绿；不使用假入口 | S–M（已完成） |
 
 > 依赖前置：M4 的第三方 crate 在离线环境需先确认可用/允许 vendor，不能为了填 enum 先合入空壳；若某驱动前置不具备，就停在 M1–M3 的 `off | redis_stream` 两档，仍满足“可配置是否启用以及选择实现”的最小闭环，其余 provider 在路线图保留但不暴露假分支。
 
@@ -107,7 +107,7 @@ subject = "stepby.events"
 | E1 | 运行态门禁与 deep-e2e 数据集 CI 化刷新（含 UNRUN 项转常态巡检） | P1 治理前置；b663 §7 第 1 条、b668/b669 本地化收口、b670 回归 | 需远端仓库 CI 与具备 Docker/Redis/Helm/浏览器及 `STEPBY_TEST_USER` 的 runner；根仓当前无 remote | M–L | 需外部 CI 环境，不在本机伪造通过 |
 | E2 | 真实外部账号、平台凭据与试点用户验收（微信/企微/飞书/钉钉/IdP、真实 SMTP 商、第三方 WebHook/Alertmanager、5–10 名试点用户） | P1 上线阻塞；b663 §7 第 4 条、b678–b680 未验证边界 | 需业务方提供真实凭据与试点用户；禁止用夹具/mock 冒充外部验收 | L | 需外部环境，分项留存真实证据 |
 | E3 | 多主机跨网络 TLS Redis 集群联调（含 mTLS/集群形态）与真实浏览器 E2E | P2 验证边界；b680 仅验证单机密码 Redis 上两个独立订阅客户端/实例；b678 未做真实浏览器 E2E | 需独立多主机/集群环境与浏览器执行环境；不触碰生产容器与主库 | S–M | 需独立环境；本机临时容器只覆盖单机形态 |
-| R1 | 可插拔 MQ 路线图（b682 已落地 M1+M2 主体+M3：`[mq].provider` 取值 off / redis_stream、事务型 outbox+dispatcher、真实 Redis Stream 驱动；未完成：M4 RabbitMQ/Kafka/NATS 可选驱动、M5 管理面/死信重放/runbook、租户能力位 `mq.outbound` 与健康探针） | P2 能力型增强；§2 全节；b682 报告见 `admin-console-audit-2026-12-18-b682.md`；b683 已完成 R2 并复核本项 | M4 需新增依赖/vendor 与真实 broker；M5 可本地闭环；不得先造假 provider | M–L（剩余 M4/M5） | M1–M3 已本机实测；M4 依赖外部 broker |
+| R1 | 可插拔 MQ 路线图（b682 落地 M1+M2 主体+M3、b684 落地 **M5 管理面/死信重放/租户能力位 `mq.outbound`/健康探针/告警与 runbook**：`[mq].provider` 取值 off / redis_stream、事务型 outbox+dispatcher、真实 Redis Stream 驱动；✅ M5 已闭环；**剩余仅 M4 RabbitMQ/Kafka/NATS 可选驱动**） | P2 能力型增强；§2 全节；b682 报告 `admin-console-audit-2026-12-18-b682.md`；b683 完成 R2；b684 报告 `admin-console-audit-2026-12-18-b684.md` | M4 需新增依赖/vendor 与真实 broker；M1–M3/M5 已本机实测；M4 依赖外部 broker | M–L（剩余 M4） | M1–M3/M5 已本机实测；M4 依赖外部 broker |
 | R2 | 跨实例 WS 总线可观测性补齐：发布/订阅失败、重连次数、队列丢弃、远端投递等指标族（b680 当前仅 WARN/ERROR 日志与连接重建，沿用 `stepby_ws_queue_total`，未新增 Prometheus 指标） | P2 可观测增强；b680 报告 §3 未验证边界 | ✅ **b683 已落地**：`src/common/ws_realtime_metrics.rs` 10 族（队列容量/深度/结局、发布 scope×outcome、发布订阅端数、订阅生命周期、重连原因、活跃订阅、远端帧、远端逐连接投递）+ `/metrics` 接线 + 真实 Redis 两实例集成；无新配置/依赖/路由/前端 | S（已完成） | 本机可验证（b683 报告 §5） |
 | R3 | ABAC / OPA 策略引擎 | P3 长期增强；b671/b673 候选复核：侵入全鉴权链，无明确业务需求 | 需产品需求与策略模型立项；涉及权限单一事实源评审 | L | 需先定策/产品口径 |
 | R4 | 云 KMS SDK 原生 provider | P3 长期增强；b671 复核：现有 `[secrets] env\|file\|vault` + 云 CSI/Vault Agent/secret-sync 落盘等价路径，非法 provider 已 fail-closed | 需真实云凭据与依赖/许可审批；无本地凭据无法真实联调 | M | 需外部云环境 |
@@ -118,20 +118,20 @@ subject = "stepby.events"
 
 ### 4.1 按不同维度分别排序
 
-- **按阻塞度 / 上线紧迫性（先解决挡住验收与治理的）**：`E1` > `E2` > `R1 M5` > `E3` > `R2（b683 已完成）` > `R3–R5` > `R6`。
-- **按本机可真实闭环 / 投入产出（下一批代码优先做）**：`R2`（b683 已完成）→ `R1 M5`（死信/待投递管理面与租户能力位/健康探针，本地可闭环，依赖 b682 outbox）→ `R1 M4`（需外部 broker/依赖审批）→ 其余需外部环境项。b682 已完成 `R1 M1–M3`，b683 已完成 `R2`，下一批本地代码首选 `R1 M5`。
-- **按复杂度与引入风险（越低越先）**：`R2`（b683 已完成）< `R1 M1`（b682 已完成）< `R1 M2/M3`（b682 已完成）< `R4`（中，外部依赖）< `R1 M4`（中高，各 broker 独立驱动）< `R3`（高，全鉴权链）< `R5`（很高，全新子系统）；`R6` 暂不评估。
-- **按依赖类型**：本机代码闭环=`R1 M5`（剩余；`R2`/`R1 M1–M3` 已落地）；外部运维/业务配合=`E1`、`E2`、`E3`；外部凭据/商业评审=`R4`、`R3`、`R5`；业主暂缓=`R6`。
+- **按阻塞度 / 上线紧迫性（先解决挡住验收与治理的）**：`E1` > `E2` > `E3` > `R1 M4` > `R3–R5` > `R6`（R1 M5 与 R2 已完成）。
+- **按本机可真实闭环 / 投入产出（下一批代码优先做）**：R1 M5（b684 已完成）→ R2（b683 已完成）→ 剩余可本地闭环的代码项为 0；`R1 M4` 需外部 broker/依赖审批，其余均为外部环境/立项项。b682 完成 `R1 M1–M3`，b683 完成 `R2`，b684 完成 `R1 M5`，MQ 路线图代码侧只剩 M4。
+- **按复杂度与引入风险（越低越先）**：R2（b683 已完成）< R1 M1（b682 已完成）< R1 M2/M3（b682 已完成）< R1 M5（b684 已完成）< R4（中，外部依赖）< R1 M4（中高，各 broker 独立驱动）< R3（高，全鉴权链）< R5（很高，全新子系统）；R6 暂不评估。
+- **按依赖类型**：本机代码闭环=已清空（`R1 M5`/R2/R1 M1–M3 已落地）；外部运维/业务配合=`E1`、`E2`、`E3`；外部凭据/商业评审=`R4`、`R3`、`R5`；业主暂缓=`R6`。
 
 ### 4.2 综合优先级与建议顺序
 
 | 顺序 | 项 | 综合优先级 | 理由 |
 | --- | --- | --- | --- |
 | 1 | E1 / E2（可并行，均由业务/运维推动） | P1（阻塞） | 决定“能否上线验收”的外部前置；本机代码无法替代，不 mock；每轮持续跟踪凭据与 runner 到位情况 |
-| 2 | R1 M5（管理面/死信重放/租户能力位 `mq.outbound`/健康探针/runbook） | P2（下一批本地代码首选） | 直接承接 b682 outbox，本地可闭环且投入产出最高；补齐后 M1–M3 的运维闭环才完整 |
-| 3 | E3（多主机 TLS Redis 集群 + 真实浏览器 E2E） | P2（外部环境） | 在 E1/E2 环境具备后一并执行，补齐多实例/前端运行态证据 |
-| 4 | R1 M4（RabbitMQ/Kafka/NATS 可选驱动） | P3（条件触发：依赖审批 + 真实 broker） | 取决于实际部署所选技术栈；未具备前不暴露 provider，不造假分支 |
+| 2 | ~~R1 M5（管理面/死信重放/租户能力位 `mq.outbound`/健康探针/runbook）~~ ✅ b684 已完成 | 已完成 | 直接承接 b682 outbox，本地闭环投入产出最高；补齐后 M1–M3 运维闭环完整；本地可闭环代码项清零 |
+| 3 | R1 M4（RabbitMQ/Kafka/NATS 可选驱动） | P3（条件触发：依赖审批 + 真实 broker） | 取决于实际部署所选技术栈；未具备前不暴露 provider，不造假分支；这是 MQ 路线图唯一剩余阶段 |
+| 4 | E3（多主机 TLS Redis 集群 + 真实浏览器 E2E） | P2（外部环境） | 在 E1/E2 环境具备后一并执行，补齐多实例/前端运行态证据 |
 | 5 | R3 ABAC/OPA、R4 云 KMS SDK、R5 高级 BPMN/BI | P3（按需立项） | 需产品/商业决策或外部凭据，当前无明确需求，不作为默认开发队列 |
 | 6 | R6 NL2SQL | 暂缓 | 业主已明示后续专项，不纳入近期排期 |
 
-> 已完成基线：b682 落地 **R1 M1–M3 纵向闭环**，b683 落地 **R2（跨实例 WS 总线指标，S 体量）**。结论不变：若下一轮继续本地代码循环，优先执行 **R1 M5 管理面/死信重放/能力位/健康探针**；若以全局上线为目标，优先推动 E1/E2 的外部前置到位。任何 provider 的实现都必须等真实驱动与真实联调就绪后再对外暴露，禁止以占位/假实现充数。
+> 已完成基线：b682 落地 **R1 M1–M3 纵向闭环**，b683 落地 **R2（跨实例 WS 总线指标，S 体量）**，b684 落地 **R1 M5（管理面/死信重放/能力位/健康探针/告警与 runbook，S–M 体量）**。结论：MQ 路线图代码侧只剩 **M4 外部 broker 驱动**（需真实 broker 与依赖/vendor 前置）；本机可闭环代码项已清零，若以全局上线为目标，后续优先推动 E1/E2/E3 外部前置到位。任何 provider 的实现都必须等真实驱动与真实联调就绪后再对外暴露，禁止以占位/假实现充数。
