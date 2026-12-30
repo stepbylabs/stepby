@@ -112,4 +112,4 @@
 
 ### 5.4 收尾
 
-- 三仓提交、提交前后悬挂审计基线、临时 Redis 容器清理与最终 clean 状态见主台账 §93 收尾记录；未验证边界：M4 外部 broker 驱动未实现（不暴露假 provider）、真实多主机 TLS Redis 集群、真实浏览器 E2E、GitHub 远端 CI（根仓无 remote）。
+- `stepby-axum` `619d836`（28 files / +1352 / -15）、`stepby-vue` `83bd0ac7`（7 files / +583 / -3）、`root` 主提交 `37dcb43`（9 files / +188 / -21，含双 gitlink）与收尾文档回填提交；提交前后悬挂审计 EXIT=0（20 枚既有基线无新增，lint-staged 两枚备份已归档包装 `974d1df5`/`8217dfea` 并登记 archived 437）；临时 Redis 容器已移除；三仓 clean / stash 空 / gitlink 一致见 `_logs/b684_git_verify.log`；未验证边界：M4 外部 broker 驱动未实现（不暴露假 provider）、真实多主机 TLS Redis 集群、真实浏览器 E2E、GitHub 远端 CI（根仓无 remote）。
