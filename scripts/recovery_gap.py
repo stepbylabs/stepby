@@ -76,27 +76,17 @@ REPO_PATH_EXTS = (r"service|timer|yaml|toml|json|tera|vue|tsx|mjs|cjs|sql|bat|ps
 # **真实存在的必须要么在册、要么在排除表里带理由登记**（未命中的登记要报撤销）。
 DOC_PREFIXES = ("stepby-axum", "stepby-vue", "scripts", "docs", "deploy", ".github")
 # 真实存在但刻意不进文档采集面的顶层目录（逐条自足理由；目录没了 ⇒ 报撤销）
-PREFIX_EXCLUSIONS = {
-    "tests": (
-        "根下的 tests/ 只剩一个空的 tests/e2e/ 目录（实测 0 个文件），文档里写 "
-        "tests/e2e/*.mjs 指的是**子仓内**的 stepby-vue/tests/e2e/；把它当根相对前缀采集，"
-        "只会把上百条子仓简写按根口径判成「解析不到」，真缺陷一个也不多——而口径含糊那一桶"
-        "本来就有独立上报，不必靠扩前缀制造噪声（⑯(c)）"
-    ),
-    "backups": (
-        "本机备份/回滚的运行产物目录（rollback-pre-restore/ 与 rollback-state/，实测 0 个跟踪文件、"
-        "不被任何判据或文档引用）。它是 start-rustfs/restore 等脚本在**本机**落盘的临时快照，"
-        "换机器必然不存在、也不该进 git；把它写进文档采集面等于承诺一个不入库的本机路径，"
-        "只会把大量历史文档里的 `backups/...` 简写按根口径判成解析不到。非项目契约面，目录消失时"
-        "本门禁会报「登记未命中」，不会退化成永久豁免"
-    ),
-    ".screenshots": (
-        "本机截图/预览工具的一次性工作目录（b177 实测只含空 .tmp，无跟踪文件、不被任何判据消费）。"
-        "把它写进文档采集面等于承诺一个不入库的本机路径，换机器必然报缺失；它也不是项目契约面，"
-        "任何真实产物都应落在 stepby-vue/tests/e2e/screenshots/ 这类已有归属的目录里。"
-        "目录消失时本门禁会报「登记未命中」，不会退化成永久豁免"
-    ),
-}
+#
+# b694：`tests/`、`backups/`、`.screenshots/` 三条原登记在 PREFIX_EXCLUSIONS，但它们都是
+# **本机才有的未跟踪目录**（`git ls-files backups tests` 为空、.gitignore 忽略 /backups/ 与
+# /.screenshots/；清理克隆的 root 顶层只有 .github/deploy/docs/scripts/两个子仓），
+# b694 根仓 CI run 53047432058 的 doc-gates 因此在 recovery_gap.py --selftest 报
+# 「真实树前置对账必须 0 条，实际 3：登记未命中」——与 b416 的 `logs/` 是同一个病：
+# “只有在有历史的本机才出现的运行产物目录”应进 SKIP 签产物身份，而不是进需要真实存在的
+# 排除表（换机器必然报撤销）。`.screenshots`/`backups` 已移入 SKIP_DIRNAME；
+# 根级 `tests/` 只进 ROOT_TOP_SKIP（不能把 tests 塞进 SKIP_DIRNAME——那会连
+# stepby-vue/tests 一起剪掉，子仓测试树仍需被扫描）。
+PREFIX_EXCLUSIONS = {}
 
 SUBREPO_LOCAL_IMPORT_HEADS = ("tests", "public", "src")
 
@@ -166,7 +156,13 @@ SKIP_DIRNAME = {"node_modules", ".git", "dist", "target", "frontend-dist", "uplo
                 # 只要有人起过一次后端它就会出现，登记进排除表会被"登记未命中"打红
                 # （干净克隆上它不存在）——正确动作是在 SKIP 里签名它的产物身份。
                 "logs",
+                # b694：本机才有的未跟踪运行产物目录（.gitignore /backups/、/.screenshots/；
+                # 清理克隆上不存在）——与 logs 同款进 SKIP 签产物身份，不进需要真实存在的排除表。
+                "backups", ".screenshots",
                 "playwright-report", "graphify-out"}
+# 只在本机存在、清理克隆的根顶层不存在的目录名（只在 real_top_dirs 的根层过滤用；
+# 不能并进 SKIP_DIRNAME，否则会连 stepby-vue/tests 等子仓目录一起剪掉扫描面）。
+ROOT_TOP_SKIP = {"tests"}
 TEXT_EXT = {".md", ".mjs", ".cjs", ".js", ".ts", ".vue", ".rs", ".py", ".sh", ".yml", ".yaml",
             ".toml", ".json", ".tera", ".html", ".css", ".ps1", ".bat"}
 
@@ -209,6 +205,7 @@ def real_top_dirs(root: str) -> tuple[str, ...]:
     return tuple(sorted(
         name for name in os.listdir(root)
         if name != ".git" and name not in SKIP_DIRNAME
+        and name not in ROOT_TOP_SKIP
         and os.path.isdir(os.path.join(root, name))
     ))
 
@@ -541,6 +538,23 @@ def selftest() -> int:
     groups += 1
     if problems:
         fails.append(f"真实树前置对账必须 0 条，实际 {len(problems)}：{problems[0]}")
+
+    # ①b b694 清理克隆回归：只有已跟踪的顶层 DOC_PREFIXES 的目录（CI fresh checkout）
+    # 不得因本机才有的运行产物目录（tests/backups/.screenshots）报「登记未命中」；
+    # 再有这些本地产物目录时也必须被根层 SKIP 静默识别，不得报「未定性」。
+    with tempfile.TemporaryDirectory() as td_clean:
+        for p in DOC_PREFIXES:
+            os.makedirs(os.path.join(td_clean, p), exist_ok=True)
+        clean_problems, _ = prefix_health(td_clean)
+        groups += 1
+        if clean_problems:
+            fails.append(f"清理克隆（仅已跟踪前缀）对账必须 0 条，实际 {len(clean_problems)}：{clean_problems[0]}")
+        for local_only in (".screenshots", "backups", "tests"):
+            os.makedirs(os.path.join(td_clean, local_only), exist_ok=True)
+        local_problems, _ = prefix_health(td_clean)
+        groups += 1
+        if local_problems:
+            fails.append(f"本机才有的产物目录不得报未定性/登记未命中，实际 {len(local_problems)}：{local_problems[0]}")
 
     # ② 死前缀必须点名（这就是 `.vscode/` 此前的形状）
     saved = tuple(DOC_PREFIXES)
