@@ -12,7 +12,7 @@
 | 验证方式 | A. 只补单测看配置字段（b649 已做过，漏过真实握手）；B. 真实 TLS Redis 容器 + 多端点（普通 TLS / 强制 mTLS / 错误主机名证书）+ 差分负向场景；C. 依赖外部云 Redis | **选 B**：本机 Docker 可用且已有 `redis:7-alpine`；用 OpenSSL 生成测试 CA/服务端/客户端/错主机名/错 CA 证书；三个真实容器同密码，正向与负向只差证书材料或 URI，差分结论可归因，非 mock 替身 |
 | CryptoProvider 修复策略 | A. 从依赖图去掉 `ring`（改动 sqlx/lettre 特性链，范围大且离线锁定）；B. 进程启动时一次性安装 `aws-lc-rs` 默认 provider（与既有显式 provider 同源、幂等、零依赖变更）；C. 只在 redis.rs 局部装 | **选 B + C 双保险**：`utils::tls::install_crypto_provider_once()` 以 `Once` 安装 `aws-lc-rs`（与 `build_rustls_client_config` / `outbound_client` 已显式使用的 provider 一致）；`AppInitializer::run` 入口先安装覆盖 main 进程所有默认 builder 路径，`build_redis_client` 入口再安装覆盖直接库调用/测试/其它入口；不修改 Cargo 特性与 Cargo.lock |
 | 失败语义 | A. TLS 拒绝时继续启动降级；B. fail-closed 启动退出且日志不泄连接串/密码 | **选 B**：现有 `init_redis` 已有 5s 建连预算 + 通用错误文案（不输出 URL/密码）；本轮实测 4 个握手/信任拒绝场景均在预算内退出（rc=1、未监听、未 panic）；`disable` 与 `rediss://` 冲突在配置校验层即拒绝并点名冲突 |
-| 回归固化 | A. 仅保留 `_logs` 临时脚本；B. 仓库内补单元测试 + `#[ignore]` 真实 TLS 集成测试（环境变量注入材料） | **选 B**：`utils::tls` 新增 provider 幂等单测；`db::redis::tests::redis_tls_it_real_handshake` 支持 `EXPECT=ok|reject` 由真实 `init_redis` 走 `build_redis_client` 握手并做 PING/SET/GET/DEL，全套命令与矩阵写入本报告 §4 与 `testing-guide.md` 附录，不依赖 `_logs` 私有脚本才能复现 |
+| 回归固化 | A. 仅保留 `_logs` 临时脚本；B. 仓库内补单元测试 + `#[ignore]` 真实 TLS 集成测试（环境变量注入材料） | **选 B**：`utils::tls` 新增 provider 幂等单测；`db::redis::tests::redis_tls_it_real_handshake` 支持 `EXPECT` 取 `ok` 或 `reject` 由真实 `init_redis` 走 `build_redis_client` 握手并做 PING/SET/GET/DEL，全套命令与矩阵写入本报告 §4 与 `testing-guide.md` 附录，不依赖 `_logs` 私有脚本才能复现 |
 
 ## 2. 落地内容
 
