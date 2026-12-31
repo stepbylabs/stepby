@@ -100,4 +100,7 @@
 
 ## §6 收尾提交记录
 
-@@COMMIT_SECTION@@
+- `stepby-axum`：`ff3da748ef667454c75676be8ba7df755017e7a4`（commit `ff3da74`，11 files / +1375 / -53，含 `Cargo.toml`/`Cargo.lock`、`config.toml.example`、`config_schema.rs`、`settings.rs`、`db/redis.rs`、`mq_service.rs`/`mq_drivers.rs`、`redis_store.rs`、`utils/redis.rs` 与 `docs/testing-guide.md` b693 附录）。
+- `root` 主提交：`d347208502b8d6fa91a96c90b582a050b2fd7b4f`（commit `d347208`，13 files / +779 / -88，含新增 `scripts/redis_cluster_it_ci.sh`、`.github/workflows/ci.yml` Cluster 第 11 step、同族修复 `scripts/redis_sentinel_it_ci.sh`/`redis_it_ci.sh`/`mq_it_ci.sh`、`README.md`/`deploy/README.md`/`TESTING.md`/`CHANGELOG.md`/路线图/报告 b693/主台账 §102 与 `stepby-axum` gitlink → `ff3da74`）；紧随 docs 哈希回填提交（本文件 §6 回填 + 主台账 §102 收尾 + `git update-index --chmod=+x scripts/redis_cluster_it_ci.sh` 修正脚本可执行位为 100755）。
+- `stepby-vue`：零改动，保持原 HEAD `6e70799a80fc1546dae15e5f731991df2e66f32c`。
+- 收尾核验：三仓 clean、stash 0、root gitlink 与 axum HEAD 一致；提交后 `dangling_audit.py` EXIT=0、既有基线无新增；真实集群/Sentinel/Redis TLS/MQ 容器与网络零残留（`stepby-redis-cluster-it*`/`stepby-redis-sentinel-it*`/`stepby-redis-it-*`/`stepby-mq-it-*` 均已清理）。
