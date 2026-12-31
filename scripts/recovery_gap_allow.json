@@ -243,5 +243,45 @@
     "verdict": "自检合成夹具路径",
     "reason": "同 scripts/good.py：仅存在于 scripts/ci_gate_coverage_guard.py --selftest 的合成夹具中，用于验证“未接 CI 的 live 门禁必须报红”；文档描述该自检时引用了夹具名，不构成真实文件悬挂。",
     "refs": "CHANGELOG.md:17、docs/optimization/admin-console-audit-2026-12-18-b664.md:40、docs/optimization/admin-console-audit-2026-12-18-b664.md:52、docs/optimization/admin-console-audit-2026-12-18-b664.md:86"
+  },
+  "scripts/.tenant-audit-cursor.json":   {
+    "verdict": "运行期产物（gitignore，按设计不入库）",
+    "reason": "scripts/tenant-audit.mjs 头部产物说明列出的断点游标文件；根 .gitignore:52 显式忽略 `scripts/.tenant-audit-cursor.json`，只在本机运行 tenant-audit 时生成，按设计不入库。fresh clone 不存在属正确状态，不是恢复缺失，也不得为了消项而把它提交进仓库。",
+    "refs": "scripts/tenant-audit.mjs:26"
+  },
+  "stepby-axum/config/config.toml":   {
+    "verdict": "本地运行配置（gitignore，按设计不入库）",
+    "reason": "stepby-axum/.gitignore:10 显式忽略 `config/config.toml`，仓库跟踪的是 `config/config.toml.example`；README 与历史台账提到该路径是说明本地复制/启动配置的落点。fresh clone 只有 example、没有本机运行配置属正确状态，提交明文 config.toml 反而会破坏配置卫生。",
+    "refs": "README.md:186、docs/optimization/quality-batch-280-2026-11-23.md:71、docs/optimization/workflow-pending-items-ledger-2026-09-26.md:52"
+  },
+  "stepby-vue/_scratch/mfd_mut2.py":   {
+    "verdict": "临时探针产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/.gitignore:111 `/_scratch/` 忽略临时脚本目录；b150 台账记录的是该批变异测试在本机留下的临时脚本路径，按设计不进入版本库。fresh clone 不存在属正确状态，不是恢复缺失。",
+    "refs": "docs/optimization/quality-batch-150-2026-11-02.md:789"
+  },
+  "stepby-vue/tests/e2e/_tmp/probe-b130-batch-delete.mjs":   {
+    "verdict": "临时探针产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/.gitignore:100 `/tests/e2e/_tmp*/` 忽略 e2e 临时探针目录；b130 台账引用的是当时本机临时探针路径，按设计不入库。fresh clone 不存在属正确状态，不是恢复缺失。",
+    "refs": "docs/optimization/quality-batch-130-2026-10-29.md:169"
+  },
+  "stepby-vue/tests/e2e/probe-b443-colwidth-isolation.mjs":   {
+    "verdict": "临时探针产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/.gitignore:102 `/tests/e2e/probe-*.mjs` 忽略一次性 e2e 探针脚本；b443 台账记载的是当次本机排查脚本，按设计不入库。fresh clone 不存在属正确状态，不是恢复缺失。",
+    "refs": "docs/optimization/quality-batch-443-2026-12-02.md:177"
+  },
+  "stepby-vue/tests/e2e/reports/action-inventory.md":   {
+    "verdict": "运行期产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/.gitignore:21 `tests/e2e/reports` 忽略 e2e action-inventory 输出报告；该文件由测试/盘点脚本运行时生成，AGENTS.md 与 b149 台账引用它是在说明产物路径与检查动作。fresh clone 不存在属正确状态，报告不入库。",
+    "refs": "AGENTS.md:1476、docs/optimization/quality-batch-149-2026-11-02.md:471"
+  },
+  "stepby-vue/tests/e2e/screenshots/main-clickfails.incremental.json":   {
+    "verdict": "运行期产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/tests/e2e/.gitignore:6 `screenshots/` 忽略截图与测试报告产物；b156 台账记录的是当次 e2e 运行留下的增量结果文件，按设计不入库。fresh clone 不存在属正确状态，不是恢复缺失。",
+    "refs": "docs/optimization/quality-batch-156-2026-11-05.md:448"
+  },
+  "stepby-vue/tests/e2e/screenshots/test-report.json":   {
+    "verdict": "运行期产物（gitignore，按设计不入库）",
+    "reason": "stepby-vue/tests/e2e/.gitignore:6 `screenshots/` 忽略 e2e 报告输出；b91 台账记录的是当时 e2e 测试报告产物路径，按设计不入库。fresh clone 不存在属正确状态，不是恢复缺失。",
+    "refs": "docs/optimization/quality-batch-91-2026-10-25.md:175"
   }
 }

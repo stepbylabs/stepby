@@ -20,7 +20,7 @@
 - **文件存储抽象（F1）**：`StorageBackend` 抽象，`config.toml` / 环境变量（`UPLOAD_BACKEND`、`S3_*`）在本地磁盘与 S3 兼容对象存储间切换，前端零改动
 - **PWA 移动端可用**：可安装到桌面/手机主屏（manifest + Workbox Service Worker 离线缓存）、响应式三档布局（1366/820/768）+ 移动端筛选收纳与卡片化列表——**相对小程序的差异化**：零商店审核、离线可用、桌面与移动同码一套部署，开源项目传播零门槛
 - **IM 群机器人通知**：企业微信 / 钉钉群机器人渠道（`sys_msg_channel` 加密 config_json 承载 webhookUrl/加签密钥），消息模板渲染后推送到群——审批待办、告警通知直达团队 IM（无需注册小程序或企业主体应用）
-- **工程化 / CI**：GitHub Actions 发布级流水线（b669 建 12 job，b690 扩为 13 job，b691 扩为 14 job = pinned gitlink `prepare` / embedded `frontend-dist` / backend fmt+clippy+docgate+test / frontend vite-tsc 活性棘轮+lint+vitest+build / 多库 migration+活库 smoke / tenant-guard / doc-gates / repo-history dangling+graphify / cold-start 真实写链路 / mq-integration 真实 RabbitMQ+NATS+Kafka TLS/SASL 容器联调 / redis-integration 真实 Redis TLS/mTLS 容器联调、启动失败细粒度诊断、1 主 1 从 2 哨兵 TLS 故障切换（b692）与 3 主 3 从 TLS Cluster 分片路由/真实 FAILOVER（b693，现 11 steps） / security 软失败 / `release-gate` 单点聚合；另含 k6 / wrk 压测脚本与基线、Helm 图表 + `deploy/docker-compose.prod.yml`、数据权限加深（自定义部门 SQL 白名单化）+ keyset 游标深分页）
+- **工程化 / CI**：GitHub Actions 发布级流水线（b669 建 12 job，b690 扩为 13 job，b691 扩为 14 job = pinned gitlink `prepare` / embedded `frontend-dist` / backend fmt+clippy+docgate+test / frontend vite-tsc 活性棘轮+lint+vitest+build / 多库 migration+活库 smoke / tenant-guard / doc-gates / repo-history dangling+graphify / cold-start 真实写链路 / mq-integration 真实 RabbitMQ+NATS+Kafka TLS/SASL 容器联调 / redis-integration 真实 Redis TLS/mTLS 容器联调、启动失败细粒度诊断、1 主 1 从 2 哨兵 TLS 故障切换（b692）与 3 主 3 从 TLS Cluster 分片路由/真实 FAILOVER（b693，现 11 steps） / security 软失败 / `release-gate` 单点聚合；b694 根仓已推送到公共仓 `stepbylabs/stepby` 并在真实 GitHub Actions runner 上执行，逐条修复 Linux runner 专属单测、doc-gates 无 playwright 依赖、Redis Cluster 拓扑竞态、clean-clone `recovery_gap.py` 目录排除未命中、`MarkdownEditor` a11y 单测 jsdom teardown 竞态、gitleaks/RustSec 依赖漏洞与根仓安全流水线配置；另含 k6 / wrk 压测脚本与基线、Helm 图表 + `deploy/docker-compose.prod.yml`、数据权限加深（自定义部门 SQL 白名单化）+ keyset 游标深分页）
 - **审批工作流引擎**：流程定义版本化与发布不可变、聚合判定单点收敛、加签/减签/委派自动重新收敛、图驱动单据（flow_graph_doc）、超时扫描与提醒通知（防打扰）
 - **AI 助手**：LLM 接入双源配置（`sys.ai.*` 运行时键覆盖 `config.toml [ai]` 热生效）、AI 问数（受控 NL2SQL、表级白名单防注入、跨租户隔离）、问数历史留痕
 - **报表中心**：受控数据集（preview 权限合并模型）、可视化大屏（布局 JSON schema 校验）、报表订阅推送（cron 定时计算 + 邮件/站内信投递）
@@ -325,14 +325,21 @@ docker run -d \
   `p(95)<150 / p(99)<400`（health）与 `p(95)<400 / p(99)<1200`（captcha）阈值；`/captchaImage` 在 wrk 下是 soft 目标，
   因为 429 是正确行为而不是故障。带鉴权的 `/getInfo` 需 `TOKEN=<有效 JWT>` 才启用（hard 判 2xx + `code=200`）。
 - **CI / 依赖安全**：`.github/workflows/ci.yml`（b669 建 12 job，b690 扩为 13 job，b691 扩为 14 job = `prepare` 解析根仓 gitlink 精确 SHA → `frontend-dist` embedded 产物 → backend fmt+clippy+docgate+test / frontend typecheck 活性棘轮+lint+prettier 棘轮+vitest+build / 多库 migration+文件 SQLite 活库 smoke / 租户隔离门禁 / 文档与测试面守卫 / 悬挂+graphify / 冷启动真实写链路 / `mq-integration` 用 `scripts/mq_it_ci.sh` 拉起 RabbitMQ 3-alpine、NATS 2-alpine JetStream、Kafka 3.9 多监听器（TLS/SASL）真实 broker 容器并联调三驱动 / `redis-integration` 用 `scripts/redis_it_ci.sh` 拉起 Redis 7 TLS、mTLS、错误主机名三容器并验证启动失败细粒度诊断与 fail-fast；b692 追加 `scripts/redis_sentinel_it_ci.sh` 拉起 1 主 1 从 2 哨兵 TLS 拓扑验证真实 FAILOVER 透明刷新与未知 master fail-fast；b693 追加 `scripts/redis_cluster_it_ci.sh` 拉起 3 主 3 从 TLS Cluster 拓扑验证分片路由/跨槽 MGET 与只读管道/Lua 脚本/SCAN 扇出/Pub/Sub/INFO/真实 CLUSTER FAILOVER 透明恢复（现 11 steps）/ 软失败 security / `release-gate` 单点聚合）与 `security.yml`（cargo-audit / pnpm audit / gitleaks /
-  cargo-deny）已在仓库内。**当前生效状态（批七十四机械核实，不写成"自动执行"；b669 本地语义校验）**：本根仓
-  `git remote -v` **为空 ⇒ 这两条 workflow 从未在任何平台执行过**；实际在跑的是两个子仓
-  （`stepbylabs/stepby-axum`、`stepbylabs/stepby-vue`，各自有 GitHub/Gitee/GitCode 远端）的 CI。
-  根仓流水线要生效，需先把本仓推送到 `stepbylabs/stepby`（工作流内已按该 org 显式 checkout 两子仓；
-  `prepare` 会按根仓 HEAD gitlink 固定两个子仓 SHA，子仓对应提交必须先推送到远端）。
-  在此之前，跨仓扫描器（`scripts/tenant-audit.mjs`、`scripts/*_scan.py`、`scripts/md_table_guard.py`）的
-  **当下载体**是发布预检 `deploy/scripts/preflight-check.sh`（§7）+ 每批次收尾的本地门禁清单（见 `TESTING.md`
-  "扫描器"表），二者跑绿并在台账留凭证，不得以"CI 会管"代替执行。
+  cargo-deny）已在仓库内。**当前生效状态（b694 机械核实）**：根仓已推送到公共仓 [`stepbylabs/stepby`](https://github.com/stepbylabs/stepby)
+  （remote `github`），`ci.yml` 与 `security.yml` 已在真实 GitHub-hosted `ubuntu-latest` runner 上连续执行多轮
+  （run `53031454048` → `53034338032` → `53042285091` → `53043891254` → `53047432058` → 终轮 `[ROOT_FINAL]`），暴露并修复了跨仓 checkout 顺序、
+  frontend 构建前置、Linux runner 专属 lib 单测、clippy、doc-gates 无 playwright 依赖、Redis Cluster 拓扑就绪竞态、
+  clean-clone `recovery_gap.py` 目录排除未命中与 8 条 gitignored 产物定性、前端 `MarkdownEditor` a11y 单测 jsdom teardown 竞态、
+  根仓 gitleaks 占位误报/cargo-deny 解析器版本/pnpm audit 阈值与两仓 gitleaks 测试夹具误报、RustSec 依赖漏洞等问题
+  （详见 `docs/optimization/admin-console-audit-2026-12-18-b694.md` §4）。
+  两个子仓（`stepbylabs/stepby-axum`、`stepbylabs/stepby-vue`）保留各自远端；根仓 `prepare` 按根仓 HEAD gitlink
+  固定两个子仓 SHA，子仓对应提交必须先推送到远端再推根仓。`security` job 为软失败
+  （不纳入 `release-gate` 阻断）：`gitleaks` 与 Rust `cargo-audit`/`cargo-deny` 已按测试夹具 allowlist 与依赖升级处理，
+  根仓 `ci.yml` security(node) 以 `pnpm audit --prod --audit-level=high` 为门限（生产依赖剩余 8 条 low/moderate 告警，
+  `security.yml` 非 prod pnpm-audit 任务保持 `continue-on-error` 并登记 22 条 dev 传递链告警）记入 b694 报告 §5。跨仓扫描器（`scripts/tenant-audit.mjs`、
+  `scripts/*_scan.py`、`scripts/md_table_guard.py`）的**当下载体**仍是发布预检
+  `deploy/scripts/preflight-check.sh`（§7）+ 每批次收尾的本地门禁清单（见 `TESTING.md` "扫描器"表），
+  二者跑绿并在台账留凭证；远端 CI 是额外独立证据，不得以"CI 会管"代替本地门禁。
   本地复现 M4 真实 broker 联调：`bash scripts/mq_it_ci.sh run`（`run|up|test|down`，自带三容器拉起/健康轮询/测试/退出清理；需本机 Docker、openssl、curl 与 `mq-kafka` 的 C 构建依赖；默认端口/镜像/工作目录可用 `MQ_IT_*` 覆盖，详见 `stepby-axum/docs/testing-guide.md` b690 附录）。
   本地复现 E3 Redis TLS/mTLS 与启动诊断联调：`bash scripts/redis_it_ci.sh run`（`run|up|test|down`，三台 `redis:7-alpine` 容器：普通 TLS / 强制 mTLS / 错主机名证书，正向 3 + 负向 6 场景；需本机 Docker、openssl、cargo；默认端口/镜像/工作目录可用 `REDIS_IT_*` 覆盖，详见 `stepby-axum/docs/testing-guide.md` b691 附录）。
   本地复现 E3 Redis Sentinel 多主机故障切换联调：`bash scripts/redis_sentinel_it_ci.sh run`（`run|up|test|down`，真实 `redis:7-alpine` 1 主 1 从 2 哨兵 TLS 拓扑：正向真实 FAILOVER 后既有连接 READONLY 透明刷新、负向未知 master_name fail-closed + 诊断码 + fail-fast；需本机 Docker、openssl、cargo；`REDIS_SENTINEL_IT_*` 可覆盖端口/镜像/工作目录，详见 `stepby-axum/docs/testing-guide.md` b692 附录）。
