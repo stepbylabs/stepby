@@ -253,6 +253,17 @@ jobs:
           ref: ${{ needs.prepare.outputs.vue }}
           path: stepby-vue
 
+      # b694（E1 远端 CI 首跑实证）：一批跨仓 guard 测试直接读后端源码做镜像对账
+      # （如 src/api/blobTimeout.guard.test.ts、src/utils/*.guard.test.ts 按
+      # resolve(VUE_ROOT,'..','stepby-axum',...) 读后端文件）。fresh runner 上只检出
+      # root + stepby-vue 时这些文件全部 ENOENT 报假红；按 prepare 的精确 gitlink 补齐。
+      - name: Checkout stepby-axum (cross-repo guard mirrors)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: ${{ needs.prepare.outputs.axum }}
+          path: stepby-axum
+
       - name: Install pnpm
         run: npm install -g pnpm
 
