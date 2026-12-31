@@ -94,4 +94,7 @@
 
 ## §6 收尾提交记录
 
-- 提交哈希与三仓清洁度核验结果见主台账 §101 与 `_logs/b692_git_verify.log`（`stepby-vue` 零改动，保持 `6e70799a80fc1546dae15e5f731991df2e66f32c`）。
+- `stepby-axum`：`591097b3ceaeac9dc1c5a19ecb56ed035af1e0e1`（commit `591097b`，16 files / +1227 / -58，含 `Cargo.toml`/`Cargo.lock`、`config.toml.example`、`config_schema.rs`、`settings.rs`、`db/redis.rs`、接入面 8 文件与 `docs/testing-guide.md` b692 附录）。
+- `root` 主提交：`e2cb1f0c190cf22bfaa94d3174d947702058ee28`（commit `e2cb1f0`，11 files / +514 / -11，含新增 `scripts/redis_sentinel_it_ci.sh`、`.github/workflows/ci.yml` Sentinel step、`README.md`/`deploy/README.md`/`CHANGELOG.md`/`TESTING.md`/路线图、报告 b692、主台账 §101、b687 台账表格裸竖线修复与 `stepby-axum` gitlink → `591097b`）；紧随 docs 哈希回填提交（本文件回填 + `git update-index --chmod=+x scripts/redis_sentinel_it_ci.sh` 修正脚本可执行位 100755）。
+- `stepby-vue`：零改动，保持 `6e70799a80fc1546dae15e5f731991df2e66f32c`；顺带修复工作树 `src/api/monitor/mq.ts` 预存 CRLF（blob 本为 LF，仅归一工作树并刷新索引，索引 blob 哈希不变，`eol_discipline.py` 三仓 OK）。
+- 收尾核验：三仓 clean、stash 0、root gitlink 与 axum HEAD 一致（`_logs/b692_git_verify.log`）；提交前后 `dangling_audit.py` 均 EXIT=0、既有基线无新增（`_logs/b692_dangling_post.log`）；`rediss://` Sentinel 容器/网络零残留，无遗留 `stepby-redis-sentinel-it*`。
