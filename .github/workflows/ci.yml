@@ -2,7 +2,7 @@
 #
 # 触发条件：push / Pull Request 到 main/master；以及 workflow_dispatch（发布前手动全量复验）
 #
-# Jobs（12）：
+# Jobs（13）：
 #   prepare         —— 从根仓 HEAD gitlink 解析 stepby-axum / stepby-vue 精确 SHA（失败即红，拒绝回退 main）
 #   frontend-dist   —— 按 stepby-vue 精确 SHA 构建 embedded 前端产物并上传 artifact
 #   backend         —— Rust 后端：embedded dist / fmt / clippy / docgate / test（SQLite 内存 + Redis）
@@ -14,6 +14,7 @@
 #   repo-history    —— 悬挂提交审计 + Graphify 更新
 #   security        —— cargo-audit / pnpm audit（软失败，不阻断合并）
 #   cold-start      —— 零配置冷启动 + 独立 SQLite 真实 HTTP 写链路探针（b652 54 项）
+#   mq-integration  —— 真实 MQ broker 容器联调：RabbitMQ / NATS JetStream / Kafka TLS+SASL（b690）
 #   release-gate    —— 汇总全部阻断 job 结果，给分支保护单一 required check
 #
 # 注意：
@@ -1262,6 +1263,65 @@ jobs:
           STEPBY_SMOKE_TAG: ci${{ github.run_id }}
         run: python scripts/ci_zero_config_write_smoke.py
 
+  # ==================== 外部 MQ 驱动真实 broker 容器联调（b690 M4 CI 容器化） ====================
+  # 与本地共用 scripts/mq_it_ci.sh：RabbitMQ / NATS JetStream / Kafka 3.9（PLAINTEXT、SSL mTLS、
+  # SASL_PLAINTEXT PLAIN/SCRAM-SHA-256、SASL_SSL SCRAM-SHA-512+mTLS、错口令/错 CA/缺客户端证书）。
+  # 使用真实容器与真实 outbox->broker->consumer 链路，不 mock；仅使用脚本内测试环境临时凭据。
+  mq-integration:
+    name: MQ integration (RabbitMQ / NATS / Kafka TLS+SASL)
+    needs: [prepare, frontend-dist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (root for scripts)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: ${{ needs.prepare.outputs.axum }}
+          path: stepby-axum
+
+      - name: Checkout stepby-vue (ts-rs export target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: ${{ needs.prepare.outputs.vue }}
+          path: stepby-vue
+
+      - name: Download embedded frontend dist (build.rs precondition)
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+
+      - name: Verify embedded frontend dist
+        run: test -f stepby-axum/frontend-dist/index.html
+
+      - name: Install Linux build dependencies for librdkafka / vendored sasl2
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake libssl-dev libsasl2-dev pkg-config autoconf automake libtool
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+          key: mq-integration
+
+      - name: Fetch dependencies
+        working-directory: stepby-axum
+        run: cargo fetch --locked
+
+      - name: Run real MQ broker integrations (RabbitMQ / NATS / Kafka TLS+SASL)
+        run: bash scripts/mq_it_ci.sh run
+
   # ==================== 发布闸（分支保护单一 required check） ====================
   # security 为显式软失败（cargo-audit/pnpm audit 只做趋势，不阻断合并），故不列入阻断 needs。
   release-gate:
@@ -1278,6 +1338,7 @@ jobs:
       - doc-gates
       - repo-history
       - cold-start
+      - mq-integration
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

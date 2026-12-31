@@ -670,8 +670,10 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         ⇒ 启动 fail-closed 拒绝；客户端显式锁定 `ssl.endpoint.identification.algorithm=https` 与
         `enable.ssl.certificate.verification=true`。真实 broker 联调覆盖 PLAINTEXT、SSL(mTLS)、
         SASL_PLAINTEXT(PLAIN/SCRAM-SHA-256)、SASL_SSL(SCRAM-SHA-512+mTLS) 及错口令/错 CA/缺客户端证书
-        负向（见 `stepby-axum/docs/testing-guide.md` b689 附录）。**构建前置**：Linux 需 cmake + OpenSSL
-        开发包；Windows 需 VS Developer PowerShell（nmake/cl）与 OpenSSL 开发库（`OPENSSL_DIR` 与
+        负向（见 `stepby-axum/docs/testing-guide.md` b689 附录）。**构建前置**：Linux 需
+        build-essential / cmake / libssl-dev / libsasl2-dev / pkg-config / autoconf / automake / libtool
+        （与 CI `mq-integration` job 安装清单一致；`sasl2-sys` vendored 走 `./configure` + make）；Windows 需
+        VS Developer PowerShell（nmake/cl）与 OpenSSL 开发库（`OPENSSL_DIR` 与
         `DEP_OPENSSL_ROOT` 指向同一根目录，测试运行把其 `bin` 加入 PATH 以加载 `libssl-3-x64.dll`/
         `libcrypto-3-x64.dll`）；默认构建不启用 `mq-kafka`，不受影响。
       - NATS JetStream（`--features mq-nats`）：`[mq.nats] url/subject`（URL 可用 `MQ_NATS_URL` 或
@@ -725,10 +727,15 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       `stepby_mq_oldest_pending_age_seconds` 配同阈值。
       ⚠ 严格度书面例外：`[events].outbound` 为既有 webhook 契约，非法值仍按历史 fail-safe 回落 `off`
       并 WARN（不改存量部署行为）；`[mq].provider` 是 b682 新契约，非法/未实现值启动拒绝。
-      M4 已由 b685 落地（RabbitMQ / Kafka / NATS JetStream 可选 feature）；回退方式：把 `provider`
+      M4 已由 b685 落地（RabbitMQ / Kafka / NATS JetStream 可选 feature），b689 补齐 Kafka TLS/SASL
+      （四协议枚举 + PLAIN/SCRAM-SHA-256/512 + CA/mTLS），b690 将三 broker 真实联调固化为
+      `scripts/mq_it_ci.sh`（`run|up|test|down`，真实 RabbitMQ 3-alpine / NATS 2-alpine JetStream /
+      Kafka 3.9.0 多监听器 KRaft 容器 + 自签证书 + PLAIN/SCRAM 用户，覆盖 5 正向 / 3 负向场景）并接入
+      根仓 CI `mq-integration` job（13 job 之一，`release-gate` 阻断项）。回退方式：把 `provider`
       改回 `"off"`（或 `"redis_stream"`）并去掉/保留编译 feature 均可，已存在 outbox 行保留在表内，
-      可用 `redis_stream` 或对应外部驱动继续补投或在管理面重放；历史边界（Kafka TLS/SASL 未启用）
-      见 `docs/optimization/message-queue-roadmap-2026-12-25.md` 与 b685 报告。
+      可用 `redis_stream` 或对应外部驱动继续补投或在管理面重放；路线图与剩余边界
+      （远端 CI 实跑仍受根仓无 remote 阻塞）见 `docs/optimization/message-queue-roadmap-2026-12-25.md`
+      与 b685/b689/b690 报告。
       配置模板见 `stepby-axum/config/config.toml.example` `[mq]` 三段外部驱动配置。
 - [ ] **SSO `client_secret` 零停机轮换（SSO D9，本轮由「定案不做」改判为落地）**：
       客户端管理页 每行新增「轮换密钥」与「结束读取期」两个动作
@@ -1300,11 +1307,11 @@ b90 扩员的三个口径值得单独说明：
       **压测或让 LB 高频抓取前先看 `probe_cache_ttl_secs`**（缓存 + 轮次互斥失效时探活会放大成对依赖的攻击流量），
       并核对 `stepby_outbound_requests_total{component="probe:…"}` 增速 ≈ 缓存档位下的轮次速率，而非 QPS。
 
-**发布级 CI 门禁（b664，b669 补强）**：`.github/workflows/ci.yml` 现固定包含 **12 个 job**（prepare / frontend-dist / backend / frontend / compose-config / migration-matrix / tenant-guard / doc-gates / repo-history / security / cold-start / release-gate）：
+**发布级 CI 门禁（b664，b669 补强，b690 扩为 13 job）**：`.github/workflows/ci.yml` 现固定包含 **13 个 job**（prepare / frontend-dist / backend / frontend / compose-config / migration-matrix / tenant-guard / doc-gates / repo-history / security / cold-start / mq-integration / release-gate）：
 
-- `prepare` 从根仓 HEAD 的 `git ls-tree` 解析 `stepby-axum` / `stepby-vue` 精确 gitlink SHA（40 位校验失败即红，**不回退 main**），所有 14 处子仓 checkout 的 `ref` 必须取 `needs.prepare.outputs.axum|vue`；根仓是纯导航仓（无 `.gitmodules`），这样 CI 验证的组合与根仓记录的指针一致。
-- `frontend-dist` 按 pinned `stepby-vue` 构建 `pnpm run build:embedded` 并上传 `frontend-dist` artifact（`stepby-vue/dist`，缺失即失败）；`backend`、`migration-matrix`、`cold-start` 均 `needs` 它并下载到 `stepby-axum/frontend-dist` 后断言 `index.html`——`build.rs`（rust-embed）在 fresh runner 缺此目录会直接 panic（b669 干净 worktree 实测 `cargo check` rc=101）。
-- `backend` 运行 `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items`（docgate 与 GATES 同尺）、`cargo test --locked --workspace`（`RUST_TEST_THREADS=4` 防 2 核 runner 写后读偶发），并检出 pinned `stepby-vue` 验证生成 TS 类型未漂移；`frontend` 先检根仓再检 pinned `stepby-vue`，以 `stepby-vue/scripts/check-vuetsc.mjs`（活性探针 + 逐文件棘轮）代替裸 `vue-tsc`、运行 `scripts/prettier_ratchet.py`、vitest/构建/性能预算；`migration-matrix` 的 SQLite 活库 smoke 使用文件库 `sqlite://target/ci-smoke.db?mode=rwc`（`sqlite::memory:` 在连接池下每连接空库），PostgreSQL 17 / MySQL 8.0 仍走 service 容器；`doc-gates` 安装 `scripts/requirements.txt` 后运行静态矩阵 39 节/文档/手工守卫/Helm 渲染与 nginx 模板校验 + `bash deploy/scripts/preflight-check.sh --selftest`；`repo-history` 以三仓 `fetch-depth: 0` 运行 `dangling_audit.py --selftest`+本体与 `graphifyy[all]==0.9.131` 的 `graphify update .`；`cold-start` 运行 `scripts/ci_zero_config_write_smoke.py`（临时独立 SQLite + 真实 HTTP b652 54 项写链路）；`security` 为显式 `continue-on-error` 软失败（cargo-audit / pnpm audit），不纳入阻断。
-- `release-gate`（`if: always()`）聚合除 `security` 外全部阻断 job 的 `result`，为分支保护提供单一 required check；全部 job 均带 `timeout-minutes`，`permissions: contents: read`，`concurrency.cancel-in-progress` 仅对 PR 生效（main 提交保留完整验证），并支持 `workflow_dispatch` 手动全量复验。子仓 `stepby-axum` CI 同步给 `backend` 上传 `frontend-dist` artifact 供 `migration-matrix` 消费（补齐其潜在 build.rs panic），`stepby-vue` CI 同步改用 `check-vuetsc.mjs` 并补齐 `workflow_dispatch`/最小权限/timeout。
+- `prepare` 从根仓 HEAD 的 `git ls-tree` 解析 `stepby-axum` / `stepby-vue` 精确 gitlink SHA（40 位校验失败即红，**不回退 main**），所有 16 处子仓 checkout 的 `ref` 必须取 `needs.prepare.outputs.axum|vue`；根仓是纯导航仓（无 `.gitmodules`），这样 CI 验证的组合与根仓记录的指针一致。
+- `frontend-dist` 按 pinned `stepby-vue` 构建 `pnpm run build:embedded` 并上传 `frontend-dist` artifact（`stepby-vue/dist`，缺失即失败）；`backend`、`migration-matrix`、`cold-start`、`mq-integration` 均 `needs` 它并下载到 `stepby-axum/frontend-dist` 后断言 `index.html`——`build.rs`（rust-embed）在 fresh runner 缺此目录会直接 panic（b669 干净 worktree 实测 `cargo check` rc=101）。
+- `backend` 运行 `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items`（docgate 与 GATES 同尺）、`cargo test --locked --workspace`（`RUST_TEST_THREADS=4` 防 2 核 runner 写后读偶发），并检出 pinned `stepby-vue` 验证生成 TS 类型未漂移；`frontend` 先检根仓再检 pinned `stepby-vue`，以 `stepby-vue/scripts/check-vuetsc.mjs`（活性探针 + 逐文件棘轮）代替裸 `vue-tsc`、运行 `scripts/prettier_ratchet.py`、vitest/构建/性能预算；`migration-matrix` 的 SQLite 活库 smoke 使用文件库 `sqlite://target/ci-smoke.db?mode=rwc`（`sqlite::memory:` 在连接池下每连接空库），PostgreSQL 17 / MySQL 8.0 仍走 service 容器；`doc-gates` 安装 `scripts/requirements.txt` 后运行静态矩阵 39 节/文档/手工守卫/Helm 渲染与 nginx 模板校验 + `bash deploy/scripts/preflight-check.sh --selftest`；`repo-history` 以三仓 `fetch-depth: 0` 运行 `dangling_audit.py --selftest`+本体与 `graphifyy[all]==0.9.131` 的 `graphify update .`；`cold-start` 运行 `scripts/ci_zero_config_write_smoke.py`（临时独立 SQLite + 真实 HTTP b652 54 项写链路）；`mq-integration`（b690）安装 Linux 构建依赖（`build-essential cmake libssl-dev libsasl2-dev pkg-config autoconf automake libtool`）后执行 `bash scripts/mq_it_ci.sh run`，拉起真实 RabbitMQ 3-alpine / NATS 2-alpine JetStream / Kafka 3.9.0 多监听器 KRaft 容器并跑 5 正向 + 3 负向真实 broker 联调（timeout 60 分钟）；`security` 为显式 `continue-on-error` 软失败（cargo-audit / pnpm audit），不纳入阻断。
+- `release-gate`（`if: always()`）聚合除 `security` 外全部阻断 job（现 11 个：prepare / frontend-dist / backend / frontend / compose-config / migration-matrix / tenant-guard / doc-gates / repo-history / cold-start / mq-integration）的 `result`，为分支保护提供单一 required check；全部 job 均带 `timeout-minutes`，`permissions: contents: read`，`concurrency.cancel-in-progress` 仅对 PR 生效（main 提交保留完整验证），并支持 `workflow_dispatch` 手动全量复验。子仓 `stepby-axum` CI 同步给 `backend` 上传 `frontend-dist` artifact 供 `migration-matrix` 消费（补齐其潜在 build.rs panic），`stepby-vue` CI 同步改用 `check-vuetsc.mjs` 并补齐 `workflow_dispatch`/最小权限/timeout。
 - `scripts/ci_gate_coverage_guard.py` 按 `run-gates.py` GATES（现 134 把 = **128 条脚本门禁**（含 `.sh` 的 `preflight-check.sh --selftest`）+ **6 条非脚本命令门禁** fmt/clippy/docgate/libtest/migtest/vitest）逐条对账 CI 载体：脚本门禁要求 basename + 全部旗标同现；cargo 命令按语义覆盖（容忍 `--locked`/`-j N`/`--workspace` 超集，`docgate` 必须同 step 有 `RUSTDOCFLAGS: "-D warnings"`）；15 条依赖 live DB/浏览器运行态/未提交 diff/外部日志的门禁带逐条理由豁免；新增门禁若未接 CI 且未豁免会当场判红。`scripts/ci_checkout_guard.py`（b669 扩 L7-L10）同时守卫根仓脚本调用的根 checkout、子仓 checkout 必绑 prepare 输出、编译根 crate 的 job 必消费 `frontend-dist`、以及 workflow_dispatch/最小权限/timeout/PR-only 取消/`release-gate` 聚合契约。
-- 本地可复现验证：`python _logs/b669_validate_ci.py`（PyYAML 语义 + 14 处 pin + artifact + release-gate + 子仓 CI），`python scripts/ci_checkout_guard.py --selftest`/本体、`ci_gate_coverage_guard.py --selftest`/本体、`ci_lockfile_guard.py --selftest`/本体均 EXIT=0；根仓 `git remote -v` 仍为空 ⇒ GitHub Actions 尚未实际触发，发布前推送后需观察首轮真实运行。live DB/浏览器运行态/真实外部服务不在 PR CI 内 mock，须在受控运行态环境实测。
+- 本地可复现验证：`python -c "import yaml; d=yaml.safe_load(open('.github/workflows/ci.yml')); ..."`（b690 实测 13 job / mq-integration 10 steps / release-gate needs 11）、`python scripts/ci_checkout_guard.py --selftest`/本体、`ci_gate_coverage_guard.py --selftest`/本体、`ci_lockfile_guard.py --selftest`/本体均 EXIT=0（`_logs/b690_guards.log`）；M4 真实 broker 联调本地执行 `bash scripts/mq_it_ci.sh run`（`run|up|test|down`，b690 本机全流程 8/8 PASS，见 `stepby-axum/docs/testing-guide.md` b690 附录）。根仓 `git remote -v` 仍为空 ⇒ GitHub Actions（含 `mq-integration`）尚未实际触发，发布前推送后需观察首轮真实运行。live DB/浏览器运行态/真实外部服务不在 PR CI 内 mock，须在受控运行态环境实测。

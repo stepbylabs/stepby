@@ -20,7 +20,7 @@
 - **文件存储抽象（F1）**：`StorageBackend` 抽象，`config.toml` / 环境变量（`UPLOAD_BACKEND`、`S3_*`）在本地磁盘与 S3 兼容对象存储间切换，前端零改动
 - **PWA 移动端可用**：可安装到桌面/手机主屏（manifest + Workbox Service Worker 离线缓存）、响应式三档布局（1366/820/768）+ 移动端筛选收纳与卡片化列表——**相对小程序的差异化**：零商店审核、离线可用、桌面与移动同码一套部署，开源项目传播零门槛
 - **IM 群机器人通知**：企业微信 / 钉钉群机器人渠道（`sys_msg_channel` 加密 config_json 承载 webhookUrl/加签密钥），消息模板渲染后推送到群——审批待办、告警通知直达团队 IM（无需注册小程序或企业主体应用）
-- **工程化 / CI**：GitHub Actions 发布级流水线（b669：12 job = pinned gitlink `prepare` / embedded `frontend-dist` / backend fmt+clippy+docgate+test / frontend vite-tsc 活性棘轮+lint+vitest+build / 多库 migration+活库 smoke / tenant-guard / doc-gates / repo-history dangling+graphify / cold-start 真实写链路 / security 软失败 / `release-gate` 单点聚合；另含 k6 / wrk 压测脚本与基线、Helm 图表 + `deploy/docker-compose.prod.yml`、数据权限加深（自定义部门 SQL 白名单化）+ keyset 游标深分页）
+- **工程化 / CI**：GitHub Actions 发布级流水线（b669 建 12 job，b690 扩为 13 job = pinned gitlink `prepare` / embedded `frontend-dist` / backend fmt+clippy+docgate+test / frontend vite-tsc 活性棘轮+lint+vitest+build / 多库 migration+活库 smoke / tenant-guard / doc-gates / repo-history dangling+graphify / cold-start 真实写链路 / mq-integration 真实 RabbitMQ+NATS+Kafka TLS/SASL 容器联调 / security 软失败 / `release-gate` 单点聚合；另含 k6 / wrk 压测脚本与基线、Helm 图表 + `deploy/docker-compose.prod.yml`、数据权限加深（自定义部门 SQL 白名单化）+ keyset 游标深分页）
 - **审批工作流引擎**：流程定义版本化与发布不可变、聚合判定单点收敛、加签/减签/委派自动重新收敛、图驱动单据（flow_graph_doc）、超时扫描与提醒通知（防打扰）
 - **AI 助手**：LLM 接入双源配置（`sys.ai.*` 运行时键覆盖 `config.toml [ai]` 热生效）、AI 问数（受控 NL2SQL、表级白名单防注入、跨租户隔离）、问数历史留痕
 - **报表中心**：受控数据集（preview 权限合并模型）、可视化大屏（布局 JSON schema 校验）、报表订阅推送（cron 定时计算 + 邮件/站内信投递）
@@ -324,7 +324,7 @@ docker run -d \
   wrk 只判"非 2xx 与 socket errors 必须为 0"（长尾不判红，`/health` 那条 hard 判的是错误数），尾部延迟交给 k6 的
   `p(95)<150 / p(99)<400`（health）与 `p(95)<400 / p(99)<1200`（captcha）阈值；`/captchaImage` 在 wrk 下是 soft 目标，
   因为 429 是正确行为而不是故障。带鉴权的 `/getInfo` 需 `TOKEN=<有效 JWT>` 才启用（hard 判 2xx + `code=200`）。
-- **CI / 依赖安全**：`.github/workflows/ci.yml`（b669：12 job = `prepare` 解析根仓 gitlink 精确 SHA → `frontend-dist` embedded 产物 → backend fmt+clippy+docgate+test / frontend typecheck 活性棘轮+lint+prettier 棘轮+vitest+build / 多库 migration+文件 SQLite 活库 smoke / 租户隔离门禁 / 文档与测试面守卫 / 悬挂+graphify / 冷启动真实写链路 / 软失败 security / `release-gate` 单点聚合）与 `security.yml`（cargo-audit / pnpm audit / gitleaks /
+- **CI / 依赖安全**：`.github/workflows/ci.yml`（b669 建 12 job，b690 扩为 13 job = `prepare` 解析根仓 gitlink 精确 SHA → `frontend-dist` embedded 产物 → backend fmt+clippy+docgate+test / frontend typecheck 活性棘轮+lint+prettier 棘轮+vitest+build / 多库 migration+文件 SQLite 活库 smoke / 租户隔离门禁 / 文档与测试面守卫 / 悬挂+graphify / 冷启动真实写链路 / `mq-integration` 用 `scripts/mq_it_ci.sh` 拉起 RabbitMQ 3-alpine、NATS 2-alpine JetStream、Kafka 3.9 多监听器（TLS/SASL）真实 broker 容器并联调三驱动 / 软失败 security / `release-gate` 单点聚合）与 `security.yml`（cargo-audit / pnpm audit / gitleaks /
   cargo-deny）已在仓库内。**当前生效状态（批七十四机械核实，不写成"自动执行"；b669 本地语义校验）**：本根仓
   `git remote -v` **为空 ⇒ 这两条 workflow 从未在任何平台执行过**；实际在跑的是两个子仓
   （`stepbylabs/stepby-axum`、`stepbylabs/stepby-vue`，各自有 GitHub/Gitee/GitCode 远端）的 CI。
@@ -333,6 +333,7 @@ docker run -d \
   在此之前，跨仓扫描器（`scripts/tenant-audit.mjs`、`scripts/*_scan.py`、`scripts/md_table_guard.py`）的
   **当下载体**是发布预检 `deploy/scripts/preflight-check.sh`（§7）+ 每批次收尾的本地门禁清单（见 `TESTING.md`
   "扫描器"表），二者跑绿并在台账留凭证，不得以"CI 会管"代替执行。
+  本地复现 M4 真实 broker 联调：`bash scripts/mq_it_ci.sh run`（`run|up|test|down`，自带三容器拉起/健康轮询/测试/退出清理；需本机 Docker、openssl、curl 与 `mq-kafka` 的 C 构建依赖；默认端口/镜像/工作目录可用 `MQ_IT_*` 覆盖，详见 `stepby-axum/docs/testing-guide.md` b690 附录）。
 
 ## 版本
 
