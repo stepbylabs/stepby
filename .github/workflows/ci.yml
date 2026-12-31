@@ -2,7 +2,7 @@
 #
 # 触发条件：push / Pull Request 到 main/master；以及 workflow_dispatch（发布前手动全量复验）
 #
-# Jobs（13）：
+# Jobs（14）：
 #   prepare         —— 从根仓 HEAD gitlink 解析 stepby-axum / stepby-vue 精确 SHA（失败即红，拒绝回退 main）
 #   frontend-dist   —— 按 stepby-vue 精确 SHA 构建 embedded 前端产物并上传 artifact
 #   backend         —— Rust 后端：embedded dist / fmt / clippy / docgate / test（SQLite 内存 + Redis）
@@ -15,6 +15,7 @@
 #   security        —— cargo-audit / pnpm audit（软失败，不阻断合并）
 #   cold-start      —— 零配置冷启动 + 独立 SQLite 真实 HTTP 写链路探针（b652 54 项）
 #   mq-integration  —— 真实 MQ broker 容器联调：RabbitMQ / NATS JetStream / Kafka TLS+SASL（b690）
+#   redis-integration—— 真实 Redis TLS/mTLS 容器联调：正向 3 场景 + 负向 6 场景细粒度启动诊断（b691）
 #   release-gate    —— 汇总全部阻断 job 结果，给分支保护单一 required check
 #
 # 注意：
@@ -1322,6 +1323,60 @@ jobs:
       - name: Run real MQ broker integrations (RabbitMQ / NATS / Kafka TLS+SASL)
         run: bash scripts/mq_it_ci.sh run
 
+  # ==================== Redis TLS/mTLS 真实握手与启动诊断集成（b691） ====================
+  # 与本地共用 scripts/redis_it_ci.sh：拉起三台真实 redis:7-alpine 容器（普通 TLS / 强制 mTLS /
+  # 错主机名证书），经生产 build_redis_client -> init_redis 执行 @ignore 真实握手测试：
+  # 正向 3（verify_full 自动升级、url rediss+CA、verify_full mTLS）+ 负向 6（错 CA / 未配 CA /
+  # 主机名不符 / 缺客户端证书 / 错口令 / 端口拒绝连接），负向同时断言稳定诊断码与 fail-fast 时延。
+  # 使用真实容器与真实 TLS 握手，不 mock；仅使用脚本内测试环境临时凭据。
+  redis-integration:
+    name: Redis TLS integration (TLS / mTLS / startup diagnostics)
+    needs: [prepare, frontend-dist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout (root for scripts)
+        uses: actions/checkout@v4
+
+      - name: Checkout stepby-axum (backend source)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          ref: ${{ needs.prepare.outputs.axum }}
+          path: stepby-axum
+
+      - name: Checkout stepby-vue (ts-rs export target)
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-vue
+          ref: ${{ needs.prepare.outputs.vue }}
+          path: stepby-vue
+
+      - name: Download embedded frontend dist (build.rs precondition)
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: stepby-axum/frontend-dist
+
+      - name: Verify embedded frontend dist
+        run: test -f stepby-axum/frontend-dist/index.html
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: stepby-axum
+          key: redis-integration
+
+      - name: Fetch dependencies
+        working-directory: stepby-axum
+        run: cargo fetch --locked
+
+      - name: Run real Redis TLS/mTLS integrations (TLS / mTLS / startup diagnostics)
+        run: bash scripts/redis_it_ci.sh run
+
   # ==================== 发布闸（分支保护单一 required check） ====================
   # security 为显式软失败（cargo-audit/pnpm audit 只做趋势，不阻断合并），故不列入阻断 needs。
   release-gate:
@@ -1339,6 +1394,7 @@ jobs:
       - repo-history
       - cold-start
       - mq-integration
+      - redis-integration
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
