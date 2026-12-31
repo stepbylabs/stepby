@@ -327,10 +327,10 @@ docker run -d \
 - **CI / 依赖安全**：`.github/workflows/ci.yml`（b669 建 12 job，b690 扩为 13 job，b691 扩为 14 job = `prepare` 解析根仓 gitlink 精确 SHA → `frontend-dist` embedded 产物 → backend fmt+clippy+docgate+test / frontend typecheck 活性棘轮+lint+prettier 棘轮+vitest+build / 多库 migration+文件 SQLite 活库 smoke / 租户隔离门禁 / 文档与测试面守卫 / 悬挂+graphify / 冷启动真实写链路 / `mq-integration` 用 `scripts/mq_it_ci.sh` 拉起 RabbitMQ 3-alpine、NATS 2-alpine JetStream、Kafka 3.9 多监听器（TLS/SASL）真实 broker 容器并联调三驱动 / `redis-integration` 用 `scripts/redis_it_ci.sh` 拉起 Redis 7 TLS、mTLS、错误主机名三容器并验证启动失败细粒度诊断与 fail-fast；b692 追加 `scripts/redis_sentinel_it_ci.sh` 拉起 1 主 1 从 2 哨兵 TLS 拓扑验证真实 FAILOVER 透明刷新与未知 master fail-fast；b693 追加 `scripts/redis_cluster_it_ci.sh` 拉起 3 主 3 从 TLS Cluster 拓扑验证分片路由/跨槽 MGET 与只读管道/Lua 脚本/SCAN 扇出/Pub/Sub/INFO/真实 CLUSTER FAILOVER 透明恢复（现 11 steps）/ 软失败 security / `release-gate` 单点聚合）与 `security.yml`（cargo-audit / pnpm audit / gitleaks /
   cargo-deny）已在仓库内。**当前生效状态（b694 机械核实）**：根仓已推送到公共仓 [`stepbylabs/stepby`](https://github.com/stepbylabs/stepby)
   （remote `github`），`ci.yml` 与 `security.yml` 已在真实 GitHub-hosted `ubuntu-latest` runner 上连续执行多轮
-  （run `53031454048` → `53034338032` → `53042285091` → `53043891254` → `53047432058` → 终轮 `[ROOT_FINAL]`），暴露并修复了跨仓 checkout 顺序、
+  （run `53031454048` → `53034338032` → `53042285091` → `53043891254` → `53047432058` → 收敛轮 `53049874314`（doc-gates view selftest 失败）→ `53053225923`（Doc & test-surface gates success）→ 终轮 `53053409693`），暴露并修复了跨仓 checkout 顺序、
   frontend 构建前置、Linux runner 专属 lib 单测、clippy、doc-gates 无 playwright 依赖、Redis Cluster 拓扑就绪竞态、
-  clean-clone `recovery_gap.py` 目录排除未命中与 8 条 gitignored 产物定性、前端 `MarkdownEditor` a11y 单测 jsdom teardown 竞态、
-  根仓 gitleaks 占位误报/cargo-deny 解析器版本/pnpm audit 阈值与两仓 gitleaks 测试夹具误报、RustSec 依赖漏洞等问题
+  clean-clone `recovery_gap.py` 目录排除未命中与 8 条 gitignored 产物定性、fresh-clone `view_reachability_selftest.py` 缺夹具 SQLite 库与负控漏传 `--db`、`e2e_skip_anchor_audit.py` 锚点评分漂移、`main-feature-diff.mjs --selftest` 依赖 gitignored 本机日志（改入库裁剪真实日志夹具）、前端 `MarkdownEditor` a11y 单测 jsdom teardown 竞态、
+  根仓 gitleaks 占位误报（含报告截断 JWT 占位值）与报告脱敏/cargo-deny 解析器版本/pnpm audit 阈值、两仓 gitleaks 测试夹具误报、RustSec 依赖漏洞、axum 独立仓 CI 缺父仓 `docs`/`scripts` 契约文件（checkout 根仓并软链父目录）等问题
   （详见 `docs/optimization/admin-console-audit-2026-12-18-b694.md` §4）。
   两个子仓（`stepbylabs/stepby-axum`、`stepbylabs/stepby-vue`）保留各自远端；根仓 `prepare` 按根仓 HEAD gitlink
   固定两个子仓 SHA，子仓对应提交必须先推送到远端再推根仓。`security` job 为软失败
