@@ -287,6 +287,43 @@ wait_replicas_ready() {
   return 1
 }
 
+# b694（root CI 第三轮 Linux 实证）：wait_replicas_ready 只看副本侧
+# info replication:master_link_status:up，但"复制链路已连上"不等于"种子节点
+# 的 CLUSTER SLOTS/集群视图已把副本挂到对应分片"。Linux runner 上出现过
+# 0.15s 后测试读到某分片 replicas 为空（run 2 同脚本通过，属 gossip 传播竞态）。
+# 就绪判据必须落到客户端真正读取的拓扑视图：3 个主节点视角下都能看到
+# 3 个主 + 每个主至少一个副本，且无 handshake/fail 标记。
+wait_cluster_topology_ready() {
+  local i idx ok
+  for i in $(seq 1 60); do
+    ok=1
+    for idx in 0 1 2; do
+      if ! peer_cli "$idx" cluster nodes 2>/dev/null | awk '
+        $3 ~ /handshake|fail/ { next }
+        $3 ~ /master/ && $4 == "-" { masters[$1] = 1 }
+        $3 ~ /slave|replica/ && $4 != "-" { replicas[$4] = 1 }
+        END {
+          if (length(masters) != 3) exit 1
+          for (m in masters) if (!(m in replicas)) exit 1
+          exit 0
+        }'; then
+        ok=0
+        break
+      fi
+    done
+    if [ "$ok" = "1" ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "redis_cluster_it_ci: 集群拓扑视图在 60s 内未收敛（每个主节点需看到 3 主且各有副本）" >&2
+  for idx in 0 1 2; do
+    echo "--- node$((idx + 1)) cluster nodes ---" >&2
+    peer_cli "$idx" cluster nodes >&2 || true
+  done
+  return 1
+}
+
 up() {
   need docker
   need openssl
@@ -368,6 +405,7 @@ up() {
   peer_cli 4 cluster replicate "$m2" >/dev/null
   peer_cli 5 cluster replicate "$m3" >/dev/null
   wait_replicas_ready || return 1
+  wait_cluster_topology_ready || return 1
 
   echo "redis_cluster_it_ci: 3 主 3 从 TLS Redis Cluster 拓扑已就绪"
   printf '%s\n' "$ANNOUNCE_HOST" > "$WORK/announce_host"
