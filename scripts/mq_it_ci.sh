@@ -52,7 +52,8 @@ FEATURES="mq-rabbitmq,mq-kafka,mq-nats"
 
 # Git Bash / MSYS：仅对 docker 调用关闭 MSYS 参数路径转换（否则容器内 POSIX 路径会被改写成
 # Windows 路径），宿主挂载路径统一经 host_path() 转成 Docker Desktop 可识别的形态；
-# openssl 仍需 MSYS 把宿主路径转成 Windows 路径，只有 `-subj` 参数另用 MSYS2_ARG_CONV_EXCL 排除。
+# openssl 调用改为 MSYS_NO_PATHCONV + winpath() 显式 Windows 路径（单斜杠 -subj 不再被改写，
+# 旧 `//CN=...` 写法在 OpenSSL 3.5 下会产出空 Subject/Issuer）。
 IS_MSYS=0
 case "$(uname -s 2>/dev/null || true)" in
   MINGW*|MSYS*|CYGWIN*) IS_MSYS=1 ;;
@@ -82,18 +83,27 @@ need() {
   }
 }
 
-# Git Bash 的原生 openssl 会把 `-subj "/CN=..."` 改写成 `C:/Program Files/Git/CN=...`；
-# Git Bash 约定用双斜杠 `//CN=...` 抵消转换（MSYS 去掉一层后 openssl 看到 `/CN=...`）。
-subject_arg() {
-  if [ "$IS_MSYS" = "1" ]; then
-    printf '/%s' "$1"
-  else
-    printf '%s' "$1"
+# 传给 openssl 的文件路径：MSYS 下 openssl_cmd 关闭了路径转换（避免 -subj 的 /CN= 被改写），
+# 因此文件参数必须显式换成 Windows 风格（C:/...）；Linux 原样返回。
+winpath() {
+  if [ "$IS_MSYS" = "1" ] && command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+    return 0
   fi
+  printf '%s\n' "$1"
 }
 
 openssl_cmd() {
-  if ! openssl "$@" >/dev/null 2>"$WORK/openssl.err"; then
+  # MSYS/Git Bash 会改写形如 /CN=... 的 -subj 参数（子进程收到 C:/Program Files/Git/CN=...）；
+  # 旧写法 `//CN=...` 在本机 OpenSSL 3.5 下会产出空 Subject/Issuer 的非合规证书。
+  # 这里仅对 openssl 调用关闭路径转换并显式传 Windows 风格文件路径（Linux 无副作用）。
+  local rc=0
+  if [ "$IS_MSYS" = "1" ]; then
+    MSYS_NO_PATHCONV=1 openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  else
+    openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
     echo "mq_it_ci: openssl 执行失败（详见 ${WORK}/openssl.err）" >&2
     sed 's/^/  /' "$WORK/openssl.err" >&2 || true
     return 1
@@ -120,28 +130,34 @@ exit_guard() {
 gen_certs() {
   local dir="$1"
   mkdir -p "$dir"
+  local d
+  d="$(winpath "$dir")"
   # 自签 CA + 服务端证书（SAN 同时覆盖 DNS:localhost 与 IP:127.0.0.1）+ 客户端证书 + 另一不受信 CA。
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/ca.key" -out "$dir/ca.crt" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-mq-it-ca')"
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/server.key" -out "$dir/server.csr" \
-    -subj "$(subject_arg '/CN=localhost')"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.crt" \
+    -days 2 -subj "/CN=stepby-mq-it-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/server.key" -out "$d/server.csr" \
+    -subj "/CN=localhost"
   cat > "$dir/server.ext" <<'EOF'
 subjectAltName=DNS:localhost,IP:127.0.0.1
 extendedKeyUsage=serverAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/server.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" \
-    -CAcreateserial -out "$dir/server.crt" -days 2 -extfile "$dir/server.ext"
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/client.key" -out "$dir/client.csr" \
-    -subj "$(subject_arg '/CN=stepby-mq-it-client')"
+  openssl_cmd x509 -req -in "$d/server.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" \
+    -CAcreateserial -out "$d/server.crt" -days 2 -extfile "$d/server.ext"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/client.key" -out "$d/client.csr" \
+    -subj "/CN=stepby-mq-it-client"
   cat > "$dir/client.ext" <<'EOF'
 extendedKeyUsage=clientAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/client.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" \
-    -CAserial "$dir/ca.srl" -out "$dir/client.crt" -days 2 -extfile "$dir/client.ext"
-  openssl_cmd pkcs12 -export -out "$dir/server.p12" -inkey "$dir/server.key" -in "$dir/server.crt" \
-    -certfile "$dir/ca.crt" -name kafka-server -passout "pass:${KEYSTORE_PASSWORD}"
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/wrong-ca.key" -out "$dir/wrong-ca.crt" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-mq-it-wrong-ca')"
+  openssl_cmd x509 -req -in "$d/client.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" \
+    -CAserial "$d/ca.srl" -out "$d/client.crt" -days 2 -extfile "$d/client.ext"
+  openssl_cmd pkcs12 -export -out "$d/server.p12" -inkey "$d/server.key" -in "$d/server.crt" \
+    -certfile "$d/ca.crt" -name kafka-server -passout "pass:${KEYSTORE_PASSWORD}"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/wrong-ca.key" -out "$d/wrong-ca.crt" \
+    -days 2 -subj "/CN=stepby-mq-it-wrong-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
   # Linux runner 上容器内 Kafka 以非 root 用户运行，bind mount 保留宿主 0600 私钥权限会 EACCES。
   # 这些是仅用于临时测试 broker 的自签材料（不含任何生产密钥），统一放宽为可读。
   chmod 644 "$dir"/*.key "$dir"/*.crt "$dir"/*.p12

@@ -45,9 +45,12 @@ REDIS_PASSWORD="stepby-test-sentinel-password"
 TEST_FILTER="db::redis::tests::redis_sentinel_it_real_failover"
 FAIL_FAST_MAX_MS="${REDIS_SENTINEL_IT_FAIL_FAST_MAX_MS:-4000}"
 # 数据主/从节点向 Sentinel 与应用通告的宿主可达地址：
-# - Windows Git Bash / Docker Desktop：stepby-docker-host.localhost（宿主解析为回环 127.0.0.1/::1 访问发布端口；容器经 --add-host 解析到宿主网关）；
+# - Windows Git Bash / Docker Desktop：127.0.0.1（宿主只有回环可达发布端口，且 Windows
+#   解析器不保证把 *.localhost 解析为回环；容器内由 loopback-entrypoint 把
+#   127.0.0.1:<宿主发布端口> 转发到 host-gateway，使同一通告地址在宿主与容器两侧都可达）；
 # - Linux：自定义网络网关 IP（宿主与容器都可达；发布端口在宿主机全接口监听）。
 ANNOUNCE_HOST="${REDIS_SENTINEL_IT_ANNOUNCE_HOST:-}"
+LOOPBACK_PROXY=0
 
 IS_MSYS=0
 case "$(uname -s 2>/dev/null || true)" in
@@ -78,16 +81,27 @@ need() {
   }
 }
 
-subject_arg() {
-  if [ "$IS_MSYS" = "1" ]; then
-    printf '/%s' "$1"
-  else
-    printf '%s' "$1"
+# 传给 openssl 的文件路径：MSYS 下 openssl_cmd 关闭了路径转换（避免 -subj 的 /CN= 被改写），
+# 因此文件参数必须显式换成 Windows 风格（C:/...）；Linux 原样返回。
+winpath() {
+  if [ "$IS_MSYS" = "1" ] && command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+    return 0
   fi
+  printf '%s\n' "$1"
 }
 
 openssl_cmd() {
-  if ! openssl "$@" >/dev/null 2>"$WORK/openssl.err"; then
+  # MSYS/Git Bash 会改写形如 /CN=... 的 -subj 参数（原生 Windows openssl 收到
+  # C:/Program Files/Git/CN=...，生成空 Subject/Issuer 的证书），仅对 openssl 调用
+  # 关闭路径转换（Linux 无副作用）。
+  local rc=0
+  if [ "$IS_MSYS" = "1" ]; then
+    MSYS_NO_PATHCONV=1 openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  else
+    openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
     echo "redis_sentinel_it_ci: openssl 执行失败（详见 ${WORK}/openssl.err）" >&2
     sed 's/^/  /' "$WORK/openssl.err" >&2 || true
     return 1
@@ -117,10 +131,11 @@ resolve_announce_host() {
     return 0
   fi
   if [ "$IS_MSYS" = "1" ]; then
-    # Windows Git Bash / Docker Desktop：宿主解析 *.localhost 恒为回环（127.0.0.1/::1），
-    # 可直接访问 docker publish 的 127.0.0.1 端口，绕开 Windows 防火墙对 LAN IP 入站的拦截；
-    # 容器内则通过 --add-host <alias>:host-gateway 把同一名字解析到宿主网关。
-    printf '%s\n' "stepby-docker-host.localhost"
+    # Windows Git Bash / Docker Desktop：宿主只有回环 127.0.0.1 能访问发布端口
+    # （LAN IP 被防火墙拦截、Docker 网关在宿主侧不可路由），且 Windows 不保证把
+    # *.localhost 解析为回环，故直接通告 127.0.0.1；容器侧由 loopback-entrypoint
+    # 把 127.0.0.1:<发布端口> 转发到 host-gateway（见 up 的 LOOPBACK_PROXY）。
+    printf '%s\n' "127.0.0.1"
     return 0
   fi
   local gw
@@ -137,22 +152,31 @@ gen_certs() {
   mkdir -p "$dir"
   local san="DNS:localhost,DNS:host.docker.internal,IP:127.0.0.1,IP:${MASTER_IP},IP:${REPLICA_IP},IP:${SENTINEL1_IP},IP:${SENTINEL2_IP}"
   if printf '%s' "$ANNOUNCE_HOST" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
-    san="${san},IP:${ANNOUNCE_HOST}"
+    case ",${san}," in
+      *",IP:${ANNOUNCE_HOST},"*) ;;
+      *) san="${san},IP:${ANNOUNCE_HOST}" ;;
+    esac
   else
     san="${san},DNS:${ANNOUNCE_HOST}"
   fi
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/ca.key" -out "$dir/ca.pem" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-redis-sentinel-it-ca')"
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/server.key" -out "$dir/server.csr" \
-    -subj "$(subject_arg '/CN=host.docker.internal')"
+  local d
+  d="$(winpath "$dir")"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.pem" \
+    -days 2 -subj "/CN=stepby-redis-sentinel-it-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/server.key" -out "$d/server.csr" \
+    -subj "/CN=host.docker.internal"
   cat > "$dir/server.ext" <<EOF
 subjectAltName=${san}
-extendedKeyUsage=serverAuth
+extendedKeyUsage=serverAuth,clientAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-    -CAcreateserial -out "$dir/server.pem" -days 2 -extfile "$dir/server.ext"
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/wrong-ca.key" -out "$dir/wrong-ca.pem" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-redis-sentinel-it-wrong-ca')"
+  openssl_cmd x509 -req -in "$d/server.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
+    -CAcreateserial -out "$d/server.pem" -days 2 -extfile "$d/server.ext"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/wrong-ca.key" -out "$d/wrong-ca.pem" \
+    -days 2 -subj "/CN=stepby-redis-sentinel-it-wrong-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
   chmod 755 "$dir"
   chmod 644 "$dir"/*.key "$dir"/*.pem
 }
@@ -183,7 +207,7 @@ EOF
 }
 
 write_sentinel_conf() {
-  local file="$1" announce_ip="$2"
+  local file="$1" announce_ip="$2" announce_hostnames="${3:-yes}"
   cat > "$file" <<EOF
 port 0
 tls-port 26379
@@ -198,7 +222,7 @@ sentinel down-after-milliseconds ${SERVICE_NAME} 2000
 sentinel failover-timeout ${SERVICE_NAME} 15000
 sentinel parallel-syncs ${SERVICE_NAME} 1
 sentinel resolve-hostnames yes
-sentinel announce-hostnames yes
+sentinel announce-hostnames ${announce_hostnames}
 sentinel announce-ip ${announce_ip}
 sentinel announce-port 26379
 EOF
@@ -250,6 +274,29 @@ wait_sentinel_ready() {
   return 1
 }
 
+write_loopback_helpers() {
+  local dir="$1" p
+  cat > "$dir/loopback-entrypoint.sh" <<'EOF'
+#!/bin/sh
+# Windows Docker Desktop：把容器回环上的 Redis 通告端口转发到 host-gateway 同名端口
+# （即宿主机发布端口，映射回对应实例），使 ANNOUNCE_HOST=127.0.0.1 在宿主与容器两侧都可达。
+set -eu
+for port in ${LOOPBACK_FORWARD_PORTS:-}; do
+  nc -lk -p "$port" -e "/etc/redis/fwd-${port}.sh" &
+done
+exec "$@"
+EOF
+  for p in "$MASTER_PORT" "$REPLICA_PORT"; do
+    cat > "$dir/fwd-${p}.sh" <<EOF
+#!/bin/sh
+gw="\$(awk '\$2=="host.docker.internal" && \$1 ~ /^[0-9]+\\./ {print \$1; exit}' /etc/hosts)"
+[ -n "\$gw" ] || exit 1
+exec nc "\$gw" ${p}
+EOF
+  done
+  chmod 755 "$dir/loopback-entrypoint.sh" "$dir"/fwd-*.sh
+}
+
 up() {
   need docker
   need openssl
@@ -258,13 +305,21 @@ up() {
   mkdir -p "$WORK/config"
   docker network create --driver bridge --subnet "$SUBNET" "$NET" >/dev/null
   ANNOUNCE_HOST="$(resolve_announce_host)"
-  echo "redis_sentinel_it_ci: announce=${ANNOUNCE_HOST} subnet=${SUBNET}（配置目录 ${WORK}/config）"
+  if [ "$IS_MSYS" = "1" ] && [ "$ANNOUNCE_HOST" = "127.0.0.1" ]; then
+    LOOPBACK_PROXY=1
+  fi
+  echo "redis_sentinel_it_ci: announce=${ANNOUNCE_HOST} loopback_proxy=${LOOPBACK_PROXY} subnet=${SUBNET}（配置目录 ${WORK}/config）"
   gen_certs "$WORK/config"
 
   write_redis_conf "$WORK/config/master.conf" "$MASTER_PORT" "0"
   write_redis_conf "$WORK/config/replica.conf" "$REPLICA_PORT" "1"
-  write_sentinel_conf "$WORK/config/sentinel1.conf" "$SENTINEL1_IP"
-  write_sentinel_conf "$WORK/config/sentinel2.conf" "$SENTINEL2_IP"
+  local sentinel_hostnames="yes"
+  if [ "$LOOPBACK_PROXY" = "1" ]; then
+    sentinel_hostnames="no"
+    write_loopback_helpers "$WORK/config"
+  fi
+  write_sentinel_conf "$WORK/config/sentinel1.conf" "$SENTINEL1_IP" "$sentinel_hostnames"
+  write_sentinel_conf "$WORK/config/sentinel2.conf" "$SENTINEL2_IP" "$sentinel_hostnames"
   chmod 755 "$WORK" "$WORK/config"
   chmod 644 "$WORK/config"/*.conf "$WORK/config"/*.pem "$WORK/config"/*.key
 
@@ -275,23 +330,31 @@ up() {
     add_hosts+=(--add-host "${ANNOUNCE_HOST}:host-gateway")
   fi
 
+  local proxy_args=() fwd_master=() fwd_replica=() fwd_sentinel=()
+  if [ "$LOOPBACK_PROXY" = "1" ]; then
+    proxy_args=(--entrypoint /etc/redis/loopback-entrypoint.sh)
+    fwd_master=(-e "LOOPBACK_FORWARD_PORTS=${REPLICA_PORT}")
+    fwd_replica=(-e "LOOPBACK_FORWARD_PORTS=${MASTER_PORT}")
+    fwd_sentinel=(-e "LOOPBACK_FORWARD_PORTS=${MASTER_PORT} ${REPLICA_PORT}")
+  fi
+
   docker run -d --rm --name "$MASTER_NAME" --network "$NET" --ip "$MASTER_IP" \
-    "${add_hosts[@]}" \
+    "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_master[@]}" \
     -p "${MASTER_PORT}:6379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/master.conf >/dev/null
   docker run -d --rm --name "$REPLICA_NAME" --network "$NET" --ip "$REPLICA_IP" \
-    "${add_hosts[@]}" \
+    "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_replica[@]}" \
     -p "${REPLICA_PORT}:6379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/replica.conf >/dev/null
   docker run -d --rm --name "$SENTINEL1_NAME" --network "$NET" --ip "$SENTINEL1_IP" \
-    "${add_hosts[@]}" \
+    "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_sentinel[@]}" \
     -p "${SENTINEL1_PORT}:26379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/sentinel1.conf --sentinel >/dev/null
   docker run -d --rm --name "$SENTINEL2_NAME" --network "$NET" --ip "$SENTINEL2_IP" \
-    "${add_hosts[@]}" \
+    "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_sentinel[@]}" \
     -p "${SENTINEL2_PORT}:26379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/sentinel2.conf --sentinel >/dev/null

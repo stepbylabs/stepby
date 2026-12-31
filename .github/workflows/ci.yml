@@ -17,6 +17,7 @@
 #   mq-integration  —— 真实 MQ broker 容器联调：RabbitMQ / NATS JetStream / Kafka TLS+SASL（b690）
 #   redis-integration—— 真实 Redis TLS/mTLS 容器联调：正向 3 场景 + 负向 6 场景细粒度启动诊断（b691）
 #                       + 真实 Redis Sentinel TLS 多主机故障切换与既有连接透明恢复（b692）
+#                       + 真实 Redis Cluster TLS 3 主 3 从分片路由/跨槽管道/SCAN 扇出/FAILOVER（b693）
 #   release-gate    —— 汇总全部阻断 job 结果，给分支保护单一 required check
 #
 # 注意：
@@ -1331,7 +1332,7 @@ jobs:
   # 主机名不符 / 缺客户端证书 / 错口令 / 端口拒绝连接），负向同时断言稳定诊断码与 fail-fast 时延。
   # 使用真实容器与真实 TLS 握手，不 mock；仅使用脚本内测试环境临时凭据。
   redis-integration:
-    name: Redis TLS + Sentinel integration (TLS / mTLS / startup diagnostics / failover)
+    name: Redis TLS + Sentinel + Cluster integration (TLS / mTLS / diagnostics / failover / sharding)
     needs: [prepare, frontend-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1380,6 +1381,9 @@ jobs:
 
       - name: Run real Redis Sentinel TLS failover integration (multi-host / transparent refresh)
         run: bash scripts/redis_sentinel_it_ci.sh run
+
+      - name: Run real Redis Cluster TLS sharded integration (3 masters / 3 replicas / failover)
+        run: bash scripts/redis_cluster_it_ci.sh run
 
   # ==================== 发布闸（分支保护单一 required check） ====================
   # security 为显式软失败（cargo-audit/pnpm audit 只做趋势，不阻断合并），故不列入阻断 needs。

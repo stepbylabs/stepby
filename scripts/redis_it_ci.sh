@@ -67,16 +67,27 @@ need() {
   }
 }
 
-subject_arg() {
-  if [ "$IS_MSYS" = "1" ]; then
-    printf '/%s' "$1"
-  else
-    printf '%s' "$1"
+# 传给 openssl 的文件路径：MSYS 下 openssl_cmd 关闭了路径转换（避免 -subj 的 /CN= 被改写），
+# 因此文件参数必须显式换成 Windows 风格（C:/...）；Linux 原样返回。
+winpath() {
+  if [ "$IS_MSYS" = "1" ] && command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+    return 0
   fi
+  printf '%s\n' "$1"
 }
 
 openssl_cmd() {
-  if ! openssl "$@" >/dev/null 2>"$WORK/openssl.err"; then
+  # MSYS/Git Bash 会改写形如 /CN=... 的 -subj 参数（子进程收到 C:/Program Files/Git/CN=...）；
+  # 旧写法 `//CN=...` 在本机 OpenSSL 3.5 下会产出空 Subject/Issuer 的非合规证书。
+  # 这里仅对 openssl 调用关闭路径转换并显式传 Windows 风格文件路径（Linux 无副作用）。
+  local rc=0
+  if [ "$IS_MSYS" = "1" ]; then
+    MSYS_NO_PATHCONV=1 openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  else
+    openssl "$@" >/dev/null 2>"$WORK/openssl.err" || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
     echo "redis_it_ci: openssl 执行失败（详见 ${WORK}/openssl.err）" >&2
     sed 's/^/  /' "$WORK/openssl.err" >&2 || true
     return 1
@@ -102,39 +113,45 @@ exit_guard() {
 gen_certs() {
   local dir="$1"
   mkdir -p "$dir"
+  local d
+  d="$(winpath "$dir")"
   # 服务端证书 SAN 同时覆盖 DNS:localhost 与 IP:127.0.0.1，供普通 TLS 与 mTLS 正向使用。
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/ca.key" -out "$dir/ca.pem" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-redis-it-ca')"
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/server.key" -out "$dir/server.csr" \
-    -subj "$(subject_arg '/CN=localhost')"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.pem" \
+    -days 2 -subj "/CN=stepby-redis-it-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/server.key" -out "$d/server.csr" \
+    -subj "/CN=localhost"
   cat > "$dir/server.ext" <<'EOF'
 subjectAltName=DNS:localhost,IP:127.0.0.1
 extendedKeyUsage=serverAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-    -CAcreateserial -out "$dir/server.pem" -days 2 -extfile "$dir/server.ext"
+  openssl_cmd x509 -req -in "$d/server.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
+    -CAcreateserial -out "$d/server.pem" -days 2 -extfile "$d/server.ext"
 
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/client.key" -out "$dir/client.csr" \
-    -subj "$(subject_arg '/CN=stepby-redis-it-client')"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/client.key" -out "$d/client.csr" \
+    -subj "/CN=stepby-redis-it-client"
   cat > "$dir/client.ext" <<'EOF'
 extendedKeyUsage=clientAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/client.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-    -CAserial "$dir/ca.srl" -out "$dir/client.pem" -days 2 -extfile "$dir/client.ext"
+  openssl_cmd x509 -req -in "$d/client.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
+    -CAserial "$d/ca.srl" -out "$d/client.pem" -days 2 -extfile "$d/client.ext"
 
   # 错主机名证书：只签 DNS:localhost（容器就绪探针用 localhost 可连），
   # 测试用 127.0.0.1 连接即触发 hostname mismatch（差分只变连接主机名）。
-  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$dir/badhost.key" -out "$dir/badhost.csr" \
-    -subj "$(subject_arg '/CN=localhost')"
+  openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/badhost.key" -out "$d/badhost.csr" \
+    -subj "/CN=localhost"
   cat > "$dir/badhost.ext" <<'EOF'
 subjectAltName=DNS:localhost
 extendedKeyUsage=serverAuth
 EOF
-  openssl_cmd x509 -req -in "$dir/badhost.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-    -CAserial "$dir/ca.srl" -out "$dir/badhost.pem" -days 2 -extfile "$dir/badhost.ext"
+  openssl_cmd x509 -req -in "$d/badhost.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
+    -CAserial "$d/ca.srl" -out "$d/badhost.pem" -days 2 -extfile "$d/badhost.ext"
 
-  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$dir/wrong-ca.key" -out "$dir/wrong-ca.pem" \
-    -days 2 -subj "$(subject_arg '/CN=stepby-redis-it-wrong-ca')"
+  openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/wrong-ca.key" -out "$d/wrong-ca.pem" \
+    -days 2 -subj "/CN=stepby-redis-it-wrong-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign"
   # 仅临时测试 broker 的自签材料（不含任何生产密钥）；Linux 容器内 redis 用户需可读。
   chmod 755 "$dir"
   chmod 644 "$dir"/*.key "$dir"/*.pem
