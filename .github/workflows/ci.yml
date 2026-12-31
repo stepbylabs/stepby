@@ -266,6 +266,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # b694（E1 远端 CI 首跑实证）：构建必须先于类型门禁。unplugin-auto-import /
+      # unplugin-vue-components 的 dts 产物（auto-imports.d.ts / components.d.ts）被
+      # .gitignore 忽略且 tsconfig.json include——全新克隆上不存在 ⇒ vue-tsc 对 118 个文件
+      # 报 398 条 TS2339 假回归（"Property 'ref' does not exist on type ..." 等）。vite build
+      # （dts:true）会生成这两份声明文件；构建可先于类型检查运行（vite 不做类型检查）。
+      - name: Build (production)
+        run: npm run build:prod
+
       # vue-tsc 活性 + 逐文件棘轮门禁：先用已知必错探针证明类型面活着，再对账错误条数只许降；
       # 不再裸跑 `npx vue-tsc --noEmit`（遮蔽回归时它会静静报 0 错）。
       - name: Type check gate selftest (vue-tsc activity + ratchet)
@@ -287,9 +295,6 @@ jobs:
 
       - name: Test
         run: npm run test:run
-
-      - name: Build (production)
-        run: npm run build:prod
 
       # 性能预算门禁（R102-PERF-011/012）：产物体积超 perf-budget.json 预算即失败；
       # 报告（dist/perf-budget-report.json）作为 artifact 留存，按时间序列观察体积趋势（BUNDLE-004）。
@@ -322,19 +327,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # b694（E1 远端 CI 首跑实证）：根仓必须先检出。actions/checkout 默认 clean:true 会执行
+      # `git clean -ffdx`；若先检子仓再检出根仓到 $GITHUB_WORKSPACE，根仓 checkout 会把
+      # stepby-axum/ 下刚检出的 compose 文件整个清掉（gitlink 目录只剩空壳），下一步恒报
+      # `stepby-axum/docker-compose.yml: no such file or directory`。顺序固定为 root → 子仓。
+      - name: Checkout (root)
+        uses: actions/checkout@v4
+
+      # b287：root 仓必须 checkout 到 $GITHUB_WORKSPACE 根（与其它 job 一致），
+      # 不能放进 root/ 子目录——否则 `stepby-axum/docker-compose*.yml` 会解析到 root/ 下的空 gitlink。
       - name: Checkout stepby-axum (compose files)
         uses: actions/checkout@v4
         with:
           repository: stepbylabs/stepby-axum
           ref: ${{ needs.prepare.outputs.axum }}
           path: stepby-axum
-
-      # b287：root 仓必须 checkout 到 $GITHUB_WORKSPACE 根（与其它 job 一致），
-      # 不能放进 root/ 子目录——否则下一步 working-directory=root 时，
-      # `stepby-axum/docker-compose*.yml` 会解析到 root/ 下的空 gitlink
-      # （axum 实际 checkout 在 $GITHUB_WORKSPACE/stepby-axum），docker compose 恒红。
-      - name: Checkout (root)
-        uses: actions/checkout@v4
 
       - name: Validate docker-compose files
         env:
@@ -1243,15 +1250,23 @@ jobs:
             exit 1
           fi
           echo "--- /captchaImage OK（local 档验证码链路）---"
-          # /login 端点可达（验证码默认开启，错误验证码也应返回带 msg 的 JSON——证明主链路通）
+          # /login 端点可达（验证码默认开启，错误验证码返回 HTTP 400 + 带 msg 的 JSON——证明主链路通）。
+          # b694（E1 首跑实证）：不能用 `curl -f` 探测它——业务拒绝本身就是 4xx，-f 会把「带 msg 的 400」
+          # 当成传输失败（curl exit 22）直接判红。改为显式接受 200/400 两种状态，再断言响应体含 msg。
           CAP=$(curl -fsS http://127.0.0.1:8080/captchaImage)
           UUID=$(echo "$CAP" | grep -oP '"uuid":"\K[^"]+')
-          LOGIN=$(curl -fsS -X POST http://127.0.0.1:8080/login -H 'Content-Type: application/json' \
+          LOGIN_BODY=$(mktemp)
+          LOGIN_CODE=$(curl -sS -o "$LOGIN_BODY" -w '%{http_code}' -X POST http://127.0.0.1:8080/login \
+            -H 'Content-Type: application/json' \
             -d "{\"username\":\"admin\",\"password\":\"admin123\",\"uuid\":\"$UUID\",\"code\":\"0000\"}") \
-            || { echo "::error::/login 请求失败"; tail -40 cold.log; exit 1; }
-          echo "$LOGIN" | grep -q '"msg"' \
-            || { echo "::error::/login 未返回带 msg 的 JSON（主链路不通）"; tail -40 cold.log; exit 1; }
-          echo "--- /login reachable ---"
+            || { echo "::error::/login 请求失败（curl 非 0 退出）"; tail -40 cold.log; exit 1; }
+          case "$LOGIN_CODE" in
+            200|400) ;;
+            *) echo "::error::/login 返回非预期状态码 $LOGIN_CODE（预期 200 或业务拒绝 400）"; cat "$LOGIN_BODY"; tail -40 cold.log; exit 1 ;;
+          esac
+          grep -q '"msg"' "$LOGIN_BODY" \
+            || { echo "::error::/login 未返回带 msg 的 JSON（主链路不通，HTTP $LOGIN_CODE）"; cat "$LOGIN_BODY"; tail -40 cold.log; exit 1; }
+          echo "--- /login reachable (HTTP $LOGIN_CODE, msg JSON) ---"
           # 零配置自建断言：data/secret.key 已生成（JWT 密钥引导）
           test -f "$RUN_DIR/data/secret.key" || { echo "::error::data/secret.key 未生成"; tail -40 cold.log; exit 1; }
           echo "--- data/secret.key OK（零配置引导）---"

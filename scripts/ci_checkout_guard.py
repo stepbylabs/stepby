@@ -29,6 +29,9 @@
    这三把零容忍门禁在 CI 全程缺席（CI 绿但真实 crate 一个文件没扫）。L5 要求
    ci.yml 的 run 块出现这三把本体的**非 selftest**调用；合成双向自检覆盖
    "缺任一本体须红 / 三把齐全不误报"。
+6. L11（b694）checkout 顺序：同一 job 内根仓 checkout（无 path）必须先于任何带 path 的
+   子仓 checkout——actions/checkout 默认 clean 会把先检出的子仓目录清空（compose-config
+   首跑原形）。合成双向自检覆盖"先子后根须红 / 根在前须绿"。
 
 用法：
     python scripts/ci_checkout_guard.py             # 本体（真树 ci.yml）
@@ -93,6 +96,7 @@ def scan_workflow(text: str) -> list[str]:
         # checkout path 集合：每个 uses: actions/checkout@ 的 step 块里找 path:
         checkout_paths: set[str] = set()
         checkout_positions = [m.start() for m in CHECKOUT_RE.finditer(body)]
+        ordered_checkouts: list[tuple[str, str]] = []
         for pos in checkout_positions:
             # 从该 uses 行往后找同 step（下一个 `      - name:` 之前）的 path:
             tail = body[pos:]
@@ -101,6 +105,28 @@ def scan_workflow(text: str) -> list[str]:
             m = PATH_RE.search(step_text)
             if m:
                 checkout_paths.add(m.group(1).strip("/"))
+                ordered_checkouts.append(("sub", m.group(1).strip("/")))
+            elif re.search(r"^\s*path:\s*\S+", step_text, re.M):
+                # 动态 path（`path: ${{ matrix.path }}`）：静态判不出落点，按子仓保守处理
+                ordered_checkouts.append(("sub", "<dynamic>"))
+            else:
+                ordered_checkouts.append(("root", ""))
+
+        # L11（b694，E1 远端 CI 首跑实证）：checkout 顺序——根仓 checkout（无 path）必须先于
+        # 任何带 path 的子仓 checkout。actions/checkout 默认 clean:true 会 `git clean -ffdx`
+        # 清工作区：先检子仓到 stepby-x/、再 checkout 根仓到 $GITHUB_WORKSPACE，后者的 clean
+        # 会把刚检出的 stepby-x/ 内容整个清掉（gitlink 目录只剩空壳），后续步骤恒报
+        # `stepby-axum/docker-compose.yml: no such file or directory`（compose-config 首跑原形）。
+        seen_sub: str | None = None
+        for kind, p in ordered_checkouts:
+            if kind == "sub" and seen_sub is None:
+                seen_sub = p
+            elif kind == "root" and seen_sub is not None:
+                problems.append(
+                    f"job '{job}' 的 checkout 顺序错位（L11）：先检出子仓 `{seen_sub}` 后又 checkout "
+                    f"根仓（无 path）——actions/checkout 默认 clean 会把先检出的子仓目录清空；根仓必须排最前"
+                )
+                break
 
         # b275 AI-2：采集面从"run: | 块"扩到整个 job body。
         # 需纳入的三种真实形态：
@@ -591,9 +617,54 @@ def selftest() -> int:
         run: |
           docker compose -f stepby-axum/docker-compose.yml config --quiet
 """
-    # 修复后：root checkout 到根（无 path）、无 working-directory ⇒ 裸路径解析到根部 checkout，合法。
-    good_wd_alignment = bad_wd_alignment.replace("        with:\n          path: root\n", "").replace(
-        "        working-directory: root\n", ""
+    # 修复后（b694 起含 L11 顺序修正：根仓在最前）：root checkout 到根（无 path）、无
+    # working-directory ⇒ 裸路径解析到根部 checkout，合法。
+    good_wd_alignment = """jobs:
+  compose:
+    steps:
+      - name: Checkout root
+        uses: actions/checkout@v4
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+      - name: Validate
+        run: |
+          docker compose -f stepby-axum/docker-compose.yml config --quiet
+"""
+
+    # b694 L11：checkout 顺序——首跑原形（先子仓 axum、后根仓）必须被抓；根仓在前必须放行。
+    bad_checkout_order = """jobs:
+  compose:
+    steps:
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+      - name: Checkout root
+        uses: actions/checkout@v4
+      - name: Validate
+        run: docker compose -f stepby-axum/docker-compose.yml config --quiet
+"""
+    good_checkout_order = bad_checkout_order.replace(
+        """      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+      - name: Checkout root
+        uses: actions/checkout@v4
+""",
+        """      - name: Checkout root
+        uses: actions/checkout@v4
+      - name: Checkout axum
+        uses: actions/checkout@v4
+        with:
+          repository: stepbylabs/stepby-axum
+          path: stepby-axum
+""",
     )
 
     # L5（b295）合成双向：三把本体齐全须绿；缺任一 / 只有 selftest / 参数被换掉须红。
@@ -808,6 +879,10 @@ jobs:
         errs.append("b287 L4：working-directory 层级错位（root/ + 顶层裸路径引用 axum）逃逸未被抓")
     if scan_workflow(good_wd_alignment):
         errs.append("b287 L4：修复后形态（root checkout 到根、无 working-directory）被误报")
+    if not any("L11" in p and "顺序错位" in p for p in scan_workflow(bad_checkout_order)):
+        errs.append("b694 L11：先子仓后根仓的 checkout 顺序（首跑原形）未被抓")
+    if scan_workflow(good_checkout_order):
+        errs.append(f"b694 L11：根仓在前的合法顺序被误报：{scan_workflow(good_checkout_order)[:1]}")
     if scan_workflow(neither):
         errs.append("不引用子仓的 job 被误报")
     # L5 双向

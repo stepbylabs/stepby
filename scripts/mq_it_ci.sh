@@ -267,16 +267,18 @@ up() {
   host_certs="$(host_path "$WORK/certs")"
 
   echo "mq_it_ci: 启动 RabbitMQ (127.0.0.1:${RABBIT_PORT}) / NATS JetStream (127.0.0.1:${NATS_PORT}) / Kafka (127.0.0.1:${KAFKA_PLAINTEXT_PORT}..${KAFKA_SASL_SSL_PORT})"
-  docker run -d --rm --name "$RABBIT_NAME" \
+  # b694（redis_*_it_ci.sh 同族加固）：不带 --rm——broker 异常退出时 wait_* 失败分支的
+  # `docker logs` 才能拿到根因；生命周期统一交给 cleanup()（run/up 模式都有 trap exit_guard 兜底）。
+  docker run -d --name "$RABBIT_NAME" \
     -p "127.0.0.1:${RABBIT_PORT}:5672" \
     "$RABBIT_IMAGE" >/dev/null
-  docker run -d --rm --name "$NATS_NAME" \
+  docker run -d --name "$NATS_NAME" \
     -p "127.0.0.1:${NATS_PORT}:4222" \
     -p "127.0.0.1:${NATS_MONITOR_PORT}:8222" \
     "$NATS_IMAGE" -js -m 8222 >/dev/null
   docker volume rm -f "$KAFKA_VOLUME" >/dev/null 2>&1 || true
   docker volume create "$KAFKA_VOLUME" >/dev/null
-  docker run -d --rm --name "$KAFKA_NAME" \
+  docker run -d --name "$KAFKA_NAME" \
     -p "127.0.0.1:${KAFKA_PLAINTEXT_PORT}:${KAFKA_PLAINTEXT_PORT}" \
     -p "127.0.0.1:${KAFKA_SSL_PORT}:${KAFKA_SSL_PORT}" \
     -p "127.0.0.1:${KAFKA_SASL_PLAINTEXT_PORT}:${KAFKA_SASL_PLAINTEXT_PORT}" \
@@ -342,6 +344,17 @@ run_tests() {
     echo "mq_it_ci: 缺少证书（$WORK/certs），请先执行 mq_it_ci.sh up 或 run" >&2
     exit 1
   }
+
+  # b694（E1 远端 CI 首跑实证）：Ubuntu 26.04 的 GCC 15 默认 -std=gnu23，把 K&R 空括号
+  # 函数声明当作 `(void)` 参数表 ⇒ vendored cyrus-sasl（sasl2-sys 0.1.22）md5.c 报
+  # "too many arguments to function 'MD5_memset'; expected 0, have 3"，mq-kafka 编译失败。
+  # 非 MSYS（Linux/CI）固定 -std=gnu17 规避；Windows 侧用 MSVC（cl 不认该旗标）不加。
+  if [ "$IS_MSYS" != "1" ]; then
+    case " ${CFLAGS:-} " in
+      *" -std=gnu17 "*) ;;
+      *) export CFLAGS="${CFLAGS:+$CFLAGS }-std=gnu17" ;;
+    esac
+  fi
 
   # 1) RabbitMQ + Kafka PLAINTEXT + NATS JetStream（一条过滤跑三驱动，跳过负向测试）
   unset_kafka_env

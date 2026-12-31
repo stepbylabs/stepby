@@ -140,7 +140,11 @@
     "stepby-axum/src/repository/sys_role.rs::find_active_by_id_conn",
     "stepby-axum/src/repository/sys_role.rs::find_active_by_ids_conn",
     "stepby-axum/src/repository/sys_task.rs::find_finished_by_type_before",
-    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn"
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn",
+    "_doc: 'b694：R1 三条候选的定性（均无跨租户数据面，登记而非改码）——本人站内信收件箱两条 + 平台级 MQ outbox 聚合计数一条，逐条理由见 notes-b694'",
+    "stepby-axum/src/repository/sys_msg_send_log.rs::find_my_site_page",
+    "stepby-axum/src/repository/sys_msg_send_log.rs::count_my_site_unread",
+    "stepby-axum/src/service/mq_admin_service.rs::counters"
   ],
   "writes": [
     "_doc: 'file::函数名'，命中即跳过 R2 候选",
@@ -199,7 +203,9 @@
     "_doc: '批一百四十九（2026-11-02）：`uk_op_recording_step_seq ON sys_op_recording_step (recording_id, seq)` 未含 tenant_id ⇒ R5 high。定性同 `sys_flow_task.(sql)` 那一类：`recording_id` 是父表 `sys_op_recording` 的**全局主键**（SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` / PG `BIGSERIAL PRIMARY KEY` / MySQL `AUTO_INCREMENT PRIMARY KEY`，三方言逐条读迁移第 101/121/137 行确认），跨租户结构上不可能重复 ⇒ 唯一域里再放 tenant_id 不增加任何保证，只把索引变宽。这条索引约束的语义是「同一录制内序号唯一」（迁移注释原话：回放顺序是判据，不是展示），与「两个租户各有自己的 seq=1」不冲突——它们本就是不同的 recording_id'",
     "sys_op_recording_step.(sql)",
     "_doc: 'b175（N-172-A 收口）：`uk_op_recording_run_active ON sys_op_recording_run (recording_id) WHERE status=\\'running\\'`（MySQL 为生成列 `active_recording_id`）未含 tenant_id ⇒ R5 high。定性同 `sys_op_recording_step.(sql)` 那一类：`recording_id` 是父表 `sys_op_recording` 的**全局主键**（三方言 PRIMARY KEY 逐条可查），跨租户结构上不可能重复；而运行行的 tenant_id 是**发起者**租户（平台 tenant_id=0 / 租户 T 都可能对同一录制发起），把 tenant 放进唯一域会让「平台 running 行 + 租户 running 行」同时合法 ⇒ N-172-A 要消除的双跑缺陷原样复活。索引语义是「同一录制至多一条 running」，与租户维度正交；租户可见性由 `start()` 的 `recorder.detail(…, tenant_scope)` 与 run 详情/列表的读侧谓词闭合，唯一域里再放 tenant_id 不增加任何保证，只把索引变宽'",
-    "sys_op_recording_run.(sql)"
+    "sys_op_recording_run.(sql)",
+    "_doc: 'b694：`uk_sys_event_outbox_event_id ON sys_event_outbox(event_id)`——event_id 由 `Uuid::new_v4().to_string()` 生成（mq_service.rs:459），是全局事件幂等键（下游按 event_id 去重），唯一域必须跨租户全局唯一；放进 tenant_id 会让同一事件 id 跨租户重复合法，破坏幂等契约。理由见 notes-b694'",
+    "sys_event_outbox.(sql)"
   ],
   "callSites": [
     "_doc: 'R9 调用点复核锁白名单，键 = \"<calleeFile>::<calleeFn> => <callerFile>::<callerFn>\"，命中即跳过 R9 候选；理由见 notes-R9。R9 是 R1 函数级白名单的补偿规则：新增调用点 = 新键 = CI 门禁失败。'",
@@ -319,7 +325,12 @@
     "stepby-axum/src/repository/sys_dict_type.rs::find_active_by_id_conn => stepby-axum/src/repository/sys_dict_type.rs::find_active_by_id",
     "stepby-axum/src/repository/sys_dict_type.rs::find_active_by_ids_conn => stepby-axum/src/repository/sys_dict_type.rs::find_active_by_ids",
     "stepby-axum/src/repository/sys_notice.rs::find_by_ids_conn => stepby-axum/src/repository/sys_notice.rs::find_by_ids",
-    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user"
+    "stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user_conn => stepby-axum/src/repository/sys_report_board.rs::find_by_id_and_user",
+    "_doc: 'b694：R9 四条新调用点（与 notes-b694 同批）——两条类 A（my_message_page / my_message_unread_count 的 user_id 来自 handler 的 Operator::user_id()，本人主体键），两条类 D（counters 的 probe_mq / metric_value：公开 /health 探针与平台级告警指标评估，均无租户上下文）'",
+    "stepby-axum/src/repository/sys_msg_send_log.rs::find_my_site_page => stepby-axum/src/service/sys_msg_service.rs::my_message_page",
+    "stepby-axum/src/repository/sys_msg_send_log.rs::count_my_site_unread => stepby-axum/src/service/sys_msg_service.rs::my_message_unread_count",
+    "stepby-axum/src/service/mq_admin_service.rs::counters => stepby-axum/src/handler/health_probes.rs::probe_mq",
+    "stepby-axum/src/service/mq_admin_service.rs::counters => stepby-axum/src/service/sys_alert_service.rs::metric_value"
   ],
   "roleKeyAdmin": [
     "_doc: 'file(相对仓库根)'，命中即跳过 R8.6 候选；仅限『数据级 role_key 引用』（如流程审批策略默认审批人），不得用于放行提权短路判定"
@@ -409,7 +420,8 @@
     "  · sys_report_board.rs::find_by_id_and_user_conn（b469 新增）：按 user_id（当前登录用户）过滤，与既有 find_by_id_and_user / delete_by_id_and_user 同一口径，语义即「我的看板」——看板 v1 设计为**仅本人可见**（服务层注释首行即「CRUD 仅本人」），handler 传入的 user_id 来自 Operator 本人。与 sys_pat.rs::find_page_by_user 同族：user_id 全局唯一且一个用户只属于一个租户 ⇒ 等价收敛，不是放宽。",
     "  · R9 类 A（b469 新增）：`sys_report_board.rs::find_by_id_and_user_conn` 的三个调用点（create / update / delete）全部位于 `sys_report_board_service`，传入的 user_id 都是**当前登录用户本人**（handler 从 Operator 取）。看板 v1 语义即「我的看板」，主体键 = 登录用户 ⇒ 与租户隔离等价收敛。create/update 用它读 after 快照，delete 用它读 before 快照（删完就查不到，必须删前取）。",
     "notes-b652（2026-12-20 全量租户门禁复评）：此前静态审计矩阵漏跑 `node scripts/tenant-audit.mjs --full --gate`，b632–b651 新引入的 15 条 R1 查询候选与 7 条 R2 写入候选未定性，且 b585 重构后 `compact_seq` / `recount_steps` 两条旧函数与两条 R9 调用点白名单已腐化（R10=4）。逐条回码复核结论：① R1 共 15 条全部为类 2（管理面按主键/主键集取行，调用方已用 `tenant_allowed` / 事务内租户闸门收窄；`_conn` 变体与既有同函数非连接版同一口径，SQL 侧不额外过滤是为了让“不存在”与“跨租户”在服务层可区分，防止把 403 折成静默跳过）与1 条类 C 后台保留期清理（`sys_task::find_finished_by_type_before` 只供 scheduler 每日清理异步导出/导入产物使用，取回的 `task_id`/`tenant_id` 仅用于按租户目录删除磁盘产物，随后由同一轮 `delete_finished_older_than` 按相同时间/终态判据清理，不向客户端返回行数据）。② R2 共 7 条：`sys_config.rs::hardcoded0` 是平台默认层 `upsert_platform_row` 的显式 `tenant_id = 0`，与既有`sys_config_service.rs::hardcoded0` 同源；SCIM put/patch/delete 三条先经 `find_active` 的 `tenant_allowed(self.tenant_id, u.tenant_id)`过滤再按主键快照 CAS 更新，只写业务列与审计列、不新建行也不改归属；自助 `update_profile` / `update_avatar` 与登录期`upgrade_password_hash` 只按当前登录用户主键更新既有行（handler 传入会话用户 ID），写模型走显式列差量，不触碰 `tenant_id`。③ R10/R9 腐化项已删除，保留 `steps_of` 及 b585 的新事务实现说明。④ 以上均为登记而非放松代码守卫：门禁仍会拦截任何新增未登记候选；同时本轮把 `tenant --full --gate` 纳入每批静态审计矩阵，并重生成权威基线。",
-    "notes-b652-R9（同文件连接版自包装）：五条 `*_conn => 非 conn` 调用点都是同一仓储类内的薄包装（`self.find_active_by_id_conn(self.base.db(), ...)`），自身不新增授权判断；真实调用点由 R9 分别对非 conn 版与 conn 版独立复核（两者都登记在 queries 白名单并各自接受调用点检查），故登记而非改码。"
+    "notes-b652-R9（同文件连接版自包装）：五条 `*_conn => 非 conn` 调用点都是同一仓储类内的薄包装（`self.find_active_by_id_conn(self.base.db(), ...)`），自身不新增授权判断；真实调用点由 R9 分别对非 conn 版与 conn 版独立复核（两者都登记在 queries 白名单并各自接受调用点检查），故登记而非改码。",
+    "notes-b694（2026-12-31 E1 远端 CI 首跑暴露：租户审计基线自 2026-12-19 未刷新，b677/b684 新增代码带来 4 条非 info 候选）：逐条回码复核，均无跨租户数据面，登记而非改码：① `sys_msg_send_log.rs::find_my_site_page` / `count_my_site_unread`：本人站内信收件箱（`my_site_message_condition(user_id)` 按 `to_addr = 登录用户 ID` + `site` 渠道 + `status='0'` 精确收窄），`user_id` 来自 handler 的 `Operator::user_id()`（本人），user_id 是全局唯一主键、一个用户只属于一个租户 ⇒ 等价于租户隔离收敛；`sys_msg_send_log.tenant_id` 是**发送方模板**的租户（平台模板向租户用户发站内信时为 0），按它过滤会把平台发的站内信挡在收件箱外 ⇒ 不能加 tenant 过滤；② `mq_admin_service.rs::counters`：跨租户全量 outbox 聚合计数（平台级队列积压观测）。三个调用方：`overview`（入口 `ensure_platform_operator` 平台专属）、`sys_alert_service::evaluate_metric`（`sys_alert_rule` 无 tenant_id 列，告警规则天然平台级）、`health_probes::probe_mq`（公开 `/health` 探针仅回数字，无行数据）；③ `sys_event_outbox.(sql)`（R5）：`uk_sys_event_outbox_event_id ON sys_event_outbox(event_id)`，event_id 由 `Uuid::new_v4().to_string()` 生成（mq_service.rs:459），是全局事件幂等键（下游按 event_id 去重），唯一域必须跨租户全局唯一，放进 tenant_id 会让同一事件 id 跨租户重复合法，破坏幂等契约。基线报告已随 `node scripts/tenant-audit.mjs --full` 重生成。"
   ],
   "generatedAt": "2026-12-20T00:00:00Z"
 }

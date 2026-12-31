@@ -189,21 +189,23 @@ up() {
   host_certs="$(host_path "$WORK/certs")"
 
   echo "redis_it_ci: 启动 Redis TLS (127.0.0.1:${TLS_PORT}) / mTLS (${MTLS_PORT}) / badhost (${BADHOST_PORT})"
-  docker run -d --rm --name "$TLS_NAME" \
+  # b694（sentinel/cluster 脚本同族加固）：不带 --rm——容器异常退出时 wait_redis_tls 的
+  # `docker logs` 才能拿到根因；生命周期统一交给 cleanup()（run/up 模式都有 trap exit_guard 兜底）。
+  docker run -d --name "$TLS_NAME" \
     -p "127.0.0.1:${TLS_PORT}:6379" \
     -v "${host_certs}:/tls:ro" \
     "$REDIS_IMAGE" redis-server --port 0 --tls-port 6379 \
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key \
     --tls-ca-cert-file /tls/ca.pem --tls-auth-clients no \
     --requirepass "$REDIS_PASSWORD" --save '' --appendonly no >/dev/null
-  docker run -d --rm --name "$MTLS_NAME" \
+  docker run -d --name "$MTLS_NAME" \
     -p "127.0.0.1:${MTLS_PORT}:6379" \
     -v "${host_certs}:/tls:ro" \
     "$REDIS_IMAGE" redis-server --port 0 --tls-port 6379 \
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key \
     --tls-ca-cert-file /tls/ca.pem --tls-auth-clients yes \
     --requirepass "$REDIS_PASSWORD" --save '' --appendonly no >/dev/null
-  docker run -d --rm --name "$BADHOST_NAME" \
+  docker run -d --name "$BADHOST_NAME" \
     -p "127.0.0.1:${BADHOST_PORT}:6379" \
     -v "${host_certs}:/tls:ro" \
     "$REDIS_IMAGE" redis-server --port 0 --tls-port 6379 \

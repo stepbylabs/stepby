@@ -231,6 +231,40 @@ def gone_is_explained(gone: list[str], archived: set[str] | None) -> bool:
     return bool(gone) and archived is not None and all(s in archived for s in gone)
 
 
+def empty_dangling_verdict(
+    base_total: int, gone_total: int, gone_unexplained: int, any_baseline_object_present: bool
+) -> tuple[str, str]:
+    """三仓悬挂集合为空时的分因：返回 ('note'|'red', 文案)。
+
+    背景（b694，E1 远端 CI 首跑实测）：本判据原先只认「全部由归档引用解释」一种空集合来路，
+    其余一律判「采集面坏了」。而 GitHub Actions 每次都是**全新克隆**——不可达提交（悬挂对象）
+    根本不会随 fetch/clone 传播，基线里 21 枚本地历史悬挂对象在新克隆里一个都不存在 ⇒
+    该分支把「新克隆」读成了「fsck 输出口径变了」，CI 判红。三分因：
+    - 全部由归档引用解释 ⇒ note（b91 合并归档后的正常形态）；
+    - 基线记的提交对象在本仓**一个都不存在** ⇒ note（新克隆的预期形态）；这**不是**
+      「已验证干净」——基线只作历史证据保留，不得读成采集通过；
+    - 基线对象仍在本仓（哪怕部分存在）而 fsck 一枚都数不到 ⇒ red（采集面确实坏了）。
+    """
+    if gone_total > 0 and gone_unexplained == 0:
+        return (
+            "note",
+            f"ℹ 本轮三仓悬挂为空，基线记的 {gone_total} 枚全部由归档引用解释 ⇒ "
+            "空集合是归档的结果，不是采集面坏了（归档本身已被逐枚核对）",
+        )
+    if not any_baseline_object_present:
+        return (
+            "note",
+            f"ℹ 本轮三仓悬挂为空，基线记的 {base_total} 枚提交对象在本仓均不存在"
+            "（不可达对象不随 fetch/clone 传播）⇒ 新克隆的预期形态，基线只保留历史证据，"
+            "不得读成'采集面坏了'、也不得读成'已验证清理干净'",
+        )
+    return (
+        "red",
+        f"本轮三仓悬挂集合为空，而基线记了 {base_total} 枚 ⇒ "
+        "采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'",
+    )
+
+
 def dangling_commits_at(dir_path: str) -> list[dict]:
     """`git fsck --dangling --no-reflogs` 里的不可达提交（不带 --lost-found：那会写盘）。"""
     out = git_at(dir_path, "fsck", "--dangling", "--no-reflogs")
@@ -389,18 +423,18 @@ def audit(baseline: dict | None) -> tuple[list[str], list[str], dict, dict, dict
                     "（逐枚 rev-list 核对）——这是 b91 的合并归档，不是清理"
                 )
     if probe_hits == 0 and sum(len(v) for v in current.values()) == 0:
-        # 三个仓都一个悬挂都没有：这句话要有代价——基线既然记了非空集合，此处必是采集面坏了
-        if any(len(v) > 0 for v in base_map.values()):
-            if gone_total > 0 and gone_unexplained == 0:
-                notes.append(
-                    f"ℹ 本轮三仓悬挂为空，基线记的 {gone_total} 枚全部由归档引用解释 ⇒ "
-                    "空集合是归档的结果，不是采集面坏了（归档本身已被逐枚核对）"
-                )
+        # 三个仓都一个悬挂都没有：这句话要有代价——分因见 empty_dangling_verdict（b694 补"新克隆"一支）
+        base_total = sum(len(v) for v in base_map.values())
+        if base_total > 0:
+            # 惰性探测：只有"空集合 + 基线非空"这个角落才需要逐枚查对象是否还在本仓
+            any_present = any(
+                commit_object_exists(repo, sha) for repo, shas in base_map.items() for sha in shas
+            )
+            kind, text = empty_dangling_verdict(base_total, gone_total, gone_unexplained, any_present)
+            if kind == "red":
+                red.append(text)
             else:
-                red.append(
-                    f"本轮三仓悬挂集合为空，而基线记了 {sum(len(v) for v in base_map.values())} 枚 ⇒ "
-                    "采集面坏了（fsck 输出口径变了？），不得读成'都清理干净了'"
-                )
+                notes.append(text)
     return red, notes, current, fresh_by_repo, gone_report, unregistered_archive
 
 
@@ -671,6 +705,23 @@ def run_selftest() -> int:
     )
     expect("取不到归档引用（None）⇒ 不得读成'已解释'", not gone_is_explained(["a" * 40], None))
     expect("空消失集不算'已解释'（否则正控退化成恒真）", not gone_is_explained([], {"a" * 40}))
+    expect(
+        "空悬挂 + 基线对象全不存在（新克隆）⇒ note（不得读成采集面坏了），不是 red",
+        empty_dangling_verdict(21, 21, 21, False)[0] == "note"
+        and "新克隆" in empty_dangling_verdict(21, 21, 21, False)[1],
+        str(empty_dangling_verdict(21, 21, 21, False)),
+    )
+    expect(
+        "空悬挂 + 基线对象仍在本仓 ⇒ 必须 red（采集面坏了，不得洗成新克隆）",
+        empty_dangling_verdict(21, 21, 21, True)[0] == "red",
+        str(empty_dangling_verdict(21, 21, 21, True)),
+    )
+    expect(
+        "空悬挂 + 全部由归档解释 ⇒ note（既有口径不得被新分支抢走）",
+        empty_dangling_verdict(21, 21, 0, True)[0] == "note"
+        and "归档" in empty_dangling_verdict(21, 21, 0, True)[1],
+        str(empty_dangling_verdict(21, 21, 0, True)),
+    )
     expect("缺引用且对象还在 ⇒ 定性 lost（引用被删，必须红）", missing_archive_verdict(True) == "lost")
     expect(
         "缺引用且对象也不在 ⇒ 定性 absent（核对不适用，不得读成'归档覆盖通过'）",

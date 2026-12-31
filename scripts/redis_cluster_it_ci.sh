@@ -304,8 +304,14 @@ up() {
   for idx in 0 1 2 3 4 5; do
     write_node_conf "$WORK/config/node-$((idx + 1)).conf" "$((idx + 1))" "${NODE_IPS[$idx]}" "${NODE_PORTS[$idx]}" "$endpoint_type"
   done
-  chmod 755 "$WORK" "$WORK/config"
-  chmod 644 "$WORK/config"/*.conf "$WORK/config"/*.pem "$WORK/config"/*.key
+  # b694（E1 首跑实证，sentinel 脚本同族缺陷）：redis:7-alpine 以非 root（uid 999）运行，
+  # 集群节点必须把 cluster-config-file（nodes-N.conf）写进挂载的 /etc/redis 配置目录。
+  # Linux 宿主机上 root:root 644/755 的目录对 uid 999 不可写 ⇒ 节点起不来或无法落盘
+  # 集群状态。目录给 777、.conf 给 666；证书/私钥保持 644 只读（仅测试环境自签临时证书）。
+  chmod 755 "$WORK"
+  chmod 777 "$WORK/config"
+  chmod 666 "$WORK/config"/*.conf
+  chmod 644 "$WORK/config"/*.pem "$WORK/config"/*.key
 
   local host_cfg
   host_cfg="$(host_path "$WORK/config")"
@@ -313,8 +319,10 @@ up() {
   if ! printf '%s' "$ANNOUNCE_HOST" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
     add_hosts+=(--add-host "${ANNOUNCE_HOST}:host-gateway")
   fi
+  # b694：不带 --rm——节点异常退出时 wait_node_ready 的 `docker logs` 才能拿到根因；
+  # 生命周期统一交给 cleanup()（run/up 模式都有 trap exit_guard 兜底清理）。
   for idx in 0 1 2 3 4 5; do
-    docker run -d --rm --name "${NODE_NAMES[$idx]}" --network "$NET" --ip "${NODE_IPS[$idx]}" \
+    docker run -d --name "${NODE_NAMES[$idx]}" --network "$NET" --ip "${NODE_IPS[$idx]}" \
       "${add_hosts[@]}" \
       -p "${NODE_PORTS[$idx]}:${NODE_PORTS[$idx]}" \
       -v "${host_cfg}:/etc/redis" \

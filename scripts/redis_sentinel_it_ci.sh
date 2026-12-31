@@ -320,8 +320,15 @@ up() {
   fi
   write_sentinel_conf "$WORK/config/sentinel1.conf" "$SENTINEL1_IP" "$sentinel_hostnames"
   write_sentinel_conf "$WORK/config/sentinel2.conf" "$SENTINEL2_IP" "$sentinel_hostnames"
-  chmod 755 "$WORK" "$WORK/config"
-  chmod 644 "$WORK/config"/*.conf "$WORK/config"/*.pem "$WORK/config"/*.key
+  # b694（E1 远端 CI 首跑实证）：redis:7-alpine 容器以非 root（uid 999）运行，Sentinel 启动/故障
+  # 切换时必须把状态写回自身配置文件（同目录建临时文件再 rename）。Linux 宿主机上 root:root
+  # 644/755 的挂载目录对 uid 999 不可写 ⇒ Sentinel 启动即退出（此前还带 --rm 被立刻删掉，
+  # wait_sentinel_ready 只看到 "No such container"，根因不可见）。配置目录给 777、.conf 给 666；
+  # 证书/私钥保持 644 只读（仅测试环境自签临时证书）。
+  chmod 755 "$WORK"
+  chmod 777 "$WORK/config"
+  chmod 666 "$WORK/config"/*.conf
+  chmod 644 "$WORK/config"/*.pem "$WORK/config"/*.key
 
   local host_cfg
   host_cfg="$(host_path "$WORK/config")"
@@ -338,22 +345,24 @@ up() {
     fwd_sentinel=(-e "LOOPBACK_FORWARD_PORTS=${MASTER_PORT} ${REPLICA_PORT}")
   fi
 
-  docker run -d --rm --name "$MASTER_NAME" --network "$NET" --ip "$MASTER_IP" \
+  # b694：不带 --rm——容器异常退出时 wait_sentinel_ready 的 `docker logs` 才能留下根因；
+  # 生命周期统一交给 cleanup()（run/up 模式都有 trap exit_guard 兜底清理）。
+  docker run -d --name "$MASTER_NAME" --network "$NET" --ip "$MASTER_IP" \
     "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_master[@]}" \
     -p "${MASTER_PORT}:6379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/master.conf >/dev/null
-  docker run -d --rm --name "$REPLICA_NAME" --network "$NET" --ip "$REPLICA_IP" \
+  docker run -d --name "$REPLICA_NAME" --network "$NET" --ip "$REPLICA_IP" \
     "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_replica[@]}" \
     -p "${REPLICA_PORT}:6379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/replica.conf >/dev/null
-  docker run -d --rm --name "$SENTINEL1_NAME" --network "$NET" --ip "$SENTINEL1_IP" \
+  docker run -d --name "$SENTINEL1_NAME" --network "$NET" --ip "$SENTINEL1_IP" \
     "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_sentinel[@]}" \
     -p "${SENTINEL1_PORT}:26379" \
     -v "${host_cfg}:/etc/redis" \
     "$REDIS_IMAGE" redis-server /etc/redis/sentinel1.conf --sentinel >/dev/null
-  docker run -d --rm --name "$SENTINEL2_NAME" --network "$NET" --ip "$SENTINEL2_IP" \
+  docker run -d --name "$SENTINEL2_NAME" --network "$NET" --ip "$SENTINEL2_IP" \
     "${add_hosts[@]}" "${proxy_args[@]}" "${fwd_sentinel[@]}" \
     -p "${SENTINEL2_PORT}:26379" \
     -v "${host_cfg}:/etc/redis" \
