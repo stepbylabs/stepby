@@ -95,8 +95,12 @@ jobs:
 
       # 钉版本：cargo-deny 的判据随版本变（同一份 deny.toml 在新版本可能多报/少报），
       # 用 `latest` 会让"昨天绿今天红"无法解释。
+      # b694：0.16.4 在 Ubuntu runner 解析 RustSec 新增条目 RUSTSEC-2026-0245 的 TOML
+      # 时直接报 parse error（advisory-db 语法随上游演进，旧解析器读不了新库）；
+      # 0.22.3 与子仓 security.yml 跑出的当前最新版本一致（axum Security run 53046793191
+      # 实测 cargo-deny v0.22.3 advisories/bans/licenses/sources ok），钉死该版本保证可复现。
       - name: Install cargo-deny (pinned)
-        run: cargo install cargo-deny --locked --version 0.16.4
+        run: cargo install cargo-deny --locked --version 0.22.3
 
       - name: Run cargo-deny
         run: cargo deny check
@@ -179,8 +183,10 @@ jobs:
 
       # 三个仓各扫一遍自己的全历史：`--source .` 只覆盖当前目录树，
       # 漏掉子仓历史就等于漏掉最可能藏着 token 的那部分。
+      # 根仓自身用根 `.gitleaks.toml`（只豁免 helm_render_matrix.py 的占位 jwt.secret 夹具）；
+      # 子仓各自用子仓内 `.gitleaks.toml`（见下两步）。
       - name: Run gitleaks (root repo)
-        run: gitleaks detect --source . --redact -v --exit-code 1
+        run: gitleaks detect --source . --config .gitleaks.toml --redact -v --exit-code 1
 
       - name: Run gitleaks (stepby-axum)
         working-directory: stepby-axum

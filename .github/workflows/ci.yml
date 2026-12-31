@@ -1187,9 +1187,12 @@ jobs:
         if: matrix.stack == 'node'
         run: pnpm install --frozen-lockfile
 
-      - name: Run frontend audit (production deps)
+      # 与 security.yml 同口径：只让 high/critical 决定退出码（--audit-level=high）；
+      # b694 实测生产依赖 8 条均为 low/moderate（quill 2.0.3 无 patched 版本），
+      # 不加阈值会让本 step 恒红而吞掉"新出现 high/critical"的真信号。
+      - name: Run frontend audit (production deps, fail on high/critical)
         if: matrix.stack == 'node'
-        run: pnpm audit --prod
+        run: pnpm audit --prod --audit-level=high
 
   # ==================== 零依赖部署冷启动（ZERO-DEP v5 §6 验收项）====================
   # 不起 Redis 容器：空运行目录（无 config.toml、无任何环境变量）直接启动后端——
