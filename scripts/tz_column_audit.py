@@ -162,12 +162,23 @@ def derived_verdict(
     return ref_verdict, f"派生自 {ref_key}（{len(pairs)} 行逐行核对小数秒与整数天）"
 
 
-def audit(db: Path) -> tuple[list[dict], dict]:
-    """逐表逐列实测。返回 (条目, 元信息)。"""
+def audit(
+    db: Path,
+    now_utc: datetime | None = None,
+    now_local: datetime | None = None,
+) -> tuple[list[dict], dict]:
+    """逐表逐列实测。返回 (条目, 元信息)。
+
+    b694：两把挂钟可注入。自检需要固定 +8h 偏移（dev 机形态），此前只在夹具里
+    造了 +8h 数据、却让 audit() 继续读宿主挂钟——UTC runner 上 now_local==now_utc
+    ⇒ classify 无分离度可判，全部 unknown，doc-gates 在 Linux CI 暴露该自检缺陷。
+    """
     con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
     cur = con.cursor()
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    now_local = datetime.now().replace(tzinfo=None)
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if now_local is None:
+        now_local = datetime.now().replace(tzinfo=None)
     separation = abs((now_local - now_utc).total_seconds()) / 3600.0
     rows: list[dict] = []
     tables = [
@@ -305,7 +316,7 @@ def selftest() -> int:
     con.commit()
     con.close()
 
-    rows, meta = audit(db)
+    rows, meta = audit(db, now_utc, now_utc + local_offset)
     by = {r["column"]: r["verdict"] for r in rows}
     # 正控：三档都能判
     if by.get("a_utc.create_time") != "utc":
@@ -353,7 +364,7 @@ def selftest() -> int:
         {"f_ok.expires_at": "f_ok.create_time", "f_bad.expires_at": "f_bad.create_time"}
     )
     try:
-        rows_fd, _ = audit(db)
+        rows_fd, _ = audit(db, now_utc, now_utc + local_offset)
     finally:
         FUTURE_DERIVED.clear()
         FUTURE_DERIVED.update(saved)
