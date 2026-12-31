@@ -53,8 +53,9 @@
 
 - `node --check stepby-vue/tests/e2e/main.mjs` 通过（多次修改后复跑）；F0 注册表自检 168 项连续、无重复。
 - E2E 结果见 §3：F168 12 passed、F167 25 passed、合并 36 passed / 0 failed / 0 SKIP（日志 `_logs/b688_e2e_f168.log`、`_logs/b688_e2e_f167.log`、`_logs/b688_e2e_merged.log`）。
-- 代码改动仅 `stepby-vue/tests/e2e/main.mjs`（+424/-4，含 F167/F168 扩展与统计口径修正），`stepby-axum` 无改动；文档与测试脚本同步见提交。
-- 清理：隔离后端进程（PID 27556，端口 18098）随本轮收尾停止（见 `_logs/b688_e2e_run/backend.pid` 与进程核查）；隔离库/日志保留在 `_logs/b688_e2e_run` 供复核，不进仓；生产 8080 四容器保持运行。
+- 代码改动仅 `stepby-vue/tests/e2e/main.mjs`（+421/-4），`stepby-axum` 无改动；文档与测试脚本同步见提交。
+- 提交与悬挂收尾：`stepby-vue` 提交 `6e70799a80fc1546dae15e5f731991df2e66f32c`（`6e70799a`）；`stepby-axum` 保持 `0d39241d6e29fa3550c51f8cfce183e6f559ce7b` 无改动；root 主提交 `ef8481acc8afcd07d5dceaf02ccf61e0447dfb8e`（`ef8481a`）。提交时 husky/lint-staged 自动产生的备份 `974baf9d` 已归档进 `refs/archive/lint-staged-backups`（包装 `b65aa904`；与最终 HEAD 仅差 eslint `let→const tenantAdminUserId` 一行，无未提交内容丢失），逐枚证据写入 `dangling-audit-baseline.json` 的 `dispositions`，`archived` 439→440；`dangling_audit.py` 复跑 EXIT=0（20 枚既有基线无新增）。哈希回填与基线更新随紧随 docs 提交落地。
+- 清理：隔离后端进程（PID 27556，端口 18098）已停止，端口 18098 无监听；隔离库/日志保留在 `_logs/b688_e2e_run` 供复核，不进仓。本轮仅操作隔离目录/端口与主库只读快照，未启动、停止或改动任何生产容器与生产 8080 端口（收尾未触碰 Docker）。
 
 ## 6. 未覆盖边界与剩余项（按推荐顺序）
 

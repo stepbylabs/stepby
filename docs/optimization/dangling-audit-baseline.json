@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T18:21:24Z",
+  "generatedAt": "2026-12-31T08:32:53Z",
   "repos": {
     "": [
       {
@@ -417,6 +417,7 @@
         "95e66a42d9d8d484c9a130bb7630483c8c4e0d95",
         "9610e5511884f0237e133bbdb135d956133af32f",
         "964373f82e163c9a4fbda4a0455a24a68d8a29e7",
+        "974baf9daf2e90e0c107e7ff024fa7137f9e3311",
         "975dc1f46d5bd67af0c143e51eb12edd70179526",
         "97f735ca9493a7aa0b6c3257ad49e4323d5cd5c9",
         "9866030205502bbb8aa9f8e2a599b3f13b7f9af1",
@@ -1109,6 +1110,7 @@
     "097455eb798f5533beb87db25bba3f235df769ed": "b679 提交 stepby-vue（01693161d28c77b95eaa17d4fc072c6b6b6e0960）时 lint-staged 自动备份 097455eb798f5533beb87db25bba3f235df769ed（WIP on main: 84ed8644）：备份树 a7cbec4e6bd7d26ebb364285904232ee5c935de3 是 hook 运行前暂存态，prettier --write 只对 src/utils/websocket.ts 的 WsMessageType 联合类型做折行格式化后入 HEAD（HEAD 树 8d07ce0e 对应 01693161，diff 仅 websocket.ts 1 文件 10 行均为格式化差异，无独有未提交内容）；已以旧归档 tip f7403a576f9bb193f1a754b20c0c0145878d2656 与本枚为父生成归档包装 d359c64bf9de0c9444822f816e6cd852e428ce90（tree=HEAD^{tree}），stepby-vue 的 refs/archive/lint-staged-backups 前移，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "4bd71c83baf7a868471015b8f481c7725d70eb99": "b684 提交 stepby-vue（83bd0ac751df491e864a1f6fe84cbbf334e23871）时 lint-staged 自动备份 4bd71c83（WIP on main: 01693161）：备份树 de3d7d48 是 hook 运行前暂存态，prettier 对 src/i18n/locales/en-US/monitor.ts 与 src/views/monitor/mq/index.vue 共 2 文件折行格式化后入 HEAD（HEAD 树 7cdcf0de 对应 83bd0ac7，git diff 2 文件 +8/-3 均为格式化差异，无独有未提交内容）；已以旧归档 tip d359c64b 与本枚为父生成归档包装 974d1df5（tree=HEAD^{tree}），随后与下一枚共同挂在 8217dfea，merge-base --is-ancestor 核对旧 tip、本枚与包装均可达。",
     "c0fddd70a0b89f9cd2d78c0ba466a250ddd75910": "b684 提交 stepby-vue（83bd0ac751df491e864a1f6fe84cbbf334e23871）时 lint-staged 第二次自动备份 c0fddd70（WIP on main: 01693161）：备份树 7cdcf0de 与最终 HEAD^{tree} 逐字符相同（git diff --name-only c0fddd70 83bd0ac7 为 0 文件，第一次 lint-staged 已格式化完成仅因 commitlint subject-case 阻止提交，第二次重跑产生本备份无任何未提交内容）；已以包装 974d1df5 与本枚为父生成归档包装 8217dfea（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 8217dfea，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
-    "ecafbaa206ca1fcb5f147d682d5ff6918db4f20f": "b685 提交 stepby-vue（00816a7f55d4aad0b70128466bf16f02b990fa8a）时 lint-staged 自动备份 ecafbaa2（WIP on main: 83bd0ac7）：备份树 bbcb11ef 是 hook 运行前暂存态，prettier 去掉 src/api/monitor/mq.ts 末尾多余空行后入 HEAD（HEAD 树 561ec15c 对应 00816a7f，git diff ecafbaa2 HEAD 仅该文件末尾 1 空行删除，注释改动内容已包含在 HEAD，无独有未提交内容）；已以旧归档 tip 8217dfea 与本枚为父生成归档包装 705babcf（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。"
+    "ecafbaa206ca1fcb5f147d682d5ff6918db4f20f": "b685 提交 stepby-vue（00816a7f55d4aad0b70128466bf16f02b990fa8a）时 lint-staged 自动备份 ecafbaa2（WIP on main: 83bd0ac7）：备份树 bbcb11ef 是 hook 运行前暂存态，prettier 去掉 src/api/monitor/mq.ts 末尾多余空行后入 HEAD（HEAD 树 561ec15c 对应 00816a7f，git diff ecafbaa2 HEAD 仅该文件末尾 1 空行删除，注释改动内容已包含在 HEAD，无独有未提交内容）；已以旧归档 tip 8217dfea 与本枚为父生成归档包装 705babcf（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
+    "974baf9daf2e90e0c107e7ff024fa7137f9e3311": "b688 提交 stepby-vue（6e70799a80fc1546dae15e5f731991df2e66f32c）时 lint-staged 自动备份 974baf9d（WIP on main: 0af6901e）：git rev-parse 974baf9d^{tree}=7e758389ea3d980ca9ac30f5eadd598ab6b53983，与最终 HEAD^{tree}=af4c32fac07ac783bad3bb91a20ab8b4586e51ee 仅差 tests/e2e/main.mjs 一行——eslint --fix 将 let tenantAdminUserId = 0 改为 const tenantAdminUserId = 0（该变量未再赋值），属 hook 运行前暂存态与格式化后最终态的差异，无未提交内容丢失；已以旧归档 tip 15ce52fbc1bfd777ef0ca9444ca2c451809e2298 与本枚为父生成归档包装 b65aa90497a1162f83cfafb65572955d786de598（tree=974baf9d^{tree}），refs/archive/lint-staged-backups 前移，rev-list 核对旧 tip、本枚均可达。"
   }
 }
