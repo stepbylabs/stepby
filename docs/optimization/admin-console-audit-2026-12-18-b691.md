@@ -111,7 +111,7 @@
 - 文档门禁：`python scripts/doc_num_guard.py` EXIT=0；`python scripts/run-gates.py --only doc` 提交前有未提交 `.md` diff 预期 PASS 7 / FAIL 0 / UNRUN 0 / EXIT=0（`_logs/b691_gates_doc_pre.log`）；提交后按门禁设计复跑预期 PASS 6 / FAIL 0 / UNRUN 1（仅 `docdelta` 因无未提交 `.md` 差异交回 UNRUN，退出码 1，`_logs/b691_gates_doc_post.log`，如实记录）。
 - 悬挂提交：`python scripts/dangling_audit.py` 提交前后（`_logs/b691_dangling_pre.log` / `_logs/b691_dangling_post.log`），不得新增不可达提交；检查 root/axum/vue 三仓 stash/未合并分支/悬挂提交，有则合并处理。
 - `git diff --check` 根仓与 axum 均为 0；所有改动文件 CRLF=0（LF 保持）。
-- 三仓提交（哈希回填见主台账 §100；`stepby-axum` 提交 `src/db/redis.rs`、`src/service/mq_drivers.rs`、`docs/testing-guide.md`；根仓提交 `scripts/redis_it_ci.sh`（`git add` + 可执行位）、`.github/workflows/ci.yml`、README/deploy/CHANGELOG/TESTING/路线图/b691 报告/主台账 §100 与 gitlink `stepby-axum`；随后 docs 哈希回填提交；`_logs` 不提交；`stepby-vue` 零改动保持 `6e70799a80fc1546dae15e5f731991df2e66f32c`）。
+- 三仓提交：`stepby-axum` 提交 `18ed37fba2cd4419eb5dc1cd5081f1eb6640d39c`（`18ed37f`，3 files / +577 / -26，含 `src/db/redis.rs`、`src/service/mq_drivers.rs`、`docs/testing-guide.md`）；根仓主提交 `f4d6148887d53882cb03080728706824802f0749`（`f4d6148`，10 files / +511 / -19，含 `scripts/redis_it_ci.sh` 100755、`.github/workflows/ci.yml`、README/deploy/CHANGELOG/TESTING/路线图/b691 报告/主台账 §100 与 gitlink `stepby-axum → 18ed37f`）；紧随 docs 哈希回填提交仅记录上述哈希与最终门禁证据，不改代码/脚本；`_logs` 不提交；`stepby-vue` 零改动保持 `6e70799a80fc1546dae15e5f731991df2e66f32c`。
 
 ## §6 未覆盖边界与剩余项
 
