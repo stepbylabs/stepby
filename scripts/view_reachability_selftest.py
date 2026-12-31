@@ -224,7 +224,7 @@ def main() -> int:
         os.makedirs(thin_root, exist_ok=True)
         with open(os.path.join(thin_root, "only.vue"), "w", encoding="utf-8") as fh:
             fh.write("<template><div>thin</div></template>\n")
-        code, out = run(["--views-root", thin_root])
+        code, out = run(["--views-root", thin_root, "--db", base_db])
         if code != 2 or "视图采集面只有" not in out:
             problems.append(f"视图采集面只剩 1 个文件却未 FATAL（下限失效，exit={code}）：\n{out[-300:]}")
 
@@ -242,8 +242,8 @@ def main() -> int:
         if code != 2 or "读取失败" not in out or "判据不完整" not in out:
             problems.append(f"源码根含不可读文件却未 FATAL（放角落失控，exit={code}）：\n{out[-300:]}")
 
-        # ③ 干净仓库必须全绿（防"永远报红"的另一向失效）；与 ①②⑤ 共用 base_db
-        #    （本机真库 / fresh clone 的临时快照库），确保正控与变异夹具同一口径。
+        # ③ 干净仓库必须全绿（防"永远报红"的另一向失效）；与 ①②⑤ 共用临时快照库，
+        #    确保正控与变异夹具同一口径，且不依赖本机 gitignored 的 data/stepby.db。
         #    必须先移除 ① 的孤儿夹具再跑正控（finally 里还有一道兜底）。
         if os.path.isfile(orphan):
             os.remove(orphan)
