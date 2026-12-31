@@ -687,7 +687,8 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
       **MQ 管理面与死信重放（b684，平台专属）**：菜单 4220/4221「系统监控 → MQ 监控」
       （`GET /monitor/mq/overview`、`GET /monitor/mq/outbox/list`、`POST /monitor/mq/outbox/replay`，
       权限 `monitor:mq:list` / `monitor:mq:replay`，`monitor:mq:` 在
-      `PLATFORM_ONLY_PERM_PREFIXES` 内，租户操作者 403 且路由树剪除）。列表/概览 DTO **不含
+      `PLATFORM_ONLY_PERM_PREFIXES` 内，租户操作者 403 且路由树剪除；b688 已在真实浏览器 E2E 中
+      复核：临时租户管理员侧栏无 MQ 菜单、直达 `/monitor/mq` 落 404 且零 MQ 后端接口请求）。列表/概览 DTO **不含
       payload**；重放仅接受 `dead` 行（批量 1..=100，逐条 `skipped` 幂等），在 30s 共享态写闸内
       单事务逐行 CAS 重置 `status=pending`/`attempts=0`/`next_retry_at`/`lease_*`/`last_error`/
       `published_at` 为空并**保留 `event_id`**，每次真实重置写一条 `sys_audit_change`

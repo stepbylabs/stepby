@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 增强：E3 浏览器残余小边界真实 E2E（b688）
+
+- **F168 真实 WebSocket 推送链**：`stepby-vue/tests/e2e/main.mjs` 增加真实 WebSocket 帧监听与 `POST /system/msg/send`（`report_push` + `site`）发送，验证 Navbar 收到 `siteMessage` 后回源 `unread-count` 并刷新未读角标 0→1，以及收件箱页内监听同步刷新列表/未读数（第二条推送 → 5 行/2 条未读）；两条发送日志 DB 核对 `send_time` 非空、`read_time` 为空，清理后未读恢复基线。
+- **F167 租户浏览器面**：通过真实 `POST /system/tenant` 创建临时租户并取得一次性管理员凭据，验证租户 API 对 MQ 概览/列表/重放均 403、`getRouters` 无 MQ 菜单、浏览器侧栏无 MQ 入口、直达 `/monitor/mq` 落 404 且零 MQ 后端接口请求，结束后清理临时租户/管理员并回查零残留。
+- **验证**：隔离真实后端（端口 18098，隔离 SQLite）+ Playwright Chromium：F167 **25 passed**、F168 **12 passed**、合并 `--feature=167,168` **36 passed / 0 failed / 0 SKIP**（`_logs/b688_e2e_f167.log`、`_logs/b688_e2e_f168.log`、`_logs/b688_e2e_merged.log`）；产品代码零改动。新增 `docs/optimization/admin-console-audit-2026-12-18-b688.md`、主台账 §97，同步 `TESTING.md`、`deploy/README.md`、MQ 路线图 E3 进展。详见 b688 报告。
+
 ### 修复：E3 Redis TLS/mTLS 真实联调与 rustls CryptoProvider 启动 panic（b687）
 
 - **真实缺陷修复**：真实 Redis 7 TLS 容器首跑复现生产级缺陷——依赖图同时启用 `aws-lc-rs` 与 `ring` 时，redis-rs 的 TLS 客户端走 `rustls::ClientConfig::builder()` 因未安装进程级 CryptoProvider 直接 panic 退出。`utils::tls` 新增 `install_crypto_provider_once()`（`Once` 幂等安装 `aws-lc-rs`，与既有显式 provider 同源），`AppInitializer::run` 入口与 `db::redis::build_redis_client` 均调用（覆盖启动主路径与所有直接库调用/PubSub/MQ Stream 构造点）；不新增依赖/配置/数据表/路由/前端改动。
