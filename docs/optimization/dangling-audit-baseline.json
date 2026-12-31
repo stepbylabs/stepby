@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T08:32:53Z",
+  "generatedAt": "2026-12-31T09:43:58Z",
   "repos": {
     "": [
       {
@@ -7,6 +7,13 @@
         "short": "4682cf9",
         "date": "2026-11-22T00:49:39+08:00",
         "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
+        "ancestorOfHead": false
+      },
+      {
+        "sha": "6b06a19a7649988b915c5903ca4b4c14d09ede8f",
+        "short": "6b06a19",
+        "date": "2026-12-31T16:34:51+08:00",
+        "subject": "docs(root,b688): backfill hashes and archive lint-staged baseline",
         "ancestorOfHead": false
       },
       {
@@ -1111,6 +1118,7 @@
     "4bd71c83baf7a868471015b8f481c7725d70eb99": "b684 提交 stepby-vue（83bd0ac751df491e864a1f6fe84cbbf334e23871）时 lint-staged 自动备份 4bd71c83（WIP on main: 01693161）：备份树 de3d7d48 是 hook 运行前暂存态，prettier 对 src/i18n/locales/en-US/monitor.ts 与 src/views/monitor/mq/index.vue 共 2 文件折行格式化后入 HEAD（HEAD 树 7cdcf0de 对应 83bd0ac7，git diff 2 文件 +8/-3 均为格式化差异，无独有未提交内容）；已以旧归档 tip d359c64b 与本枚为父生成归档包装 974d1df5（tree=HEAD^{tree}），随后与下一枚共同挂在 8217dfea，merge-base --is-ancestor 核对旧 tip、本枚与包装均可达。",
     "c0fddd70a0b89f9cd2d78c0ba466a250ddd75910": "b684 提交 stepby-vue（83bd0ac751df491e864a1f6fe84cbbf334e23871）时 lint-staged 第二次自动备份 c0fddd70（WIP on main: 01693161）：备份树 7cdcf0de 与最终 HEAD^{tree} 逐字符相同（git diff --name-only c0fddd70 83bd0ac7 为 0 文件，第一次 lint-staged 已格式化完成仅因 commitlint subject-case 阻止提交，第二次重跑产生本备份无任何未提交内容）；已以包装 974d1df5 与本枚为父生成归档包装 8217dfea（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 8217dfea，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "ecafbaa206ca1fcb5f147d682d5ff6918db4f20f": "b685 提交 stepby-vue（00816a7f55d4aad0b70128466bf16f02b990fa8a）时 lint-staged 自动备份 ecafbaa2（WIP on main: 83bd0ac7）：备份树 bbcb11ef 是 hook 运行前暂存态，prettier 去掉 src/api/monitor/mq.ts 末尾多余空行后入 HEAD（HEAD 树 561ec15c 对应 00816a7f，git diff ecafbaa2 HEAD 仅该文件末尾 1 空行删除，注释改动内容已包含在 HEAD，无独有未提交内容）；已以旧归档 tip 8217dfea 与本枚为父生成归档包装 705babcf（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
-    "974baf9daf2e90e0c107e7ff024fa7137f9e3311": "b688 提交 stepby-vue（6e70799a80fc1546dae15e5f731991df2e66f32c）时 lint-staged 自动备份 974baf9d（WIP on main: 0af6901e）：git rev-parse 974baf9d^{tree}=7e758389ea3d980ca9ac30f5eadd598ab6b53983，与最终 HEAD^{tree}=af4c32fac07ac783bad3bb91a20ab8b4586e51ee 仅差 tests/e2e/main.mjs 一行——eslint --fix 将 let tenantAdminUserId = 0 改为 const tenantAdminUserId = 0（该变量未再赋值），属 hook 运行前暂存态与格式化后最终态的差异，无未提交内容丢失；已以旧归档 tip 15ce52fbc1bfd777ef0ca9444ca2c451809e2298 与本枚为父生成归档包装 b65aa90497a1162f83cfafb65572955d786de598（tree=974baf9d^{tree}），refs/archive/lint-staged-backups 前移，rev-list 核对旧 tip、本枚均可达。"
+    "974baf9daf2e90e0c107e7ff024fa7137f9e3311": "b688 提交 stepby-vue（6e70799a80fc1546dae15e5f731991df2e66f32c）时 lint-staged 自动备份 974baf9d（WIP on main: 0af6901e）：git rev-parse 974baf9d^{tree}=7e758389ea3d980ca9ac30f5eadd598ab6b53983，与最终 HEAD^{tree}=af4c32fac07ac783bad3bb91a20ab8b4586e51ee 仅差 tests/e2e/main.mjs 一行——eslint --fix 将 let tenantAdminUserId = 0 改为 const tenantAdminUserId = 0（该变量未再赋值），属 hook 运行前暂存态与格式化后最终态的差异，无未提交内容丢失；已以旧归档 tip 15ce52fbc1bfd777ef0ca9444ca2c451809e2298 与本枚为父生成归档包装 b65aa90497a1162f83cfafb65572955d786de598（tree=974baf9d^{tree}），refs/archive/lint-staged-backups 前移，rev-list 核对旧 tip、本枚均可达。",
+    "6b06a19a7649988b915c5903ca4b4c14d09ede8f": "b688 根仓提交 amend 前版本 6b06a19（tree 73c6563f）：与最终 HEAD b65de5f（tree 7398f5b8）仅差 docs/optimization/admin-console-audit-2026-12-18-b688.md 清理段一行（补充“本轮仅操作隔离目录/端口与主库只读快照，未启动、停止或改动任何生产容器与生产 8080 端口”）；该句已完整包含在最终 b65de5f，其余文件逐字节相同，无独有内容缺失。"
   }
 }

@@ -44,6 +44,17 @@ exchange = "stepby.events"
 [mq.kafka]
 brokers = []
 topic = "stepby.events"
+# b689：默认 plaintext = 既有行为；ssl | sasl_plaintext | sasl_ssl 可选
+security_protocol = "plaintext"
+# 仅启用 SASL 时必填（plain | scram-sha-256 | scram-sha-512）；口令可走环境变量/[secrets]
+# sasl_mechanism = ""
+# sasl_username = ""
+# sasl_password = ""
+# 仅启用 TLS 时使用：ca_location 留空=系统信任库；cert/key 必须成对（mTLS）
+# ssl_ca_location = ""
+# ssl_certificate_location = ""
+# ssl_key_location = ""
+# ssl_key_password = ""
 
 [mq.nats]
 url = ""
@@ -85,7 +96,7 @@ subject = "stepby.events"
 | **M1 配置与契约**（✅ b682 已落地） | `[mq]` 解析、provider 枚举（仅已实现驱动可选）、启动姿态校验/日志、配置示例与 schema 对账；`[events]` 严格度对齐复核 | `config/settings.rs`、`config/config.toml.example`、`config_schema.rs`、`initialize/helpers.rs`、启动校验测试 | 缺省=off 与现状等价；非法值/未编译驱动/缺必填项启动拒绝；schema/模板对账 PASS；无网络/无新驱动依赖 | S |
 | **M2 持久化 outbox + dispatcher**（✅ b682 主体已落地：迁移/实体/同事务入队/租约/重试/死信/指标/EXEMPT；`mq.outbound` 能力位与健康探针随 M5 补齐） | `sys_event_outbox` 三方言迁移 + 实体/仓储 + 同事务入队 + 租约/重试/死信 dispatcher + 指标 + EXEMPT 登记 + 租户能力位 `mq.outbound` 接线 | migration、entity/repository、event_outbox_service（改造为入队 + 投递端口）、scheduler/initialize、每租户能力位与测试 | 关闭态零写入零 worker；事务回滚不残留 outbox；多实例租约不重复领取；重试退避与死信闭环；三方言迁移测试 | M |
 | **M3 Redis Stream 内置驱动**（✅ b682 已落地并真实 Redis 集成验证） | 首个可离线真实联调的 provider：`XADD` 发布、确认后标记、连接失败重连与积压指标；可基于现有临时 Redis 容器做真实集成 | 新增 MQ driver 模块、依赖复用 `redis` crate、TLS 复用 `build_redis_client`、集成测试 | `off` 全量回归不回归；`redis_stream` 在真实 Redis 下：投递成功/断连重试/恢复续投/`MAXLEN` 边界/双实例竞争通过 | M |
-| **M4 可选外部驱动**（✅ b685 已落地：`mq-rabbitmq`/`mq-kafka`/`mq-nats` 独立 feature + `src/service/mq_drivers.rs` 三驱动 + 真实 RabbitMQ 3.13 / Kafka 3.9 KRaft / NATS JetStream 集成测试 + `[secrets]` URL 注入；未编译 feature fail-closed 点名 feature；Kafka 当前仅 PLAINTEXT 边界见 b685 报告） | RabbitMQ / Kafka / NATS(JetStream) 按 Cargo feature 独立接入；每驱动独立特性、启动未编译即拒启、真实 broker 联调与 CI 容器验证 | 各 driver 模块 + Cargo feature + 依赖审批/离线 vendor + 真实集成测试 | 每个 provider 各自通过真实 broker 集成；feature off 的默认构建体积与依赖不变；不得出现未实现占位分支 | M×3（已完成） |
+| **M4 可选外部驱动**（✅ b685 已落地：`mq-rabbitmq`/`mq-kafka`/`mq-nats` 独立 feature + `src/service/mq_drivers.rs` 三驱动 + 真实 RabbitMQ 3.13 / Kafka 3.9 KRaft / NATS JetStream 集成测试 + `[secrets]` URL 注入；未编译 feature fail-closed 点名 feature；**b689 已补齐 Kafka TLS/SASL**：`plaintext\|ssl\|sasl_plaintext\|sasl_ssl` 四协议 + PLAIN/SCRAM-SHA-256/512 + CA/mTLS + 口令 `[secrets]`/env + 真实 Kafka 3.9.0 五正向三负向联调） | RabbitMQ / Kafka / NATS(JetStream) 按 Cargo feature 独立接入；每驱动独立特性、启动未编译即拒启、真实 broker 联调与 CI 容器验证 | 各 driver 模块 + Cargo feature + 依赖审批/离线 vendor + 真实集成测试 | 每个 provider 各自通过真实 broker 集成；feature off 的默认构建体积与依赖不变；不得出现未实现占位分支 | M×3（已完成） |
 | **M5 管理面与运维手册**（✅ b684 已落地：`GET /monitor/mq/overview` / `GET /monitor/mq/outbox/list` / `POST /monitor/mq/outbox/replay` + 平台专属守卫/菜单 4220-4221/审计台账/独立限流/前端「MQ 监控」页；租户能力位 `mq.outbound`（FEATURES 注册 + `MqService` 同事务判定）；`/health` `mq` 协议探针；告警指标 `mq_pending`/`mq_dead`/`mq_oldest_pending_age_seconds`；runbook 见 `deploy/README.md`、报告 `admin-console-audit-2026-12-18-b684.md`） | 死信/待投递只读列表与人工重放（分页上限、权限键、审计、独立敏感操作限流）、积压与延迟告警、部署/切换/回退 runbook | 新查询/重放端点、权限种子与 `PERM_ROUTE_TABLE`、前端入口、docs/deploy | 平台/租户边界与权限前后端一致；重放幂等且受写闸/限流；文档门禁与静态矩阵全绿；不使用假入口 | S–M（已完成） |
 
 > 依赖前置：M4 的第三方 crate 在离线环境需先确认可用/允许 vendor，不能为了填 enum 先合入空壳；若某驱动前置不具备，就停在 M1–M3 的 `off | redis_stream` 两档，仍满足“可配置是否启用以及选择实现”的最小闭环，其余 provider 在路线图保留但不暴露假分支。
@@ -107,7 +118,7 @@ subject = "stepby.events"
 | E1 | 运行态门禁与 deep-e2e 数据集 CI 化刷新（含 UNRUN 项转常态巡检） | P1 治理前置；b663 §7 第 1 条、b668/b669 本地化收口、b670 回归 | 需远端仓库 CI 与具备 Docker/Redis/Helm/浏览器及 `STEPBY_TEST_USER` 的 runner；根仓当前无 remote | M–L | 需外部 CI 环境，不在本机伪造通过 |
 | E2 | 真实外部账号、平台凭据与试点用户验收（微信/企微/飞书/钉钉/IdP、真实 SMTP 商、第三方 WebHook/Alertmanager、5–10 名试点用户） | P1 上线阻塞；b663 §7 第 4 条、b678–b680 未验证边界 | 需业务方提供真实凭据与试点用户；禁止用夹具/mock 冒充外部验收 | L | 需外部环境，分项留存真实证据 |
 | E3 | 多主机跨网络 TLS Redis 集群联调（含 mTLS/集群形态）与真实浏览器 E2E | P2 验证边界；b687 已用 3 台真实 Redis 7 TLS/mTLS 容器完成单端点 TLS/mTLS/主机名校验/错 CA/缺客户端证书等 8 场景真实联调并修复 rustls CryptoProvider panic；**b688 已补齐真实浏览器 E2E 残余小边界**（F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标/收件箱页内同步刷新、F167 租户 API 403/菜单不可见/直达 `/monitor/mq` 404 且零 MQ 接口请求）。剩余仅多主机 Cluster/Sentinel 拓扑（应用当前单端点 ConnectionManager 语义）与云托管 CA 差异/握手失败细粒度诊断 | 多主机/集群拓扑需应用先设计集群连接模型或由外部代理提供单端点 | S–M（单端点 TLS/mTLS 与浏览器残余均已闭环） | 本机临时容器已验证 TLS/mTLS、真实 Playwright 已验证浏览器残余；多主机拓扑待独立环境/设计 |
-| R1 | 可插拔 MQ 路线图（b682 落地 M1+M2 主体+M3、b684 落地 M5、b685 落地 **M4 RabbitMQ/Kafka/NATS JetStream 可选外部驱动**：`[mq].provider` 五档 off / redis_stream / rabbitmq / kafka / nats，未编译 feature fail-closed；事务型 outbox+dispatcher；三外部驱动真实 broker 集成通过；MQ 路线图代码侧全部闭环，剩余边界仅 Kafka TLS/SASL 未启用与 CI 容器化） | P2 能力型增强；§2 全节；b682/b684/b685 报告 `admin-console-audit-2026-12-18-b{682,684,685}.md` | M4 依赖已审方离线拉取并锁定 `Cargo.lock`；真实 broker 于本机临时容器/Kafka KRaft 验证，未接入远端 CI | M–L（已全部落地，剩余非阻塞边界） | M1–M5 已本机真实 broker/Redis 实测；远端 CI 容器化待 E1 |
+| R1 | 可插拔 MQ 路线图（b682 落地 M1+M2 主体+M3、b684 落地 M5、b685 落地 **M4 RabbitMQ/Kafka/NATS JetStream 可选外部驱动**：`[mq].provider` 五档 off / redis_stream / rabbitmq / kafka / nats，未编译 feature fail-closed；事务型 outbox+dispatcher；三外部驱动真实 broker 集成通过；**b689 已闭环 Kafka TLS/SASL**（四协议枚举 + PLAIN/SCRAM-SHA-256/512 + CA/mTLS + 安全校验/脱敏/密钥注入 + 真实 broker 五正向三负向），MQ 路线图代码侧全部闭环，剩余边界仅远端 CI 容器化） | P2 能力型增强；§2 全节；b682/b684/b685/b689 报告 `admin-console-audit-2026-12-18-b{682,684,685,689}.md` | M4 依赖已审方离线拉取并锁定 `Cargo.lock`；真实 broker 于本机多协议 Kafka 3.9.0 验证，未接入远端 CI | M–L（已全部落地，剩余非阻塞边界） | M1–M5 已本机真实 broker/Redis 实测；远端 CI 容器化待 E1 |
 | R2 | 跨实例 WS 总线可观测性补齐：发布/订阅失败、重连次数、队列丢弃、远端投递等指标族（b680 当前仅 WARN/ERROR 日志与连接重建，沿用 `stepby_ws_queue_total`，未新增 Prometheus 指标） | P2 可观测增强；b680 报告 §3 未验证边界 | ✅ **b683 已落地**：`src/common/ws_realtime_metrics.rs` 10 族（队列容量/深度/结局、发布 scope×outcome、发布订阅端数、订阅生命周期、重连原因、活跃订阅、远端帧、远端逐连接投递）+ `/metrics` 接线 + 真实 Redis 两实例集成；无新配置/依赖/路由/前端 | S（已完成） | 本机可验证（b683 报告 §5） |
 | R3 | ABAC / OPA 策略引擎 | P3 长期增强；b671/b673 候选复核：侵入全鉴权链，无明确业务需求 | 需产品需求与策略模型立项；涉及权限单一事实源评审 | L | 需先定策/产品口径 |
 | R4 | 云 KMS SDK 原生 provider | P3 长期增强；b671 复核：现有 `[secrets] env\|file\|vault` + 云 CSI/Vault Agent/secret-sync 落盘等价路径，非法 provider 已 fail-closed | 需真实云凭据与依赖/许可审批；无本地凭据无法真实联调 | M | 需外部云环境 |
@@ -119,9 +130,9 @@ subject = "stepby.events"
 ### 4.1 按不同维度分别排序
 
 - **按阻塞度 / 上线紧迫性（先解决挡住验收与治理的）**：`E1` > `E2` > `E3` > `R3–R5` > `R6`（R1 全部阶段含 M4 已完成）。
-- **按本机可真实闭环 / 投入产出（下一批代码优先做）**：R1 M5（b684 已完成）→ R2（b683 已完成）→ R1 M4（b685 已完成，本机真实三 broker 联调）→ E3 单端点 Redis TLS/mTLS（b687 已完成，真实 Redis 7 三容器 8 场景）→ E3 浏览器残余小边界（b688 已完成：F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标/收件箱同步刷新、F167 租户 403/菜单不可见/直达 404 且零 MQ 接口请求）；其余为外部环境/立项/集群拓扑设计项。b682 完成 `R1 M1–M3`，b683 完成 `R2`，b684 完成 `R1 M5`，b685 完成 `R1 M4`，b687 完成 E3 单端点 TLS/mTLS，b688 完成 E3 浏览器残余。
-- **按复杂度与引入风险（越低越先）**：E3 浏览器残余（b688 已完成）< R2（b683 已完成）< R1 M1（b682 已完成）< R1 M2/M3（b682 已完成）< R1 M5（b684 已完成）< R4（中，外部依赖）< R1 M4（中高，各 broker 独立驱动；b685 已完成）< Kafka TLS/SASL（中高，需原生依赖与真实 TLS/SASL broker）< E3 多主机集群拓扑（中，需集群连接模型或外部代理）< R3（高，全鉴权链）< R5（很高，全新子系统）；R6 暂不评估。
-- **按依赖类型**：本机代码/浏览器闭环=已清零（E3 浏览器残余 b688 已完成）；外部运维/业务配合=`E1`、`E2`；集群设计/外部环境=`E3` 多主机拓扑；外部凭据/商业评审=`R4`、`R3`、`R5`；原生依赖与 broker 环境=`R1 M4` 的 Kafka TLS/SASL 边界；业主暂缓=`R6`。
+- **按本机可真实闭环 / 投入产出（下一批代码优先做）**：R1 M5（b684 已完成）→ R2（b683 已完成）→ R1 M4（b685 已完成，本机真实三 broker 联调）→ E3 单端点 Redis TLS/mTLS（b687 已完成，真实 Redis 7 三容器 8 场景）→ E3 浏览器残余小边界（b688 已完成：F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标/收件箱同步刷新、F167 租户 403/菜单不可见/直达 404 且零 MQ 接口请求）→ **Kafka TLS/SASL（b689 已完成：真实多协议 Kafka 3.9.0 五正向三负向 + fail-closed 校验/脱敏）**；其余为外部环境/立项/集群拓扑设计项。b682 完成 `R1 M1–M3`，b683 完成 `R2`，b684 完成 `R1 M5`，b685 完成 `R1 M4`，b687 完成 E3 单端点 TLS/mTLS，b688 完成 E3 浏览器残余，b689 完成 M4 的 Kafka TLS/SASL 边界。
+- **按复杂度与引入风险（越低越先）**：E3 浏览器残余（b688 已完成）< R2（b683 已完成）< R1 M1（b682 已完成）< R1 M2/M3（b682 已完成）< R1 M5（b684 已完成）< R4（中，外部依赖）< R1 M4（中高，各 broker 独立驱动；b685 已完成）< Kafka TLS/SASL（中高；b689 已完成）< E3 多主机集群拓扑（中，需集群连接模型或外部代理）< R3（高，全鉴权链）< R5（很高，全新子系统）；R6 暂不评估。
+- **按依赖类型**：本机代码/浏览器闭环=已清零（E3 浏览器残余 b688、Kafka TLS/SASL b689 已完成）；外部运维/业务配合=`E1`、`E2`；集群设计/外部环境=`E3` 多主机拓扑；外部凭据/商业评审=`R4`、`R3`、`R5`；业主暂缓=`R6`。
 
 ### 4.2 综合优先级与建议顺序
 
@@ -129,9 +140,9 @@ subject = "stepby.events"
 | --- | --- | --- | --- |
 | 1 | E1 / E2（可并行，均由业务/运维推动） | P1（阻塞） | 决定“能否上线验收”的外部前置；本机代码无法替代，不 mock；每轮持续跟踪凭据与 runner 到位情况 |
 | 2 | ~~R1 M5（管理面/死信重放/租户能力位 `mq.outbound`/健康探针/runbook）~~ ✅ b684 已完成 | 已完成 | 直接承接 b682 outbox，本地闭环投入产出最高；补齐后 M1–M3 运维闭环完整；本地可闭环代码项清零 |
-| 3 | ~~R1 M4（RabbitMQ/Kafka/NATS 可选驱动）~~ ✅ b685 已完成 | 已完成 | 三驱动按 feature 独立编译 + 真实 broker 联调通过；MQ 路线图代码侧清零（Kafka TLS/SASL 为文档化边界） |
+| 3 | ~~R1 M4（RabbitMQ/Kafka/NATS 可选驱动）~~ ✅ b685 已完成；~~Kafka TLS/SASL 边界~~ ✅ b689 已完成 | 已完成 | 三驱动按 feature 独立编译 + 真实 broker 联调通过；b689 补齐 Kafka TLS/SASL（四协议/PLAIN+SCRAM-SHA-256/512/CA+mTLS/密钥注入/脱敏/真实多协议 broker 五正向三负向），MQ 路线图代码侧全部清零（剩余仅远端 CI 容器化） |
 | 4 | E3（多主机 TLS Redis 集群；b687 已闭环单端点 Redis TLS/mTLS 8 场景真实联调，b688 已闭环浏览器残余小边界 F167/F168 真实 E2E） | P2（外部环境/集群设计） | 剩余仅多主机 Cluster/Sentinel 拓扑与云托管 CA 差异/握手失败诊断，待集群连接模型或外部代理；真实浏览器 E2E 已清零 |
 | 5 | R3 ABAC/OPA、R4 云 KMS SDK、R5 高级 BPMN/BI | P3（按需立项） | 需产品/商业决策或外部凭据，当前无明确需求，不作为默认开发队列 |
 | 6 | R6 NL2SQL | 暂缓 | 业主已明示后续专项，不纳入近期排期 |
 
-> 已完成基线：b682 落地 **R1 M1–M3 纵向闭环**，b683 落地 **R2（跨实例 WS 总线指标）**，b684 落地 **R1 M5（管理面/死信重放/能力位/健康探针/告警与 runbook）**，b685 落地 **R1 M4（RabbitMQ/Kafka/NATS JetStream 可选外部驱动，真实 broker 联调）**，b687 落地 **E3 单端点 Redis TLS/mTLS 真实联调与 rustls CryptoProvider 启动 panic 修复**，b688 落地 **E3 浏览器残余小边界（F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标/收件箱同步刷新、F167 租户 403/菜单不可见/直达 404 且零 MQ 接口请求）**。结论：MQ 路线图全部阶段闭环，E3 本机可闭环浏览器面清零；若以全局上线为目标，后续优先推动 E1/E2 外部前置到位（含 M4 的远端 CI 容器化与 Kafka TLS/SASL 原生特性按需补齐），E3 多主机 Cluster/Sentinel 需先定集群连接模型或外部代理。任何 provider 实现都基于真实驱动与真实联调，禁止以占位/假实现充数。
+> 已完成基线：b682 落地 **R1 M1–M3 纵向闭环**，b683 落地 **R2（跨实例 WS 总线指标）**，b684 落地 **R1 M5（管理面/死信重放/能力位/健康探针/告警与 runbook）**，b685 落地 **R1 M4（RabbitMQ/Kafka/NATS JetStream 可选外部驱动，真实 broker 联调）**，b687 落地 **E3 单端点 Redis TLS/mTLS 真实联调与 rustls CryptoProvider 启动 panic 修复**，b688 落地 **E3 浏览器残余小边界（F168 真实 WebSocket `siteMessage` 推送刷新 Navbar 角标/收件箱同步刷新、F167 租户 403/菜单不可见/直达 404 且零 MQ 接口请求）**，**b689 落地 Kafka TLS/SASL（四协议枚举、PLAIN/SCRAM-SHA-256/512、CA/mTLS、密钥 env/file 注入、Debug/错误脱敏与真实 Kafka 3.9.0 五正向三负向联调）**。结论：MQ 路线图全部阶段闭环，E3 本机可闭环浏览器面清零；若以全局上线为目标，后续优先推动 E1/E2 外部前置到位（含 M4 的远端 CI 容器化），E3 多主机 Cluster/Sentinel 需先定集群连接模型或外部代理。任何 provider 实现都基于真实驱动与真实联调，禁止以占位/假实现充数。

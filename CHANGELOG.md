@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 增强：Kafka TLS/SASL 安全能力与真实多协议联调（b689）
+
+- **配置与校验**：`[mq.kafka]` 新增 `security_protocol = plaintext | ssl | sasl_plaintext | sasl_ssl`（默认 plaintext 与 b685 行为等价）、`sasl_mechanism = plain | scram-sha-256 | scram-sha-512`（启用 SASL 时必须显式）、`sasl_username/sasl_password`、`ssl_ca_location`/成对 `ssl_certificate_location`+`ssl_key_location`/`ssl_key_password`（均 `#[serde(default)]`）；新增 `MqKafkaSecurityProtocol`/`MqKafkaSaslMechanism` 枚举（非法值/字段矛盾/缺机制或凭据/证书私钥不成对或不可读/CA 或证书不可读/私钥不匹配 fail-closed 拒启）；`brokers` 拒绝内嵌 `user:pass@` 与 URL 路径；`MqKafkaConfig` 手写 Debug 掩码用户名/口令/私钥口令/绝对路径（仅留文件名），启动摘要仅输出协议与机制。`config.toml.example`、`config_schema.rs`（`--emit-schema`，已知路径 240→248 / 开放前缀 1）同步，`config_parity_scan --gate` 通过。
+- **注入与驱动**：`MQ_KAFKA_SECURITY_PROTOCOL`/`MQ_KAFKA_SASL_MECHANISM`/`MQ_KAFKA_SASL_USERNAME`/`MQ_KAFKA_SASL_PASSWORD`/`MQ_KAFKA_SSL_CA_LOCATION`/`MQ_KAFKA_SSL_CERTIFICATE_LOCATION`/`MQ_KAFKA_SSL_KEY_LOCATION`/`MQ_KAFKA_SSL_KEY_PASSWORD` 环境变量覆盖；`[secrets]` 受管密钥 6→8 新增 `mq_kafka_sasl_password`、`mq_kafka_ssl_key_password`；`rdkafka` 增加 `ssl`/`sasl` 特性并引入 optional `sasl2-sys`（vendored/plain/scram，`mq-kafka` 特性内）；`mq_drivers::kafka::build_kafka_client_config` 统一构造生产/测试客户端，TLS 显式 `ssl.endpoint.identification.algorithm=https` 与 `enable.ssl.certificate.verification=true`，错误统一 `sanitize_kafka_error` 脱敏。
+- **同类共享缺陷修复**：`redact_credentials` 超过 240 字节时 `String::truncate(240)` 可能落在非字符边界 panic（中文等非 ASCII 错误串），改为回退最近字符边界并加多字节回归单测，所有驱动错误出口同步受益。
+- **真实联调**：本机 Apache Kafka 3.9.0 多监听器 broker（PLAINTEXT 19092 / SSL mTLS 19093 / SASL_PLAINTEXT 19094 / SASL_SSL 19095）+ 自签 CA/客户端证书 + 预置 PLAIN/SCRAM 用户：正向 5（PLAINTEXT、SSL mTLS、SASL_PLAINTEXT PLAIN、SASL_PLAINTEXT SCRAM-SHA-256、SASL_SSL SCRAM-SHA-512+mTLS）+ 负向 3（错口令、错 CA、缺 mTLS 客户端证书）**8/8 passed**；定向单测 `kafka` 过滤 **4 passed / 2 ignored**（含错误串先掩码口令再截断回归），Debug/脱敏/外部密钥另 3 项各 1 passed。Windows 构建前置（VS Developer PowerShell + OpenSSL 开发库 + `OPENSSL_DIR`/`DEP_OPENSSL_ROOT`，运行 PATH 含其 bin）写入 `deploy/README.md` 与 `stepby-axum/docs/testing-guide.md` b689 附录。新增 `docs/optimization/admin-console-audit-2026-12-18-b689.md`、主台账 §98，同步 `TESTING.md`、`deploy/README.md`、MQ 路线图（R1 M4 Kafka TLS/SASL 边界闭环，剩余仅 CI 容器化）。详见 b689 报告。
+
 ### 增强：E3 浏览器残余小边界真实 E2E（b688）
 
 - **F168 真实 WebSocket 推送链**：`stepby-vue/tests/e2e/main.mjs` 增加真实 WebSocket 帧监听与 `POST /system/msg/send`（`report_push` + `site`）发送，验证 Navbar 收到 `siteMessage` 后回源 `unread-count` 并刷新未读角标 0→1，以及收件箱页内监听同步刷新列表/未读数（第二条推送 → 5 行/2 条未读）；两条发送日志 DB 核对 `send_time` 非空、`read_time` 为空，清理后未读恢复基线。

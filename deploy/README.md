@@ -658,7 +658,22 @@ S3_PUBLIC_ENDPOINT=https://cdn.example.com   # 可选：CDN/网关公开域名�
         不是 NATS 的 `>`）绑定；`delivery_mode=2` + publisher confirms，nack/超时视为失败重试。
       - Kafka（`--features mq-kafka`）：`[mq.kafka] brokers/topic`（`MQ_KAFKA_BROKERS` 逗号分隔）；
         `acks=all` + `enable.idempotence=true`；消息 key = `{event_type}:{tenant_id}` 保证同类型同租户
-        分区有序；**当前仅支持 PLAINTEXT 内网形态**（TLS/SASL 需另加原生依赖特性，未覆盖）。
+        分区有序。b689 起支持 `security_protocol = plaintext | ssl | sasl_plaintext | sasl_ssl`
+        （默认 `plaintext` = b685 现状，升级零行为变化）；SASL 必须显式 `sasl_mechanism = plain |
+        scram-sha-256 | scram-sha-512`，并配置 `sasl_username` / `sasl_password`（`MQ_KAFKA_SECURITY_PROTOCOL`、
+        `MQ_KAFKA_SASL_MECHANISM`、`MQ_KAFKA_SASL_USERNAME`、`MQ_KAFKA_SASL_PASSWORD` 可覆盖）；TLS 可选
+        `ssl_ca_location`（留空用系统信任库）与成对 mTLS `ssl_certificate_location` + `ssl_key_location`
+        （可选 `ssl_key_password`，`MQ_KAFKA_SSL_CA_LOCATION` / `MQ_KAFKA_SSL_CERTIFICATE_LOCATION` /
+        `MQ_KAFKA_SSL_KEY_LOCATION` / `MQ_KAFKA_SSL_KEY_PASSWORD` 可覆盖）；两个口令支持 `[secrets]` 的
+        `mq_kafka_sasl_password` / `mq_kafka_ssl_key_password` 注入，Debug/日志只显示 `<redacted>` 与
+        文件名。未启用 SASL/TLS 却配置 `sasl_*`/`ssl_*`、非法枚举、缺机制/凭据、证书私钥不成对或不可读
+        ⇒ 启动 fail-closed 拒绝；客户端显式锁定 `ssl.endpoint.identification.algorithm=https` 与
+        `enable.ssl.certificate.verification=true`。真实 broker 联调覆盖 PLAINTEXT、SSL(mTLS)、
+        SASL_PLAINTEXT(PLAIN/SCRAM-SHA-256)、SASL_SSL(SCRAM-SHA-512+mTLS) 及错口令/错 CA/缺客户端证书
+        负向（见 `stepby-axum/docs/testing-guide.md` b689 附录）。**构建前置**：Linux 需 cmake + OpenSSL
+        开发包；Windows 需 VS Developer PowerShell（nmake/cl）与 OpenSSL 开发库（`OPENSSL_DIR` 与
+        `DEP_OPENSSL_ROOT` 指向同一根目录，测试运行把其 `bin` 加入 PATH 以加载 `libssl-3-x64.dll`/
+        `libcrypto-3-x64.dll`）；默认构建不启用 `mq-kafka`，不受影响。
       - NATS JetStream（`--features mq-nats`）：`[mq.nats] url/subject`（URL 可用 `MQ_NATS_URL` 或
         `[secrets]` `mq_nats_url` 注入）；要求 File 存储的持久流（core NATS 不满足持久投递），
         流自动 `get_or_create_stream`，捕获 `{subject}.>`，`Nats-Msg-Id = event_id` 去重；
