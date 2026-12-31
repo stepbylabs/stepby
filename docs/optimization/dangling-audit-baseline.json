@@ -1,14 +1,7 @@
 {
-  "generatedAt": "2026-12-31T09:43:58Z",
+  "generatedAt": "2026-12-31T22:42:58Z",
   "repos": {
     "": [
-      {
-        "sha": "4682cf91c30e856d123b942b15de0e774da9aeb5",
-        "short": "4682cf9",
-        "date": "2026-11-22T00:49:39+08:00",
-        "subject": "@ fix(gates,b242): dialect跨函数适配口洗绿修复+悬挂WIP归档 + 台账/CHANGELOG/基线",
-        "ancestorOfHead": false
-      },
       {
         "sha": "6b06a19a7649988b915c5903ca4b4c14d09ede8f",
         "short": "6b06a19",
@@ -24,13 +17,6 @@
         "ancestorOfHead": false
       },
       {
-        "sha": "3faf36da189a1de3d803f7cacaad35d7332a3eab",
-        "short": "3faf36d",
-        "date": "2026-11-23T10:30:01+08:00",
-        "subject": "On main: b275-verify-temp",
-        "ancestorOfHead": false
-      },
-      {
         "sha": "5cb2b06567e11eb97174cfa206d449a7c499c091",
         "short": "5cb2b06",
         "date": "2026-12-15T16:35:02+08:00",
@@ -42,13 +28,6 @@
         "short": "763af7e",
         "date": "2026-12-19T11:51:06+08:00",
         "subject": "docs(b636): archive lint-staged backup and refresh dangling baseline",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "57c01b3b41a1fd9d71d59ee2d50f149f7054729f",
-        "short": "57c01b3",
-        "date": "2026-11-27T14:16:21+08:00",
-        "subject": "fix(backend,b352): AI错误构造点脱敏+时间戳单源收尾(excel/csv/report/raw_cell/webauthn)+remark列宽护栏三面+flow节点缺失400",
         "ancestorOfHead": false
       },
       {
@@ -98,13 +77,6 @@
         "short": "fdfa429",
         "date": "2026-12-15T16:35:02+08:00",
         "subject": "docs(b489): record export request-body contract and dangling baseline",
-        "ancestorOfHead": false
-      },
-      {
-        "sha": "6bfdca85a8e931c10effdff3ca39db58901986bb",
-        "short": "6bfdca8",
-        "date": "2026-11-23T06:05:28+08:00",
-        "subject": "docs(b272): 台账+CHANGELOG+vitest门禁maxWorkers+tenant白名单+悬挂基线",
         "ancestorOfHead": false
       }
     ],
@@ -175,6 +147,7 @@
         "098054a4ed39144e839f9dd04ae0cea2277adc8e",
         "0a06e6ded959f5e92782af1969108d9a17ddfdf3",
         "0a8fde07bd56b76edc5c3a6dc700c2188440e099",
+        "0b2bbea72d03b4105f0cbe675afd89ab33a21821",
         "0b936218c455f4530582c71bb4fffc370da3308b",
         "0cc469624ee201c8ce55a2cad22490500c108ab7",
         "0e53e25644d94c33809f21a934f376057ef245e7",
@@ -213,6 +186,7 @@
         "20722ec401826c1c45da9c7a6ea74f988c946d99",
         "20e660e049b0bef9e1f0f9e35a190c9fb6040b6b",
         "21865bd1edab624b86b8ca9295e96a5e8c2ed89c",
+        "22c371718db3b6a59ec691b39103a9a2b10320bf",
         "230f6c500acd629b3c027f0aab1ffb50965cdf6b",
         "2351e1de01acdca9240a666e8266ea5ef2389f93",
         "2356b0576144b24a6f5290920ab30b723c03e4f9",
@@ -223,6 +197,7 @@
         "25a183b36bf4a652b8490c9d2368357a5ed9c46f",
         "2667dc87e4535e0a2f471314398144d1f622956b",
         "26bd8d5d76add88b12c8f0d725cad9f4bc2ad124",
+        "27716ca2558dfae06b3e996514e442fce577f49e",
         "27c1b590303964b38905d13ab961f9f9093ff205",
         "28b9fb4079ec2a27b9c8456aa6251adb0dd1e722",
         "2909bcf5bb88413db87ab485fa305b2a6a4eebf0",
@@ -286,6 +261,7 @@
         "4c01854f8e6475eed86272b4e5d3002e2b3f8097",
         "4c99c958d5879ac9a91616891899203db836c7c8",
         "4cba59f29a4bb038a6590114d797a754cf1f2459",
+        "4ce5ce1afb28269bbf17eb1dd8e2d0bfa3b66757",
         "4d5a8ad2efe1a2b2b7aaf205cce823919dadb535",
         "4da38068ce33f04996f1db393d27095f95a1302e",
         "4dc4568bdebd52d52f59a0b96060cf8971c20f20",
@@ -294,6 +270,7 @@
         "4e2f722dc2ec4c0c2208162d20fa9b32f0227aef",
         "4f48d691c05218f68729f6baa91f22b8abbefd60",
         "4fc5d09783a2d0bf27df9930bfa75989f12232c8",
+        "504097fbc93414a85744e54bfcb93a48ba1f2a0d",
         "50f634a21a903fec00ffffd3169200d2004d1133",
         "5179f5a257dad7376de25abb71c78bbe32c7d5bf",
         "52e2cf8e3671c9298d61920d919838707012ff04",
@@ -358,6 +335,7 @@
         "731333d2a48706689df5b1b276ad4e3bacc8f575",
         "732281b97a61ea3c6491c6f1844003dca18b2f9e",
         "736265fbeb225c9cf704839db4b9b7ac190d639a",
+        "73a077d013c10ee9032a90de195d3ce5fef57333",
         "73a2b55c50c17ed1ffcd059b336d09863110fe78",
         "73fefddaa61687ed89b6dbd0a0ca833beb51f1c2",
         "75479bbdf76000c9560bc60ababd6d6f640f9330",
@@ -365,6 +343,7 @@
         "7636930eed449e8c0b64a1038c1ef783c5933435",
         "76b6419a2b1270527c73bb58176a91011c5a14d2",
         "777f4d8dd5512b173f1fbc91db28e5692a388c79",
+        "77a15c37ba7891bbda526c9d92729dd311f45f3f",
         "78544f45a137e7f6aafd71f5c3a153d4be7d03dc",
         "78807fd1d62773af278fe7eb5debbf654aa3ab50",
         "79ff4d172e88b0ee78df43e5c9e6b06c5302a3fc",
@@ -437,6 +416,7 @@
         "9d41675268c2bae7bc11f953cfc2e746a1642ac8",
         "9df63c9de7ff401282b73613dd4514d25f3451fd",
         "9e4327f4ebac28c153675d9d95b7e5ea7de5d8d8",
+        "a0558b3ed49e39254feed27c2830ff640833a95a",
         "a06b1fcf57c5d07a7ad73aef8c6021d28d67892c",
         "a0bd01142dcb8481fe4c445e547a2c1507446007",
         "a1d195727ca2ae00621d9ab9226aab08314df069",
@@ -469,6 +449,7 @@
         "b4d5c8c323e00e8d613d0252cad0a8ef13408594",
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "b5b113045261db12a1ee3897339a736ff2953cc8",
+        "b607f423f05ea8da354037dac1b575fe8f513a39",
         "b61568833f7b19f63d7e828c4d28aafe73a59def",
         "b62c24e422c8d2530d6832bb83d30f1695b0818e",
         "baa7e18c2d3f48a9f589a6ce84eb520428044022",
@@ -490,6 +471,7 @@
         "c341f44ec51924da963dc23c0c268fd95f2673b8",
         "c4e32fb94ee2d823ebec9451ad6dc12e706903a6",
         "c591ac848e8a46f54c34b9777b1c198d70c65858",
+        "c6ae13bfa4d676d8dbd069cefceaa7a2f5d59de7",
         "c6e31c0d93539f59d84fba086c9e9dad8bba76e5",
         "c71ec80612811bd9aa32e0204f1808edcc3fb6d4",
         "c7e839131a682517a26d440faf69b89144833042",
@@ -1119,6 +1101,16 @@
     "c0fddd70a0b89f9cd2d78c0ba466a250ddd75910": "b684 提交 stepby-vue（83bd0ac751df491e864a1f6fe84cbbf334e23871）时 lint-staged 第二次自动备份 c0fddd70（WIP on main: 01693161）：备份树 7cdcf0de 与最终 HEAD^{tree} 逐字符相同（git diff --name-only c0fddd70 83bd0ac7 为 0 文件，第一次 lint-staged 已格式化完成仅因 commitlint subject-case 阻止提交，第二次重跑产生本备份无任何未提交内容）；已以包装 974d1df5 与本枚为父生成归档包装 8217dfea（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移至 8217dfea，rev-list 与 merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "ecafbaa206ca1fcb5f147d682d5ff6918db4f20f": "b685 提交 stepby-vue（00816a7f55d4aad0b70128466bf16f02b990fa8a）时 lint-staged 自动备份 ecafbaa2（WIP on main: 83bd0ac7）：备份树 bbcb11ef 是 hook 运行前暂存态，prettier 去掉 src/api/monitor/mq.ts 末尾多余空行后入 HEAD（HEAD 树 561ec15c 对应 00816a7f，git diff ecafbaa2 HEAD 仅该文件末尾 1 空行删除，注释改动内容已包含在 HEAD，无独有未提交内容）；已以旧归档 tip 8217dfea 与本枚为父生成归档包装 705babcf（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip 与本枚均可达。",
     "974baf9daf2e90e0c107e7ff024fa7137f9e3311": "b688 提交 stepby-vue（6e70799a80fc1546dae15e5f731991df2e66f32c）时 lint-staged 自动备份 974baf9d（WIP on main: 0af6901e）：git rev-parse 974baf9d^{tree}=7e758389ea3d980ca9ac30f5eadd598ab6b53983，与最终 HEAD^{tree}=af4c32fac07ac783bad3bb91a20ab8b4586e51ee 仅差 tests/e2e/main.mjs 一行——eslint --fix 将 let tenantAdminUserId = 0 改为 const tenantAdminUserId = 0（该变量未再赋值），属 hook 运行前暂存态与格式化后最终态的差异，无未提交内容丢失；已以旧归档 tip 15ce52fbc1bfd777ef0ca9444ca2c451809e2298 与本枚为父生成归档包装 b65aa90497a1162f83cfafb65572955d786de598（tree=974baf9d^{tree}），refs/archive/lint-staged-backups 前移，rev-list 核对旧 tip、本枚均可达。",
-    "6b06a19a7649988b915c5903ca4b4c14d09ede8f": "b688 根仓提交 amend 前版本 6b06a19（tree 73c6563f）：与最终 HEAD b65de5f（tree 7398f5b8）仅差 docs/optimization/admin-console-audit-2026-12-18-b688.md 清理段一行（补充“本轮仅操作隔离目录/端口与主库只读快照，未启动、停止或改动任何生产容器与生产 8080 端口”）；该句已完整包含在最终 b65de5f，其余文件逐字节相同，无独有内容缺失。"
+    "6b06a19a7649988b915c5903ca4b4c14d09ede8f": "b688 根仓提交 amend 前版本 6b06a19（tree 73c6563f）：与最终 HEAD b65de5f（tree 7398f5b8）仅差 docs/optimization/admin-console-audit-2026-12-18-b688.md 清理段一行（补充“本轮仅操作隔离目录/端口与主库只读快照，未启动、停止或改动任何生产容器与生产 8080 端口”）；该句已完整包含在最终 b65de5f，其余文件逐字节相同，无独有内容缺失。",
+    "b607f423f05ea8da354037dac1b575fe8f513a39": "b694 提交 stepby-vue（ce76ca6acc1046fa53a49309ad6130559c4a8d7b）时 lint-staged 自动备份 b607f423f05ea8da354037dac1b575fe8f513a39（WIP on main: d724ab5e）：备份树 106cfd3f4d368881186bc0744534985d7e852531 与落地提交 ce76ca6a 的 tree 逐字符相同（git diff --name-only b607f423f ce76ca6a 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 7aa01f8aa6fc2d2503b649e7267da984ae5dcb8a）。",
+    "0b2bbea72d03b4105f0cbe675afd89ab33a21821": "b694 提交 stepby-vue（d724ab5e969b6becbfffb42e25fb821ab942288b）时 lint-staged 自动备份 0b2bbea72d03b4105f0cbe675afd89ab33a21821（WIP on main: 6e70799a）：备份树 22f2dc1e79bc98716d4a581f727d969ef70b0ae5 与落地提交 d724ab5e 的 tree 逐字符相同（git diff --name-only 0b2bbea72 d724ab5e 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 9b9c51d6353b4cdb3c9a6947ebadc4d952e0d221）。",
+    "504097fbc93414a85744e54bfcb93a48ba1f2a0d": "b694 提交 stepby-vue（acb6fa0ecbf16315ba126ce1744fb7669d5a30ec）时 lint-staged 自动备份 504097fbc93414a85744e54bfcb93a48ba1f2a0d（WIP on main: 90a85f7b）：备份树 5be2147eeb895bd6e52921a1c14cb587e9e050ef 与落地提交 acb6fa0e 的 tree 逐字符相同（git diff --name-only 504097fbc acb6fa0e 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 7284d777001385e5747cf62fe81189e99cc94001）。",
+    "a0558b3ed49e39254feed27c2830ff640833a95a": "b694 提交 stepby-vue（d724ab5e969b6becbfffb42e25fb821ab942288b）时 lint-staged 自动备份 a0558b3ed49e39254feed27c2830ff640833a95a（WIP on main: 6e70799a）是 hook 运行前暂存态：备份树 ced2bede01cde6f03b92c7f77a75e979959f5be2 与落地提交 d724ab5e 的 tree 22f2dc1e79bc98716d4a581f727d969ef70b0ae5 仅差 scripts/check-vuetsc.mjs 中 return (...) 的括号换行排版（git diff --name-only 仅该 1 文件，删掉排版括号后文本内容逐字相同，属 prettier/eslint 格式化差异）⇒ 无独有未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 17406666bc2cdb83113f90ecb9011ec170ec1938）。",
+    "27716ca2558dfae06b3e996514e442fce577f49e": "b694 提交 stepby-vue（4ee27c814eb3dfdc17800349149900d1256155e6）时 lint-staged 自动备份 27716ca2558dfae06b3e996514e442fce577f49e（WIP on main: 489f71fc）：备份树 521a245aba1a1382395da13232bf0eab9d583abd 与落地提交 4ee27c81 的 tree 逐字符相同（git diff --name-only 27716ca25 4ee27c81 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 975b685f78bb40185775a610051a7070397a4248）。",
+    "73a077d013c10ee9032a90de195d3ce5fef57333": "b694 提交 stepby-vue（90a85f7b98f19a2dc513580fab4d2f8470b2e7f0）时 lint-staged 自动备份 73a077d013c10ee9032a90de195d3ce5fef57333（WIP on main: 187927be）是 hook 运行前暂存态：备份树 47c7c564d3f8b1d37f565c9ea8441219e7bfafd8 与落地提交 90a85f7b 的 tree c1e4d5d0409e11e3eb44aa46bf2bf37f58546336 仅差 tests/e2e/deep-e2e.mjs 一处排版——落地提交加入 // prettier-ignore 并把 clicked 条件合并为一行（git diff --name-only 仅该 1 文件，属格式化差异，语义相同）⇒ 无独有未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 3fccc850e8cddbf5368c7de77292027e4c922370）。",
+    "77a15c37ba7891bbda526c9d92729dd311f45f3f": "b694 提交 stepby-vue（187927be4ecd9efae22d775467b7b17ae3c4dd4e）时 lint-staged 自动备份 77a15c37ba7891bbda526c9d92729dd311f45f3f（WIP on main: 4ee27c81）：备份树 b2a600884b22d4a02b9ab79649b99fb68c31e2b5 与落地提交 187927be 的 tree 逐字符相同（git diff --name-only 77a15c37b 187927be 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 3d12114d496c9fbcfec05d4495aa457329d7847f）。",
+    "c6ae13bfa4d676d8dbd069cefceaa7a2f5d59de7": "b694 提交 stepby-vue（489f71fc1ccc790b9ed73aafcf84862f0bd328c9）时 lint-staged 自动备份 c6ae13bfa4d676d8dbd069cefceaa7a2f5d59de7（WIP on main: ce76ca6a）：备份树 dbee21fc9940b88b43b1c2a8cbd1837c3eb6ff1e 与落地提交 489f71fc 的 tree 逐字符相同（git diff --name-only c6ae13bfa 489f71fc 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 8447785f375e8ad24f5b9f43d44c9c557cfc4088）。",
+    "22c371718db3b6a59ec691b39103a9a2b10320bf": "b694 提交 stepby-vue（d724ab5e969b6becbfffb42e25fb821ab942288b）时 lint-staged 自动备份 22c371718db3b6a59ec691b39103a9a2b10320bf（WIP on main: 6e70799a）：备份树 22f2dc1e79bc98716d4a581f727d969ef70b0ae5 与落地提交 d724ab5e 的 tree 逐字符相同（git diff --name-only 22c371718 d724ab5e 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 605f8e18cc44c0869aa734cf6a4e7a0ca4394235）。",
+    "4ce5ce1afb28269bbf17eb1dd8e2d0bfa3b66757": "b694 提交 stepby-vue（90a85f7b98f19a2dc513580fab4d2f8470b2e7f0）时 lint-staged 自动备份 4ce5ce1afb28269bbf17eb1dd8e2d0bfa3b66757（WIP on main: 0b1a32c1）：备份树 c1e4d5d0409e11e3eb44aa46bf2bf37f58546336 与落地提交 90a85f7b 的 tree 逐字符相同（git diff --name-only 4ce5ce1af 90a85f7b 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 ff967cdde7506029072d8722e908ac72ac829517）。"
   }
 }

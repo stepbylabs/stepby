@@ -1,6 +1,10 @@
 # 根仓 gitleaks 配置（b694 E1 根仓 GitHub Actions 真实首跑暴露）
-# 根仓历史里只有 1 处误报：scripts/helm_render_matrix.py 的 Helm 渲染矩阵夹具
-# `--set jwt.secret=0123456789abcdef0123456789abcdef` 是 32 位十六进制占位值，
+# 根仓历史里只有 2 处误报，均为测试/文档占位字面量：
+# 1) scripts/helm_render_matrix.py 的 Helm 渲染矩阵夹具
+#    `--set jwt.secret=0123456789abcdef0123456789abcdef` 是 32 位十六进制占位值；
+# 2) b694 报告 §2.1 转述 axum 测试夹具清单时引用了截断 JWT 头占位
+#    `accessToken":"eyJhbGciOiJIUzI1"`（已从报告正文改为不含冒号引号字面量，
+#    但全历史扫描仍需豁免 66bed36 中的历史行）。
 # 经本地 gitleaks v8.30.1 全历史扫描确认零真实凭据；按「完整字面量值」豁免（不按路径
 # 整文件放行），避免在同一文件里掩盖真实密钥。
 [extend]
@@ -11,4 +15,5 @@ description = "根仓测试夹具/占位值豁免（零真实凭据）"
 regexTarget = "match"
 regexes = [
   '''jwt\.secret=0123456789abcdef0123456789abcdef''',
+  '''accessToken":"eyJhbGciOiJIUzI1"''',
 ]

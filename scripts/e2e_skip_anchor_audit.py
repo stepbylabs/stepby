@@ -71,7 +71,13 @@ def audit(baseline_path: Path, lines: list[str]) -> tuple[list[str], int]:
 
 
 def recalibrate(baseline_path: Path, lines: list[str]) -> int:
-    """按 name 在 main.mjs 里重新定位（优先含 recordSkip 的行），回写 source。"""
+    """按 name 在 main.mjs 里重新定位，优先 `recordSkip` 调用行（含跨行调用的前两行）。
+
+    旧实现取 hits[0]：当名称同时出现在断言标签/record 调用与 recordSkip 调用时（实测 24 条
+    漂移里多数属此类），会锚到非 SKIP 的行——审计虽因同名前缀而变绿，锚点却不再盯着真正
+    登记 SKIP 的调用点，下次只挪 recordSkip 时又会失活。判分：同行 `recordSkip(` > 前两行
+    内出现 `recordSkip(` > 同行/前两行是 record( > 其余；仍同分取先出现者。
+    """
     with io.open(baseline_path, encoding="utf-8") as f:
         data = json.load(f)
     entries = data.get("entries", data if isinstance(data, list) else [])
@@ -79,11 +85,30 @@ def recalibrate(baseline_path: Path, lines: list[str]) -> int:
     for e in entries:
         key = e["name"][:NAME_KEY_LEN]
         hits = [i + 1 for i, ln in enumerate(lines) if key in ln]
-        if hits:
-            new_source = f"main.mjs:{hits[0]}"
-            if e.get("source") != new_source:
-                e["source"] = new_source
-                fixed += 1
+        if not hits:
+            continue
+
+        def score(ln: int) -> tuple[int, int]:
+            line = lines[ln - 1]
+            prev1 = lines[ln - 2] if ln >= 2 else ""
+            prev2 = lines[ln - 3] if ln >= 3 else ""
+            if "recordSkip(" in line:
+                rank = 300
+            elif "recordSkip(" in prev1 or "recordSkip(" in prev2:
+                rank = 200
+            elif "record(" in line:
+                rank = 100
+            elif "record(" in prev1 or "record(" in prev2:
+                rank = 50
+            else:
+                rank = 0
+            return (-rank, ln)
+
+        best = min(hits, key=score)
+        new_source = f"main.mjs:{best}"
+        if e.get("source") != new_source:
+            e["source"] = new_source
+            fixed += 1
     with io.open(baseline_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -137,12 +162,43 @@ def selftest() -> int:
     if len(shape_problems) != 1 or "形态非法" not in shape_problems[0]:
         problems.append(f"非法 source 必须报，实际 {shape_problems}")
 
+    # 5) --recalibrate 必须优先 recordSkip 行，不能取先出现的同名标签/record 行
+    pref = fake_baseline({"entries": [{"name": "prefer-skip", "source": "main.mjs:1"}]})
+    fixed = recalibrate(
+        pref,
+        [
+            "const label = 'prefer-skip'",
+            "record(9, 'prefer-skip', true, 'x')",
+            "recordSkip(9, 'prefer-skip', 'why')",
+        ],
+    )
+    with io.open(pref, encoding="utf-8") as f:
+        picked = json.load(f)["entries"][0]["source"]
+    if fixed != 1 or picked != "main.mjs:3":
+        problems.append(f"recalibrate 未优先 recordSkip 行（fixed={fixed} picked={picked}）")
+    # 5b) 跨行 recordSkip( 调用的前两行内命中也要优先于更早的同名标签
+    pref2 = fake_baseline({"entries": [{"name": "prefer-multi", "source": "main.mjs:1"}]})
+    fixed2 = recalibrate(
+        pref2,
+        [
+            "const label = 'prefer-multi'",
+            "recordSkip(",
+            "  9,",
+            "  'prefer-multi',",
+            "  'why')",
+        ],
+    )
+    with io.open(pref2, encoding="utf-8") as f:
+        picked2 = json.load(f)["entries"][0]["source"]
+    if fixed2 != 1 or picked2 != "main.mjs:4":
+        problems.append(f"recalibrate 未识别跨行 recordSkip 调用（fixed={fixed2} picked={picked2}）")
+
     if problems:
         for p in problems:
             print(f"[SYNTH_FAIL] {p}")
         print("❌ selftest 不通过")
         return 1
-    print("✅ selftest：对准/漂移/窗口容忍/非法形态 4 夹具全部通过")
+    print("✅ selftest：对准/漂移/窗口容忍/非法形态/recordSkip 优先 5 组夹具全部通过")
     return 0
 
 
