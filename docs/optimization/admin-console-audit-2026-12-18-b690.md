@@ -52,6 +52,7 @@
 - 真实容器 `run` 8/8 PASS 与清理零残留见 §3 及 `_logs/b690_mq_run2.log`；CI 静态验证见 `_logs/b690_guards.log`。
 - 文档同步：本报告、主台账 §99、`README.md`、`deploy/README.md`、`CHANGELOG.md`、`TESTING.md`、`docs/optimization/message-queue-roadmap-2026-12-25.md`、`stepby-axum/docs/testing-guide.md`；`stepby-vue` 零改动。
 - 收尾：`git diff --check`、脚本 EOL（LF）检查、`doc_num_guard.py`、`run-gates.py --only doc` 提交前跑、`dangling_audit.py` 提交前后、三仓提交与 gitlink 核验记录见主台账 §99 收尾段与 `_logs/b690_*` 日志。
+- 提交：`stepby-axum` 文档提交 `e7a7c03`（`docs(b690): add M4 real broker integration and CI containerization guide`，仅 `docs/testing-guide.md` 追加附录 9 行）；根仓主提交 `4760906`（`ci(b690): add real MQ broker integration script and mq-integration CI job`，含 `scripts/mq_it_ci.sh`、`ci.yml`、全部文档同步与 `stepby-axum` gitlink → `e7a7c03`）；`stepby-vue` 无改动；随后仅做报告/主台账的提交哈希回填文档提交。
 
 ## 6. 未覆盖边界与剩余项（按推荐顺序）
 
