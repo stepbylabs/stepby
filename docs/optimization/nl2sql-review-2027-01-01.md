@@ -2,9 +2,11 @@
 
 > 范围：b697 轮只做代码/文档证据复核与优先级重排，不改业务代码；结论同步 `message-queue-roadmap-2026-12-25.md`、主台账 §106。b697 核验基线：root `30c6c21`、stepby-axum `52d709b`、stepby-vue `bde055a6`；`cargo test --offline --lib ai::` **44 passed / 0 failed**（`_logs/b697_ai_tests.log`）。
 >
-> **b698 更新（2027-01-01）**：R6-S 安全硬化（S1/M2/S2/S3）已在本轮真实落地并经 `cargo test --offline --lib ai::` **55 passed / 0 failed**、migration 专项 **__MIG_COUNT__**、前端 `aiConfigPage.test.ts` **9 passed** 验证；§2/§3 中 b697 基线描述保留作历史对照（缺口状态见 §3 表头与 §8），§5/§6 优先级同步重排。
+> **b698 更新（2027-01-01）**：R6-S 安全硬化（S1/M2/S2/S3）已在本轮真实落地并经 `cargo test --offline --lib ai::` **55 passed / 0 failed**、migration 专项 **3 passed / 0 failed**、前端 `aiConfigPage.test.ts` **9 passed** 验证；§2/§3 中 b697 基线描述保留作历史对照（缺口状态见 §3 表头与 §8），§5/§6 优先级同步重排。
 >
 > **b701 更新（2027-01-02）**：R6-X 按“先交付低风险高价值、SSE 单独闭环”拆分为 **R6-X1（已落地，§11）** 与 **R6-X2（SSE 流式，下一项 P3）**；§5/§6 行已同步。
+>
+> **b702 更新（2027-01-02）**：**R6-X2 SSE 流式输出已真实落地（§12）**：新增 `POST /ai/chat/stream`（`stage`/`delta`/`result`/`error` 四类事件）、OpenAI 兼容上游流式解析、`GuardedEventStream` 将推理并发许可持有到响应体释放并在客户端断开时同步归还与中止上游、预检/配额/守卫/重写/隐藏列/语义层全链路复用、前端默认开启流式并提供停止取消；`cargo test --lib ai::` **83 passed / 0 failed**，前端定向 **6 文件 67 passed**。本机可执行代码项剩余 R6-P 原生 provider（按需 P3）；G7 真实模型冒烟与 E2b/E3/R4 仍外部阻塞/凭据前置。
 
 ## §1 结论先行
 
@@ -17,7 +19,7 @@
 
 | 能力 | 现状与代码证据 | 验证/边界 |
 | --- | --- | --- |
-| 后端编排 | `src/ai/{mod,handler,service,provider,sql_guard,config_service,gate}.rs`（b698 新增 `policy.rs`）；`POST /ai/chat`、`GET /ai/tables`、`POST /ai/replay`、`GET/DELETE /system/ai/history*`、`GET/PUT /system/aiConfig`、`POST /system/aiConfig/test` 共 11 个操作（`router/ai_router.rs`、`middleware/permission.rs:390-392,568-588`） | b697：`cargo test --lib ai::` 44 passed；b698 后见 §8（集成测试 `ai_config.rs`、`ai_history_http.rs`、`switch_states.rs`、`switch_modes.rs`、`egress_audit.rs` 覆盖三层开关/历史/租户隔离/外带审计） |
+| 后端编排 | `src/ai/{mod,handler,service,provider,sql_guard,config_service,gate}.rs`（b698 新增 `policy.rs`，b700 新增 `semantic.rs`，b702 新增 `stream.rs`）；`POST /ai/chat`、`POST /ai/chat/stream`（b702 SSE）、`GET /ai/tables`、`POST /ai/replay`、`GET/DELETE /system/ai/history*`、`GET/PUT /system/aiConfig`、`POST /system/aiConfig/test` 共 12 个操作（`router/ai_router.rs`、`middleware/permission.rs:390-392,568-588`） | b702：`cargo test --locked --offline --lib ai::` **83 passed / 0 failed**；集成测试 `ai_config.rs`、`ai_history_http.rs`、`switch_states.rs`、`switch_modes.rs`、`egress_audit.rs` 覆盖三层开关/历史/租户隔离/外带审计 |
 | 三层开关与菜单 | `[ai].enabled=false` 默认关闭；租户能力位 `ai.copilot`；角色权限 `ai:chat`；平台专属配置权限 `system:aiConfig:edit`；菜单 4100「AI助手」`ai/panel/index`，不默认发 `common` 角色；管理历史菜单由 `monitor:aiHistory:list` 管控 | 三层任一层关闭均 fail-closed 403/菜单剪除；配置页平台专属不受 `management` 模式影响 |
 | LLM 接入 | `AiProvider` trait + `OpenAiCompatibleProvider`（OpenAI/DeepSeek/Ollama/vLLM 等 OpenAI 兼容端点）；`sys.ai.*` 运行时键热覆盖 `config.toml [ai]`；`api_key` 密封存储、回显掩码；配置页有草稿测试连接 | 仅 OpenAI 兼容协议；未接 Anthropic/Gemini 原生协议（非阻塞） |
 | SQL 受控执行 | `sql_guard.rs`（b697 基线）+ b698 安全硬化：仅单条 SELECT、禁 DML/多语句/子查询/UNION/OR/危险函数、表白名单、每表租户谓词、LIMIT 改写、执行超时 + 并发闸；**新增** `policy.rs` 敏感列清单（S1）、按引用表拒绝敏感/隐藏列与受限表通配符、按引用表别名判定隐藏列（M2 字段级权限）、`COALESCE(alias.del_flag,'0')='0'` 软删谓词只注入 `exec_sql`（S3）、`apply_data_rule_scope` 以 `inject_and_predicate` 将角色 `data_scope` 与 `sys_data_rule` 谓词 AND 注入执行 SQL（S2，多角色/规则 OR 合并、读取失败 fail-closed） | b698：结果集按引用表兜底过滤敏感/隐藏列；`sql` 留痕不含运行时谓词，重放时按当次角色/规则重算；单测见 §8 |
@@ -28,7 +30,7 @@
 
 ## §3 现状缺口与影响面（按风险排序）
 
-> **状态说明**：下表 G1/G2/G3 是 b697 复核时点的真实缺口；**b698 已全部修复并落地**（实现/验证证据见 §8）。表格保留原始缺口描述作为基线与验收依据；G4–G7 仍为未实施的增强/验收项（R6-Q/R6-U/R6-X/R6-P/真实 LLM 冒烟），不得读作已完成。
+> **状态说明**：下表 G1/G2/G3 是 b697 复核时点的真实缺口；**b698 已全部修复并落地**（实现/验证证据见 §8）。表格保留原始缺口描述作为基线与验收依据；G4/G5/G6 已分别由 b699/b700/b701+b702 落地（G6 的 SSE 流式见 §12），**G7 真实 LLM 端到端验收仍未执行（外部凭据前置）**，不得读作已完成。
 
 | 编号 | 缺口与证据 | 影响 | 建议方案（供 R6-S/U/Q/X 编号引用） |
 | --- | --- | --- | --- |
@@ -53,14 +55,14 @@
 
 | 编号 | 项目 | 优先级 | 前置/阻塞 | 体量 | 可验证性 | 价值 |
 | --- | --- | --- | --- | --- | --- | --- |
-| R6-S | NL2SQL 安全硬化：S1 敏感列与默认白名单、S2 接入 DP-01 数据权限、S3 软删过滤 | **P1（下一项本机可执行）** | 无外部凭据；需设计 SQL 谓词注入/校验（可与 G1/G3 共用条件组合器） | M–L | 本地集成测试（多角色/多部门/软删/敏感列）+ 真实 SQLite/MySQL/PG 守卫单测 + 前端回归 | 堵住真实越权与敏感列泄露，使 NL2SQL 从“受信任管理员试用”达到“可对租户授权” |
+| R6-S | NL2SQL 安全硬化：S1 敏感列与默认白名单、S2 接入 DP-01 数据权限、S3 软删过滤 | **P1（✅ b698 已落地，见 §8）** | 无外部凭据；需设计 SQL 谓词注入/校验（可与 G1/G3 共用条件组合器） | M–L | 本地集成测试（多角色/多部门/软删/敏感列）+ 真实 SQLite/MySQL/PG 守卫单测 + 前端回归 | 堵住真实越权与敏感列泄露，使 NL2SQL 从“受信任管理员试用”达到“可对租户授权” |
 | E2b | 微信/企微/飞书/钉钉企业租户凭据、真实企业 IdP、5–10 名试点用户验收 | **P1（业务方外部前置）** | 需业务方提供凭据/扫码/开发者后台，禁止 mock/公共 demo 冒充 | L | 凭据到位后按 b696 口径真实联调 | 上线阻塞项 |
 | R6-Q | 配额与成本治理：租户/用户日配额、token/延迟/失败率指标、告警、历史用量统计 | **P2（✅ b699 已落地，见 §9）** | 复用 SharedStore（`add_with_ttl`）/配置中心；与并发闸叠加 | M | 单元测试（配额键/回退/TTL 桶/聚合/指标渲染）+ 集成测试（429/Retry-After/回滚/隔离/重放只计请求） | 控制 LLM 费用与滥用，补齐运营可观测 |
 | R6-U | 语义层与准确率增强：schema 注释/字典/术语/示例、受控一次重试、可配置模板 | **P2（✅ b700 已落地，见 §10）** | 依赖 R6-S 的 schema/策略结构；真实 LLM 冒烟需 OpenAI 兼容端点 | M | 单测（prompt 构建/字典注入/重试边界/受控重写真实本地 HTTP 往返）+ 真实端点冒烟 | 直接提升问数准确率与可解释性，开源用户可配业务术语 |
 | E3 | 云托管 Redis CA 真实环境 | P2（外部云凭据） | 需云 Redis 实例/CA | S | 云环境真实联调；本机 Sentinel/Cluster/TLS 已闭环 | 关闭多主机外部环境验证边界 |
 | R4 | 云 KMS SDK 原生 provider | P3（外部云凭据） | 云凭据/依赖许可 | M | 云环境真实联调 | 可选密钥托管路径（env/file/vault 已可用） |
 | R6-X1 | 多轮会话上下文 + 结果图表自动推荐/切换 + AI 常用问题收藏 | **P3（✅ b701 已落地，见 §11）** | R6-S/Q/U 已完成；无需外部凭据 | M | 后端 `ai::` 73 passed（含本地 axum 桩真实 HTTP 多轮注入）；前端 vitest 10 passed（aiChart 7 + 面板特性 2 + 既有行级闸 1）+ i18n 46 passed；eslint/vue-tsc/build/perf 全过 | 复杂追问可用、结果可读性提升、常用问数一键复用；不新增表与外部依赖 |
-| R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | P3（下一项本机可执行） | R6-X1 已拆分落地，避免与多轮/图表同批放大协议与前端复杂度 | M | 需要后端流式协议/许可生命周期单测 + 前端流式消费/取消回归 | 降低长查询等待感；非阻塞增强 |
+| R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | **P3（✅ b702 已落地，见 §12）** | R6-X1 已拆分落地；b702 已交付 | M | 后端 `ai::` 83 passed（含 SSE 编码/许可生命周期/通道无终态补错误帧/本地 axum 桩真实流式重写）+ 路由/权限/文档定向 61+7 passed；前端 vitest 6 文件 67 passed、eslint/vue-tsc/build/perf 全过 | `POST /ai/chat/stream` 四类事件流式问数；推理许可持有到响应体释放、断开即归还并中止上游；前端默认开启可关闭回退 `/ai/chat` |
 | R6-P | Anthropic/Gemini 等原生 provider | P3（按需） | 按用户实际模型供应商需求；OpenAI 兼容已覆盖主流 | S–M | 各 provider 真实端点联调 | 多模型选择 |
 | R3 | ABAC/OPA 策略引擎 | P3（需产品立项） | 侵入全鉴权链，当前无明确需求；与 DP-01 是不同层级（R6-S 先复用既有 DP-01，不等同 ABAC） | L | 需策略模型评审 | 长期扩展 |
 | R5 | 高级 BPMN / BI 分析子系统 | P3（XL，独立立项） | 全新子系统 | XL | 分阶段立项 | 长期扩展 |
@@ -70,9 +72,9 @@
 1. **R6-S**（本机可执行 P1）：先收紧默认白名单/敏感列（S1）与软删过滤（S3），再接 DP-01 数据权限（S2）。理由：这是当前唯一“已实现功能中的真实安全缺口”，默认关闭只降低了暴露面，不消除开启后的越权可能；且风险/改动面小于 E3 云 CA、R4 KMS。
 2. **E2b**（业务方外部前置 P1，可并行）：材料到位即执行；未到位不得伪造。
 3. **R6-Q**（b699 已落地，见 §9）→ **R6-U**（b700 已落地，见 §10）：安全硬化后补准确率与成本治理；R6-Q 不阻塞 R6-U，真实模型冒烟仍需 OpenAI 兼容端点。
-4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X2（SSE 流式，本机可执行下一项 P3）→ R6-P**（provider 扩展 P3）；R6-X1（多轮/图表/收藏）已由 b701 落地（§11），R6-U 完成后本机可执行代码项剩余 R6-X2/R6-P。
+4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X2（SSE 流式）✅ b702 已落地（§12）→ R6-P**（provider 扩展 P3，按需）；R6-X1（多轮/图表/收藏）已由 b701 落地（§11），R6-U 完成后本机可执行代码项原为 R6-X2/R6-P，现仅剩 R6-P。
 5. **R3 ABAC/OPA**（需产品立项 P3）→ **R5 BPMN/BI**（XL 独立立项 P3）。
-6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层已分别由 b698/b699/b700 落地，待真实外部端点冒烟与可选 P3 体验扩展”。
+6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层/多轮图表收藏/SSE 流式已分别由 b698/b699/b700/b701/b702 落地，待真实外部端点冒烟与可选 P3 原生 provider”。
 
 按旧列表的变化：原 `E2b → E3 → R4 → R3 → R5 → R6 暂缓` 中，R6 从末位“暂缓”拆成可执行的 R6-S/U/Q/X/P，并把 **R6-S 提前到本机可执行队列第 1 位**；E2b 仍为 P1 但受业务方外部前置可与 R6-S 并行；其余外部凭据/立项项顺延。
 
@@ -243,3 +245,40 @@ R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词�
 
 - **根仓守卫与静态审计**：21 项文档/静态/CI 守卫 **21/21 EXIT=0**（`_logs/b701_doc_guards_final.log`）；`placeholder_flag_scan.py --gate` EXIT=0（653 生产文件 0 命中）、`config_parity_scan.py --gate` EXIT=0（257 已知路径/1 开放前缀零漂移）、`eol_discipline.py` EXIT=0（根 792 / axum 913 / vue 1447 跟踪文件全部等于 `.gitattributes` 声明）、`metrics_doc_coverage.py` EXIT=0（71 族全覆盖）、`dangling_audit.py` EXIT=0（不可达合计 17 枚=根 11/axum 6/vue 0，均在基线内无新增）。
 - **三仓提交与 CI**：`stepby-axum` `38361ef` 已推送 `github/main`，CI `53193465478` success、Security `53193465389` success；`stepby-vue` `fdbc4c35` 已推送，CI `53193426959` success、Security `53193426993` success；根仓初始提交 `b20e4d4` 已推送，CI `53193436775` 中 Backend (Rust)（SQLite 全量）与三库 Migration 均 success、Security `53193436893` success，唯一失败为 `Doc & test-surface gates` 的 link-audit 计数漂移（routes 502→505/apis 414→417 为三条收藏路由与 API，pages 137→138 为 `AiResultChart.vue` 子组件按 views 下 .vue 口径计数），已刷新基线并登记原因；刷新提交 `0e78dcc0` 的根仓 CI `53198362490` **success**（17/17 job，含 `Doc & test-surface gates`、`Backend (Rust)`、三库 Migration、Release gate）、Security `53198362582` success。三仓最终 clean/stash=0，`git fsck --full` 无 missing/error，`dangling_audit.py` EXIT=0（合计 19 枚均在基线内，`refs/archive/lint-staged-backups` 覆盖 459 枚，含 b701 lint-staged 备份 `a2706b1a` 的归档包装 `deeb440d`）。
+
+## §12 b702（R6-X2）NL2SQL SSE 流式输出（2027-01-02）
+
+### §12.1 结论与更好方案
+
+- **结论**：R6-X2 已真实落地为**独立流式端点 `POST /ai/chat/stream` + 四类 SSE 事件 + 许可生命周期绑定响应流 + 前端流式消费与停止取消**，全部真实实现、无占位/TODO/假功能/mock；`/ai/chat` 非流式契约逐字不变（前端保留开关可回退），两者前置校验、配额、守卫、隐藏列、语义层与受控重写共用同一份实现。
+- **为什么独立端点而不是改 `/ai/chat`**：`/ai/chat` 返回 `AjaxResult<AiChatVo>` JSON，若按 `Accept` 在同一个 handler 内切换响应类型，会把既有契约、前端拦截器与既有测试面一起放大；独立端点复用 `prepare_chat_base`/`prepare_chat_after_gate`，旧端点仅重构为调用公共前置，行为与错误口径不变。
+- **许可生命周期（本轮最关键约束）**：`GuardedEventStream<S>` 内部 `Pin<Box<S>>` 持有 `Option<InferencePermit>`；只要响应流还活着（含等待上游 token 的空档）许可持续占用，终态帧被消费但响应体尚未 Drop 时仍不放行新请求；客户端断开触发 `Drop` 时先 `cancel.send_replace(true)`，再 `lifecycle.finish("cancelled")`，随后立即 `permit.take()` 归还许可——不依赖后台任务调度；后台任务 `select!` 收到取消后中止上游 `reqwest` future、按 `AiStreamSink` 记录的提示词与已收增量保守估算 token 并结算、后台保存取消历史（`success='0'` 留痕）；`StreamLifecycle::finish` 用 CAS 保证 success/failed/cancelled 指标只记一次，成功在结果确定后先于结算/落库收口，避免客户端在落库阶段断开被误记 cancelled。
+- **协议与容错**：事件固定 `stage`（`loading_context`/`generating`/`validating`/`rewriting`/`executing`/`finalizing`）、`delta`（`attempt` 区分首次=1/重写=2）、`result`（终态完整 `AiChatVo`，与 `/ai/chat` data 同构）、`error`（终态脱敏错误）；JSON 转义保证多行文本不破坏 SSE 空行分帧；有界 mpsc(64) + 15s keep-alive；后台任务由 `spawn_tracked("ai_chat_stream", 2*timeout_secs.max(1)+30s)` 约束；通道在无终态时关闭（panic/超时/遗漏终态）由 `event_stream_from_receiver` 补发一帧 `error` 并记 failed，避免前端把半截流当成功。
+- **上游流式解析**：`AiProvider::complete_stream` 默认退化为一次 `complete_detailed`；`OpenAiCompatibleProvider` 覆写并带 `stream: Some(true)`（非流式省略保持旧载荷），响应不是 `text/event-stream` 时按完整 JSON 兼容回退；`openai_sse_stream` 在字节层按换行切分避免 UTF-8 跨 chunk 撕裂，解析 `choices[0].delta.content`、`usage`、`[DONE]` 与上游 `error` 事件，畸形 JSON 报错、`reasoning_content` 等思维链字段忽略不外传；`OutboundGuard` 随流状态在干净 EOF/[DONE] 记 success、断流/错误/Drop 记 error，不因流式提前结束丢掉出站指标。
+- **阶段语义**：受控重写阶段发 `Rewriting` 并直接承载 `attempt=2` 的增量（不再额外发第二个 `Generating`，前端阶段标签显示“正在重写”直到重写完成再进入 `Validating`）；阶段序列断言为 `[LoadingContext, Generating, Validating, Rewriting, Validating, Executing]`。
+- **同类横向检索（四维）**：
+  1. **同一判据**：推理并发闸生产入口仅 `admit_inference(&state)` 3 处（`chat`、`chat_stream`、`replay`），由 `ai::gate::tests::both_inference_entries_admit_through_gate` 钉住且断言 `/ai/chat/stream` 路由已注册；SSE 编码/解码唯一实现为 `src/ai/stream.rs` 与前端 `src/utils/aiStream.ts`；许可生命周期仅 `GuardedEventStream` 一处；流式 token 结算复用 `settle_ai_tokens` 与 `estimate_accounted_tokens`（口径与 `accounted_tokens` 一致）；预检/配额指标 `record_ai_request(endpoint, ...)` 以 `chat_stream` 为独立 endpoint，不污染 `chat` 统计。
+  2. **同一入口**：`/ai/chat` 与 `/ai/chat/stream` 共用 `prepare_chat_base`（开关/PAT/能力位/会话 ID 校验）与 `prepare_chat_after_gate`（配额/隐藏列/语义层/服务装配），拒绝都发生在建立 SSE 之前并返回普通 JSON；`chat`、`chat_stream` 共用 `spawn_ai_failure_history`；路由在 `router/ai_router.rs` 注册，`PERM_ROUTE_TABLE` 与 `PROTECTED_ROUTES` 同步 `(POST, /ai/chat/stream, ai:chat)`，OpenAPI `docs.rs` 同步；中间件链核查：`CompressionLayer` 既有 `NotForContentType::SSE` 不压缩 SSE；`oper_log_middleware` 对未知长度流式 body 走 b477 直传分支（`resolve_resp_body_len` 返回 `None`），不缓冲 SSE；`request_timeout` 只约束到响应头返回（handler 立即返回 `Sse` 响应，后台任务由 `chat_stream_budget` 独立预算）；`response_cache` 仅白名单 GET，`idempotency` 默认直接 `next.run`。
+  3. **同一渲染分支**：前端 `/ai/chat/stream` 唯一调用点为 `views/ai/panel/index.vue` 的 `ask()`；`aiChatStream` 与 `aiChat` 的终态 `AiChatVo` 都经 `applyResult` 归一；ask/replay/新对话入口统一调用 `clearStreamView()` 清空流式过程态（取消时保留预览并写停止提示，不作为失败）；面板内阶段标签仅消费服务端 stage key，zh-CN/en-US 双语键齐全。
+  4. **共享工具调用方**：`AiProvider` 新方法 `complete_stream` 有默认实现，未覆写的 provider/测试桩无需改动；`complete_prompt` 为 `chat`（sink=None）与流式（sink=Some）唯一 LLM 调用点；`chat_with_turns` 增 `sink` 参数后全部调用点（`chat_with_conversation`、`chat_with_conversation_stream`、单测）同步编译通过；`save_history` 全部调用点随 b701 签名同步；`stream::sse_event_for_message` 仅由 `event_stream_from_receiver` 与单测使用；`AiStreamSink::delta` 的文本记录与发送顺序在单测中验证。
+
+### §12.2 落地文件
+
+- **后端**：`stepby-axum/src/ai/stream.rs`（新：`AiStreamStage`/`AiStreamMessage`/`encode_stream_message`/`sse_event_for_message`/`AiStreamSink`/`StreamLifecycle`/`GuardedEventStream`/`event_stream_from_receiver` 与 5 条单测）；`src/ai/mod.rs` 导出 `stream`；`src/ai/provider.rs`（`CompletionChunk`/`CompletionStream`/`complete_stream`/`ready_client`/`post_chat`/`openai_sse_stream`/`parse_sse_data_line`、`ChatRequest.stream: Option<bool>` 与 4 条单测含本地 axum SSE 桩真实往返与非流式 JSON 兼容回退）；`src/ai/service.rs`（`complete_prompt`、`chat_with_conversation_stream`、`chat_with_turns(..., sink)` 阶段事件与 1 条完整流式重写测试）；`src/ai/handler.rs`（`prepare_chat_base`/`prepare_chat_after_gate`/`spawn_ai_failure_history` 抽取、`ChatStreamTask`/`finalize_cancelled_stream`/`run_chat_stream_task`/`chat_stream_budget`/`chat_stream` utoipa path）；`src/router/ai_router.rs` 注册 `POST /ai/chat/stream`；`src/middleware/permission.rs` `PERM_ROUTE_TABLE` 与 `PROTECTED_ROUTES`；`src/ai/gate.rs` 行为不变式锁计数 3 并断言新路由；`src/middleware/request_timeout.rs` 注释说明；`src/docs.rs` OpenAPI paths/schemas。
+- **前端**：`stepby-vue/src/utils/aiStream.ts`（新：`parseAiSseBlock`/`AiSseDecoder`/`isAbortError`）+ `aiStream.test.ts`（4 条）；`src/api/ai/chat.ts`（`AiChatResult`/`AiChatStreamCallbacks`/`aiChatStream`）+ `chat.stream.test.ts`（5 条：跨 chunk 分帧与终态、error 事件终态失败、非 2xx 错误体解析、缺终态 incomplete、AbortSignal 取消）；`src/views/ai/panel/index.vue`（流式开关默认开、停止按钮、阶段/预览卡、取消保留预览提示、`clearStreamView` 与 ask/replay/新对话同口径、20000 字符预览上限）；`aiPanelFeatures.test.ts`（流式成功/取消/关闭回退与非流式多轮断言共 4 条）；`src/i18n/locales/{zh-CN,en-US}/system.ts` 流式文案与阶段 key。
+- **文档**：`docs/optimization/nl2sql-review-2027-01-01.md`（头部、§2/§3/§5/§6、§12）、`docs/optimization/message-queue-roadmap-2026-12-25.md`（R6 行、优先级与基线）、`docs/optimization/admin-console-audit-2026-12-18.md` §111、`CHANGELOG.md` b702 段、`README.md` AI 助手条目、`stepby-axum/docs/testing-guide.md` b702 附录。
+
+### §12.3 验证证据（本会话定向）
+
+- **后端**：`cargo test --locked --offline --lib ai:: -- --test-threads=1` → **83 passed / 0 failed**（5.28s，`_logs/b702_ai_tests_final.log`；原 73 + `stream` 5 + `service` 1 + `provider` 4）；`middleware::permission::tests` **61 passed / 0 failed**（`_logs/b702_perm_tests.log`）、`docs::tests` **7 passed / 0 failed**（`_logs/b702_docs_tests.log`）、`middleware::request_timeout::tests` **12 passed / 0 failed**（`_logs/b702_timeout_tests.log`）。首轮编译失败为 `provider.rs` 测试模块未 `use super::*` 与 `OpenAiCompatibleProvider::new` 首参需 `&str`（修测试导入/借用后通过）；首跑 `ai::` 82 passed / 1 failed 为流式测试阶段断言多了第二个 `Generating`（实现为 `Rewriting` 承载重写增量，统一断言为 `[LoadingContext, Generating, Validating, Rewriting, Validating, Executing]` 后 83 passed）。
+- **静态/文档**：`cargo fmt --all -- --check` EXIT=0（`_logs/b702_fmt_check3.log`）；`cargo clippy --locked --offline --lib --tests -- -D warnings` 首跑 `_logs/b702_clippy.log` 报 4 处 `collapsible_if`（`service.rs` 四个阶段发送嵌套 if）+ 5 处测试 lint（`provider.rs` 冗余闭包与 `.into()`）→ 改 let-chain 与清理测试 lint 后复跑 **EXIT=0**（5m04s，`_logs/b702_clippy2.log`；仅 cargo 增量 GC warning）；`RUSTDOCFLAGS="-D warnings" cargo doc --locked --offline --no-deps --document-private-items` **EXIT=0**（1m40s，`_logs/b702_doc2.log`）。
+- **前端**：`npx vitest run src/utils/aiStream.test.ts src/api/ai/chat.stream.test.ts src/views/ai/panel/aiPanelFeatures.test.ts src/views/ai/panel/aiPanelRowActionGate.test.ts src/utils/aiChart.test.ts src/i18n/locales/i18n.test.ts` → **6 files / 67 tests passed**（`_logs/b702_vitest_final.log`：aiStream 4 + chat.stream 5 + aiPanelFeatures 4 + 行级闸 1 + aiChart 7 + i18n 46）；8 个改动文件 `eslint --max-warnings=0` EXIT=0（`_logs/b702_eslint_final.log`）；`npx vue-tsc --noEmit` EXIT=0（`_logs/b702_vue_tsc_final.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b702_vue_build_final.log`、`_logs/b702_vue_perf_final.log`：首屏 JS 452.3/480、首屏 CSS 36.9/40、全部 JS 1959/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140，全部 JS 余量 6KB）。
+- **未覆盖边界（不冒充）**：本轮按用户规则只跑定向测试，未跑全量测试（每十轮一次）；未跑真实 MySQL/PG 数据面（本轮无迁移/无新增表）；未做真实浏览器手工回归（由 vitest、vue-tsc、生产构建与性能预算覆盖）；G7 真实 LLM 端点冒烟仍缺 OpenAI 兼容端点凭据未执行，本地 axum SSE 桩只验证协议/守卫/重写/流式解析链路，不等于真实模型质量；E2b 企业凭据、E3 云 Redis CA、R4 云 KMS 与 R6-P 原生 provider 未实施。
+
+### §12.4 对其它地方的影响
+
+- `/ai/chat` 非流式响应结构、错误码与落库顺序不变；`chat` 仍传 `sink=None`，仅在公共前置抽取后复用同一校验函数（定向 `ai::` 中 chat 相关测试全通过）。
+- 推理并发闸语义对两个入口一致：`/ai/chat` 在响应返回即释放（原有语义），`/ai/chat/stream` 持至响应体释放；SSE 入口不额外占用第二个许可，`replay` 仍按原路径取闸。
+- 出站指标新增流式流的成功/错误/Drop 结局记录；AI 请求指标新增 `endpoint="chat_stream"` 维度，不改既有 `chat`/`replay` 维度值。
+- 前端默认开启流式，可随时在面板关闭回退 `/ai/chat`；取消是用户主动行为不弹错误，保留已收到的预览文本；流式失败/中断错误信息限制 200 字展示，后端仅回传脱敏前缀+错误文本。
+- 根仓守卫/三仓提交/CI/悬挂基线记录见主台账 §111 收尾记录（后续回填）。
