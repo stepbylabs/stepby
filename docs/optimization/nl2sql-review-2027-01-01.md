@@ -3,6 +3,8 @@
 > 范围：b697 轮只做代码/文档证据复核与优先级重排，不改业务代码；结论同步 `message-queue-roadmap-2026-12-25.md`、主台账 §106。b697 核验基线：root `30c6c21`、stepby-axum `52d709b`、stepby-vue `bde055a6`；`cargo test --offline --lib ai::` **44 passed / 0 failed**（`_logs/b697_ai_tests.log`）。
 >
 > **b698 更新（2027-01-01）**：R6-S 安全硬化（S1/M2/S2/S3）已在本轮真实落地并经 `cargo test --offline --lib ai::` **55 passed / 0 failed**、migration 专项 **__MIG_COUNT__**、前端 `aiConfigPage.test.ts` **9 passed** 验证；§2/§3 中 b697 基线描述保留作历史对照（缺口状态见 §3 表头与 §8），§5/§6 优先级同步重排。
+>
+> **b701 更新（2027-01-02）**：R6-X 按“先交付低风险高价值、SSE 单独闭环”拆分为 **R6-X1（已落地，§11）** 与 **R6-X2（SSE 流式，下一项 P3）**；§5/§6 行已同步。
 
 ## §1 结论先行
 
@@ -57,7 +59,8 @@
 | R6-U | 语义层与准确率增强：schema 注释/字典/术语/示例、受控一次重试、可配置模板 | **P2（✅ b700 已落地，见 §10）** | 依赖 R6-S 的 schema/策略结构；真实 LLM 冒烟需 OpenAI 兼容端点 | M | 单测（prompt 构建/字典注入/重试边界/受控重写真实本地 HTTP 往返）+ 真实端点冒烟 | 直接提升问数准确率与可解释性，开源用户可配业务术语 |
 | E3 | 云托管 Redis CA 真实环境 | P2（外部云凭据） | 需云 Redis 实例/CA | S | 云环境真实联调；本机 Sentinel/Cluster/TLS 已闭环 | 关闭多主机外部环境验证边界 |
 | R4 | 云 KMS SDK 原生 provider | P3（外部云凭据） | 云凭据/依赖许可 | M | 云环境真实联调 | 可选密钥托管路径（env/file/vault 已可用） |
-| R6-X | 多轮上下文、SSE 流式、结果图表/收藏查询 | P3（体验型） | 需先完成 R6-S/Q，避免在未加固的数据面上扩大使用面 | M–L | 前端 vitest + 真实浏览器 + 流式取消/许可回归 | 提升复杂分析与交互体验 |
+| R6-X1 | 多轮会话上下文 + 结果图表自动推荐/切换 + AI 常用问题收藏 | **P3（✅ b701 已落地，见 §11）** | R6-S/Q/U 已完成；无需外部凭据 | M | 后端 `ai::` 73 passed（含本地 axum 桩真实 HTTP 多轮注入）；前端 vitest 10 passed（aiChart 7 + 面板特性 2 + 既有行级闸 1）+ i18n 46 passed；eslint/vue-tsc/build/perf 全过 | 复杂追问可用、结果可读性提升、常用问数一键复用；不新增表与外部依赖 |
+| R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | P3（下一项本机可执行） | R6-X1 已拆分落地，避免与多轮/图表同批放大协议与前端复杂度 | M | 需要后端流式协议/许可生命周期单测 + 前端流式消费/取消回归 | 降低长查询等待感；非阻塞增强 |
 | R6-P | Anthropic/Gemini 等原生 provider | P3（按需） | 按用户实际模型供应商需求；OpenAI 兼容已覆盖主流 | S–M | 各 provider 真实端点联调 | 多模型选择 |
 | R3 | ABAC/OPA 策略引擎 | P3（需产品立项） | 侵入全鉴权链，当前无明确需求；与 DP-01 是不同层级（R6-S 先复用既有 DP-01，不等同 ABAC） | L | 需策略模型评审 | 长期扩展 |
 | R5 | 高级 BPMN / BI 分析子系统 | P3（XL，独立立项） | 全新子系统 | XL | 分阶段立项 | 长期扩展 |
@@ -67,7 +70,7 @@
 1. **R6-S**（本机可执行 P1）：先收紧默认白名单/敏感列（S1）与软删过滤（S3），再接 DP-01 数据权限（S2）。理由：这是当前唯一“已实现功能中的真实安全缺口”，默认关闭只降低了暴露面，不消除开启后的越权可能；且风险/改动面小于 E3 云 CA、R4 KMS。
 2. **E2b**（业务方外部前置 P1，可并行）：材料到位即执行；未到位不得伪造。
 3. **R6-Q**（b699 已落地，见 §9）→ **R6-U**（b700 已落地，见 §10）：安全硬化后补准确率与成本治理；R6-Q 不阻塞 R6-U，真实模型冒烟仍需 OpenAI 兼容端点。
-4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X / R6-P**（体验与 provider 扩展 P3；R6-U 完成后本机可执行代码项已清零，下一批本机项为 R6-X/R6-P）。
+4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X2（SSE 流式，本机可执行下一项 P3）→ R6-P**（provider 扩展 P3）；R6-X1（多轮/图表/收藏）已由 b701 落地（§11），R6-U 完成后本机可执行代码项剩余 R6-X2/R6-P。
 5. **R3 ABAC/OPA**（需产品立项 P3）→ **R5 BPMN/BI**（XL 独立立项 P3）。
 6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层已分别由 b698/b699/b700 落地，待真实外部端点冒烟与可选 P3 体验扩展”。
 
@@ -210,3 +213,33 @@ R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词�
 - **向后兼容**：`/system/aiConfig` GET 增加四字段（旧前端忽略），PUT 四字段 `Option` 缺省/None 保留原值（旧客户端不会清空语义层）；`AiConfig` 结构体无新增配置字段（`config.toml`/`config_schema`/`governance` 无漂移）；`sys.ai.*` 四配额键与 `set_platform_values` 既有调用方行为不变；`tables`/`replay` 不读语义配置、不触达新表；新表迁移与启动兜底幂等且不改既有行。
 - **成本与安全**：守卫失败至多重写一次（总 LLM 调用 ≤2），两次 usage 合并后由 handler 统一计费/扣 token 配额（失败路径同样扣减合并用量）；提示词模板追加在强制安全规则之后且 SQL 守卫仍在 LLM 之后执行，不可通过模板绕过租户/白名单/敏感列/软删/DP-01；字典读失败/行缺失降级不阻断主流程；补充块总长 24,000 字符防超大字典撑爆上下文。
 - **边界（不冒充）**：真实 LLM 端点冒烟（G7）仍缺 OpenAI 兼容端点凭据（本地 axum 桩仅验证协议/守卫/重写链路，不等于真实模型质量）；本机无 MySQL/PostgreSQL 实例，schema 注释 SQL 与 TEXT 长文本存储由 CI 三库 Migration job 和代码审查覆盖（SQLite 已实测 >255 字可存）；E2b 企业凭据、E3 云 Redis CA、R4 云 KMS 仍外部阻塞；默认只跑本次会话定向测试（全量每 10 轮一次）。R6-U 完成后本机可执行代码项为 P3 R6-X/R6-P。
+
+## §11 b701（R6-X1）多轮会话上下文、结果图表推荐/切换与 AI 常用问题收藏（2027-01-02）
+
+### §11.1 结论与更好方案
+
+- **拆分 R6-X**：原 R6-X 含多轮/SSE/图表/收藏四项，SSE 涉及流式协议、并发许可生命周期与取消语义，风险与回归面显著高于其余三项；本轮先落地 **R6-X1（多轮上下文 + 图表自动推荐/切换 + 常用问题收藏）**，**SSE 拆为 R6-X2** 留待下一批 P3，避免一次交付不可收敛。
+- **多轮不新建会话表**：复用 `ai_chat_history` 增加 `conversation_id VARCHAR(64) NOT NULL DEFAULT ''`，每轮上下文取同租户 + 同用户 + 同 `conversationId` + `success='1'` 且 `sql_text<>''` 的最近 3 条并按时间正序，只注入历史问题（截 300 字）与已守卫 SQL（截 800 字），不存/不注入结果集；旧客户端不传 ID 即单轮模式（逐字原提示词，零行为变化）。相比新建会话表，不增加第二套清理/保留期/用户删除链路。
+- **落库竞态修正**：成功历史由原先 `spawn_tracked` 改为**等待写入完成再响应**——否则第一轮响应先于历史落库返回，用户立即追问时第二轮流式/多轮读取会丢首轮上下文；失败历史仍后台写入（失败行不进入上下文）。非法 `conversationId` 在推理闸/配额之前 400 拒绝（不消耗配额/许可），服务层读取上下文失败 fail-closed 不静默退化成单轮。
+- **收藏复用 `sys_user_pref.extra.aiFavorites`**：不新建表、不引入全局表生命周期；与消息偏好/筛选方案共用 `write_guard::user_pref_key(user_id)` 整窗互斥，保留 `extra` 其它键（如 `tourSeenVersion`），上限 30 条、问题仅允许 ≤500 字且禁控制字符（保留换行/制表）、相同问题幂等不刷新排序、删除不存在 404；路由放 `is_login_only_path` 只操作本人，无 RBAC/管理面入口、无审计噪声（个人数据面）。
+- **图表纯函数 + 懒加载渲染**：`utils/aiChart.ts` 纯函数按数据形态推荐——时间维度→折线、单指标且指标名含占比/比例→饼图、其它可画数据→柱状、无“维度+指标”或不足 2 行→`null`（保持表格）；只识别 80% 以上可解析为有限数字的列为指标、布尔不算数值、多指标最多 4 系列、最多绘前 200 行、空值保留 `null` 不当 0、饼图只取正数并在全非正时返回 `null`。ECharts 组件 `AiResultChart.vue` 用 `defineAsyncComponent` 懒加载（不拖 AI 面板首屏），复用 `useChart`/`withDark` 暗色适配与销毁，保留表格与 CSV 导出。
+
+### §11.2 落地文件
+
+- **后端多轮**：`stepby-axum/migration/src/migrations/m20270101_000005_ai_chat_conversation.rs`（幂等补列 + `ensure_ai_chat_conversation_column` 启动兜底；`down` 存在才删；2 单测含 full Migrator）；`migration/src/{lib.rs,migrations/mod.rs}` 注册；`src/initialize/schema.rs` 在历史表就绪后调用兜底；`src/ai/service.rs` 新增 `MAX_CONVERSATION_TURNS_IN_CONTEXT=3`、`ConversationTurn`、`normalize_conversation_id`、`build_contextual_user_prompt`、`load_conversation_turns`、`chat_with_conversation`，`chat_with_turns` 统一使用上下文提示词（token 估算/重写提示词同步），`save_history` 落 `conversation_id`；`src/ai/handler.rs` `AiChatDto.conversation_id`/`AiChatVo.conversation_id`（camelCase，缺省不返回字段），校验前置、成功 await 落库、失败后台留痕带 cid；`src/docs.rs` OpenAPI 路径/schema 同步。
+- **后端收藏**：`src/service/sys_user_pref_service.rs` 新增 `MAX_AI_FAVORITES=30`、`MAX_AI_FAVORITE_QUESTION_CHARS=500`、`AiFavorite`/`AiFavoriteSaveDto`、`list/save/delete_ai_favorite`（写闸 + 幂等 + 404 + extra 保留 + 2 单测）；`src/handler/sys_user_pref_handler.rs` 3 个 utoipa handler；`src/router/sys_user_pref_router.rs` `GET/POST /system/profile/ai-favorites` 与 `DELETE /system/profile/ai-favorites/{favoriteId}`；`src/middleware/permission.rs` 登录即可路径白名单 + 测试；`src/docs.rs` paths/schemas/expected 同步。
+- **前端**：`stepby-vue/src/api/ai/chat.ts` `aiChat` 支持可选 `conversationId`，新增 `AiFavorite` 与 `listAiFavorites/saveAiFavorite/deleteAiFavorite`；`src/utils/aiChart.ts`（纯函数推荐/配置构造/行数上限）+ `src/utils/aiChart.test.ts`（7 tests）；`src/views/ai/panel/AiResultChart.vue`（懒加载 ECharts 组件；option 为空时 dispose + 空态；暗色跟随）；`src/views/ai/panel/index.vue`（多轮开关默认开、首次提问惰性生成 `conv_<uuid>`、“新对话”显式清空会话 ID/结果/问题、关闭多轮清空并单轮发送；收藏列表加载/失败重试/收藏当前问题/移除；结果卡默认推荐图表并可切表格/柱状/折线/饼图；ask/replay 共用结果归一入口，replay 成功清空当前会话 ID 避免上下文错位）；`src/views/ai/panel/aiPanelFeatures.test.ts`（2 tests 校验请求载荷/收藏 CRUD）与 `aiPanelRowActionGate.test.ts` mock/stub 同步；zh-CN/en-US `system.ts` 新增 multiTurn/favorites/chart 文案。
+- **同类横向检索（四维）**：①同一判据：`/ai/chat` 前端唯一调用点 `views/ai/panel/index.vue`（`opRecordingCapture.test.ts` 仅路径字符串，不调用接口）；后端 `chat`/`replay` 两个历史写入入口共用 `save_history`（replay 传 `""` 不污染会话），`load_conversation_turns` 单点校验 ID/租户/用户/成功/SQL 非空；收藏仅 3 个服务入口共用 `extra_ai_favorites`/`extra_with_ai_favorites`/写闸，其它 `sys_user_pref.extra` 键（filterSchemes/importTemplatePrefs/tourSeenVersion 等）经既有 `extra_with_json_key` 原样保留并经单测证明；②同一入口：`AiChatDto` 只有 chat 一个入口带 conversationId，replay 不接收上下文参数；`/ai/tables` 不读上下文不触达新列；收藏 3 路由全在 login-only，无管理端/导出旁路；③同一渲染分支：结果卡两条赋值路径（ask/replay）统一走 `applyResult` 计算图表推荐与默认视图，图表组件仅 `AiResultChart.vue` 一处消费 `buildAiChartOption`，i18n 仅 zh-CN/en-US 两套同步并有 `i18n.test.ts` 46 passed 校验键完整性；④共享工具调用方：新迁移函数仅 `initialize/schema.rs` 兜底与迁移 `up` 共享；`save_history` 全部生产/测试调用点随签名同步（chat 成功/失败、replay、service 测试），`cargo check --offline --tests` 通过；`withDark`/`useChart` 原有调用方语义未改，新的 `AiResultChart` 仅复用导出方法。
+
+### §11.3 验证证据（本会话定向）
+
+- **后端**：`cargo test --locked --offline --lib ai:: -- --test-threads=1` → **73 passed / 0 failed**（`_logs/b701_ai_tests2.log`，含新增 `conversation_prompt_builder_and_id_normalization_contract`、`load_conversation_turns_filters_scope_success_and_limits_turns`、`chat_with_conversation_injects_prior_turns_into_llm_prompt` 本地 axum 桩真实 HTTP 往返注入历史问题/SQL 并验证非法 cid fail-closed 且不触达 LLM）；`ai_favorites` **2 passed**、`test_pref_routes_login_only` **1 passed**、`registered_paths_contain_operations` **1 passed**（`_logs/b701_pref_perm_docs_tests.log`）；`cargo test --locked --offline -p migration m20270101_000005 -- --test-threads=1` → **2 passed / 0 failed**（同日志）；`cargo test --locked --offline --lib initialize::tests -- --test-threads=1` → **49 passed / 0 failed**（`_logs/b701_initialize_tests.log`，含 `schema_equivalence_lock`）。
+- **静态检查**：`cargo fmt --all -- --check` EXIT=0（`_logs/b701_fmt_check2.log`）；`cargo clippy --locked --offline --lib --tests -- -D warnings` 首跑 1 处 `await_holding_lock`（`src/ai/service.rs` 测试持 `MutexGuard` 跨 await，`_logs/b701_clippy.log`）→ 改为块作用域内 `.clone()` 释放锁后复跑 EXIT=0（3m37s，`_logs/b701_clippy2.log`）；`cargo clippy --locked --offline -p migration --tests -- -D warnings` EXIT=0（`_logs/b701_migration_clippy2.log`）；`RUSTDOCFLAGS="-D warnings" cargo doc --locked --offline --no-deps --document-private-items` EXIT=0（2m32s，`_logs/b701_doc.log`）；修改后重建复跑 `ai::` **73 passed / 0 failed**（`_logs/b701_ai_tests3.log`）。
+- **前端（最终源码复核）**：`vitest` 4 文件 **56 passed**（`_logs/b701_vitest_final.log`）；`eslint --max-warnings=0` 9 文件 EXIT=0（`_logs/b701_eslint_final.log`）；`vue-tsc --noEmit` EXIT=0（`_logs/b701_vue_tsc_final.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b701_vue_build2.log`、`_logs/b701_vue_perf2.log`：首屏 JS 452.1/480、首屏 CSS 36.9/40、全部 JS 1956.7/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140）。
+- **前端**：`vitest run src/utils/aiChart.test.ts src/views/ai/panel/aiPanelRowActionGate.test.ts src/views/ai/panel/aiPanelFeatures.test.ts src/i18n/locales/i18n.test.ts` → **4 files / 56 tests passed**（`aiChart` 7 + 行级闸 1 + 面板特性 2 + i18n 46，`_logs/b701_vitest_focus2.log`）；`eslint --max-warnings=0` 改动 9 文件 EXIT=0（`_logs/b701_eslint.log`）；`vue-tsc --noEmit` EXIT=0（`_logs/b701_vue_tsc2.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b701_vue_build.log`、`_logs/b701_vue_perf.log`：首屏 JS 452.1/480、首屏 CSS 36.9/40、全部 JS 1956.7/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140）。
+- **未覆盖边界（不冒充）**：本轮按用户规则只跑定向测试，未跑全量测试/真实 MySQL/PostgreSQL 数据面（迁移列与查询为标准 SQL，SQLite 已端到端实测，三库迁移由 CI job 覆盖）；未做真实浏览器手工回归（由 vitest、vue-tsc、生产构建与性能预算覆盖）；G7 真实 LLM 冒烟仍缺 OpenAI 兼容端点凭据未执行；R6-X2 SSE 流式、R6-P 原生 provider、E2b/E3/R4 外部凭据项未实施。
+
+### §11.4 收尾记录
+
+- **根仓守卫与静态审计**：21 项文档/静态/CI 守卫 **21/21 EXIT=0**（`_logs/b701_doc_guards_final.log`）；`placeholder_flag_scan.py --gate` EXIT=0（653 生产文件 0 命中）、`config_parity_scan.py --gate` EXIT=0（257 已知路径/1 开放前缀零漂移）、`eol_discipline.py` EXIT=0（根 792 / axum 913 / vue 1447 跟踪文件全部等于 `.gitattributes` 声明）、`metrics_doc_coverage.py` EXIT=0（71 族全覆盖）、`dangling_audit.py` EXIT=0（不可达合计 17 枚=根 11/axum 6/vue 0，均在基线内无新增）。
+- **三仓提交与 CI**：`stepby-axum`、`stepby-vue`、根仓提交／push／CI 与 Security 结果见主台账 §110.4 收尾记录（最终闭环后回填）。

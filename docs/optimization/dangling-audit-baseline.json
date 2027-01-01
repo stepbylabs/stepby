@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T16:16:17Z",
+  "generatedAt": "2027-01-01T20:11:04Z",
   "repos": {
     "": [
       {
@@ -96,6 +96,13 @@
         "ancestorOfHead": false
       },
       {
+        "sha": "f844c079c7019179d56357a0cd3191c83fed00c9",
+        "short": "f844c07",
+        "date": "2027-01-02T04:08:08+08:00",
+        "subject": "feat(ai): add NL2SQL multi-turn context, AI favorites, chart-ready response metadata (b701)",
+        "ancestorOfHead": false
+      },
+      {
         "sha": "9f56004e07b17482b0f59fbcb37a3001a50de377",
         "short": "9f56004",
         "date": "2026-12-15T00:54:54+08:00",
@@ -124,7 +131,15 @@
         "ancestorOfHead": false
       }
     ],
-    "stepby-vue": []
+    "stepby-vue": [
+      {
+        "sha": "b0b9befc75cbea5dae53a02298793030d1758189",
+        "short": "b0b9befc",
+        "date": "2027-01-02T04:09:00+08:00",
+        "subject": "archive: merge b701 lint-staged backup into refs/archive/lint-staged-backups",
+        "ancestorOfHead": false
+      }
+    ]
   },
   "archived": {
     "stepby-vue": {
@@ -423,6 +438,7 @@
         "a06b1fcf57c5d07a7ad73aef8c6021d28d67892c",
         "a0bd01142dcb8481fe4c445e547a2c1507446007",
         "a1d195727ca2ae00621d9ab9226aab08314df069",
+        "a2706b1a94adac0ca9012d4faa3a206311280a1b",
         "a27ccf8a34f9a82d7fb1cc40175b72deb5f0b357",
         "a2dc51c7c3e2c351962b15397f2299a95c5da641",
         "a3255acac74afaa91b919a8c1bc3f4f66c9e2e4e",
@@ -1127,6 +1143,9 @@
     "191427ccc5ff23bfa0035ad5fbd91fa04d84f83c": "b698 提交 stepby-vue（e7dee5bda92144fe015158ec970322059f0d9b9f，R6-S 白名单收紧与安全提示）时 lint-staged 自动备份 191427ccc5ff23bfa0035ad5fbd91fa04d84f83c（WIP on main: bde055a6）：备份树 9b37a881d00532bdeb4a2a2a6838cd850f8a5be1 与落地提交 e7dee5bd 的 tree 逐字符相同（git diff --name-only 191427cc e7dee5bd 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 0790f823698d7b46294f8d010f9fcafbd9caca22）。",
     "e980ad0253f809ee6001aa8b12aff4b6fa028c90": "b699 提交 stepby-vue（f09e7cd3，R6-Q 配额与用量卡片）时 lint-staged 自动备份 e980ad0253f809ee6001aa8b12aff4b6fa028c90（WIP on main: e7dee5bd）：备份树 1006a67663e1aefcfe24f81cbff46252982deed0 与落地提交 f09e7cd3 的 tree dbad58117a7a7c2934fd3dfe72611f9323542d34 仅差 src/views/monitor/aiHistory/index.vue 与 src/views/system/aiConfig/index.vue 两处 prettier 排版（git diff --stat 为 2 files / +9 / -9，逐行核对均为属性/标签换行，无独有未提交内容）⇒ 已并入 refs/archive/lint-staged-backups（归档包装 8d41cac549cf2ba21c80916ff3fada29a77f67bc）。",
     "bb947e49c198f6a3d8564b971a7a6bc0be71cbcb": "b699 提交 stepby-vue（d7988d86，R6-Q 配额页模板收敛与性能预算）时 lint-staged 自动备份 bb947e49c198f6a3d8564b971a7a6bc0be71cbcb（WIP on main: f09e7cd3）：备份树 7976752fd36ad5ba3b93395f8331fda57dedcce0 与落地提交 d7988d86 的 tree 逐字符相同（git diff --name-only bb947e49 HEAD 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 5c039f4b81f8bc259622cce3c63f7a565e29b48c）。",
-    "96b368049abd3f8831846c9a49cb4ba04d4b71e2": "b700 提交 stepby-vue（4eec0ff9，R6-U 语义层配置页）时 lint-staged 自动备份 96b36804（WIP on main: d7988d86）：备份树 22997d0da4d756653745ff0f4cc266c609364a62 与落地提交 4eec0ff9 的 tree 逐字符相同（git diff --name-only 96b36804 4eec0ff9 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 eee2d8ca63b5c6265ca9e0dc13bfdd91a6186410）。"
+    "96b368049abd3f8831846c9a49cb4ba04d4b71e2": "b700 提交 stepby-vue（4eec0ff9，R6-U 语义层配置页）时 lint-staged 自动备份 96b36804（WIP on main: d7988d86）：备份树 22997d0da4d756653745ff0f4cc266c609364a62 与落地提交 4eec0ff9 的 tree 逐字符相同（git diff --name-only 96b36804 4eec0ff9 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 eee2d8ca63b5c6265ca9e0dc13bfdd91a6186410）。",
+    "b0b9befc75cbea5dae53a02298793030d1758189": "b701 归档 lint-staged 备份 a2706b1a 时的中间包装对象：首版误取更早 tip 5bbd4d90 为父后发现 b700 归档 tip 应为 eee2d8ca，遂以 eee2d8ca 与 a2706b1a 为父重建最终包装 deeb440d（两者 tree 均为 44638f5463db852a1e8be14e7de71fe049de3602，git diff 为空且共享同一树）；b0b9 的父 5bbd4d90（eee2d8ca 祖先）与 a2706b1a 均被 deeb440d 可达，无内容丢失，Superseded by deeb440d。",
+    "a2706b1a94adac0ca9012d4faa3a206311280a1b": "b701 stepby-vue 提交 fdbc4c35 时 lint-staged 自动备份（WIP on main: 4eec0ff9）：tree=44638f5463db852a1e8be14e7de71fe049de3602；已以旧归档 tip eee2d8ca 与本枚为父生成归档包装 deeb440d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对 eee2d8ca、a2706b1a 均可达。",
+    "f844c079c7019179d56357a0cd3191c83fed00c9": "b701 stepby-axum 提交时 commit --amend 前的旧对象（短 sha f844c07，实际全哈希以本键为准）：tree=09176be8094f25263679aec26e1383f1c60a783f 与最终提交 38361ef 的 tree 逐字符相同，git diff --stat f844c07 38361ef 为空 ⇒ 无独有内容丢失；仅提交信息由误写的 chart-ready response metadata 修正为 add NL2SQL multi-turn context and AI favorite queries，Superseded by 38361ef。"
   }
 }
