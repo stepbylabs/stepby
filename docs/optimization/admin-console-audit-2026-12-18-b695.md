@@ -91,6 +91,6 @@
 
 - `stepby-vue` 依赖治理首提交：`301be352`（`package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`scripts/check-duplicate-deps.mjs`，已推送 `stepbylabs/stepby-vue` main；单仓 CI run `53065241419` 在性能预算门禁失败，Security run `53065241408` success）。
 - `stepby-vue` 性能预算修正提交：`bde055a6`（`js-beautify 2.1.0→2.0.3`、`glob@13` 有界 override、lockfile 更新），已推送 `stepbylabs/stepby-vue` main；单仓 CI run `53067702981` **success**（Frontend (Vue) 含全量 vitest/构建/性能预算全部通过）、Security run `53067702919` **success**。
-- 根仓初始文档/gitlink 提交：`b482b26`（gitlink 指向 `301be352`）已推送，其 root CI run `53065825653` 因同一性能预算门禁失败后取消，由本次根仓文档/gitlink 提交（本报告、主台账 §104、README/CHANGELOG/TESTING/deploy README/MQ 路线图 + gitlink 指向 `bde055a6`）取代；该收尾提交 hash 由后续 docs-only 提交回填。
+- 根仓初始文档/gitlink 提交：`b482b26`（gitlink 指向 `301be352`）已推送，其 root CI run `53065825653` 因同一性能预算门禁失败后取消；随后根仓文档/gitlink 收尾提交 `2ebee79`（b695 完整报告、主台账 §104、README/CHANGELOG/TESTING/deploy README/MQ 路线图 + gitlink 指向 `bde055a6`）已推送，root CI run `53068527896` **success**（17 job 全绿，含 Frontend (Vue) 性能预算 1948.9/1950KB、全量 vitest、Backend (Rust) 单测、Migration 三库与 Release gate）、Security run `53068527982` **success**。本次 docs-only 回填提交（本报告所在提交，不自指 hash）只补齐 CI 证据与文档口径。
 - lint-staged 备份悬挂：`fbf9bb13`（301be352 提交备份）归档包装 `6143d5b7`、`4053aac2`（bde055a6 提交备份）归档包装 `16dd19cb`，均已并入本地 `refs/archive/lint-staged-backups` 并写入 `docs/optimization/dangling-audit-baseline.json`（dispositions 528，archived 454）；`dangling_audit.py` EXIT=0。
-- CI 远端证据：vue 单仓 CI `53067702981` / Security `53067702919` 随 `bde055a6` 均 success；根仓 CI 随本轮收尾提交触发，运行结果由后续 docs-only 提交回填（见主台账 §104）。
+- CI 远端证据：vue 单仓 CI `53067702981` / Security `53067702919` 随 `bde055a6` 均 success；根仓 CI `53068527896`（17 job 全 success）/ Security `53068527982` success 随 `2ebee79` 通过；最终 docs-only 收尾提交由自身触发的 CI 复验（见主台账 §104 与最终回复）。
