@@ -81,7 +81,7 @@
 | 格式检查 | `cargo fmt --all -- --check` EXIT=0 | 本轮命令输出 |
 | 定向单测 | 全通过（0 failed）：`common::background::tests` 7 passed（含新增 `spawned_task_returns_output_or_none_on_panic_and_timeout`）；`service::alertmanager_service::tests` 6 passed（含新增 `only_status_zero_counts_as_immediately_delivered`）；`background_spawn_tasks_are_guarded_or_explicitly_exempted` 1 passed | `_logs/b696_test_background.log`、`_logs/b696_test_alertmanager_service.log`、`_logs/b696_test_fail_closed.log` |
 | clippy | `cargo clippy --offline --lib --tests -- -D warnings` EXIT=0（8m58s，零告警） | `_logs/b696_clippy.log` |
-| 文档守卫与门禁 | 提交前 18/18 EXIT=0：`doc_num`/`md_table`/`doc_heading`/`doc_dup`/`doc_entry_glue`/`doc_delta`/`doc_baseline`/`eol`/`config_parity`/`ci_checkout` selftest+本体/`ci_gate_cov` selftest+本体/`ci_lockfile` selftest+本体/`recovery_gap.py --selftest` + `--gate --strict-docs`（阻断 0，文档级悬挂 49 已定性 49 / 未定性 0）/`dangling_audit.py`（合计 17 枚，基线已有、无新增） | `_logs/b696_doc_guards.log` |
+| 文档守卫与门禁 | 提交前 18/18 EXIT=0：`doc_num`/`md_table`/`doc_heading`/`doc_dup`/`doc_entry_glue`/`doc_delta`/`doc_baseline`/`eol`/`config_parity`/`ci_checkout` selftest+本体/`ci_gate_cov` selftest+本体/`ci_lockfile` selftest+本体/`recovery_gap.py --selftest` + `--gate --strict-docs`（阻断 0，文档级悬挂 49 已定性 49 / 未定性 0）/`dangling_audit.py`（合计 17 枚，基线已有、无新增） | `_logs/b696_doc_guards.log`、回填后复跑 `_logs/b696_doc_guards_post.log`（18/18 EXIT=0） |
 
 ## §5 剩余项与优先级重排
 
@@ -92,5 +92,9 @@
 ## §6 提交与远端验证记录
 
 - 收尾复核：`cargo build --offline --bin stepby-axum` EXIT=0（18m12s）；定向单测 14 passed / 0 failed；`cargo fmt --all -- --check` EXIT=0；`cargo clippy --offline --lib --tests -- -D warnings` EXIT=0（8m58s）；真实外部探针 25/25 PASS / EXIT=0。未执行全量 `cargo test --lib`（按用户要求本会话只跑相关测试；全量由远端 Backend job 覆盖）。
-- 提交前状态：stepby-axum 提交 `52d709bd9af24debf8075bdb8655648764347734`（`52d709b`，5 files / +164 / -20）已推送 `github/main`，CI run `53085655966`、Security Scan `53085656045` 已触发；根仓本提交同步更新 gitlink 与文档；`stepby-vue` 零改动（`bde055a6`）。`_logs` 不入库，Ethereal 凭据/隔离库不提交；根仓提交 hash 与 CI/clean/stash/dangling 结果由随后 docs-only 收尾提交回填。
+- 提交与远端 CI：
+  - `stepby-axum`：提交 `52d709bd9af24debf8075bdb8655648764347734`（`52d709b`，5 files / +164 / -20）已推送 `github/main`；CI run `53085655966` **success（5/5 jobs：Backend (Rust)、Compose config validation、Migration sqlite/mysql/postgres）**；Security Scan run `53085656045` success。
+  - 根仓 main 提交：`324c5e4d91f04f7b9bf65f09b7032f07e0bceb3d`（`324c5e4`，8 files / +129 / -7，含 gitlink `stepby-axum → 52d709b`、新增 b696 报告、台账 §105、README/deploy/README/CHANGELOG/TESTING/路线图）已推送 `github/main`；CI run `53085708159` **success（17/17 jobs，含 Backend (Rust)、Migration 三库、Frontend、MQ/Redis 集成、Cold Start、Doc gates、Release gate）**；Security Scan run `53085708133` success。
+  - 收尾核对：三仓 working tree clean、stash=0、本地无未合并分支；`dangling_audit.py` 提交后 EXIT=0（合计 17 枚，均为既有基线、无新增）；文档守卫提交前 18/18 EXIT=0（`_logs/b696_doc_guards.log`）。本 docs-only 回填提交仅记录上述 hash/CI 结果，不改代码、配置、脚本或依赖。
+- `stepby-vue` 零改动（保持 `bde055a636cdfaefd3b01d9bfbf93eb1aff274e6`）；`_logs` 不入库，Ethereal 凭据/隔离库未提交。
 - 剩余项（不因本轮改变）：E2b 企业凭据（微信/企微/飞书/钉钉、真实企业 IdP、5–10 名试点用户）仍待业务方提供；本轮公开可验证子集与真实缺陷修复已闭环，未冒充企业验收。后续顺序仍为 E2b（业务凭据）→ E3 云托管 Redis CA（云凭据）→ R4 云 KMS SDK（云凭据）→ R3 ABAC/OPA → R5 高级 BPMN/BI → R6 暂缓（NL2SQL）。
