@@ -335,8 +335,7 @@ docker run -d \
   两个子仓（`stepbylabs/stepby-axum`、`stepbylabs/stepby-vue`）保留各自远端；根仓 `prepare` 按根仓 HEAD gitlink
   固定两个子仓 SHA，子仓对应提交必须先推送到远端再推根仓。`security` job 为软失败
   （不纳入 `release-gate` 阻断）：`gitleaks` 与 Rust `cargo-audit`/`cargo-deny` 已按测试夹具 allowlist 与依赖升级处理，
-  根仓 `ci.yml` security(node) 以 `pnpm audit --prod --audit-level=high` 为门限（生产依赖剩余 8 条 low/moderate 告警，
-  `security.yml` 非 prod pnpm-audit 任务保持 `continue-on-error` 并登记 22 条 dev 传递链告警）记入 b694 报告 §5。跨仓扫描器（`scripts/tenant-audit.mjs`、
+  根仓 `ci.yml` security(node) 以 `pnpm audit --prod --audit-level=high` 为门限；**b695 依赖告警治理后**官方源 `pnpm audit` 全量 27 条（5 low/17 moderate/4 high/1 critical）→ **1 条 low**、生产 8 条 low/moderate → **同 1 条 low**（仅余 `quill =2.0.3` 无上游补丁，渲染侧 `sanitizeHtml` 缓解并登记），high/critical/moderate 全清零；`pnpm-workspace.yaml` 35 条 override 全部带 major 上界并由扩展后的 `deps:check` 守卫，详见 `docs/optimization/admin-console-audit-2026-12-18-b695.md` §4。跨仓扫描器（`scripts/tenant-audit.mjs`、
   `scripts/*_scan.py`、`scripts/md_table_guard.py`）的**当下载体**仍是发布预检
   `deploy/scripts/preflight-check.sh`（§7）+ 每批次收尾的本地门禁清单（见 `TESTING.md` "扫描器"表），
   二者跑绿并在台账留凭证；远端 CI 是额外独立证据，不得以"CI 会管"代替本地门禁。

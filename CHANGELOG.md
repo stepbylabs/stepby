@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 增强：前端依赖告警治理（b695）
+
+- **依赖审计清零（官方 npm registry）**：`pnpm audit` 全量公告 27 条（5 low/17 moderate/4 high/1 critical）→ **1 条 low**（`quill =2.0.3`，GHSA-v3m3-f69x-jf25，无上游补丁）；生产树 `--prod` 8 条 low/moderate → 同 1 条 low；high/critical/moderate 全部清零。直接升级 `axios 1.21.1→1.23.0`、`js-beautify 2.0.3→2.1.0`。
+- **有界 pnpm overrides 与锁文件**：`stepby-vue/pnpm-workspace.yaml` 新增/更新 `cross-spawn@7 >=7.1.1 <8`、`domutils@1/@3 >=4.0.3 <5`、`css-what@7 >=8.1.0 <9`、`terser@5 >=5.51.3 <6`、`minimatch@10/@11 >=11.0.25 <12`、`@isaacs/nonrecursive-glob-match@1 >=1.1.11 <2`、`glob@11 >=15.0.14 <16`；全部 35 条 override 补上界（上界取重写后目标 major+1；首版按 selector 紧界实测使 svgo@2 退回 2.8.4 并带回 domutils 2.8.0/css-what 6.2.2 的 2 high+6 moderate 回归，audit 当场抓出并修正）。`pnpm-lock.yaml` 重新解析，`pnpm install --frozen-lockfile` 通过。
+- **同族守卫**：`stepby-vue/scripts/check-duplicate-deps.mjs` 扩展为同时校验 `pnpm-workspace.yaml` overrides 每条必须带 `<` 上界且解析到条目数 >0；正控 + 无上界/缺段两条负控探针 exit 1。残余 `quill` low 由 `DetailView`/`notice-center` 既有 `sanitizeHtml`（DOMPurify）渲染净化缓解并登记，不替换编辑器。
+- **验证与文档**：`build:prod`、`build:embedded`、`lint`、`typecheck`、`deps:check` 均 EXIT=0；定向 vitest 27 文件/237 例与全量 vitest 471 文件/4250 例通过；新增 `docs/optimization/admin-console-audit-2026-12-18-b695.md` 与主台账 §104，同步 README/deploy/CHANGELOG/TESTING/MQ 路线图；vue 提交 `301be352`、根仓文档/gitlink 提交（本节所在提交，不自指 hash），CI 证据与收尾记录见 b695 报告 §6 与主台账 §104。
+
 ### 增强：E1 根仓 GitHub Actions 真实首跑与逐条修复（b694）
 
 - **公共根仓与三仓真实流水线**：在 GitHub 组织 `stepbylabs` 建公共根仓 `stepbylabs/stepby`（remote `github`），按 pinned gitlink 顺序推送三仓（root / stepby-axum / stepby-vue）；根仓 `ci.yml`（14 job / 18 处子仓 checkout / `release-gate` 12 阻断）与 `security.yml` 在 GitHub-hosted Ubuntu runner 连续执行多轮（run `53031454048` → `53034338032` → `53042285091` → `53043891254` → `53047432058` → 收敛轮 `53049874314` → `53053225923` → 终轮 `53053409693`），逐条修复首跑暴露问题。方案比选（本地模拟 / **公共 GitHub 根仓（采用）** / 自建 runner）与逐轮 run 记录见 `docs/optimization/admin-console-audit-2026-12-18-b694.md`。
