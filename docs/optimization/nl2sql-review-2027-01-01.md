@@ -6,7 +6,7 @@
 >
 > **b701 更新（2027-01-02）**：R6-X 按“先交付低风险高价值、SSE 单独闭环”拆分为 **R6-X1（已落地，§11）** 与 **R6-X2（SSE 流式，下一项 P3）**；§5/§6 行已同步。
 >
-> **b702 更新（2027-01-02）**：**R6-X2 SSE 流式输出已真实落地（§12）**：新增 `POST /ai/chat/stream`（`stage`/`delta`/`result`/`error` 四类事件）、OpenAI 兼容上游流式解析、`GuardedEventStream` 将推理并发许可持有到响应体释放并在客户端断开时同步归还与中止上游、预检/配额/守卫/重写/隐藏列/语义层全链路复用、前端默认开启流式并提供停止取消；`cargo test --lib ai::` **83 passed / 0 failed**，前端定向 **6 文件 67 passed**。本机可执行代码项剩余 R6-P 原生 provider（按需 P3）；G7 真实模型冒烟与 E2b/E3/R4 仍外部阻塞/凭据前置。
+> **b702 更新（2027-01-02）**：**R6-X2 SSE 流式输出已真实落地（§12）**：新增 `POST /ai/chat/stream`（`stage`/`delta`/`result`/`error` 四类事件）、OpenAI 兼容上游流式解析、`GuardedEventStream` 将推理并发许可持有到响应体释放并在客户端断开时同步归还与中止上游、预检/配额/守卫/重写/隐藏列/语义层全链路复用、前端默认开启流式并提供停止取消；`cargo test --lib ai::` **83 passed / 0 failed**，前端定向 **6 文件 68 passed**。本机可执行代码项剩余 R6-P 原生 provider（按需 P3）；G7 真实模型冒烟与 E2b/E3/R4 仍外部阻塞/凭据前置。
 
 ## §1 结论先行
 
@@ -62,7 +62,7 @@
 | E3 | 云托管 Redis CA 真实环境 | P2（外部云凭据） | 需云 Redis 实例/CA | S | 云环境真实联调；本机 Sentinel/Cluster/TLS 已闭环 | 关闭多主机外部环境验证边界 |
 | R4 | 云 KMS SDK 原生 provider | P3（外部云凭据） | 云凭据/依赖许可 | M | 云环境真实联调 | 可选密钥托管路径（env/file/vault 已可用） |
 | R6-X1 | 多轮会话上下文 + 结果图表自动推荐/切换 + AI 常用问题收藏 | **P3（✅ b701 已落地，见 §11）** | R6-S/Q/U 已完成；无需外部凭据 | M | 后端 `ai::` 73 passed（含本地 axum 桩真实 HTTP 多轮注入）；前端 vitest 10 passed（aiChart 7 + 面板特性 2 + 既有行级闸 1）+ i18n 46 passed；eslint/vue-tsc/build/perf 全过 | 复杂追问可用、结果可读性提升、常用问数一键复用；不新增表与外部依赖 |
-| R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | **P3（✅ b702 已落地，见 §12）** | R6-X1 已拆分落地；b702 已交付 | M | 后端 `ai::` 83 passed（含 SSE 编码/许可生命周期/通道无终态补错误帧/本地 axum 桩真实流式重写）+ 路由/权限/文档定向 61+7 passed；前端 vitest 6 文件 67 passed、eslint/vue-tsc/build/perf 全过 | `POST /ai/chat/stream` 四类事件流式问数；推理许可持有到响应体释放、断开即归还并中止上游；前端默认开启可关闭回退 `/ai/chat` |
+| R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | **P3（✅ b702 已落地，见 §12）** | R6-X1 已拆分落地；b702 已交付 | M | 后端 `ai::` 83 passed（含 SSE 编码/许可生命周期/通道无终态补错误帧/本地 axum 桩真实流式重写）+ 路由/权限/文档定向 61+7 passed；前端 vitest 6 文件 68 passed、eslint/vue-tsc/build/perf 全过 | `POST /ai/chat/stream` 四类事件流式问数；推理许可持有到响应体释放、断开即归还并中止上游；前端默认开启可关闭回退 `/ai/chat` |
 | R6-P | Anthropic/Gemini 等原生 provider | P3（按需） | 按用户实际模型供应商需求；OpenAI 兼容已覆盖主流 | S–M | 各 provider 真实端点联调 | 多模型选择 |
 | R3 | ABAC/OPA 策略引擎 | P3（需产品立项） | 侵入全鉴权链，当前无明确需求；与 DP-01 是不同层级（R6-S 先复用既有 DP-01，不等同 ABAC） | L | 需策略模型评审 | 长期扩展 |
 | R5 | 高级 BPMN / BI 分析子系统 | P3（XL，独立立项） | 全新子系统 | XL | 分阶段立项 | 长期扩展 |
@@ -272,7 +272,7 @@ R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词�
 
 - **后端**：`cargo test --locked --offline --lib ai:: -- --test-threads=1` → **83 passed / 0 failed**（5.28s，`_logs/b702_ai_tests_final.log`；原 73 + `stream` 5 + `service` 1 + `provider` 4）；`middleware::permission::tests` **61 passed / 0 failed**（`_logs/b702_perm_tests.log`）、`docs::tests` **7 passed / 0 failed**（`_logs/b702_docs_tests.log`）、`middleware::request_timeout::tests` **12 passed / 0 failed**（`_logs/b702_timeout_tests.log`）。首轮编译失败为 `provider.rs` 测试模块未 `use super::*` 与 `OpenAiCompatibleProvider::new` 首参需 `&str`（修测试导入/借用后通过）；首跑 `ai::` 82 passed / 1 failed 为流式测试阶段断言多了第二个 `Generating`（实现为 `Rewriting` 承载重写增量，统一断言为 `[LoadingContext, Generating, Validating, Rewriting, Validating, Executing]` 后 83 passed）。
 - **静态/文档**：`cargo fmt --all -- --check` EXIT=0（`_logs/b702_fmt_check3.log`）；`cargo clippy --locked --offline --lib --tests -- -D warnings` 首跑 `_logs/b702_clippy.log` 报 4 处 `collapsible_if`（`service.rs` 四个阶段发送嵌套 if）+ 5 处测试 lint（`provider.rs` 冗余闭包与 `.into()`）→ 改 let-chain 与清理测试 lint 后复跑 **EXIT=0**（5m04s，`_logs/b702_clippy2.log`；仅 cargo 增量 GC warning）；`RUSTDOCFLAGS="-D warnings" cargo doc --locked --offline --no-deps --document-private-items` **EXIT=0**（1m40s，`_logs/b702_doc2.log`）。
-- **前端**：`npx vitest run src/utils/aiStream.test.ts src/api/ai/chat.stream.test.ts src/views/ai/panel/aiPanelFeatures.test.ts src/views/ai/panel/aiPanelRowActionGate.test.ts src/utils/aiChart.test.ts src/i18n/locales/i18n.test.ts` → **6 files / 67 tests passed**（`_logs/b702_vitest_final.log`：aiStream 4 + chat.stream 5 + aiPanelFeatures 4 + 行级闸 1 + aiChart 7 + i18n 46）；8 个改动文件 `eslint --max-warnings=0` EXIT=0（`_logs/b702_eslint_final.log`）；`npx vue-tsc --noEmit` EXIT=0（`_logs/b702_vue_tsc_final.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b702_vue_build_final.log`、`_logs/b702_vue_perf_final.log`：首屏 JS 452.3/480、首屏 CSS 36.9/40、全部 JS 1959/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140，全部 JS 余量 6KB）。
+- **前端**：`npx vitest run src/utils/aiStream.test.ts src/api/ai/chat.stream.test.ts src/views/ai/panel/aiPanelFeatures.test.ts src/views/ai/panel/aiPanelRowActionGate.test.ts src/utils/aiChart.test.ts src/i18n/locales/i18n.test.ts` → **6 files / 68 tests passed**（`_logs/b702_vitest_final2.log`：aiStream 4 + chat.stream 6 + aiPanelFeatures 4 + 行级闸 1 + aiChart 7 + i18n 46）；8 个改动文件 `eslint --max-warnings=0` EXIT=0（`_logs/b702_eslint_final.log`）；`npx vue-tsc --noEmit` EXIT=0（`_logs/b702_vue_tsc_final.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b702_vue_build_final.log`、`_logs/b702_vue_perf_final.log`：首屏 JS 452.3/480、首屏 CSS 36.9/40、全部 JS 1958.4/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140，全部 JS 余量 6KB）。
 - **未覆盖边界（不冒充）**：本轮按用户规则只跑定向测试，未跑全量测试（每十轮一次）；未跑真实 MySQL/PG 数据面（本轮无迁移/无新增表）；未做真实浏览器手工回归（由 vitest、vue-tsc、生产构建与性能预算覆盖）；G7 真实 LLM 端点冒烟仍缺 OpenAI 兼容端点凭据未执行，本地 axum SSE 桩只验证协议/守卫/重写/流式解析链路，不等于真实模型质量；E2b 企业凭据、E3 云 Redis CA、R4 云 KMS 与 R6-P 原生 provider 未实施。
 
 ### §12.4 对其它地方的影响

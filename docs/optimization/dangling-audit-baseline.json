@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T20:11:04Z",
+  "generatedAt": "2027-01-01T23:26:46Z",
   "repos": {
     "": [
       {
@@ -248,6 +248,7 @@
         "36be4fc82bf3e3331270be5eb7a40c93fb81fe43",
         "377c59e72ee8919fbeff17211cc6231cfc39e730",
         "3854c299308b2a536c5162fca2b3726161522f88",
+        "391068fb4cb785619838918c9ac8d8c346f8d92b",
         "3a3502de916e0cd19ed276aacc17553dd446d657",
         "3af1d77e4a5a0aebdf57a62a1f06a960c7731a7f",
         "3afae64ae78315d5311de22e55ac5dc537268879",
@@ -342,6 +343,7 @@
         "6b3dcecad5ad92bdd747a1159dc01bcd3ba567b9",
         "6be5bdb77f42f4e7629288af3fe1e774d3100b11",
         "6c11ed041047d71ca62115e9f064f8d4d626a995",
+        "6cdc474971f09eead3f75aa94a7bda43c3425235",
         "6d707fd6dd0625f252931153501e005a447f8221",
         "6d9c976eba6f76b758ed8ecf7be29e25f822899d",
         "6e5d442fb0631652e8ebc62bd5010a325fd02fab",
@@ -467,6 +469,7 @@
         "b2f62e601ffc8544679cef746f77394a8d22e044",
         "b3fdac43a32e5b6d5c12da2bf4c5b787677ff44b",
         "b428a87908d18435a03907955eb9c0da8ba300c5",
+        "b4d3e585b518eb309fbc2a7cb8d1d57a4b59783d",
         "b4d5c8c323e00e8d613d0252cad0a8ef13408594",
         "b4dbac22c1ba9f0b6b19b9448029b8ebeba5de43",
         "b5b113045261db12a1ee3897339a736ff2953cc8",
@@ -1146,6 +1149,9 @@
     "96b368049abd3f8831846c9a49cb4ba04d4b71e2": "b700 提交 stepby-vue（4eec0ff9，R6-U 语义层配置页）时 lint-staged 自动备份 96b36804（WIP on main: d7988d86）：备份树 22997d0da4d756653745ff0f4cc266c609364a62 与落地提交 4eec0ff9 的 tree 逐字符相同（git diff --name-only 96b36804 4eec0ff9 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 eee2d8ca63b5c6265ca9e0dc13bfdd91a6186410）。",
     "b0b9befc75cbea5dae53a02298793030d1758189": "b701 归档 lint-staged 备份 a2706b1a 时的中间包装对象：首版误取更早 tip 5bbd4d90 为父后发现 b700 归档 tip 应为 eee2d8ca，遂以 eee2d8ca 与 a2706b1a 为父重建最终包装 deeb440d（两者 tree 均为 44638f5463db852a1e8be14e7de71fe049de3602，git diff 为空且共享同一树）；b0b9 的父 5bbd4d90（eee2d8ca 祖先）与 a2706b1a 均被 deeb440d 可达，无内容丢失，Superseded by deeb440d。",
     "a2706b1a94adac0ca9012d4faa3a206311280a1b": "b701 stepby-vue 提交 fdbc4c35 时 lint-staged 自动备份（WIP on main: 4eec0ff9）：tree=44638f5463db852a1e8be14e7de71fe049de3602；已以旧归档 tip eee2d8ca 与本枚为父生成归档包装 deeb440d（tree=HEAD^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对 eee2d8ca、a2706b1a 均可达。",
-    "f844c079c7019179d56357a0cd3191c83fed00c9": "b701 stepby-axum 提交时 commit --amend 前的旧对象（短 sha f844c07，实际全哈希以本键为准）：tree=09176be8094f25263679aec26e1383f1c60a783f 与最终提交 38361ef 的 tree 逐字符相同，git diff --stat f844c07 38361ef 为空 ⇒ 无独有内容丢失；仅提交信息由误写的 chart-ready response metadata 修正为 add NL2SQL multi-turn context and AI favorite queries，Superseded by 38361ef。"
+    "f844c079c7019179d56357a0cd3191c83fed00c9": "b701 stepby-axum 提交时 commit --amend 前的旧对象（短 sha f844c07，实际全哈希以本键为准）：tree=09176be8094f25263679aec26e1383f1c60a783f 与最终提交 38361ef 的 tree 逐字符相同，git diff --stat f844c07 38361ef 为空 ⇒ 无独有内容丢失；仅提交信息由误写的 chart-ready response metadata 修正为 add NL2SQL multi-turn context and AI favorite queries，Superseded by 38361ef。",
+    "391068fb4cb785619838918c9ac8d8c346f8d92b": "b702 stepby-vue 提交 1e268a95 时 lint-staged 自动备份（WIP on main: fdbc4c35）：tree=77e1617360bfc0756a0bf40cf55a8b80fa1532d1；已以旧归档 tip deeb440d 与本枚为父生成归档包装 e3d34459（tree=1e268a95^{tree} = 2f57eb44f1a5df00fb07db2c0e31727f825e7109），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对 deeb440d、391068fb 均可达；树内容为 b702 已提交并通过 vitest/eslint/vue-tsc/build 的 8 个改动文件，备份提交本身不作为交付，内容与 1e268a95 对应。",
+    "b4d3e585b518eb309fbc2a7cb8d1d57a4b59783d": "b702 stepby-vue 守卫修复提交 82c26e41 时 lint-staged 自动备份（WIP on main: 1e268a95）：tree=22da7d69fc1c75ebfb880cac5445863019d8868b 与提交后 HEAD^{tree} 逐字节相同（git diff --name-only 本枚 82c26e41 为空 ⇒ 备份未携带任何未提交内容）；已以旧归档 tip e3d34459 与本枚为父生成归档包装 e3eaa458（tree=82c26e41^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "6cdc474971f09eead3f75aa94a7bda43c3425235": "b702 stepby-vue GlobalComponents 类型声明修复提交 0f8d271a 时 lint-staged 自动备份（WIP on main: 82c26e41）：tree=add112d6942270f0611a336a7688675bcc680513 与提交后 HEAD^{tree} 逐字节相同（仅 1 文件 2 增 1 删，备份未携带任何未提交内容）；已以旧归档 tip e3eaa458 与本枚为父生成归档包装 1ffeeef1（tree=0f8d271a^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。"
   }
 }
