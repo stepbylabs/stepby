@@ -54,7 +54,7 @@
 | R6-S | NL2SQL 安全硬化：S1 敏感列与默认白名单、S2 接入 DP-01 数据权限、S3 软删过滤 | **P1（下一项本机可执行）** | 无外部凭据；需设计 SQL 谓词注入/校验（可与 G1/G3 共用条件组合器） | M–L | 本地集成测试（多角色/多部门/软删/敏感列）+ 真实 SQLite/MySQL/PG 守卫单测 + 前端回归 | 堵住真实越权与敏感列泄露，使 NL2SQL 从“受信任管理员试用”达到“可对租户授权” |
 | E2b | 微信/企微/飞书/钉钉企业租户凭据、真实企业 IdP、5–10 名试点用户验收 | **P1（业务方外部前置）** | 需业务方提供凭据/扫码/开发者后台，禁止 mock/公共 demo 冒充 | L | 凭据到位后按 b696 口径真实联调 | 上线阻塞项 |
 | R6-Q | 配额与成本治理：租户/用户日配额、token/延迟/失败率指标、告警、历史用量统计 | **P2（✅ b699 已落地，见 §9）** | 复用 SharedStore（`add_with_ttl`）/配置中心；与并发闸叠加 | M | 单元测试（配额键/回退/TTL 桶/聚合/指标渲染）+ 集成测试（429/Retry-After/回滚/隔离/重放只计请求） | 控制 LLM 费用与滥用，补齐运营可观测 |
-| R6-U | 语义层与准确率增强：schema 注释/字典/术语/示例、受控一次重试、可配置模板 | **P2（下一项本机可执行首位）** | 依赖 R6-S 的 schema/策略结构；真实 LLM 冒烟需 OpenAI 兼容端点 | M | 单测（prompt 构建/字典注入/重试边界）+ 真实端点冒烟 | 直接提升问数准确率与可解释性，开源用户可配业务术语 |
+| R6-U | 语义层与准确率增强：schema 注释/字典/术语/示例、受控一次重试、可配置模板 | **P2（✅ b700 已落地，见 §10）** | 依赖 R6-S 的 schema/策略结构；真实 LLM 冒烟需 OpenAI 兼容端点 | M | 单测（prompt 构建/字典注入/重试边界/受控重写真实本地 HTTP 往返）+ 真实端点冒烟 | 直接提升问数准确率与可解释性，开源用户可配业务术语 |
 | E3 | 云托管 Redis CA 真实环境 | P2（外部云凭据） | 需云 Redis 实例/CA | S | 云环境真实联调；本机 Sentinel/Cluster/TLS 已闭环 | 关闭多主机外部环境验证边界 |
 | R4 | 云 KMS SDK 原生 provider | P3（外部云凭据） | 云凭据/依赖许可 | M | 云环境真实联调 | 可选密钥托管路径（env/file/vault 已可用） |
 | R6-X | 多轮上下文、SSE 流式、结果图表/收藏查询 | P3（体验型） | 需先完成 R6-S/Q，避免在未加固的数据面上扩大使用面 | M–L | 前端 vitest + 真实浏览器 + 流式取消/许可回归 | 提升复杂分析与交互体验 |
@@ -66,10 +66,10 @@
 
 1. **R6-S**（本机可执行 P1）：先收紧默认白名单/敏感列（S1）与软删过滤（S3），再接 DP-01 数据权限（S2）。理由：这是当前唯一“已实现功能中的真实安全缺口”，默认关闭只降低了暴露面，不消除开启后的越权可能；且风险/改动面小于 E3 云 CA、R4 KMS。
 2. **E2b**（业务方外部前置 P1，可并行）：材料到位即执行；未到位不得伪造。
-3. **R6-Q**（b699 已落地，见 §9）→ **R6-U**（P2，本机可执行下一项）：安全硬化后补准确率与成本治理；R6-Q 不阻塞 R6-U，真实模型冒烟仍需 OpenAI 兼容端点。
-4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X / R6-P**（体验与 provider 扩展 P3）。
+3. **R6-Q**（b699 已落地，见 §9）→ **R6-U**（b700 已落地，见 §10）：安全硬化后补准确率与成本治理；R6-Q 不阻塞 R6-U，真实模型冒烟仍需 OpenAI 兼容端点。
+4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X / R6-P**（体验与 provider 扩展 P3；R6-U 完成后本机可执行代码项已清零，下一批本机项为 R6-X/R6-P）。
 5. **R3 ABAC/OPA**（需产品立项 P3）→ **R5 BPMN/BI**（XL 独立立项 P3）。
-6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态改为“已实现（默认关闭）/ 安全硬化与验收进行中”。
+6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层已分别由 b698/b699/b700 落地，待真实外部端点冒烟与可选 P3 体验扩展”。
 
 按旧列表的变化：原 `E2b → E3 → R4 → R3 → R5 → R6 暂缓` 中，R6 从末位“暂缓”拆成可执行的 R6-S/U/Q/X/P，并把 **R6-S 提前到本机可执行队列第 1 位**；E2b 仍为 P1 但受业务方外部前置可与 R6-S 并行；其余外部凭据/立项项顺延。
 
@@ -175,3 +175,38 @@
 - 管理历史聚合只对租户管理员/平台管理员可见，个人历史列表 `usage=None`；历史列表与聚合共用租户范围谓词，不引入跨租户泄漏。
 - 新增 Prometheus 指标与告警组挂载在现有 `/metrics` 渲染末端，未改动既有 ak/outbound/resource 指标；`deploy/README.md` §7 与告警规则文档同步。
 - 迁移 `m20270101_000003` 仅幂等补 4 行配置种子，不改既有行；管理员自定义值保留；启动兜底与迁移共用实现，老库两种路径都会补齐。
+
+## §10 b700（R6-U）语义层与准确率增强落地（2027-01-01）
+
+### §10.1 结论
+
+R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词注入 + 守卫失败一次重写**，全部真实实现、无占位/TODO/mock；空配置时提示词逐字不变（零行为变化）。首版方案把四项自由文本塞进 `sys_config.config_value`，复核发现该列在初始 schema 中是 `varchar(255)`，SQLite 不校验长度掩盖问题，**MySQL/PostgreSQL 保存长文本会直接失败**——因此改为独立表 `ai_semantic_config`，这是本轮最关键的设计修正。
+
+### §10.2 落地清单
+
+- **存储与迁移**：新增 `ai_semantic_config`（固定 `id=1` 单行；`semantic_notes`/`few_shot_examples`/`prompt_template`/`dict_mappings` 可空 TEXT，`update_by varchar(64)`、`update_time datetime` 可空）。迁移 `m20270101_000004_ai_semantic_config` 与启动兜底 `initialize::schema::ensure_shared_store_tables` 共用 `ensure_ai_semantic_config_table`（幂等建表 + 三方言种子行：SQLite `INSERT OR IGNORE` / PG `ON CONFLICT DO NOTHING` / MySQL `INSERT IGNORE`，不覆盖管理员已改值）；`integration_tests` 夹具每条测试基线显式复位四列为空串。
+- **后端配置服务**：`/system/aiConfig` 的 `AiConfigMaskedVo`（GET 回显四项全量）与 `AiConfigUpdateDto`（PUT 四项 `Option<String>`，缺省/`None` 保留旧值，空串=清空关闭）。`AiConfigService::update` 写库前校验四项字符上限（notes 4000 / examples 8000 / template 3000 / dict 原始 8000），超限 400 且不产生半写入；`SysConfigService::set_platform_values_with_stmt` 让 `sys.ai.*` 与 `UPDATE ai_semantic_config ... WHERE id = 1` 走**同一事务与写闸**，附加语句 `rows_affected == 0` 视为行缺失并整体回滚（单测已证伪：删除种子行后 `sys.ai.model` 保持旧值）。
+- **语义纯函数模块 `src/ai/semantic.rs`**：`AiSemanticConfig::bounded`（四字段上限、字典原始串截断）、`parse_dict_mappings`（每行 `table.column=dict_type`，非法标识符丢弃、去重排序后截 50 条）、`sanitize_comment` / `truncate_chars`（多字节安全，单条注释≤200 字）、`render_dict_values`（值/label 折叠空白与截断、按值排序去重、单列≤60 条）、补充块总长 `MAX_SEMANTIC_CONTEXT_CHARS = 24_000` 字符上限防大字典撑爆上下文。
+- **schema 注释与字典标签**：`AiService::build_schema` 扩展 `TableSchema`（表/列注释）。PostgreSQL 查询 `pg_description`（列 `objsubid=attnum`、表 `objsubid=0`，均带 `pgd.classoid = 'pg_class'::regclass` 防跨 catalog objoid 碰撞），MySQL 取 `information_schema.columns.column_comment` / `tables.table_comment`，SQLite 无注释返回空；只保留当前可见列注释并经 `sanitize_comment` 截 200 字。`build_semantic_context` 仅在当前可见 schema 列上渲染字典映射：先读 `tenant_id=0` 平台字典行，再读 `caller_tid` 租户行（同 `(dict_type,value)` 租户覆盖平台），过滤 `status != 0`，读字典失败 WARN 并整段跳过；字典段追加在业务术语/示例/模板之后。
+- **提示词安全顺序**：语义补充块**只能追加在强制安全规则与白名单 schema 之后**；`prompt_template` 为空时系统提示词逐字不变（已有回归测试断言必含安全约束与白名单）。模板可配置但不覆盖租户过滤/白名单/只读/敏感列规则，SQL 守卫仍在 LLM 之后强制执行。
+- **受控一次重写**：`AiService::chat` 仅对“SQL 提取失败 / 守卫校验失败”做至多一次重写；重写用户提示词包含原问题、上一次输出（截 1500 字）与守卫错误（截 500 字），仍受同一份强制规则系统提示词与守卫约束；`merge_token_usage` 合并两次 provider 用量（若 provider 实耗缺失则按两轮文本估算），`accounted_tokens` 实耗优先；最终仍失败返回 `AiChatFailure`（携带首次输出/重写错误与合并用量）。`handler::chat` 在 `load_hidden_fields` 后读取 `semantic_config()`，读失败记失败请求指标并返回错误；`tables` 与 `replay` 不读语义配置、不调用 LLM。
+- **前端**：`views/system/aiConfig/index.vue` 新增“语义层与准确率增强”分节（四个 textarea：notes 4000 / examples 8000 / template 3000 / dict 8000，带 `show-word-limit` 与 `data-test`），GET 回显缺省 `?? ''`，保存/测试连接 payload 同时携带四字段；`api/system/aiConfig.ts`、`types/api/generated/AiConfigMaskedVo.ts`、zh-CN/en-US i18n 同步；`aiConfigPage.test.ts` 增语义层回显/提交断言。
+- **同类横向检索（四维）**：
+  1. 同一判据（配置长度/存储列宽）：检索 `sys_config.config_value` 与 `string_len(255)` 的所有 AI 配置写入点——R6-Q 四配额键值均为短数字/空串，保留 `sys_config` 无问题；R6-U 长文本改独立表，**无其它长文本字段误塞 `sys_config`**.
+  2. 同一入口（`/system/aiConfig` 读写与测试连接）：`config_service.rs` 的 `masked/update/test_connectivity` 三入口均覆盖四字段（测试连接不落库，符合草稿语义）；`handler` GET/PUT/测试连接共用同一服务；未发现其它更新入口绕过 `AiConfigService::update`。
+  3. 同一渲染分支（配置页与生成类型）：vue 配置页、TS 生成类型、i18n 双语键同步；检查其它 `AiConfigVo` 消费点（AI 面板/历史页）不依赖这四个管理字段，无回归。
+  4. 共享工具调用方：`SysConfigService::set_platform_values` 原调用方全部委托 `set_platform_values_with_stmt(..., None)`（行为不变）；新增 `extra` 仅 `AiConfigService::update` 一处使用；`truncate_chars/sanitize_comment` 新函数仅语义层/字典渲染使用；`build_schema` 调用方（`pre_llm`/`tables`）均兼容新增注释字段。
+
+### §10.3 验证证据（本会话定向）
+
+- **后端**：`cargo test --offline --lib ai:: -- --test-threads=1` → **70 passed / 0 failed**（11.54s，`_logs/b700_ai_tests_final5.log`）——含 `semantic` 4 条、`config_service::semantic_config_round_trips_with_long_text_and_update_is_atomic`（>255 字文本往返/None 保留/超限 400 不半写/删种子行回滚 `sys.ai.model`）、`service::semantic_context_injects_notes_examples_template_and_tenant_dict_override`、`service::retry_helpers_bound_prompt_and_merge_usage`、`service::chat_rewrites_once_after_guard_failure_and_merges_usage`（本地 axum OpenAI 兼容桩真实 HTTP 往返，调用恰 2 次、两次 usage 15+15=30、重写提示含原问题/上次输出/守卫错误）。首跑 68/1 失败为测试 helper 的 `.example` 保留域名被 SSRF 拦（改 `https://api.openai.com/v1`）；二次 69/1 为新增 bounded 测试断言“四字段上限和 23000 > 总上限 24000”写反（总上限还覆盖段头与渲染字典；改为字段和 ≤ 总上限 + 直接验证 `truncate_chars` 在 24000 精确截断），修正后 70 passed。
+- **迁移/初始化/治理**：`cargo test --offline --lib initialize::tests -- --test-threads=1` → **49 passed / 0 failed**（121.09s，`_logs/b700_initialize_tests2.log`，含 `schema_equivalence_lock`）；`cargo test --offline -p migration m20270101_000004 -- --test-threads=1` → **2 passed / 0 failed**（`_logs/b700_migration_tests2.log`，含 full Migrator up 种子行；首跑失败为测试 SELECT 未取 `update_by` 列却断言其值，补列后通过）；`cargo test --offline -p governance` → **27 passed / 0 failed**（`_logs/b700_governance_tests.log`）。
+- **静态与文档**：`cargo fmt --all -- --check` EXIT=0（`_logs/b700_fmt_check.log`）；`cargo clippy --offline --lib --tests -- -D warnings` **EXIT=0**（15m47s，`_logs/b700_clippy.log`；仅 cargo 增量目录 GC 内部 warning，非代码告警）；`cargo clippy --offline -p migration --tests -- -D warnings` EXIT=0（11.61s，`_logs/b700_migration_clippy.log`）；`RUSTDOCFLAGS="-D warnings" cargo doc --offline --no-deps --document-private-items` EXIT=0（3m55s，`_logs/b700_doc.log`）。
+- **前端**：`npx vitest run src/views/system/aiConfig/aiConfigPage.test.ts` → **9 passed**（`_logs/b700_vue_aiConfig_test.log`）；`npx eslint --max-warnings=0` 改动 5 源码文件 EXIT=0（`_logs/b700_eslint.log`）；`npx vue-tsc --noEmit` EXIT=0（`_logs/b700_vuetsc.log`）；`npm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b700_vue_build.log`、`_logs/b700_vue_perf.log`：首屏 JS 451.3/480、首屏 CSS 36.8/40、全部 JS 1951.9/1965、单 chunk 258.1/300、CSS 116.2/120）。
+- **根仓守卫与三仓收尾**：`placeholder_flag_scan.py --gate` EXIT=0（652 生产文件 0 占位，`_logs/b700_placeholder_scan.log`）；`config_parity_scan.py --gate` EXIT=0（257 键零漂移，`_logs/b700_config_parity.log`）；其余 18 项守卫、ts 导出审计与三仓提交/CI 结果见主台账 §109 收尾记录。
+
+### §10.4 对其它地方的影响与边界
+
+- **向后兼容**：`/system/aiConfig` GET 增加四字段（旧前端忽略），PUT 四字段 `Option` 缺省/None 保留原值（旧客户端不会清空语义层）；`AiConfig` 结构体无新增配置字段（`config.toml`/`config_schema`/`governance` 无漂移）；`sys.ai.*` 四配额键与 `set_platform_values` 既有调用方行为不变；`tables`/`replay` 不读语义配置、不触达新表；新表迁移与启动兜底幂等且不改既有行。
+- **成本与安全**：守卫失败至多重写一次（总 LLM 调用 ≤2），两次 usage 合并后由 handler 统一计费/扣 token 配额（失败路径同样扣减合并用量）；提示词模板追加在强制安全规则之后且 SQL 守卫仍在 LLM 之后执行，不可通过模板绕过租户/白名单/敏感列/软删/DP-01；字典读失败/行缺失降级不阻断主流程；补充块总长 24,000 字符防超大字典撑爆上下文。
+- **边界（不冒充）**：真实 LLM 端点冒烟（G7）仍缺 OpenAI 兼容端点凭据（本地 axum 桩仅验证协议/守卫/重写链路，不等于真实模型质量）；本机无 MySQL/PostgreSQL 实例，schema 注释 SQL 与 TEXT 长文本存储由 CI 三库 Migration job 和代码审查覆盖（SQLite 已实测 >255 字可存）；E2b 企业凭据、E3 云 Redis CA、R4 云 KMS 仍外部阻塞；默认只跑本次会话定向测试（全量每 10 轮一次）。R6-U 完成后本机可执行代码项为 P3 R6-X/R6-P。
