@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 文档：NL2SQL 现状复核与优先级重排（b697）
+
+- **纠正 R6 口径**：NL2SQL 已在 v4.1/AI-01/AI-02 完整实现并默认关闭（后端 `src/ai/` 7 模块、11 个 HTTP 操作、三层开关、OpenAI 兼容 provider + `sys.ai.*` 热配置、SQL 守卫、问数历史/重放/管理导出/token 留痕、前端面板/配置/历史页）；此前路线图“暂缓/无代码”沿用 2026-09-26 时点结论，已按当前代码与 2026-10-05 link-audit 纠正为“已实现、待安全硬化与验收”。
+- **安全缺口与增强清单**：复核发现 3 个真实缺口——未接入 DP-01 行级数据权限、`sql_guard` 不校验敏感列且默认白名单含 `sys_user`/`sys_config` 等、未统一软删过滤；另列出租户/用户配额与 AI 指标告警、语义层（注释/字典/术语/few-shot/受控重试）、多轮/SSE/图表/收藏、原生 provider 与真实 LLM 冒烟等增强项。
+- **重排后优先级**：R6-S 安全硬化（P1 本机可执行优先：S1 敏感列+默认白名单收紧 → S3 软删过滤 → S2 接入 DP-01）→ E2b（P1 业务方外部前置，并行）→ R6-U 语义层 + R6-Q 配额/指标（P2）→ E3 云托管 Redis CA（P2）→ R4 云 KMS（P3）→ R6-X/R6-P（P3）→ R3/R5（需立项 P3）；R6 不再暂缓。
+- **验证与文档**：`cargo test --offline --lib ai::` 44 passed / 0 failed（`_logs/b697_ai_tests.log`）；新增 `docs/optimization/nl2sql-review-2027-01-01.md`，同步 MQ 路线图、主台账 §106 与本文件；本轮不改业务代码。
+
 ### 增强：E2a 真实外部服务联调与 Alertmanager 入站取消安全/去重键治理（b696）
 
 - **真实公开外部服务全链路**：Ethereal Email（真实 SMTP 发信 + IMAP 收件）、`httpbin.org/post`（第三方 WebHook 回显）、Duende 官方演示 IdentityServer（OIDC 授权码登录/自动建用户/绑定）、真实 Alertmanager 0.35.1（goproxy 源码构建）完成 firing/resolved → Webhook → 邮件 → IMAP 真实联调，隔离环境探针 **25/25 PASS**（`_logs/b696_e2_probe.json`）。
