@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 增强：E2a 真实外部服务联调与 Alertmanager 入站取消安全/去重键治理（b696）
+
+- **真实公开外部服务全链路**：Ethereal Email（真实 SMTP 发信 + IMAP 收件）、`httpbin.org/post`（第三方 WebHook 回显）、Duende 官方演示 IdentityServer（OIDC 授权码登录/自动建用户/绑定）、真实 Alertmanager 0.35.1（goproxy 源码构建）完成 firing/resolved → Webhook → 邮件 → IMAP 真实联调，隔离环境探针 **25/25 PASS**（`_logs/b696_e2_probe.json`）。
+- **真实复现并修复生产缺陷**：Alertmanager 通知 deadline（约 1.3s）早于慢速 SMTP 完成而断开 HTTP 时，原 handler 直接 await 被取消 ⇒ 发送日志未落库但 `set_nx_ex` 去重键已占用，Alertmanager 重试命中 duplicate 200 误确认、告警永久丢失。修复：`common::background` 新增 `spawn_tracked_capture<T>`（保持旧 `spawn_tracked -> JoinHandle<()>` 契约不变，正常返回任务输出、panic/超时 None；丢弃句柄只 detach 不取消任务）；`alertmanager_handler` 用其执行 `process`（超时/panic 映射 503）；`alertmanager_service` 去重键复用既有 `IdempotencySlot` RAII（落库成功 `keep`；落库失败/取消/超时/panic 由 `release`/Drop 后台删键）；`status='2'` 由误记 sent 改为 queued（`send_log_delivered_immediately` 单测覆盖）；`fail_closed_guard` 形状锁 via_helper 同步识别 capture 变体。
+- **修复证据**：真实 Alertmanager 在 `03:21:26.057` 因 `contextDeadlineExceeded` 断开（1.3s deadline），279ms 后重试 duplicate 200；内层任务未取消并于 `03:21:29.689` 真实 SMTP 成功，发送日志 log_id=1755 status=0，Ethereal IMAP 收到 `[触发] b696E2RealAlert (critical)`；resolved 4.03s 成功并收到 `[已恢复]`；指标 `accepted=3/duplicate=1/sent=2`、`bg:alertmanager_webhook ok=3`。另验证单次 SMTP 超过 10s 的 status='2' 路径由内置 `msg_send_retry` 重试到终态 status='0' 且邮件真实到达。
+- **E2b 剩余阻塞与文档**：微信/企微/飞书/钉钉官方测试企业/测试号均需开发者后台登录/手机号验证/微信扫码或明确无沙箱（无匿名公开账号），企业凭据与 5–10 名试点用户需业务方提供；新增 `docs/optimization/admin-console-audit-2026-12-18-b696.md` 与主台账 §105，同步 README/deploy/CHANGELOG/TESTING/MQ 路线图与 `stepby-axum/docs/testing-guide.md` b696 附录；验证/提交/CI 证据见报告 §4/§6。
+
 ### 增强：前端依赖告警治理（b695）
 
 - **依赖审计清零（官方 npm registry）**：`pnpm audit` 全量公告 27 条（5 low/17 moderate/4 high/1 critical）→ **1 条 low**（`quill =2.0.3`，GHSA-v3m3-f69x-jf25，无上游补丁）；生产树 `--prod` 8 条 low/moderate → 同 1 条 low；high/critical/moderate 全部清零。直接升级 `axios 1.21.1→1.23.0`；`js-beautify` 保持 `2.0.3`（仅经有界 override 收敛其 `glob@13`/`minimatch` 传递链——首版升 `2.1.0` 后单仓 CI 性能预算实测 1952.1>1950KB，回退后 1948.9/1950KB 通过）。
