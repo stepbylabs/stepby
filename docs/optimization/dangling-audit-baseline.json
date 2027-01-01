@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T12:25:19Z",
+  "generatedAt": "2027-01-01T12:42:42Z",
   "repos": {
     "": [
       {
@@ -460,6 +460,7 @@
         "bb5092ddd4efe007875ba43677ae73e64c527a04",
         "bb578a98df819e86ab1eda896114e0c672784526",
         "bb8011b104aa1f0420190083201ced58ef8b7b4a",
+        "bb947e49c198f6a3d8564b971a7a6bc0be71cbcb",
         "bba1d6b55c9f0ba87593853b8e662ec7a46da5e4",
         "bce45a216da8987b5963d24b85307d60d24d866c",
         "be4af8365e2f4a8690a728bd0b95c1da34bcc1f1",
@@ -1123,6 +1124,7 @@
     "fbf9bb13ac43e0f20847a7e25b02a6a5933db20a": "b695 提交 stepby-vue（301be352）时 lint-staged 自动备份 fbf9bb13（WIP on main: d38ef28e）：备份树 6067e789 与落地提交 301be352 的 tree 逐字符相同（git diff --name-only fbf9bb13a 301be352 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 6143d5b750c4f6a54629069e4979c13ff2633c3b）。",
     "4053aac23bec7936e57a25de9d50447287e9457e": "b695 提交 stepby-vue（bde055a6，性能预算修正）时 lint-staged 自动备份 4053aac2（WIP on main: 301be352）：备份树 79f0c74b 与落地提交 bde055a6 的 tree 逐字符相同（git diff --name-only 4053aac23 bde055a6 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 16dd19cb7682dc5161f249a5985467dcfab478e7）。",
     "191427ccc5ff23bfa0035ad5fbd91fa04d84f83c": "b698 提交 stepby-vue（e7dee5bda92144fe015158ec970322059f0d9b9f，R6-S 白名单收紧与安全提示）时 lint-staged 自动备份 191427ccc5ff23bfa0035ad5fbd91fa04d84f83c（WIP on main: bde055a6）：备份树 9b37a881d00532bdeb4a2a2a6838cd850f8a5be1 与落地提交 e7dee5bd 的 tree 逐字符相同（git diff --name-only 191427cc e7dee5bd 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 0790f823698d7b46294f8d010f9fcafbd9caca22）。",
-    "e980ad0253f809ee6001aa8b12aff4b6fa028c90": "b699 提交 stepby-vue（f09e7cd3，R6-Q 配额与用量卡片）时 lint-staged 自动备份 e980ad0253f809ee6001aa8b12aff4b6fa028c90（WIP on main: e7dee5bd）：备份树 1006a67663e1aefcfe24f81cbff46252982deed0 与落地提交 f09e7cd3 的 tree dbad58117a7a7c2934fd3dfe72611f9323542d34 仅差 src/views/monitor/aiHistory/index.vue 与 src/views/system/aiConfig/index.vue 两处 prettier 排版（git diff --stat 为 2 files / +9 / -9，逐行核对均为属性/标签换行，无独有未提交内容）⇒ 已并入 refs/archive/lint-staged-backups（归档包装 8d41cac549cf2ba21c80916ff3fada29a77f67bc）。"
+    "e980ad0253f809ee6001aa8b12aff4b6fa028c90": "b699 提交 stepby-vue（f09e7cd3，R6-Q 配额与用量卡片）时 lint-staged 自动备份 e980ad0253f809ee6001aa8b12aff4b6fa028c90（WIP on main: e7dee5bd）：备份树 1006a67663e1aefcfe24f81cbff46252982deed0 与落地提交 f09e7cd3 的 tree dbad58117a7a7c2934fd3dfe72611f9323542d34 仅差 src/views/monitor/aiHistory/index.vue 与 src/views/system/aiConfig/index.vue 两处 prettier 排版（git diff --stat 为 2 files / +9 / -9，逐行核对均为属性/标签换行，无独有未提交内容）⇒ 已并入 refs/archive/lint-staged-backups（归档包装 8d41cac549cf2ba21c80916ff3fada29a77f67bc）。",
+    "bb947e49c198f6a3d8564b971a7a6bc0be71cbcb": "b699 提交 stepby-vue（d7988d86，R6-Q 配额页模板收敛与性能预算）时 lint-staged 自动备份 bb947e49c198f6a3d8564b971a7a6bc0be71cbcb（WIP on main: f09e7cd3）：备份树 7976752fd36ad5ba3b93395f8331fda57dedcce0 与落地提交 d7988d86 的 tree 逐字符相同（git diff --name-only bb947e49 HEAD 为 0 文件）⇒ 未携带任何未提交内容；已并入 refs/archive/lint-staged-backups（归档包装 5c039f4b81f8bc259622cce3c63f7a565e29b48c）。"
   }
 }
