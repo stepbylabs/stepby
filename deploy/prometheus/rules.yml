@@ -340,3 +340,62 @@ groups:
         annotations:
           summary: "通知渠道 {{ $labels.channel_type }} 出现死信/重试耗尽终态失败"
           description: "15 分钟内新增死信。WebHook 在推送记录页按死信筛选并人工重试；消息渠道查 sys_msg_send_log 终态失败行与渠道可用性。"
+
+  # ---------------------------------------------------------------------------
+  # R6-Q：AI 助手（NL2SQL）配额超限 / 失败率 / 配额共享态不可用告警。
+  # 指标来自 stepby-axum/src/observability/metrics.rs::render_ai_prometheus()。
+  # 标签 endpoint ∈ chat|replay，outcome 为编译期固定枚举（无租户/用户高基数标签）。
+  # ---------------------------------------------------------------------------
+  - name: stepby-ai
+    rules:
+      - alert: StepbyAiQuotaExceeded
+        expr: increase(stepby_ai_requests_total{job="stepby",outcome=~"rejected_quota_requests|rejected_quota_tokens"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 助手日配额触发超限拒绝（endpoint={{ $labels.endpoint }}，outcome={{ $labels.outcome }}）"
+          description: "15 分钟内出现日请求数/token 数配额拒绝（429）。到「AI 助手配置」核对 daily_request_limit/daily_token_limit 与 tenant_* 四项，或到「AI 问数历史」查看 todayRequests/todayTokens 聚合；token 成本异常放大时结合 stepby_ai_tokens_total 与 provider 账单排查。"
+
+      - alert: StepbyAiQuotaUnavailable
+        expr: increase(stepby_ai_requests_total{job="stepby",outcome="rejected_quota_unavailable"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 助手配额共享态不可用（fail-closed 503）"
+          description: "配额启用（任一日限额 >0）后 SharedStore 读写失败或计数损坏，请求按 fail-closed 返回 503。查看 /health 与缓存后端（local/redis）连通性及日志中的配额错误。"
+
+      - alert: StepbyAiFailureRateHigh
+        expr: |
+          (
+            sum by (endpoint) (rate(stepby_ai_requests_total{job="stepby",outcome="failed"}[10m]))
+            /
+            sum by (endpoint) (rate(stepby_ai_requests_total{job="stepby",outcome=~"success|failed"}[10m]))
+          ) > 0.2
+          and on(endpoint)
+          (
+            sum by (endpoint) (rate(stepby_ai_requests_total{job="stepby",outcome=~"success|failed"}[10m])) > 0.05
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 助手 {{ $labels.endpoint }} 10 分钟失败率 > 20%"
+          description: "分子分母同源同窗口，低流量（<=0.05/s）已过滤避免小样本误报。结合 stepby_outbound_requests_total{component=\"ai\"}、stepby_ai_request_duration_seconds 与 sys_ai_chat_history 失败行（error_msg）定位上游/provider/守卫拒绝。"
+
+      - alert: StepbyAiAverageLatencyHigh
+        expr: |
+          (
+            sum(rate(stepby_ai_request_duration_seconds_sum{job="stepby",endpoint="chat"}[10m]))
+            /
+            sum(rate(stepby_ai_request_duration_seconds_count{job="stepby",endpoint="chat"}[10m]))
+          ) > 30
+          and
+          sum(rate(stepby_ai_request_duration_seconds_count{job="stepby",endpoint="chat"}[10m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 助手 chat 平均耗时 > 30s"
+          description: "用 sum/count 求均值（LLM 延迟含长尾，直方图桶到 60s 可进一步用 histogram_quantile 看 p95）。结合 stepby_outbound_duration_seconds{component=\"ai\"}、stepby_ai_requests_total 的 rejected_busy（并发闸满）与上游/网络状态定位。"

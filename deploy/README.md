@@ -1106,6 +1106,10 @@ b90 扩员的三个口径值得单独说明：
   `declare_interior_mutable_const` 逼出，并由 `counters_accumulate_across_calls` /
   `counters_are_shared_across_calls` / `warn_once_remembers_that_it_already_spoke` 三条运行时锁钉住
   （判"同一档连记两次必须严格前进"，不判"总量前后差"——后者在并行用例下可被别人的写入满足）。
+- **AI 助手观测（R6-Q，`src/observability/metrics.rs` + `src/ai/handler.rs`）**：
+  - `stepby_ai_requests_total{endpoint,outcome}`：`endpoint ∈ chat|replay|other`，`outcome ∈ success|failed|rejected_disabled|rejected_pat|rejected_capability|rejected_busy|rejected_quota_requests|rejected_quota_tokens|rejected_quota_unavailable`（非枚举值折叠 `other`，防租户/用户高基数）。`rejected_quota_requests` / `rejected_quota_tokens` 非零且持续 ⇒ 触达日配额（看 AI 配置页与 `sys.ai.*` 四个配额热键）；`rejected_quota_unavailable` 非零 ⇒ 共享态（Redis/Local/SQL）不可用，配额按 fail-closed 拒绝。
+  - `stepby_ai_tokens_total{kind}`：`kind ∈ prompt|completion|total|estimated`（四档每次渲染恒输出，无样本为 0）；`estimated` 为 provider 未上报 `usage` 时按字符保守估算的扣减量（CJK 1 token/字、其余 4 字符/token 向上取整），**不得与实耗 `total` 相加**，两者是互斥来源。
+  - `stepby_ai_request_duration_seconds{endpoint}`：AI 专用秒级直方图桶（0.1/0.25/0.5/1/2.5/5/10/30/60s），含被拒绝请求的入口耗时；不要拿它和全局 1s 上限的 HTTP 直方图混算 P95。对应告警见 `deploy/prometheus/rules.yml` 的 `stepby-ai` 组（`StepbyAiQuotaExceeded` / `StepbyAiQuotaUnavailable` / `StepbyAiFailureRateHigh` / `StepbyAiAverageLatencyHigh`）。
 - 挂载点：`src/handler/health.rs` 的 `metrics()` 内逐段 `push_str(&…::render_prometheus())`。
   今天在册的段（**清单以代码为准**，核对用
   `grep -n 'push_str(&.*render_prometheus' stepby-axum/src/handler/health.rs` 现打，本行不抄条数——72(a)：
