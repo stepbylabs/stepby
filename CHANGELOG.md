@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### 安全：R6-S NL2SQL 安全硬化 — 敏感列/默认白名单收紧、M2 隐藏列、软删过滤与 DP-01 行级数据权限（b698）
+
+- **S1 敏感列 + 默认白名单 12→10 表**：新增 `src/ai/policy.rs` 敏感列清单单一事实源（精确列名 + 子串特征，不误伤 `token_url`/`public_key`）；`build_schema` 剔除敏感列并标 `has_sensitive_columns`，`sql_guard` 显式拒绝敏感列且含敏感列表禁止 `SELECT *`/`alias.*`，`execute_rows_with_hidden` 结果集兜底过滤；默认 `allowed_tables` 统一为 10 表（移除 `sys_config`/`sys_tenant`，补 `sys_notice`/`sys_job`/`sys_logininfor`/`sys_oper_log`），settings/governance/初装迁移/示例/前端候选五处同源；新增迁移 `m20270101_000002_ai_allowed_tables_tighten`（精确匹配旧 7 表种子/旧 12 表示例、幂等、自定义不动）并与 `ensure_shared_store_tables` 启动兜底共用，`initialize/tests.rs` REGISTER 登记；前端配置页加安全提示与中英文案。
+- **M2 字段级隐藏列接入**：`AiService.hidden_fields`/`with_hidden_fields`，`handler::load_hidden_fields` 遍历 `FIELD_PERM_TABLES`（失败上抛），chat/tables/replay 三入口统一；`TableSchema`/`TablePolicy` 增加 `hidden_columns`；守卫按限定别名判定隐藏列（跨表同名普通列不误伤），结果集按引用表兜底过滤（`execute_rows_for_refs`）。
+- **S3 软删过滤**：按真实 schema 探测 `del_flag`，每表注入 `COALESCE(<别名>.del_flag, '0') = '0'`（NULL 存活，`'2'`/`'1'` 均排除）到 `exec_sql`，历史留痕 `sql` 不含运行时谓词；`inject_and_predicate` 保留已有 WHERE 括号与子句顺序。
+- **S2 接入 DP-01**：`apply_data_rule_scope` 在 guard 后注入角色 `data_scope`（`sys_user`/`sys_dept`/`sys_role` 与管理面同口径，多角色取最宽松，无角色降级最严，空集 `1 = 0`，自定义 `custom_sql` 解析失败拒绝，读取失败 fail-closed，超管 UID=1 短路）与 `sys_data_rule`（新增 `DataRuleService::evaluate_rules_for_table`，多角色 OR、规则间 OR、表间 AND、字段/值校验转义）；`replay` 按当次角色/规则重新求值，不固化旧范围。
+- **验证与文档**：`cargo fmt --all -- --check` EXIT=0、`cargo clippy --offline --lib --tests -- -D warnings` EXIT=0（`_logs/b698_clippy.log`）；前端改动 4 文件 `eslint --max-warnings=0`/`vue-tsc --noEmit` 均 EXIT=0（`_logs/b698_vue_typecheck.log`）；`cargo test --offline -p migration m20270101_000002` **3 passed**；`cargo test --offline --lib ai::` **55 passed / 0 failed**；前端 `aiConfigPage.test.ts` **9 passed**；`initialize::tests::data_migration_fallback_lock_tests` **4 passed / 0 failed**（`_logs/b698_initialize_guard_tests.log`）；`service::data_rule_service::tests` **12 passed / 0 failed**（`_logs/b698_data_rule_unit_tests.log`）+ `sys_user_service::tests::data_rule_dept_subtree_reads_propagate_failures` 1 passed（两者合在 `_logs/b698_data_rule_tests.log` 的 13 条通过项中），6 条 `integration_tests::data_rule*`/`yn_status_b377::test_data_rule_status_gate` 因本机未启动 127.0.0.1:6379 Redis 在 TestContext 前置失败（环境前置，非断言失败；`_logs/b698_data_rule_tests.log`）。未覆盖：默认未跑全量测试/真实 MySQL/PG 运行时数据面联调；真实 LLM 端点冒烟（G7）仍缺凭据。同步 `docs/optimization/nl2sql-review-2027-01-01.md` §8、MQ 路线图、主台账 §107、`stepby-axum/docs/testing-guide.md` b698 附录、README/deploy/ai01-02-design；提交/CI 记录见主台账 §107。
+
 ### 文档：NL2SQL 现状复核与优先级重排（b697）
 
 - **纠正 R6 口径**：NL2SQL 已在 v4.1/AI-01/AI-02 完整实现并默认关闭（后端 `src/ai/` 7 模块、11 个 HTTP 操作、三层开关、OpenAI 兼容 provider + `sys.ai.*` 热配置、SQL 守卫、问数历史/重放/管理导出/token 留痕、前端面板/配置/历史页）；此前路线图“暂缓/无代码”沿用 2026-09-26 时点结论，已按当前代码与 2026-10-05 link-audit 纠正为“已实现、待安全硬化与验收”。

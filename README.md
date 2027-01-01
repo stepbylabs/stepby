@@ -22,7 +22,7 @@
 - **IM 群机器人通知**：企业微信 / 钉钉群机器人渠道（`sys_msg_channel` 加密 config_json 承载 webhookUrl/加签密钥），消息模板渲染后推送到群——审批待办、告警通知直达团队 IM（无需注册小程序或企业主体应用）
 - **工程化 / CI**：GitHub Actions 发布级流水线（b669 建 12 job，b690 扩为 13 job，b691 扩为 14 job = pinned gitlink `prepare` / embedded `frontend-dist` / backend fmt+clippy+docgate+test / frontend vite-tsc 活性棘轮+lint+vitest+build / 多库 migration+活库 smoke / tenant-guard / doc-gates / repo-history dangling+graphify / cold-start 真实写链路 / mq-integration 真实 RabbitMQ+NATS+Kafka TLS/SASL 容器联调 / redis-integration 真实 Redis TLS/mTLS 容器联调、启动失败细粒度诊断、1 主 1 从 2 哨兵 TLS 故障切换（b692）与 3 主 3 从 TLS Cluster 分片路由/真实 FAILOVER（b693，现 11 steps） / security 软失败 / `release-gate` 单点聚合；b694 根仓已推送到公共仓 `stepbylabs/stepby` 并在真实 GitHub Actions runner 上执行，逐条修复 Linux runner 专属单测、doc-gates 无 playwright 依赖、Redis Cluster 拓扑竞态、clean-clone `recovery_gap.py` 目录排除未命中、`MarkdownEditor` a11y 单测 jsdom teardown 竞态、gitleaks/RustSec 依赖漏洞与根仓安全流水线配置；另含 k6 / wrk 压测脚本与基线、Helm 图表 + `deploy/docker-compose.prod.yml`、数据权限加深（自定义部门 SQL 白名单化）+ keyset 游标深分页）
 - **审批工作流引擎**：流程定义版本化与发布不可变、聚合判定单点收敛、加签/减签/委派自动重新收敛、图驱动单据（flow_graph_doc）、超时扫描与提醒通知（防打扰）
-- **AI 助手**：LLM 接入双源配置（`sys.ai.*` 运行时键覆盖 `config.toml [ai]` 热生效）、AI 问数（受控 NL2SQL、表级白名单防注入、跨租户隔离）、问数历史留痕
+- **AI 助手**：LLM 接入双源配置（`sys.ai.*` 运行时键覆盖 `config.toml [ai]` 热生效）、AI 问数（受控 NL2SQL、默认 10 表白名单不含 `sys_config`/`sys_tenant`、跨租户隔离、敏感列/字段权限隐藏列屏蔽、软删过滤、角色 `data_scope` + `sys_data_rule` 行级数据权限自动叠加）、问数历史留痕
 - **报表中心**：受控数据集（preview 权限合并模型）、可视化大屏（布局 JSON schema 校验）、报表订阅推送（cron 定时计算 + 邮件/站内信投递）
 - **审计合规**：操作日志差异对比、审计变更留痕、审计日志归档（锚点编排 + 链完整性校验 + 归档下载）、七类日志保留期自动清理（cron 与手动触发同源）
 - **细粒度权限**：数据权限规则（挂角色生效、查询期显式注入）、字段级权限矩阵、PAT（Personal Access Token）、OIDC Provider（RS256 / Refresh Token 轮换 / SCIM Group / JWKS）
