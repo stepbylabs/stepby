@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-02T10:01:24Z",
+  "generatedAt": "2027-01-02T11:26:07Z",
   "repos": {
     "": [
       {
@@ -406,6 +406,7 @@
         "861e4598307cebd3a89e90eff8d3ce4ddd73aabb",
         "86816c3b08fcb6103a08b37cef7b11251098d83c",
         "8735fbec008298694fe8ca873632454edde0d3a6",
+        "87f1d01c12dd1c27732fd35f1d6c442bc9cb0fcc",
         "87f8822e483c03595a9056609eb3b83da852b917",
         "882652ca22aa0abd969b0201b7c6614955806c16",
         "889d98cf37f8825b2fbe34421edcb97bc693fcb6",
@@ -1168,6 +1169,7 @@
     "d9382c8ea9c696218d7533c148725569908a6e86": "b704 stepby-vue 提交 3c35a8f6 时 lint-staged 自动备份（WIP on main: 32c9ea33）：tree=dd68f371288316c4600fcd86701f383c5c35b86e 与提交后 HEAD^{tree} 3b93be2c057468d2b4102e2957ae556b4d9498c5 仅差 src/utils/request.ts（prettier 将多行 export 折成单行，git diff --stat 为 1 增 7 删，纯排版差异、无行为变化；提交前已完成 ESLint/vue-tsc/vitest/build 验证）；已以旧归档 tip eae3ded8 与本枚为父生成归档包装 14409dcef52d2ab3769a201486594c3a9e0d15fd（tree=3c35a8f6^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "729715aa0e983f0653b65e8a0e6b07c11a24242c": "b706 stepby-axum 提交 amend 前旧对象 729715a（tree 83a2bd72）：与最终提交 fadcc5d6（tree 2be027f3）对比，两处代码文件逐字节相同，仅补入 docs/testing-guide.md 的 b706 附录 11 行且已完整包含在最终提交中；无独有内容丢失，Superseded by fadcc5d6a6253d0234a578f86fbed842b0aa9fa9。",
     "c60ac1fbf070a1e8a7854798c9e5d2357a1e7df1": "b706 stepby-vue 提交时 lint-staged 自动生成的 WIP 备份（父 3c35a8f6）：备份暂存区原始版本（5 文件 438+/54−）；最终提交 67a1e52e 经 eslint --fix/prettier 后 5 文件 436+/54−，diff c60ac1fb..67a1e52e 仅 LangSelect 测试 1+/3− 格式化差异，内容全部着落；已作为末位父并入 refs/archive/lint-staged-backups（541ec827），Superseded by 67a1e52e5746f622aa9b660890806bf72d3091fd。",
-    "6c41cad1295687fded03e300ba3b11ea1d9c71c9": "b707 stepby-vue 提交 107b7605 时 lint-staged 自动备份（WIP on main: 67a1e52e）：tree=8ac78f01a5b1558bd5d485057ce0df095c89e0c0；与最终提交 107b7605（tree=581fa10290da78223f5c8353e5e27efbf880f62f）diff 仅 src/utils/frontendErrorReporter.ts（prettier 将多行 recordInpInteraction 形参折成单行，4 删 1 增）与 src/views/system/notice/ReadUsers.close.test.ts（prettier 将 calls 类型拆成多行，5 增 1 删）两处纯格式化差异、无行为变化，内容全部着落；已以旧归档 tip 541ec8272231dc0dbc36789e00b7579cacefaee5 与本枚为父生成归档包装 cc91552e73510089b6b534f177a5489f3e773307（tree=6c41cad1^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "6c41cad1295687fded03e300ba3b11ea1d9c71c9": "b707 stepby-vue 提交 107b7605 时 lint-staged 自动备份（WIP on main: 67a1e52e）：tree=8ac78f01a5b1558bd5d485057ce0df095c89e0c0；与最终提交 107b7605（tree=581fa10290da78223f5c8353e5e27efbf880f62f）diff 仅 src/utils/frontendErrorReporter.ts（prettier 将多行 recordInpInteraction 形参折成单行，4 删 1 增）与 src/views/system/notice/ReadUsers.close.test.ts（prettier 将 calls 类型拆成多行，5 增 1 删）两处纯格式化差异、无行为变化，内容全部着落；已以旧归档 tip 541ec8272231dc0dbc36789e00b7579cacefaee5 与本枚为父生成归档包装 cc91552e73510089b6b534f177a5489f3e773307（tree=6c41cad1^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "87f1d01c12dd1c27732fd35f1d6c442bc9cb0fcc": "b708 stepby-vue 提交 d915d8c2 时 lint-staged 自动备份（WIP on main: 107b7605）：tree=e51c8bfbfe15527f742a5f2d7bd7e05c465a85c0；与最终提交 d915d8c2（tree 见提交对象）diff 仅 src/composables/useWidgetLoad.test.ts（prettier 将新增 useWidgetLoad 调用参数拆多行，19 增 12 删中的主体）、src/i18n/locales/zh-CN/monitor.ts（长 truncated 文案折行）与 src/views/index.vue（模板三元表达式折成单行）3 文件纯格式化差异、无行为变化，全部内容已着落；提交后复跑 5 个定向测试文件 47 passed。已以旧归档 tip cc91552e73510089b6b534f177a5489f3e773307 与本枚为父生成归档包装 e679ec6f3d461a17caf051bbaef4b73bf5c79e49（tree=e51c8bfb），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。"
   }
 }
