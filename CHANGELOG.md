@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### 修复与增强：质量扫描 b707 — 前端错误统计/列表筛选同口径、上报器会话边界与弹窗在途请求取消
+
+- **前端错误监控统计与列表全筛选口径统一（后端 + 前端）**：`service/sys_frontend_error_service.rs` 新增 `FrontendErrorStatsParams`，`get_page` 与 `get_stats` 构造同一 `FrontendErrorFilter` 并分别喂给 `find_page_filtered`/`stats_by_source`/`stats_daily_errors`；`repository/sys_frontend_error.rs` 抽出 `apply_filters` 与 `build_daily_sql(&FrontendErrorFilter)`，统计日 SQL 补齐 begin/end、source/排除来源、tenant_scope、tenant_filter、level、device_type、`name LIKE ? ESCAPE '!'`（`like_escape` 转义）；`handler/sys_frontend_error_handler.rs` 的 stats query 新增 `level/name/device_type/tenant_id` 与 utoipa 参数；前端 `frontendError.ts` 参数与 `views/monitor/frontendError/index.vue` 的 `loadStats` 两条分支（时间区间 / 仅 days）均展开 `filterScope`；新增 repository 单测与集成测试 `it_stats_follow_every_list_filter_and_tenant_scope`（列表 total == bySource 合计 == daily 合计、tenantId 收窄、`tenant_scope` 与越权 tenantId 交集为空、HTTP 筛选统计为 1），`statsWindow.test.ts` 新增接线锁与 3 条变异测试。
+- **前端错误上报器会话边界与 INP 有界（前端）**：`utils/frontendErrorReporter.ts` 新增 `VitalsAccumulator`/`createVitalsAccumulator` 与 `MAX_INP_INTERACTIONS=500`，模块级 `vitals` 接管 LCP/CLS/INP 累计，`resetFrontendErrorReporterSession()` 追加 `vitals.reset()`（修复 A 登出后 B 登录借新 token 上报旧会话指标的跨账号遥测污染），interactions Map 同 id 取更长值、非法值忽略、超上限淘汰最早插入键；新增会话复位与 INP 边界测试。
+- **文件页预览弹窗关闭取消在途请求（前端）**：`views/system/file/index.vue` 三个预览弹窗新增 `@close="cancelPreviewIfCurrent(kind)"`，以 `activePreviewKind` 槽位隔离新旧弹窗，匹配时无效 `previewGuard`、abort `previewController` 并按 kind 落 loading，`onBeforeUnmount` 清槽位；`pdfPreviewLifecycle.test.ts` 覆盖关框立即 abort 与旧 PDF 框迟到 close 不误伤新文本预览，`index.guard.test.ts` 增加接线锁。
+- **公告已读用户查看器关闭/切换取消在途查询（前端，横向连带）**：`api/system/notice.ts` 的 `listNoticeReadUsers(query, signal?)` 透传 signal；`views/system/notice/ReadUsers.vue` 引入 `listController` 与 `listGuard` 协同，`getList` 先发票再 abort 旧请求、`open` 清旧态、`handleClose` 作废票据并 abort/清 loading/清行与查询；新增 `notice.test.ts`（2 passed）与 `ReadUsers.close.test.ts`（关框与重开竞态 2 passed）。
+- **验证与文档**：后端 `cargo test --locked --offline --lib sys_frontend_error` **28 passed / 0 failed**（临时本地认证 Redis 供集成测试），fmt EXIT=0，clippy/rustdoc 结果见主台账 §116.3；前端定向 9 文件 83 passed、`eslint --max-warnings=0`/`vue-tsc --noEmit`/`build:prod`/`check-perf-budget.mjs` 全 EXIT=0（首屏 JS 452.8/480、首屏 CSS 36.9/40、全部 JS 1959.9/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140）；同步 `docs/optimization/admin-console-audit-2026-12-18.md` §116 与 `stepby-axum/docs/testing-guide.md` b707 附录；三仓提交、CI 与悬挂核对见主台账 §116.4。
+- **边界**：无迁移/新表/新路由/权限键；默认只跑本次相关定向测试，后端全量由推送后 CI 覆盖；不改错误监控统计既有字段语义与租户边界。
+
 ### 修复与增强：质量扫描 b706 — 前端错误上报归一化同源、日志 tail 边界与前端收藏/语言切换竞态
 
 - **前端错误上报去重/落库/指标同源（后端）**：`service/sys_frontend_error_service.rs` 把 level/source 白名单归一与 device 白名单归一提早到 `dedupe_identical` 之前的 `canonicalize_item`，去重键、指标判断与落库模型共用同一份规范值；修复非法枚举变体（如 `critical` 与 `info` 同落 `info`）绕过单批折叠闸、带空白的 `" vital "`/`" mobile "` 落库却漏记 vital/CLS 指标两类口径分裂，`report` 不再二次 `normalize_enum`；新增 3 条单测 + 形状锁，模块 13 passed。
