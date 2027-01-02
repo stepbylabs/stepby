@@ -7,6 +7,8 @@
 > **b701 更新（2027-01-02）**：R6-X 按“先交付低风险高价值、SSE 单独闭环”拆分为 **R6-X1（已落地，§11）** 与 **R6-X2（SSE 流式，下一项 P3）**；§5/§6 行已同步。
 >
 > **b702 更新（2027-01-02）**：**R6-X2 SSE 流式输出已真实落地（§12）**：新增 `POST /ai/chat/stream`（`stage`/`delta`/`result`/`error` 四类事件）、OpenAI 兼容上游流式解析、`GuardedEventStream` 将推理并发许可持有到响应体释放并在客户端断开时同步归还与中止上游、预检/配额/守卫/重写/隐藏列/语义层全链路复用、前端默认开启流式并提供停止取消；`cargo test --lib ai::` **83 passed / 0 failed**，前端定向 **6 文件 68 passed**。本机可执行代码项剩余 R6-P 原生 provider（按需 P3）；G7 真实模型冒烟与 E2b/E3/R4 仍外部阻塞/凭据前置。
+>
+> **b703 更新（2027-01-02）**：**R6-P 原生 provider 已真实落地（§13）**：`provider` 收敛为受控枚举 `openai | custom | anthropic | gemini`（未知值 400 fail-closed，不再静默按 OpenAI 兼容发请求）；新增 Anthropic Messages API 与 Google Gemini generateContent API 原生 provider（非流式 + SSE 流式 + 非 SSE JSON 回退 + usage 归一）；连接测试与 `/health` 探活按 provider 分派真实协议与鉴权头（密钥只放请求头不进 URL）；前端配置页新增 Anthropic/Gemini 选项并仅在管理员未自定义时切换协议默认 Base URL/模型（切到 `custom` 清空上一协议未改动默认值）；`cargo test --lib ai::` **96 passed / 0 failed**，前端定向 **3 文件 64 passed** + 全量前端静态守卫 **157 文件 905 passed**。本机可执行代码项已清零；G7 真实模型冒烟与 E2b/E3/R4 仍外部阻塞/凭据前置。
 
 ## §1 结论先行
 
@@ -19,18 +21,18 @@
 
 | 能力 | 现状与代码证据 | 验证/边界 |
 | --- | --- | --- |
-| 后端编排 | `src/ai/{mod,handler,service,provider,sql_guard,config_service,gate}.rs`（b698 新增 `policy.rs`，b700 新增 `semantic.rs`，b702 新增 `stream.rs`）；`POST /ai/chat`、`POST /ai/chat/stream`（b702 SSE）、`GET /ai/tables`、`POST /ai/replay`、`GET/DELETE /system/ai/history*`、`GET/PUT /system/aiConfig`、`POST /system/aiConfig/test` 共 12 个操作（`router/ai_router.rs`、`middleware/permission.rs:390-392,568-588`） | b702：`cargo test --locked --offline --lib ai::` **83 passed / 0 failed**；集成测试 `ai_config.rs`、`ai_history_http.rs`、`switch_states.rs`、`switch_modes.rs`、`egress_audit.rs` 覆盖三层开关/历史/租户隔离/外带审计 |
+| 后端编排 | `src/ai/{mod,handler,service,provider,sql_guard,config_service,gate}.rs`（b698 新增 `policy.rs`，b700 新增 `semantic.rs`，b702 新增 `stream.rs`；b703 在 `provider.rs` 增原生 Anthropic/Gemini provider，无新增模块/路由）；`POST /ai/chat`、`POST /ai/chat/stream`（b702 SSE）、`GET /ai/tables`、`POST /ai/replay`、`GET/DELETE /system/ai/history*`、`GET/PUT /system/aiConfig`、`POST /system/aiConfig/test` 共 12 个操作（`router/ai_router.rs`、`middleware/permission.rs:390-392,568-588`） | b703：`cargo test --locked --offline --lib ai::` **96 passed / 0 failed**；集成测试 `ai_config.rs`、`ai_history_http.rs`、`switch_states.rs`、`switch_modes.rs`、`egress_audit.rs` 覆盖三层开关/历史/租户隔离/外带审计 |
 | 三层开关与菜单 | `[ai].enabled=false` 默认关闭；租户能力位 `ai.copilot`；角色权限 `ai:chat`；平台专属配置权限 `system:aiConfig:edit`；菜单 4100「AI助手」`ai/panel/index`，不默认发 `common` 角色；管理历史菜单由 `monitor:aiHistory:list` 管控 | 三层任一层关闭均 fail-closed 403/菜单剪除；配置页平台专属不受 `management` 模式影响 |
-| LLM 接入 | `AiProvider` trait + `OpenAiCompatibleProvider`（OpenAI/DeepSeek/Ollama/vLLM 等 OpenAI 兼容端点）；`sys.ai.*` 运行时键热覆盖 `config.toml [ai]`；`api_key` 密封存储、回显掩码；配置页有草稿测试连接 | 仅 OpenAI 兼容协议；未接 Anthropic/Gemini 原生协议（非阻塞） |
+| LLM 接入 | `AiProvider` trait + 三协议实现：`OpenAiCompatibleProvider`（`openai`/`custom`，覆盖 OpenAI/DeepSeek/通义千问/Ollama(`/v1`)/vLLM）、`AnthropicProvider`（Messages API，`/messages`，`x-api-key` + `anthropic-version`）、`GeminiProvider`（generateContent API，`/models/{model}:generateContent` 与流式 `:streamGenerateContent?alt=sse`，`x-goog-api-key` 不进 URL）；`provider` 受控枚举 fail-closed；`sys.ai.*` 运行时键热覆盖 `config.toml [ai]`；`api_key` 密封存储、回显掩码；配置页有草稿测试连接与协议默认值联动 | b703：三协议请求路径/鉴权头/请求体/SSE 与 JSON 回退/usage/上游错误由本地 axum 桩真实往返验证；真实外部 Anthropic/Gemini 端点冒烟缺 API Key 未执行（不冒充） |
 | SQL 受控执行 | `sql_guard.rs`（b697 基线）+ b698 安全硬化：仅单条 SELECT、禁 DML/多语句/子查询/UNION/OR/危险函数、表白名单、每表租户谓词、LIMIT 改写、执行超时 + 并发闸；**新增** `policy.rs` 敏感列清单（S1）、按引用表拒绝敏感/隐藏列与受限表通配符、按引用表别名判定隐藏列（M2 字段级权限）、`COALESCE(alias.del_flag,'0')='0'` 软删谓词只注入 `exec_sql`（S3）、`apply_data_rule_scope` 以 `inject_and_predicate` 将角色 `data_scope` 与 `sys_data_rule` 谓词 AND 注入执行 SQL（S2，多角色/规则 OR 合并、读取失败 fail-closed） | b698：结果集按引用表兜底过滤敏感/隐藏列；`sql` 留痕不含运行时谓词，重放时按当次角色/规则重算；单测见 §8 |
 | 配置默认值 | `settings.rs`：`enabled=false`、`max_rows=100`、`timeout_secs=30`、`max_concurrency=4`（启动只读）、`history_max_per_user=500`；**b698 起** `allowed_tables` 默认 10 表（`sys_user`/`sys_dept`/`sys_role`/`sys_post`/`sys_dict_type`/`sys_dict_data`/`sys_notice`/`sys_job`/`sys_logininfor`/`sys_oper_log`，移除 `sys_config`/`sys_tenant`，新增 notice/job/logininfor/oper_log 使旧 7 表与 12 表示例都收敛到同一形态） | `governance` 种子、`m20261006_000001` 初装 seed、`config.toml.example`、前端 `aiConfig/index.vue` 候选表五处同源；存量库由 `m20270101_000002_ai_allowed_tables_tighten` + 启动兜底 `tighten_ai_allowed_tables_default` 精确收紧旧默认，管理员自定义值不动 |
 | 历史与审计 | `ai_chat_history` 记录问题、SQL、表、列、行数、耗时、成败、错误、prompt/completion/total tokens；每用户滑动窗口 500 条（写入裁剪 + 每日清理存量收敛）；本人分页/删除/重放（重放重新过 guard 且仅本人可见）；管理/平台分页与 Excel 导出（`monitor:aiHistory:list`，受 `EXPORT_MAX_ROWS` 截断提示 + egress 外带审计）；删除用户时 `purge_user_history` 清理 | 历史不存结果集，靠 SQL 重放；管理导出有审计，用户端结果 CSV 为前端内存导出 |
-| 前端 | `views/ai/panel/index.vue`（快捷模板、白名单表/列查看、SQL 与表来源展示、结果表、`rowCount`/token 用量、前端 CSV 导出含公式注入转义、本人历史加载/空态/陈旧提示/重放/删除/互斥闸）；`views/system/aiConfig/index.vue`（配置/脱敏回显/草稿测试）；`views/monitor/aiHistory/index.vue`（管理视图） | 已有 `aiConfigPage.test.ts`、`aiHistoryPage.test.ts` 等；本轮未改前端、未重跑 vitest |
+| 前端 | `views/ai/panel/index.vue`（快捷模板、白名单表/列查看、SQL 与表来源展示、结果表、`rowCount`/token 用量、前端 CSV 导出含公式注入转义、本人历史加载/空态/陈旧提示/重放/删除/互斥闸）；`views/system/aiConfig/index.vue`（配置/脱敏回显/草稿测试；b703 四 provider 选项、协议默认 Base URL/模型联动与动态 placeholder）；`views/monitor/aiHistory/index.vue`（管理视图） | `aiConfigPage.test.ts` 已扩到 **13 passed**（含 provider 4 选项、默认值联动、自定义值保留、切 `custom` 清空未改动默认值）；b703 前端定向 **3 文件 64 passed**、全量静态守卫 **157 文件 905 passed** |
 | 横切接线 | 敏感限流表含 `/system/ai/history/admin/export`；导出闸/资源闸；出站审计 `AiHistoryExport`；用户注销/删除数据面清理；`tenant.rs` 平台专属前缀 `system:aiConfig:`；操作日志脱敏 | 与既有权限/租户/审计/导出框架同源，不另起一套 |
 
 ## §3 现状缺口与影响面（按风险排序）
 
-> **状态说明**：下表 G1/G2/G3 是 b697 复核时点的真实缺口；**b698 已全部修复并落地**（实现/验证证据见 §8）。表格保留原始缺口描述作为基线与验收依据；G4/G5/G6 已分别由 b699/b700/b701+b702 落地（G6 的 SSE 流式见 §12），**G7 真实 LLM 端到端验收仍未执行（外部凭据前置）**，不得读作已完成。
+> **状态说明**：下表 G1/G2/G3 是 b697 复核时点的真实缺口；**b698 已全部修复并落地**（实现/验证证据见 §8）。表格保留原始缺口描述作为基线与验收依据；G4/G5/G6 已分别由 b699/b700/b701+b702+b703 落地（G6 的 SSE 流式见 §12、R6-P 原生 provider 见 §13），**G7 真实 LLM 端到端验收仍未执行（外部凭据前置）**，不得读作已完成。
 
 | 编号 | 缺口与证据 | 影响 | 建议方案（供 R6-S/U/Q/X 编号引用） |
 | --- | --- | --- | --- |
@@ -39,7 +41,7 @@
 | G3 | **未统一软删过滤**：守卫与系统提示均不注入/校验 `del_flag = '0'`（`sys_*` 为 `'0'` 有效、`'2'` 软删；`flow_*`/`report_dataset` 为 `'1'`），已软删用户/部门等仍可被查出 | 已删除数据（个人信息、历史记录）通过 NL2SQL 重新暴露，语义上也与后台列表不一致 | **R6-S3**：给白名单表增加表级“默认过滤谓词”元数据（软删条件、租户条件同源），提示词要求并由守卫校验每个表引用带有效谓词；与 G1 的规则注入共用同一条件组合器 |
 | G4 | **成本/配额治理只有并发闸与 token 观测**：无每用户/每租户每日请求数或 token 预算，无 Prometheus AI 指标/超限告警；只有进程级 `max_concurrency=4` + 全局限流 | 恶意或误用用户可持续消耗 LLM 费用；租户管理员无法定位用量/失败率 | **R6-Q**：按租户/用户日配额（请求数 + token 估算/实耗）与 429 可读错误；Prometheus `stepby_ai_requests_total{outcome}`、token/latency 指标；配置/租户能力位约束与超限告警；历史页增加用量统计聚合 |
 | G5 | **问数准确率缺语义层**：prompt 只有表名/列名/类型，无列注释、字典标签、业务术语、示例问法/SQL；前端只有 3 条 i18n 快捷模板；没有失败后自动修复重试 | 对 status 枚举、业务指标口径、跨表关系容易生成错误 SQL，用户反复重问消耗 token | **R6-U**：从 schema 注释/`sys_dict_data` 自动生成语义描述；支持配置业务术语/指标口径/few-shot 示例（`sys.ai` 配置或白名单表注释）；可选一次“守卫错误反馈给 LLM 重写”的受控重试；模板服务端下发/可配置 |
-| G6 | **体验与协议增强**：单轮问答（历史不作为上下文）、无流式输出、无图表联动、无收藏查询/模板管理；仅 OpenAI 兼容协议 | 复杂追问体验一般；对超时敏感场景等待时间长 | **R6-X（P3）**：多轮会话上下文（可选开关、带历史裁剪/显式清空）、SSE 流式（沿用并发许可至结束）、结果图表自动推荐/切换、常用问题收藏；`R6-P`：按需增加 Anthropic/Gemini 原生 provider（保持 trait，OpenAI 兼容已覆盖大多数场景，非急需） |
+| G6 | **体验与协议增强**：单轮问答（历史不作为上下文）、无流式输出、无图表联动、无收藏查询/模板管理；仅 OpenAI 兼容协议 | 复杂追问体验一般；对超时敏感场景等待时间长 | **R6-X（P3）**：多轮会话上下文（可选开关、带历史裁剪/显式清空）、SSE 流式（沿用并发许可至结束）、结果图表自动推荐/切换、常用问题收藏；`R6-P`：按需增加 Anthropic/Gemini 原生 provider（保持 trait，OpenAI 兼容已覆盖大多数场景，非急需）；**b703 已落地 R6-P（受控枚举 + 三协议原生实现 + 探活/连接测试分派 + 前端联动，见 §13）** |
 | G7 | **真实 LLM 端到端验收缺失**：仓库内有 44 条单元测试与大量集成测试，但默认 CI 无真实模型端点，`ai::chat` 的真链路（真实 LLM 返回→提取 SQL→守卫→三库执行→前端渲染）只在测试替身/关闭态路径验证 | “代码可编译、守卫与历史测过”不等于“真实模型输出可用”；上线前仍需一次真实 provider 冒烟 | 列入 R6-S/U 完成后的验收门：用业务方提供或本机真实 OpenAI 兼容端点（如本机 Ollama/vLLM）跑真实问数冒烟；没有凭据时不伪造通过，按 E2b 外部前置登记 |
 
 ## §4 对其它模块/链路的影响
@@ -63,7 +65,7 @@
 | R4 | 云 KMS SDK 原生 provider | P3（外部云凭据） | 云凭据/依赖许可 | M | 云环境真实联调 | 可选密钥托管路径（env/file/vault 已可用） |
 | R6-X1 | 多轮会话上下文 + 结果图表自动推荐/切换 + AI 常用问题收藏 | **P3（✅ b701 已落地，见 §11）** | R6-S/Q/U 已完成；无需外部凭据 | M | 后端 `ai::` 73 passed（含本地 axum 桩真实 HTTP 多轮注入）；前端 vitest 10 passed（aiChart 7 + 面板特性 2 + 既有行级闸 1）+ i18n 46 passed；eslint/vue-tsc/build/perf 全过 | 复杂追问可用、结果可读性提升、常用问数一键复用；不新增表与外部依赖 |
 | R6-X2 | SSE 流式输出（沿用并发许可至结束、客户端断开释放） | **P3（✅ b702 已落地，见 §12）** | R6-X1 已拆分落地；b702 已交付 | M | 后端 `ai::` 83 passed（含 SSE 编码/许可生命周期/通道无终态补错误帧/本地 axum 桩真实流式重写）+ 路由/权限/文档定向 61+7 passed；前端 vitest 6 文件 68 passed、eslint/vue-tsc/build/perf 全过 | `POST /ai/chat/stream` 四类事件流式问数；推理许可持有到响应体释放、断开即归还并中止上游；前端默认开启可关闭回退 `/ai/chat` |
-| R6-P | Anthropic/Gemini 等原生 provider | P3（按需） | 按用户实际模型供应商需求；OpenAI 兼容已覆盖主流 | S–M | 各 provider 真实端点联调 | 多模型选择 |
+| R6-P | Anthropic/Gemini 原生 provider（Messages API / generateContent，含流式、JSON 回退、连接测试、健康探活、配置枚举校验与前端联动） | **P3（✅ b703 已落地，见 §13）** | 无代码/凭据前置；真实供应商端点联调需外部 API Key（本地 axum 桩已验协议/解析/错误/流式） | S–M | 后端 `ai::` 96 passed（provider 新增 9 条 + config_service 新增 4 条）+ 前端定向 3 文件 64 passed + 全量静态守卫 157 文件 905 passed | 多模型选择：OpenAI 兼容 / Anthropic / Gemini 三种真实协议可配；未知 provider fail-closed |
 | R3 | ABAC/OPA 策略引擎 | P3（需产品立项） | 侵入全鉴权链，当前无明确需求；与 DP-01 是不同层级（R6-S 先复用既有 DP-01，不等同 ABAC） | L | 需策略模型评审 | 长期扩展 |
 | R5 | 高级 BPMN / BI 分析子系统 | P3（XL，独立立项） | 全新子系统 | XL | 分阶段立项 | 长期扩展 |
 
@@ -72,9 +74,9 @@
 1. **R6-S**（本机可执行 P1）：先收紧默认白名单/敏感列（S1）与软删过滤（S3），再接 DP-01 数据权限（S2）。理由：这是当前唯一“已实现功能中的真实安全缺口”，默认关闭只降低了暴露面，不消除开启后的越权可能；且风险/改动面小于 E3 云 CA、R4 KMS。
 2. **E2b**（业务方外部前置 P1，可并行）：材料到位即执行；未到位不得伪造。
 3. **R6-Q**（b699 已落地，见 §9）→ **R6-U**（b700 已落地，见 §10）：安全硬化后补准确率与成本治理；R6-Q 不阻塞 R6-U，真实模型冒烟仍需 OpenAI 兼容端点。
-4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ **R6-X2（SSE 流式）✅ b702 已落地（§12）→ R6-P**（provider 扩展 P3，按需）；R6-X1（多轮/图表/收藏）已由 b701 落地（§11），R6-U 完成后本机可执行代码项原为 R6-X2/R6-P，现仅剩 R6-P。
+4. **E3 云托管 Redis CA**（外部云凭据 P2）→ **R4 云 KMS**（外部云凭据 P3）→ ~~R6-X2（SSE 流式）~~ **✅ b702 已落地（§12）** → ~~R6-P 原生 provider~~ **✅ b703 已落地（§13）**；R6-X1（多轮/图表/收藏）已由 b701 落地（§11）。R6 本机可执行代码项已清零。
 5. **R3 ABAC/OPA**（需产品立项 P3）→ **R5 BPMN/BI**（XL 独立立项 P3）。
-6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层/多轮图表收藏/SSE 流式已分别由 b698/b699/b700/b701/b702 落地，待真实外部端点冒烟与可选 P3 原生 provider”。
+6. **R6 不再是“暂缓/不排期”**：旧口径作废；当前状态为“已实现（默认关闭），安全硬化/配额治理/语义层/多轮图表收藏/SSE 流式/原生 provider 已分别由 b698/b699/b700/b701/b702/b703 落地，待真实外部端点冒烟；E2b/E3/R4 等外部凭据项仍待前置”。
 
 按旧列表的变化：原 `E2b → E3 → R4 → R3 → R5 → R6 暂缓` 中，R6 从末位“暂缓”拆成可执行的 R6-S/U/Q/X/P，并把 **R6-S 提前到本机可执行队列第 1 位**；E2b 仍为 P1 但受业务方外部前置可与 R6-S 并行；其余外部凭据/立项项顺延。
 
@@ -290,3 +292,47 @@ R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词�
 修复一（vue `82c26e41`，推送后 CI `53214968602` 再暴露 1 条同族守卫）：① 发送按钮恢复裸 `:loading="loading"`、`:disabled="!question.trim() || aiBusy"`，`ask()` 同步早退改 `if (!q || loading.value || aiBusy.value) return`，删除过期豁免（guard 现观测到该动作且无违规）；② `chat.ts` 登记 `directChannel.guard.test.ts` ALLOWED，自足理由写明 SSE 必须 `fetch + ReadableStream`（axios 浏览器适配器无流式响应体，`blobRequest` 读完整个响应才给 Blob，取消前拿不到增量）、`AbortSignal` 断连触发后端释放推理许可、手填 Authorization/语言头/X-Request-Id、非 2xx 解析统一 `msg`、429 保留状态；同轮补齐直连通道 401 语义——`chat.ts` 在 401 调 `notifySessionExpired()`（与 `blobRequest` 同口径），`chat.stream.test.ts` 增 401/429 对照用例（5→6 条）；③ `svgicon.ts` 增 `VideoPause` 导入与注册表登记。但推送后 vue CI `53214968602`（`82c26e41`）仍失败 **第 4 条同族守卫** `vueGlobals.guard.test.ts`：运行时注册表与 `src/types/vue-globals.d.ts` `GlobalComponents` 逐名对账，类型层缺 `VideoPause`（strictTemplates 会报假“未注册组件”）；修复二（vue `0f8d271a`）补 `VideoPause: typeof import('@element-plus/icons-vue').VideoPause`，并顺手修正相邻**预存缺陷** `VideoCamera` 缺类型声明（裸成员名，补为 `typeof import(...).VideoCamera`）。本地复验：3 条首轮守卫 + 相关 6 文件 31 passed（`_logs/b702_vitest_ci_fix.log`）、行级闸 1 passed（`b702_vitest_ci_fix2.log`）、其余 SvgIcon 守卫 3 文件 20 passed；`vueGlobals` + `elementIcons` 26 passed（`_logs/b702_vitest_vueglobals_fix.log`）、`vue-tsc --noEmit` EXIT=0（`_logs/b702_vuetsc_vueglobals_fix.log`）；最终 6 文件 **68 passed**（`_logs/b702_vitest_final2.log`）、6 改动文件 eslint EXIT=0、vue-tsc/build:prod/perf-budget 全 EXIT=0（全部 JS 1958.4/1965）；vue 最终 CI `53216038333`（`0f8d271a`）**success（475 files / 4274 tests passed）**、Security `53216038299` success。
 
 同类横向检索（四维）：① 同判据——`:loading` 守卫只认裸绑定，全仓 `grep ':loading='` 仅 b702 这一处写成复合表达式（已恢复裸绑定，其余本为裸绑定）；`directChannel.guard` 的 `ALLOWED` 仅 blobRequest/frontendErrorReporter/upload 三条旧登记 + 本次 chat.ts，前三条均仍命中；图标“运行时登记 vs 类型层声明”两处守卫（elementIcons 管运行时、vueGlobals 管 `GlobalComponents`）由本次 CI 连续暴露，现已同时满足；② 同入口——`views/ai/panel/index.vue` 的 `ask()` 入口早退与 `:loading` 绑定口径一致；AI 其余接口（会话/收藏/配置）仍走 `utils/request` 拦截器，无第二处直连 fetch；`notifySessionExpired` 的直连调用方现为 blobRequest 与 chat.ts 两处，均 401 触发；③ 同渲染分支——停止按钮 `<el-icon><VideoPause /></el-icon>` 是唯一 `VideoPause` 使用点，运行时注册、类型声明、图标守卫三处一致；全仓无其它新增图标名；④ 共享工具调用方——`aiChatStream` 唯一调用点为 `ask()`（单测另调），401 行为变更已由 `chat.stream.test.ts` 断言；`svgicon.ts` 注册表与 `vue-globals.d.ts` 两份清单由 `vueGlobals.guard.test.ts` 双向钉住。详见主台账 §111.4。
+
+## §13 b703（R6-P）Anthropic Messages / Gemini generateContent 原生 provider（2027-01-02）
+
+### §13.1 结论与更好方案
+
+R6-P 已按推荐方案一次性真实落地：不新增旁路协议层，而是在既有 `AiProvider` trait 后补两个原生实现，并把 `provider` 从自由字符串收敛为受控枚举 `openai | custom | anthropic | gemini`（大小写不敏感规范化写回，未知值在保存/草稿测试/健康探活/推理入口统一 fail-closed 400/错误，不再静默按 OpenAI 兼容协议发请求）。保留 `custom` 的配置语义（仍走 OpenAI 兼容协议，第三方网关/自建域名场景不变），`openai` 默认行为逐字段不变。
+
+| 维度 | 候选方案 | 取舍 |
+|---|---|---|
+| provider 校验 | A. 自由字符串，仅运行时 if 分派；B. 受控枚举 + 单一规范化入口 + 读写入口统一校验 | 取 **B**：A 的未知值会静默回落 OpenAI 兼容，A 还让“保存成功但请求打错协议”在配置页不可见；B 让错误在写前暴露且可断言，旧存量未知值不静默改写，读取正常展示、测试/推理入口明确报错 |
+| 协议实现 | A. 单独建通用 HTTP 适配层；B. 复用既有客户端/SSE/DTO/错误/出站守卫，只新增各协议请求体与解析器 | 取 **B**：A 会重复实现超时、OutboundGuard、SSE 分帧与错误脱敏，且与 b702 流式验证面分裂；B 复用唯一 `sse_json_stream`（按字节换行避免跨 chunk UTF-8 撕裂）与 `build_shared_client`（唯一 `outbound_client::build_with("ai")` 构造点），每请求仍带 `.timeout(max(1))` |
+| 鉴权与密钥 | A. Gemini 用 `?key=` 查询串；B. `x-goog-api-key` 请求头（Anthropic 同理 `x-api-key` + `anthropic-version`） | 取 **B**：查询串会被代理/访问日志记录、且错误消息/URL 容易带出密钥；B 让密钥只进请求头，测试显式断言 URL/错误消息不含密钥 |
+| 连接测试/探活 | A. 所有 provider 都 POST 一次最小补全；B. 统一请求构造 `build_probe_request`（最小补全验证模型与鉴权）+ `build_reachability_request`（`GET {base_url}/models` 零 token 探活，仅切鉴权头） | 取 **B**：A 的 `/health` 探活会消耗 token 且对计费敏感；B 保留管理端连接测试的最小真请求（OpenAI `max_tokens:1` / Anthropic `max_tokens:1` / Gemini `maxOutputTokens:1`）同时让探活零 token，且“构建请求失败/拒绝”按可归因错误返回而非 panic |
+| 流式解析 | A. 各 provider 各自读流；B. 统一 `sse_json_stream` + 各协议 `data:` 解析函数 + 统一 `merge_usage` | 取 **B**：A 三套边界处理必然分裂 UTF-8 撕裂/末尾半行/Done/错误/Drop 结算；B 的 `SseState<S,F>` 存 `parse_line`，干净 EOF/完成事件记 success，断流/错误/Drop 记 error，最终 usage `total_tokens <= 0` 自动求和 |
+| 前端联动 | A. 切换 provider 只改选项不动地址；B. 提供 `PROVIDER_PRESETS` 默认 Base URL/模型，仅在字段为空或仍等于上一提供方默认值时自动替换；管理员手填值保留；切到 `custom` 且原默认值未改动时清空 | 取 **B**：A 会让用户拿 Anthropic 端点按 OpenAI 兼容协议发请求（必然 404/鉴权错）；B 防止误配同时不覆盖自定义网关地址 |
+
+**同类横向检索（四维）**：
+- ① **同判据**：`normalize_provider`/`parse_provider_kind`/`validated_provider` 是 provider 判定唯一事实源；生产调用点覆盖 `AiConfigService::update`、`probe`、`probe_reachability`、`AiService::provider`（`build_provider`）全链，全仓无裸 `provider == "..."` 协议判定旁路；出站 HTTP 客户端唯一构造点收敛为 `build_shared_client`（三 provider 共用，`outbound_metrics_guard` 双向对账登记从 `AiProvider::new` 改为它）；SSE 解析唯一入口 `sse_json_stream`，OpenAI 保留 `openai_sse_stream` 包装函数（旧测试全过）。
+- ② **同入口**：配置写入口 `AiConfigService::update` 写前校验并规范化写回；草稿测试 `test_connectivity_draft` 按草稿 provider 与“草稿优先、空值沿用已存”解析，存储测试 `probe` 用已存/传入 provider 分派；`/health` 外部探活 `health_probes` 调 `probe_reachability` 按 provider 切鉴权头；`AiService::provider` 推理入口同源 `build_provider`。保存、草稿测试、健康探活、推理四入口对未知 provider 口径一致（fail-closed）。`config_service` 测试 `update_rejects_unknown_provider_without_writing` 钉住“拒绝且不写库”。本轮无新路由/新权限键/新迁移。
+- ③ **同渲染分支**：`views/system/aiConfig/index.vue` 的 `el-select` 为受控 `:model-value="form.provider"` + `@update:model-value="onProviderChange"`，未知 target 直接 return；placeholder 由 `providerPlaceholder` 计算属性按 provider 分派，保存与测试共用 `buildPayload`；`PROVIDER_PRESETS` 四项与后端枚举逐一对应；`i18n/locales/{zh-CN,en-US}/system.ts` 双语 key 成对（`i18n-keys.test.ts` 5 passed 与全量守卫 905 passed 核对）。
+- ④ **共享工具调用方**：`build_provider` 分派 `openai/custom → OpenAiCompatibleProvider`、`anthropic → AnthropicProvider`、`gemini → GeminiProvider`；`complete_prompt` 开头取一次 `Box<dyn AiProvider>` 复用，既有 chat/replay/stream 调用点全部编译并通过；`AnthropicProvider`/`GeminiProvider` 与既有 `OpenAiCompatibleProvider` 每请求带请求级超时；`parse_openai_data_line` 由原 `parse_sse_data_line` 重命名后仅经 `openai_sse_stream` 引用；`outbound_metrics_guard` 登记表与扫描器双向对账 12 passed；`build_probe_request`/`build_reachability_request` 新增分支各有本地 axum 桩真实往返断言（路径/请求头/查询串/请求体最小补全）。
+
+### §13.2 落地文件
+
+- **后端**：`stepby-axum/src/ai/provider.rs`（受控枚举 `AiProviderKind`/`normalize_provider`/`parse_provider_kind`/`build_provider`；`AnthropicProvider`/`GeminiProvider` 与请求/响应结构、非流式解析、SSE 解析、非 SSE JSON 回退、usage 归一；`sse_json_stream`/`SseState`/`merge_usage`；`build_shared_client`/`ready_provider_client`/`gemini_endpoint`/`build_probe_request`/`build_reachability_request`；新增 9 条测试）；`src/ai/service.rs`（`provider` 工厂 `build_provider` 分派、`complete_prompt` 复用 provider）；`src/ai/config_service.rs`（`validated_provider`、`update` 写前校验规范化、`test_connectivity`/`test_connectivity_draft`/`probe`/`probe_reachability` 按 provider 分派、`AiConfigUpdateDto.provider` OpenAPI 注释、新增 4 条测试）；`src/ai/handler.rs`（`test_config` 文档注释改为真实契约）；`src/handler/outbound_metrics_guard.rs`（REGISTRY 客户端构造点登记 `build_shared_client`）；`locales/zh-CN.yml`、`locales/en-US.yml`（`error.ai.provider_unsupported`）；`config/config.toml.example`（provider 三协议受控枚举说明）。
+- **前端**：`stepby-vue/src/views/system/aiConfig/index.vue`（四 provider 选项、`PROVIDER_PRESETS`、`onProviderChange` 默认值联动与切 `custom` 清空未改动默认值、动态 Base URL/模型 placeholder 与 aria-label、说明文案）；`aiConfigPage.test.ts`（新增 4 条，共 13 条）；`src/i18n/locales/{zh-CN,en-US}/system.ts`（`aiConfig.provider` 增 anthropic/gemini、`aiConfig.ph` 新增 Base URL/模型占位、`aiConfig.tip.provider` 双语说明）。
+- **文档**：`docs/optimization/nl2sql-review-2027-01-01.md`（头部、§2/§3/§5/§6、§13）、`docs/optimization/message-queue-roadmap-2026-12-25.md`（R6 行、优先级/基线/验证列）、`docs/optimization/admin-console-audit-2026-12-18.md` §112、`CHANGELOG.md` b703 段、`README.md` AI 助手条目、`stepby-axum/docs/testing-guide.md` b703 附录。
+
+### §13.3 验证证据（本会话定向）
+
+- **后端测试**：`cargo test --locked --offline --lib ai:: -- --test-threads=1` → **96 passed / 0 failed**（5.07s，`_logs/b703_ai_tests_final.log`；原 83 + `ai::provider` 9 + `ai::config_service` 4）。provider 新测覆盖：provider 枚举 fail-closed、Anthropic 原生非流式、Anthropic 本地 axum SSE 文本/用量、Anthropic 非 SSE JSON 回退、Gemini 原生非流式、Gemini 本地 axum SSE `alt=sse` 查询与文本/用量、Gemini JSON 数组回退、原生流错误/阻断事件、探活请求鉴权头（含密钥不进 URL）；config_service 新测覆盖：未知 provider 写前拒绝且零写入、探活三协议分派与本地桩请求路径/头/最小补全、草稿 provider 覆盖已存端点、健康探活三协议鉴权头。
+- **路由/权限/守卫/文档定向**：`cargo test --locked --offline --lib handler::outbound_metrics_guard:: -- --test-threads=1` → **12 passed / 0 failed**（`_logs/b703_outbound_guard_tests.log`）；`docs::tests` **7 passed / 0 failed**（`_logs/b703_docs_tests.log`）；`middleware::permission::tests` **61 passed / 0 failed**（`_logs/b703_perm_tests.log`，本轮无新路由）。
+- **静态/文档**：`cargo fmt --all -- --check` EXIT=0（`_logs/b703_fmt_check.log`）；`cargo clippy --locked --offline --lib --tests -- -D warnings` EXIT=0（`_logs/b703_clippy.log`，首跑 3 处测试 `field_reassign_with_default` 已改为结构体更新语法后归零；另有 cargo 增量 GC warning 非 lint）；`RUSTDOCFLAGS='-D warnings' cargo doc --locked --offline --no-deps --document-private-items` EXIT=0（`_logs/b703_doc.log`，首跑 2 处私有 intra-doc 链接已改为纯文本代码标注）；根仓 `placeholder_flag_scan.py --gate` 曾因三个局部流程布尔命名为 `has_text`/`has_text_block` 被 R1 能力名常量启发式误报，已重命名为 `saw_text`/`saw_text_block`（无行为变化）后归零（`_logs/b703_placeholder_guard.log`）。
+- **前端**：`pnpm exec vitest run src/views/system/aiConfig/aiConfigPage.test.ts src/i18n/locales/i18n.test.ts src/i18n/i18n-keys.test.ts` → **3 files / 64 tests passed**（`_logs/b703_vitest_final.log`：aiConfig 13 + i18n 46 + i18n-keys 5）；全量前端静态守卫 `pnpm exec vitest run guard --reporter=dot` → **157 files / 905 tests passed**（`_logs/b703_vitest_guards.log`）；改动文件 `pnpm exec eslint --max-warnings=0 ...` EXIT=0（`_logs/b703_eslint_final.log`）；`pnpm exec vue-tsc --noEmit` EXIT=0（`_logs/b703_vue_tsc_final.log`）；`pnpm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b703_build_prod_final.log`、`_logs/b703_perf_budget_final.log`：首屏 JS 452.6/480、首屏 CSS 36.9/40、全部 JS 1959.3/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140）。
+- **测试夹具踩坑记录（非生产逻辑放水）**：首跑编译失败为 `config_service.rs` 测试 helper `AiConfigService::new(db, SysConfigService::new((*db).clone(), store), ...)` 参数求值先 move 后借用，改为先构造 `SysConfigService` 再传 `db` 后通过；`reachability_probe_uses_provider_specific_auth_headers` 首跑失败因迁移种子 `sys.ai.enabled=false`/`sys.ai.provider=openai` 是非空运行时键会覆盖 startup，在探活测试中显式 SQL 改写 `sys.ai.enabled='true'`、`sys.ai.provider='anthropic'` 后第一组通过；Gemini 组复用同一内存库受配置缓存影响，改为独立 `migrated_db()` 并同样写入 enabled/provider 后通过。
+- **未覆盖边界（不冒充）**：按用户规则只跑定向测试（前端额外跑了全量静态守卫；后端未跑全量 lib/integration，全量每十轮一次）；本轮无迁移/新表/新路由，未跑真实 MySQL/PG 数据面；未做真实浏览器手工回归（vitest + vue-tsc + 生产构建 + 性能预算覆盖）；真实外部 Anthropic/Gemini 端点缺 API Key 未执行（本地 axum 桩只验证协议/鉴权头/请求体/SSE/JSON 回退/错误/流式链路，不等于真实模型质量）；G7 真实 LLM 端点冒烟、E2b 企业凭据、E3 云 Redis CA、R4 云 KMS 仍外部阻塞。
+
+### §13.4 对其它地方的影响
+
+- `/ai/chat`、`/ai/chat/stream`、`/ai/replay` 对 OpenAI/custom 的请求路径、请求体、错误码、响应结构、流式阶段与落库顺序不变（`ai::` 既有 chat/replay/stream 测试全部通过）。
+- `provider` 未知值的旧存量配置：读取（掩码回显/运行时配置）不做静默改写，保存、测试连接、健康探活返回 `error.ai.provider_unsupported`（列明支持的四个值）而非回落 OpenAI 兼容协议；`config.toml` 中未知 provider 在 `AiConfigService::load` 阶段保持原有 fail-safe 告警回落（不改变既有配置加载语义）。
+- 出站观测：三 provider 的请求（含连接测试和流式）统一经 `build_shared_client` 的 `OutboundGuard::start("ai")` 记录成功/错误，指标标签口径不变；`/health` 探活仍由 `health_probes` 调用方记 `probe` 指标，不重复建 guard。
+- 前端：管理员已填的自定义 Base URL/模型在切换 provider 时保留；只有“空或仍是上一提供方默认值”才自动替换；切到 `custom` 且未自定义时清空上一协议默认端点，避免把 Anthropic/Gemini 地址误当 OpenAI 兼容端点发送。四种 provider 的中英文 placeholder/说明齐全，不影响 OpenAI 既有配置展示。
+- 根仓守卫、三仓提交/推送/CI、lint-staged 备份归档与悬挂基线更新记录见主台账 §112.5。
