@@ -255,7 +255,7 @@ R6-U 已按“更好方案”落地为**独立语义配置表 + 受控提示词�
 - **结论**：R6-X2 已真实落地为**独立流式端点 `POST /ai/chat/stream` + 四类 SSE 事件 + 许可生命周期绑定响应流 + 前端流式消费与停止取消**，全部真实实现、无占位/TODO/假功能/mock；`/ai/chat` 非流式契约逐字不变（前端保留开关可回退），两者前置校验、配额、守卫、隐藏列、语义层与受控重写共用同一份实现。
 - **为什么独立端点而不是改 `/ai/chat`**：`/ai/chat` 返回 `AjaxResult<AiChatVo>` JSON，若按 `Accept` 在同一个 handler 内切换响应类型，会把既有契约、前端拦截器与既有测试面一起放大；独立端点复用 `prepare_chat_base`/`prepare_chat_after_gate`，旧端点仅重构为调用公共前置，行为与错误口径不变。
 - **许可生命周期（本轮最关键约束）**：`GuardedEventStream<S>` 内部 `Pin<Box<S>>` 持有 `Option<InferencePermit>`；只要响应流还活着（含等待上游 token 的空档）许可持续占用，终态帧被消费但响应体尚未 Drop 时仍不放行新请求；客户端断开触发 `Drop` 时先 `cancel.send_replace(true)`，再 `lifecycle.finish("cancelled")`，随后立即 `permit.take()` 归还许可——不依赖后台任务调度；后台任务 `select!` 收到取消后中止上游 `reqwest` future、按 `AiStreamSink` 记录的提示词与已收增量保守估算 token 并结算、后台保存取消历史（`success='0'` 留痕）；`StreamLifecycle::finish` 用 CAS 保证 success/failed/cancelled 指标只记一次，成功在结果确定后先于结算/落库收口，避免客户端在落库阶段断开被误记 cancelled。
-- **协议与容错**：事件固定 `stage`（`loading_context`/`generating`/`validating`/`rewriting`/`executing`/`finalizing`）、`delta`（`attempt` 区分首次=1/重写=2）、`result`（终态完整 `AiChatVo`，与 `/ai/chat` data 同构）、`error`（终态脱敏错误）；JSON 转义保证多行文本不破坏 SSE 空行分帧；有界 mpsc(64) + 15s keep-alive；后台任务由 `spawn_tracked("ai_chat_stream", 2*timeout_secs.max(1)+30s)` 约束；通道在无终态时关闭（panic/超时/遗漏终态）由 `event_stream_from_receiver` 补发一帧 `error` 并记 failed，避免前端把半截流当成功。
+- **协议与容错**：事件固定 `stage`（`loading_context`/`generating`/`validating`/`rewriting`/`executing`/`finalizing`）、`delta`（`attempt` 区分首次=1/重写=2）、`result`（终态完整 `AiChatVo`，与 `/ai/chat` data 同构）、`error`（终态脱敏错误）；JSON 转义保证多行文本不破坏 SSE 空行分帧；有界 mpsc(64) + 15s keep-alive；后台任务由 `spawn_tracked("ai_chat_stream", 2*timeout_secs.max(1)+30s)` 约束（b704 复核校正为 `3*timeout_secs.max(1)+30s`：最坏链路含首次 LLM、受控重写 LLM、受控 SQL 执行三段各自受 timeout_secs 约束的预算）；通道在无终态时关闭（panic/超时/遗漏终态）由 `event_stream_from_receiver` 补发一帧 `error` 并记 failed，避免前端把半截流当成功。
 - **上游流式解析**：`AiProvider::complete_stream` 默认退化为一次 `complete_detailed`；`OpenAiCompatibleProvider` 覆写并带 `stream: Some(true)`（非流式省略保持旧载荷），响应不是 `text/event-stream` 时按完整 JSON 兼容回退；`openai_sse_stream` 在字节层按换行切分避免 UTF-8 跨 chunk 撕裂，解析 `choices[0].delta.content`、`usage`、`[DONE]` 与上游 `error` 事件，畸形 JSON 报错、`reasoning_content` 等思维链字段忽略不外传；`OutboundGuard` 随流状态在干净 EOF/[DONE] 记 success、断流/错误/Drop 记 error，不因流式提前结束丢掉出站指标。
 - **阶段语义**：受控重写阶段发 `Rewriting` 并直接承载 `attempt=2` 的增量（不再额外发第二个 `Generating`，前端阶段标签显示“正在重写”直到重写完成再进入 `Validating`）；阶段序列断言为 `[LoadingContext, Generating, Validating, Rewriting, Validating, Executing]`。
 - **同类横向检索（四维）**：
@@ -336,3 +336,36 @@ R6-P 已按推荐方案一次性真实落地：不新增旁路协议层，而是
 - 出站观测：三 provider 的请求（含连接测试和流式）统一经 `build_shared_client` 的 `OutboundGuard::start("ai")` 记录成功/错误，指标标签口径不变；`/health` 探活仍由 `health_probes` 调用方记 `probe` 指标，不重复建 guard。
 - 前端：管理员已填的自定义 Base URL/模型在切换 provider 时保留；只有“空或仍是上一提供方默认值”才自动替换；切到 `custom` 且未自定义时清空上一协议默认端点，避免把 Anthropic/Gemini 地址误当 OpenAI 兼容端点发送。四种 provider 的中英文 placeholder/说明齐全，不影响 OpenAI 既有配置展示。
 - 根仓守卫、三仓提交/推送/CI、lint-staged 备份归档与悬挂基线更新记录见主台账 §112.5。
+
+## §14 b704 全项目质量扫描：超时口径对齐、AI 取消闭环与后台 worker 可靠性（2027-01-02）
+
+### §14.1 结论与问题清单
+
+先复核历史会话与路线图：memory 任务记录 b696–b703 均为 completed，MQ 路线图标注“本机可执行代码项已清零”，旧台账剩余项均属外部凭据/业务前置（E2b/E3/R4/G7）或待立项（R3/R5）；三仓基线 `436c63d1`/`5633b52a`/`32c9ea33` 工作树 clean、与 `github/main` 0/0、stash 0。本轮转为全项目质量/可靠性/UX 扫描（静态卫生扫描、后台任务入口审计、前后端超时预算与生命周期核查），确认并修复 6 类真实问题：
+
+1. **AI 流式任务预算漏算 SQL 段**：`chat_stream_budget` 旧公式 `2*timeout_secs+30s` 只计两次 LLM，漏掉同样独立受 `timeout_secs` 约束的受控 SQL 执行段；默认 30s 配置下最坏 `2×30 + 30(SQL) + DB/结算 > 90s`，`spawn_tracked` 会在正常查询收尾前取消任务（终态/落库不完整）。改为 `3*timeout_secs.max(1)+30s`（`chat_stage_budget_secs` 纯函数），默认 120s。
+2. **非流式 `/ai/chat` 与传输/前端超时失配**：旧路由走默认 120s 档，恰好等于校正后默认最坏 120s 且无 DB/审计余量；前端 `aiChat` 固定 60s 更短。将 `POST /ai/chat` 纳入 `LONG_RUNNING_ROUTES`（360s），前端改用 `LONG_TASK_TIMEOUT=390s` 并支持 `AbortSignal`；`/ai/chat/stream` 与 `GET /ai/chat` 仍保持默认档（形状锁覆盖）。
+3. **AI 面板卸载不取消在途请求**：流式/非流式/`replay` 在组件销毁后继续占用后端推理并发许可、消耗 token 并触发无人消费的历史刷新。新增 `onBeforeUnmount` 统一 abort 在途控制器与 `disposed` 收尾闸；卸载后的 catch/finally 不再改 UI 或调用 `loadHistory`。
+4. **管理端诊断/连通测试超时口径分裂**：`testUploadConfig` 15s < S3 客户端 30s；`testWebHook`、`executeHttpDebug` 走全局 30s 与后端上限 30s 贴边；`testAiConfig` 15s 对 probe 10s + SSRF 校验余量过窄。统一新增 `CONNECTIVITY_TEST_TIMEOUT=60_000`，四处调用点全部迁移，并新增跨仓守卫解析 Rust 真实预算核对 `≥ 后端最大预算 + 30s`。
+5. **SSRF DNS 解析无上限（潜在请求挂起/慢速资源占用）**：`validate_host_resolution` 与 `guard_gateway_url` 直接 `tokio::net::lookup_host`；两处收敛为唯一 `lookup_host_addrs` 出口，`DNS_LOOKUP_TIMEOUT=5s` 超时按解析失败 fail-closed，保留原有中英文错误语义。
+6. **长驻后台 worker 缺少 panic 隔离/异常退出留痕**：SIEM 导出 worker 单轮 panic 会直接杀死整个 tokio 任务（此后不再导出且无 ERROR/退避）；新增 `guard_siem_round` 把 panic 转为可重试 Err，沿用 `failure_streak` 与退避；OTLP 导出器关闭处 `Ok(_)` 会吞掉后台任务 `JoinError`（panic/取消），改为显式 warn 留痕。另修正 `AiConfig.provider/base_url` 过期注释。
+
+### §14.2 落地文件
+
+- **后端**：`stepby-axum/src/ai/handler.rs`（`AI_CHAT_SLACK_SECS`/`chat_stage_budget_secs`/`chat_stream_budget` + 2 条预算/长档关系单测）；`src/middleware/request_timeout.rs`（`LONG_RUNNING_ROUTES` 增 `POST /ai/chat`，长档/前缀/默认档用例同步，`every_long_budget_entrypoint_has_a_tier` 增加 AI 调用点在请求路径与 `/ai/chat` 覆盖断言）；`src/common/ssrf.rs`（`DNS_LOOKUP_TIMEOUT`/`lookup_host_addrs`/`DnsLookupError`，两处调用点接入，新增 DNS 出口静态锁）；`src/service/siem_export_service.rs`（`guard_siem_round` + 隔离/透传 3 分支对照测试）；`src/observability/otlp.rs`（关闭 `JoinError` 分级告警）；`src/config/settings.rs`（provider/base_url 注释同步 b703 四 provider）。
+- **前端**：`stepby-vue/src/utils/timeouts.ts`（新增 `CONNECTIVITY_TEST_TIMEOUT=60_000` 并更新长任务注释）、`src/utils/request.ts`（导入/再导出新常量）；`src/api/system/aiConfig.ts`、`src/api/system/uploadConfig.ts`、`src/api/system/webHook.ts`、`src/api/tool/httpDebug.ts` 改用连接测试常量；`src/api/ai/chat.ts`（`aiChat` 支持 `signal`、超时改 `LONG_TASK_TIMEOUT`、收藏/schema 接口 30000 字面量改 `CONTROL_REQUEST_TIMEOUT`）；`src/views/ai/panel/index.vue`（卸载 abort + `disposed` 收尾闸）；`src/views/ai/panel/aiPanelFeatures.test.ts`（新增流式/非流式卸载 2 条测试）、`src/api/connectivityTimeout.guard.test.ts`（新增跨仓超时守卫 5 条）、`src/utils/directChannel.guard.test.ts`（登记理由校正为 3×timeout+30s）。
+- **文档**：本文件 §12/§14、`docs/optimization/message-queue-roadmap-2026-12-25.md`、`docs/optimization/admin-console-audit-2026-12-18.md` §113、`CHANGELOG.md` b704 段、`stepby-axum/docs/testing-guide.md` b704 附录。
+
+### §14.3 验证证据（本会话定向）
+
+- **后端定向测试**：`cargo test --locked --offline --lib ai:: -- --test-threads=1` → **98 passed / 0 failed**（`_logs/b704_ai_tests.log`，96 + 新增 2 条预算/长档关系锁）；`middleware::request_timeout::tests` → **12 passed / 0 failed**（`_logs/b704_timeout_tests.log`，含 `/ai/chat` 长档与 `/ai/chat/stream`/`GET /ai/chat` 默认档反证）；`common::ssrf::tests` → **20 passed / 0 failed**（`_logs/b704_ssrf_tests.log`，新增 DNS 出口唯一性与 5s 超时形状锁）；`service::siem_export_service::tests` → **7 passed / 0 failed**（`_logs/b704_siem_tests.log`，新增 panic 隔离/业务 Err/正常结果透传）；`observability::otlp::tests` → **20 passed / 0 failed**（`_logs/b704_otlp_tests.log`）。`cargo fmt --all -- --check` EXIT=0；`cargo clippy --locked --offline --lib --tests -- -D warnings` EXIT=0；`RUSTDOCFLAGS='-D warnings' cargo doc --locked --offline --no-deps --document-private-items` 结果见主台账 §113。
+- **前端定向测试**：`pnpm exec vitest run src/api/connectivityTimeout.guard.test.ts src/views/ai/panel/aiPanelFeatures.test.ts src/utils/directChannel.guard.test.ts src/api/ai/chat.stream.test.ts` → **4 files / 21 tests passed**（`_logs/b704_vitest_targeted.log`：跨仓超时守卫 5、面板 6、直连通道守卫 4、流式 API 6）；全量静态守卫 `pnpm exec vitest run guard --reporter=dot` → **158 files / 910 tests passed**（`_logs/b704_vitest_guards.log`）；改动文件 `pnpm exec eslint --max-warnings=0 ...` EXIT=0（`_logs/b704_eslint_final.log`）；`pnpm exec vue-tsc --noEmit` EXIT=0（`_logs/b704_vue_tsc_final.log`）；`pnpm run build:prod` EXIT=0 且 `node scripts/check-perf-budget.mjs` EXIT=0（`_logs/b704_build_prod.log`、`_logs/b704_perf_budget.log`：首屏 JS 452.6/480、首屏 CSS 36.9/40、全部 JS 1959.6/1965、单 chunk 258.1/300、CSS 116.4/120、单图 126.4/140）。
+- **根仓守卫**：更新文档后重跑 `_logs/b704_run_guards.ps1`（b703 22 项模板）→ 结果见 `_logs/b704_root_guards.log` 与主台账 §113。
+- **未覆盖边界（不冒充）**：本轮无迁移/新表/新路由；按用户规则默认只跑本次相关定向测试与前端静态守卫（后端未跑全量测试，全量每十轮一次）；未做真实浏览器手工回归；真实外部 LLM/企业凭据/云凭据（E2b/E3/R4/G7）与待立项（R3/R5）未在本轮范围内，不伪造通过。
+
+### §14.4 横向检索与影响
+
+- **同判据**：AI 预算统一由 `chat_stage_budget_secs` 计算（流式 `spawn_tracked` 与预算单测同源）；`LONG_RUNNING_ROUTES` 是前端长档守卫的唯一采集源，新增 `/ai/chat` 后前端 `blobTimeout.guard.test.ts` 自动要求该调用点声明 `LONG_TASK_TIMEOUT`；连接测试上限统一 `CONNECTIVITY_TEST_TIMEOUT` 并由新守卫从 Rust 源码解析 S3/WebHook/HTTP 调试/AI probe/SSRF DNS 预算；SSRF 仅一处 `lookup_host`；SIEM 长驻循环仅一处 `guard_siem_round`。
+- **同入口**：非流式与流式两条 AI 入口共用最坏 3 段预算公式与长档约束；`aiChat` 新 `signal` 由面板卸载/取消路径传入，axios 取消走既有 `isRequestAborted` 链路；四处手动诊断 API 全改相同常量；`replay` 与 `ask` 共用卸载 abort。
+- **同渲染分支**：面板 `ask` 流式/非流式/`replay` 三路都在卸载时 abort，`disposed` 闸只抑制卸载后的 UI/历史刷新，不影响正常场景的失败提示、停止保留预览与历史刷新；连接测试超时只在等待上限变化，不改请求体、错误码与后端响应。
+- **共享工具调用方**：`request.ts` 继续 re-export 常量兼容既有导入点；`timeouts.ts` 新增常量零依赖；`/ai/chat` 从默认 120s 档改走 360s 档后，受现有平台开关/租户能力位/配额/并发闸/鉴权限流保护，不新增路由/权限；`SSRF` 5s DNS 上限使配置保存/测试/HTTP 调试在解析器挂起时更快 fail-closed；SIEM 单轮 panic 只影响该轮失败重试，已成功发送批次与游标语义不变；OTLP 关闭仅增加异常日志，不改变正常导出与刷新路径。
