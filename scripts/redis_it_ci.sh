@@ -119,12 +119,15 @@ gen_certs() {
   openssl_cmd req -x509 -newkey rsa:2048 -nodes -keyout "$d/ca.key" -out "$d/ca.pem" \
     -days 2 -subj "/CN=stepby-redis-it-ca" \
     -addext "basicConstraints=critical,CA:TRUE" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign"
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "subjectKeyIdentifier=hash"
   openssl_cmd req -newkey rsa:2048 -nodes -keyout "$d/server.key" -out "$d/server.csr" \
     -subj "/CN=localhost"
   cat > "$dir/server.ext" <<'EOF'
 subjectAltName=DNS:localhost,IP:127.0.0.1
 extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
 EOF
   openssl_cmd x509 -req -in "$d/server.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
     -CAcreateserial -out "$d/server.pem" -days 2 -extfile "$d/server.ext"
@@ -133,6 +136,8 @@ EOF
     -subj "/CN=stepby-redis-it-client"
   cat > "$dir/client.ext" <<'EOF'
 extendedKeyUsage=clientAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
 EOF
   openssl_cmd x509 -req -in "$d/client.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
     -CAserial "$d/ca.srl" -out "$d/client.pem" -days 2 -extfile "$d/client.ext"
@@ -144,6 +149,8 @@ EOF
   cat > "$dir/badhost.ext" <<'EOF'
 subjectAltName=DNS:localhost
 extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
 EOF
   openssl_cmd x509 -req -in "$d/badhost.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" \
     -CAserial "$d/ca.srl" -out "$d/badhost.pem" -days 2 -extfile "$d/badhost.ext"

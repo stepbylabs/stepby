@@ -369,3 +369,26 @@ R6-P 已按推荐方案一次性真实落地：不新增旁路协议层，而是
 - **同入口**：非流式与流式两条 AI 入口共用最坏 3 段预算公式与长档约束；`aiChat` 新 `signal` 由面板卸载/取消路径传入，axios 取消走既有 `isRequestAborted` 链路；四处手动诊断 API 全改相同常量；`replay` 与 `ask` 共用卸载 abort。
 - **同渲染分支**：面板 `ask` 流式/非流式/`replay` 三路都在卸载时 abort，`disposed` 闸只抑制卸载后的 UI/历史刷新，不影响正常场景的失败提示、停止保留预览与历史刷新；连接测试超时只在等待上限变化，不改请求体、错误码与后端响应。
 - **共享工具调用方**：`request.ts` 继续 re-export 常量兼容既有导入点；`timeouts.ts` 新增常量零依赖；`/ai/chat` 从默认 120s 档改走 360s 档后，受现有平台开关/租户能力位/配额/并发闸/鉴权限流保护，不新增路由/权限；`SSRF` 5s DNS 上限使配置保存/测试/HTTP 调试在解析器挂起时更快 fail-closed；SIEM 单轮 panic 只影响该轮失败重试，已成功发送批次与游标语义不变；OTLP 关闭仅增加异常日志，不改变正常导出与刷新路径。
+
+
+## §15 b709 G7 真实 LLM 端到端验证与 AI 配置缺陷修复（2027-01-02）
+
+### §15.1 结论
+
+- 用本机真实 **Qwen2.5-1.5B-Instruct GGUF**（约 1.117 GB，node-llama-cpp@3.22.5 OpenAI 兼容推理服务，监听 `127.0.0.1:18090`，health `real_inference:true`）跑通 NL2SQL 全链路；入仓脚本 `stepby-axum/scripts/verify_b709_g7_real_llm.py` 实测 **19/19 PASS**（`_logs/b709_g7_results.json`、`_logs/b709_g7_probe3.log`），R6“真实 LLM 冒烟需真实端点凭据”的本机阻塞解除；生产环境仍建议按企业真实模型端点做质量与容量评估。
+- 本轮修复真实缺陷并补齐严格凭据解密（详见 `stepby-axum/docs/testing-guide.md` b709 附录与主台账 §118）：`POST /system/aiConfig/test` 草稿 provider/model 留空此前被 DTO `min=1` 先拦 400，文档承诺的“空白回落已存值”HTTP 不可达；`AiConfigUpdateDto.provider/model` 去 `min=1`、`update()` 显式 400 拒绝空白，`test_connection` 空白回落已存值。`AiConfigService::get_effective` 改用 `crypto::unseal_sensitive_for_credential`，换错 `CONFIG_ENC_KEY` 时不再把 `enc3:` 密文当明文 api_key，`hasApiKey=false/apiKeyMasked=""` 且日志不泄露密文片段。
+
+### §15.2 真实模型实测证据
+
+- 连通测试：`POST /system/aiConfig/test` 返回“连通正常（模型 qwen2.5-1.5b-instruct，197ms）”，证明草稿留空回落已存 base_url/model/key 并真实到达本机推理服务。
+- 非流式 `POST /ai/chat`：HTTP 200 / code 200 / 8046ms；真实模型输出 SQL 围栏 `SELECT COUNT(*) AS total FROM sys_post;`，守卫规范化提取 `SELECT COUNT(*) AS total FROM sys_post LIMIT 100`，真实执行返回 `rows=[{"total":5}]`、`rowCount=1`、`tables=["sys_post"]`、`columns=["total"]`；token 用量 prompt=1283 / completion=14 / total=1297。
+- SSE `POST /ai/chat/stream`：HTTP 200 / 7376ms，事件序列含 `stage → delta×13 → stage×3 → result`；真实 delta 文本 49 字符（SQL 围栏），`result` 含 SQL/rows `total=5`/prompt=1282 / completion=14 / total=1296；无 error 事件。
+- 历史与 DB：历史 API 返回 `success=true`、`rowsCount=1`、真实 SQL、`durationMs=8030`；DB `ai_chat_history` 真实两行（id 230/231，`success='1'`，SQL、tables、rows_count、prompt/completion/total tokens 落库一致）。
+- 配置与安全边界：隔离库 `sys.ai.api_key` 为生产 `enc3:k1` 信封密文（非明文），`GET /system/aiConfig` 返回 `hasApiKey=true`、`apiKeyMasked="loc***********-key"` 且响应不含明文；未放宽 `PUT /system/aiConfig` 对 `127.0.0.1` 的 SSRF 校验（真实公网 URL 保存路径由 R4 探针以 `PUT /system/aiConfig` 覆盖并通过）。
+
+### §15.3 横向检索与边界
+
+- 同判据：AI 配置空白校验统一在 `AiConfigService::update`（DTO 仅保留 max 长度约束）；凭据读取统一走 `unseal_sensitive_for_credential`（信封解密失败 fail-closed、明文旧数据兼容），AI 配置与上传 S3 `secret_key` 两处已切换；实体展示读保留宽松 `unseal_sensitive_value`。
+- 同入口：`get_effective` / `get_detail` / `test_connection` / `update` 四个 AI 配置入口及 `GET/PUT /system/aiConfig`、`POST /system/aiConfig/test` 已按新语义核对；非流式 `/ai/chat`、流式 `/ai/chat/stream`、历史/导出/重放入口共用本轮已验证的配置/守卫/落库链路。
+- 同渲染分支：不涉及前端改动；管理页在解密失败时展示空掩码、`hasApiKey=false`。
+- 边界：无迁移/新表/新路由/权限键；按用户规则默认只跑本次相关定向测试（`ai::config_service::tests` 9 passed、`test_credential_unseal` 1 passed）与真实探针，后端全量由推送后 CI 覆盖；本机真实模型为 1.5B 量化模型，仅验证链路真实可用，不代表生产模型准确率指标。
