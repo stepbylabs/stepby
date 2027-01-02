@@ -6,6 +6,16 @@
 ## [Unreleased]
 
 
+### 修复与增强：质量扫描 b711 — 上限/过滤顺序类缺陷（配置生效视图、全局搜索、共享方案候选）
+
+- **全局搜索配置域（后端）**：`global_search_service::search_config` 改为只投影 `(config_id, config_key, config_name)`（不读 `config_value` 等列）；租户分支平台侧在 SQL 侧以 `config_key NOT IN (SELECT config_key FROM sys_config WHERE tenant_id = ?)` 排除本租户全部覆盖 key 后再 `limit(5)`（旧实现先 limit 再按本次命中 own 行过滤，平台前 5 条全被覆盖时会漏掉第 6..10 条真正下放配置，且租户覆盖行改名后仍会搜出被覆盖的平台旧名）；own 仍取本租户命中前 5，合并按 `config_id` 排序截断。
+- **全局搜索跨域合并（后端）**：新增 `merge_domain_results`（域间轮转交错 + 合并后全域稳定前缀优先排序），`global_search` 实际返回该结果；修复固定域序 `extend` + handler `limit` 截断导致前几个域各 5 条时后续配置/菜单/任务等域整段不可见，以及后置域前缀命中排在前面域普通子串命中之后的问题；`/common/search` 响应结构与 limit（1..=20、默认 10）不变。
+- **配置生效视图覆盖排除（后端）**：`repository::sys_config::find_effective_all`（分页 `find_effective_page` 与 `export_configs` 共用）平台可见行查询加 `config_key NOT IN (SELECT config_key FROM sys_config WHERE tenant_id = ?)` 后再 `limit(EXPORT_MAX_ROWS)`，移除原本次筛选 own 行的内存 `overridden` 过滤；修复租户覆盖行改名/换类型后按平台旧值筛选仍命中平台旧行，以及被覆盖平台行占用 50000 名额的同类缺陷。
+- **共享筛选方案候选（后端）**：`repository::sys_user_pref::list_enabled_share_users` 新增 `exclude_user_id: Option<i64>` 并在 SQL `limit` 前过滤 `user_id <> exclude`；`list_filter_scheme_share_options` 传 `Some(user_id)` 并移除内存 `filter`，修复活跃用户 501 且调用者排第一时只返回 499 条并漏掉第 501 个合法候选的问题；响应结构/权限不变。
+- **验证与文档**：后端定向 `global_search_service::tests` 10 passed、`sys_config_service::tests::b711` 1 passed、`sys_user_pref_service::tests::b711` 1 passed；集成 `integration_tests::common_search::test_global_search_config_matches_effective_view` 1 passed（独立临时 Redis 7 容器用完即停）；fmt/clippy/rustdoc 与根仓 22 项守卫/租户门禁/eol/dangling 审计及三仓提交/CI 结果见主台账 §120.4；同步 `stepby-axum/docs/testing-guide.md` b711 附录。
+- **边界**：无迁移/新表/新路由/权限键/前端改动；默认只跑本次相关定向测试，后端全量由推送后 CI 覆盖；`sys_config` 生效视图保留既有 50000 行有界上界；E2b/E3/R4/G7 外部阻塞与 R3/R5 定位结论维持 b709，不冒充企业验收。
+
+
 ### 修复与增强：质量扫描 b710 — 在线会话扫描截断/过滤精度、幽灵过滤保护与租户列表边界
 
 - **共享有界扫描单一事实源（后端）**：新增 `common/capped_scan.rs`（`ONLINE_SCAN_CAP=5000`、`ScannedKeys`、`truncate_to_cap` 严格 `len > cap`、`scan_capped` 用 `Some(cap+1)` 多取一条精确探测、`scan_pattern/scan_online_keys(store, require_exact)`），并在 `common/mod.rs` 生产区登记；新增 5 条单测（恰好 5000 不截断、5001 裁到 5000、低于上限不动、通用行上限严格大于、在线展示面接线形状锁）。
