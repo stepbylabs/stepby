@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-02T03:55:08Z",
+  "generatedAt": "2027-01-02T08:09:41Z",
   "repos": {
     "": [
       {
@@ -81,6 +81,13 @@
       }
     ],
     "stepby-axum": [
+      {
+        "sha": "729715aa0e983f0653b65e8a0e6b07c11a24242c",
+        "short": "729715a",
+        "date": "2027-01-02T16:04:32+08:00",
+        "subject": "fix(service): normalize frontend error reporting and harden log tail reads (b706)",
+        "ancestorOfHead": false
+      },
       {
         "sha": "b31b86a8823883ed7a50533b84c608d9f5f41038",
         "short": "b31b86a",
@@ -496,6 +503,7 @@
         "c341f44ec51924da963dc23c0c268fd95f2673b8",
         "c4e32fb94ee2d823ebec9451ad6dc12e706903a6",
         "c591ac848e8a46f54c34b9777b1c198d70c65858",
+        "c60ac1fbf070a1e8a7854798c9e5d2357a1e7df1",
         "c6ae13bfa4d676d8dbd069cefceaa7a2f5d59de7",
         "c6e31c0d93539f59d84fba086c9e9dad8bba76e5",
         "c71ec80612811bd9aa32e0204f1808edcc3fb6d4",
@@ -1156,6 +1164,8 @@
     "b4d3e585b518eb309fbc2a7cb8d1d57a4b59783d": "b702 stepby-vue 守卫修复提交 82c26e41 时 lint-staged 自动备份（WIP on main: 1e268a95）：tree=22da7d69fc1c75ebfb880cac5445863019d8868b 与提交后 HEAD^{tree} 逐字节相同（git diff --name-only 本枚 82c26e41 为空 ⇒ 备份未携带任何未提交内容）；已以旧归档 tip e3d34459 与本枚为父生成归档包装 e3eaa458（tree=82c26e41^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "6cdc474971f09eead3f75aa94a7bda43c3425235": "b702 stepby-vue GlobalComponents 类型声明修复提交 0f8d271a 时 lint-staged 自动备份（WIP on main: 82c26e41）：tree=add112d6942270f0611a336a7688675bcc680513 与提交后 HEAD^{tree} 逐字节相同（仅 1 文件 2 增 1 删，备份未携带任何未提交内容）；已以旧归档 tip e3eaa458 与本枚为父生成归档包装 1ffeeef1（tree=0f8d271a^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
     "ef5f6638148f6b1944270d6ecf02bdb6ee447019": "b703 stepby-vue 提交 32c9ea33 时 lint-staged 自动备份（WIP on main: 0f8d271a）：tree=3441774eeaa6575fb523965893ddee6e95b2a2ab 与提交后 HEAD^{tree} d467e8915c0f4c462dce3c8cea5a123b1027f9e4 仅差 src/views/system/aiConfig/aiConfigPage.test.ts（eslint/prettier 自动整理 5 增 1 删，属测试文件格式化，备份为格式化前工作树快照；已核对 git diff --name-only 该枚仅此一文件并复跑 3 文件 64 tests 全过）；已以旧归档 tip 1ffeeef1 与本枚为父生成归档包装 eae3ded8（tree=32c9ea33^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
-    "d9382c8ea9c696218d7533c148725569908a6e86": "b704 stepby-vue 提交 3c35a8f6 时 lint-staged 自动备份（WIP on main: 32c9ea33）：tree=dd68f371288316c4600fcd86701f383c5c35b86e 与提交后 HEAD^{tree} 3b93be2c057468d2b4102e2957ae556b4d9498c5 仅差 src/utils/request.ts（prettier 将多行 export 折成单行，git diff --stat 为 1 增 7 删，纯排版差异、无行为变化；提交前已完成 ESLint/vue-tsc/vitest/build 验证）；已以旧归档 tip eae3ded8 与本枚为父生成归档包装 14409dcef52d2ab3769a201486594c3a9e0d15fd（tree=3c35a8f6^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。"
+    "d9382c8ea9c696218d7533c148725569908a6e86": "b704 stepby-vue 提交 3c35a8f6 时 lint-staged 自动备份（WIP on main: 32c9ea33）：tree=dd68f371288316c4600fcd86701f383c5c35b86e 与提交后 HEAD^{tree} 3b93be2c057468d2b4102e2957ae556b4d9498c5 仅差 src/utils/request.ts（prettier 将多行 export 折成单行，git diff --stat 为 1 增 7 删，纯排版差异、无行为变化；提交前已完成 ESLint/vue-tsc/vitest/build 验证）；已以旧归档 tip eae3ded8 与本枚为父生成归档包装 14409dcef52d2ab3769a201486594c3a9e0d15fd（tree=3c35a8f6^{tree}），refs/archive/lint-staged-backups 前移，merge-base --is-ancestor 核对旧 tip、本枚均可达。",
+    "729715aa0e983f0653b65e8a0e6b07c11a24242c": "b706 stepby-axum 提交 amend 前旧对象 729715a（tree 83a2bd72）：与最终提交 fadcc5d6（tree 2be027f3）对比，两处代码文件逐字节相同，仅补入 docs/testing-guide.md 的 b706 附录 11 行且已完整包含在最终提交中；无独有内容丢失，Superseded by fadcc5d6a6253d0234a578f86fbed842b0aa9fa9。",
+    "c60ac1fbf070a1e8a7854798c9e5d2357a1e7df1": "b706 stepby-vue 提交时 lint-staged 自动生成的 WIP 备份（父 3c35a8f6）：备份暂存区原始版本（5 文件 438+/54−）；最终提交 67a1e52e 经 eslint --fix/prettier 后 5 文件 436+/54−，diff c60ac1fb..67a1e52e 仅 LangSelect 测试 1+/3− 格式化差异，内容全部着落；已作为末位父并入 refs/archive/lint-staged-backups（541ec827），Superseded by 67a1e52e5746f622aa9b660890806bf72d3091fd。"
   }
 }
