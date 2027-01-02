@@ -23,7 +23,8 @@
 
 ### 2.2 厂商公开测试凭据能证明什么
 
-- 微信开放文档公开的固定企微测试企业账号（仅用于小程序 `code2session` 调试场景，来源 `https://developers.weixin.qq.com/miniprogram/dev/devtools/qywx-dev.md`）已在探针 `--wecom-official-test` 中用于 `GET /cgi-bin/gettoken`：实测 `errcode=0`、`expires_in=7200`、`token_len=214`。
+- 微信开放文档公开的固定企微测试企业账号（仅用于小程序 `code2session` 调试场景，来源 `https://developers.weixin.qq.com/miniprogram/dev/devtools/qywx-dev.md`）已在探针 `--wecom-official-test` 中经 env 注入用于 `GET /cgi-bin/gettoken`：实测 `errcode=0`、`expires_in=7200`、`token_len=214`。
+- 探针源码不内嵌该 secret：需从上述文档取得 corpid/secret 后经 `STEPBY_E2B_WECOM_CORP_ID`/`STEPBY_E2B_WECOM_CORP_SECRET` 环境变量注入并显式加 `--wecom-official-test`（报告标记 `scope=vendor_public_test_credential`；避免 gitleaks 把公开测试凭据误判为真实密钥泄露）。
 - 该凭据 **只能证明** 本机出站网络/DNS/HTTPS/响应解析与企微 `gettoken` 协议连通；**不能**证明企业应用可见范围、消息发送、OAuth 回调、试点用户登录验收。探针在报告中标记 `scope=vendor_public_test_credential`，不会当成企业验收通过。
 - 公开调研结论：钉钉官方文档无匿名沙箱（需建测试应用/体验组织）；飞书测试企业需登录开发者后台并手机验证码；微信公众号测试号需扫码；Redis Cloud Free 套餐不支持 TLS，需付费/云厂商 Redis TLS 实例并下载 CA；未找到可匿名使用且可写键的公开云 Redis TLS 端点。
 
