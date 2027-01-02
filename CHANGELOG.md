@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### 修复与增强：质量扫描 b705 — 限流桶清理节流与 OTLP 测试捕获服务器异步化（修复 CI 挂起）
+
+- **本地限流器惰性清理 O(n²) 放大（后端）**：`middleware/rate_limit.rs` 的 `RateLimiter` 旧实现在桶数超过 1 万后**每次请求**都对整张 `HashMap` 执行 `retain`，10 万桶硬顶用例/建桶攻击下退化为 O(n²) 且全程持锁扫描（成功 CI 约 80s，失败日志 >60s）。改为 `RateLimiterState { buckets, last_cleanup }`，仅在超阈值且距上次清理 ≥60s 时执行一次全量清理（首次越阈值立即执行并记录时间），保留 30 分钟闲置回收与 10 万桶 fail-closed 新键硬顶逐请求生效；新增单测覆盖首次清理/间隔内不扫描/间隔到期回收三态。本地硬顶单测从 ~80s 降至整模块 0.11s。
+- **OTLP 单元测试捕获服务器阻塞运行时导致全量 CI 挂起（后端测试）**：`observability/otlp.rs` 的 `spawn_capture_server` 旧实现把非阻塞 std listener 轮询与 `std::net::TcpStream::read` 同步阻塞读放进 `tokio::spawn` 任务，对端半开/未发全请求时会占死运行时工作线程，且测试 `server.await` 无上限。改为 Tokio `TcpListener` + 全异步 `handle_capture_connection`（单连接读/写各 5s 超时），新增 `stop_capture_server` 5s 有界 join；`pipeline_exports_*` / `non_2xx_*` 使用有界退出、`non_2xx_*` 的 `post_signal` 包 5s 超时；`oversized_2xx_*` 的 std 线程服务器同步改 Tokio 任务 + 5s accept/read/write 超时与有界 join。根仓 `f2e2994` 的 CI run `53252319095` 首轮即因 `non_2xx_and_redirect_do_not_follow_or_leak_headers` 超过 60s 无完成行、主 lib 无 `test result` 拖到 38min 取消，rerun attempt 2 同样 13m47s 未结束（已取消）——修复后 20 条 OTLP 测试 0.13s 通过。
+- **同类横向检索（四维）**：①同判据：全仓生产 `\.retain\(|CLEANUP_THRESHOLD|ABSOLUTE_MAX` 仅 `rate_limit.rs` 本地桶为逐请求清理；`breaker.rs` 按已配置 URL 建键无逐请求全表扫描；②同入口：本地限流仅 `RateLimiter::try_acquire_with_retry_after`，Redis 档 Lua `PEXPIRE` TTL 不受影响；③渲染分支：无前端改动；④测试辅助/共享工具：全仓 `TcpListener::bind|set_nonblocking(true)` 扫描确认其余同步服务器均在独立 `std::thread::spawn` 线程（或 Tokio listener），OTLP 单测 `spawn_capture_server` 是唯一在 Tokio 任务内阻塞读 std stream 的辅助；gRPC 捕获辅助已有 Tokio accept 50ms timeout + 3s 有界 join，`tests/otlp_*_integration.rs` 捕获线程已有 2s 读超时。
+- **验证与文档**：`cargo test --locked --offline --lib middleware::rate_limit:: -- --nocapture` **13 passed / 0 failed**（0.11s，`_logs/b705_rate_limit_tests.log`）；`observability::otlp::tests::` **20 passed / 0 failed**（0.13s，`_logs/b705_otlp_tests.log`）；`cargo fmt --all -- --check` EXIT=0；clippy/rustdoc/根仓 22 项守卫/三仓提交与 CI 结果见 `docs/optimization/admin-console-audit-2026-12-18.md` §114 与 `stepby-axum/docs/testing-guide.md` b705 附录；根仓旧 docs-only run `53252319095` 首轮取消/attempt 2 取消如实记录，以新提交 CI 为准。
+- **边界**：本轮无迁移/新表/新路由/前端改动；按用户规则只跑本次相关定向测试，后端全量 3838 条由推送后 CI 覆盖；不改变 Redis 限流档位语义；OTLP 改动仅测试辅助，不改生产导出链路。
+
 ### 修复与增强：质量扫描 b704 — 超时口径对齐、AI 问数取消闭环与后台 worker 可靠性
 
 - **AI 问数预算与传输层对齐（后端）**：`chat_stream_budget` 由 `2×timeout_secs+30s` 校正为 `3×timeout_secs+30s`（首次 LLM + 受控重写 LLM + 受控 SQL 执行三段各自独立超时，再叠加 30s 上下文/权限/结算余量；旧口径默认 90s 小于最坏 90s+DB 开销，外层追踪会提前中止仍在正常收尾的请求并跳过终态/历史落库）；非流式 `POST /ai/chat` 纳入请求层长任务档（360s，与默认最坏 120s+DB 余量、流式任务预算同向），前端 `aiChat` 等待上限由 60s 对齐为 `LONG_TASK_TIMEOUT=390s` 并透传 `AbortSignal`。
