@@ -6,6 +6,15 @@
 ## [Unreleased]
 
 
+### 修复与增强：质量扫描 b710 — 在线会话扫描截断/过滤精度、幽灵过滤保护与租户列表边界
+
+- **共享有界扫描单一事实源（后端）**：新增 `common/capped_scan.rs`（`ONLINE_SCAN_CAP=5000`、`ScannedKeys`、`truncate_to_cap` 严格 `len > cap`、`scan_capped` 用 `Some(cap+1)` 多取一条精确探测、`scan_pattern/scan_online_keys(store, require_exact)`），并在 `common/mod.rs` 生产区登记；新增 5 条单测（恰好 5000 不截断、5001 裁到 5000、低于上限不动、通用行上限严格大于、在线展示面接线形状锁）。
+- **在线会话读点截断与过滤精度（后端）**：`dashboard_service::count_online_sessions` 租户视角全量扫描、平台无租户有界扫描并仅真实溢出 WARN；`monitor_online_handler::list_sessions` 对租户操作者/自助本人/带 `tenantId`/`ipaddr`/`userName` 筛选的平台查询全量扫描，平台无筛选保留有界扫描并精确 WARN；`user_sessions:*` 指针扫描溢出时跳过幽灵过滤并 WARN，避免截断指针集误删真实会话；`sys_report_board_service::src_online_count` 租户全量/平台有界精确告警；`sys_alert_service` 的 `online_users` 告警指标改为 `scan("online:*", None)` 精确全量计数（阈值 >5000 不再静默永不触发）。
+- **租户列表截断边界（后端）**：`sys_tenant_service::list` 改为 `limit(EXPORT_MAX_ROWS+1)` + `truncate_to_cap` 严格 `>` 判定，恰好 50000 行不再误报截断，真溢出仍按 `tenant_id` 升序确定性保留前 50000 条并 WARN。
+- **验证与文档**：后端定向 `common::capped_scan::tests` 5 passed、`dashboard_service::tests` 9 passed、`monitor_online_handler::tests` 6 passed、`sys_report_board_service::tests` 16 passed、`sys_alert_service::tests` 17 passed、`common::session_owner::tests` 11 passed、`sys_tenant_service::tests::every_vo_list_endpoint_declares_a_row_cap` 1 passed；`cargo fmt --all -- --check`、`cargo clippy --lib --tests -- -D warnings`、rustdoc `-D warnings` 均 EXIT=0；同步 `docs/optimization/admin-console-audit-2026-12-18.md` §119 与 `stepby-axum/docs/testing-guide.md` b710 附录。
+- **边界**：无迁移/新表/新路由/权限键/前端改动；默认只跑本次相关定向测试，后端全量由推送后 CI 覆盖；平台无筛选在线列表保留 5000 有界下限并在真实溢出时 WARN，租户/自助/筛选视图全量精确扫描；不改 `/monitor/online/list`、`/system/tenant/list` 等接口响应结构与既有租户边界。
+
+
 ### 修复与增强：外部阻塞推进 b709 — G7 真实 LLM 问数、R4 真实 Vault、严格凭据解密与 E2b/E3 可验证探针
 
 - **G7 真实 LLM 端到端问数（真实模型 19/19 PASS）**：本机用真实 Qwen2.5-1.5B-Instruct GGUF（node-llama-cpp OpenAI 兼容推理服务）跑通非流式 `/ai/chat`、SSE `/ai/chat/stream`、历史 API/DB 留痕、表结构元数据与 token 用量；真实返回 `SELECT COUNT(*) AS total FROM sys_post LIMIT 100`、`total=5`（prompt 1283 / completion 14 / total 1297 tokens）。新增入仓探针 `stepby-axum/scripts/verify_b709_g7_real_llm.py`（隔离复制开发 DB、按生产 `enc3:k1` 信封封装 api_key，不放宽 SSRF 校验），实测 **19/19**（`_logs/b709_g7_results.json`）。暴露并修复真实缺陷：`POST /system/aiConfig/test` 的草稿 provider/model 留空被 DTO `min=1` 先拦 400、文档承诺的“空白回落已存值”HTTP 不可达——`AiConfigUpdateDto.provider/model` 去掉 `min=1` 把空白拒绝下沉到 `update()` 显式 400，`test_connection` 空白回落已存值；新增 `update_still_rejects_blank_provider_or_model`、`blank_draft_provider_and_model_fall_back_to_stored_values`。
